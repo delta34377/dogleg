@@ -4,11 +4,19 @@ import ModalShell from './ModalShell'
 import ShareModal from './ShareModal'
 import DoglegScoreChip, { formatStrokesVsUsual } from './DoglegScoreChip'
 import AchievementBadges from './AchievementBadges'
+import CaptionEditor from './CaptionEditor'
+import PartnerPicker from './PartnerPicker'
+import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPhotoPicker'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
+import { roundsService } from '../services/roundsService'
+import { cardService } from '../services/cardService'
 import { getDisplayName } from '../utils/courseNameUtils'
 import { calculateVsPar, getScoreColor } from '../utils/roundHelpers'
 import { formatHandicap } from '../utils/handicap'
+import { suggestCaptions } from '../utils/captionStarters'
+import { trackEvent } from '../utils/track'
+import { POST_ROUND_PARTNER_LINE, postRoundTeeLine, roundMayCount, rulesOf } from '../utils/weeklyCard'
 
 // The "you just posted a round" screen (replaces the old alert()).
 //
@@ -16,6 +24,28 @@ import { formatHandicap } from '../utils/handicap'
 // the Dogleg Score, strokes vs your usual, achievements, and whether the
 // round counts toward the handicap. This shows that off, with Share, View
 // round and Done buttons.
+//
+// It's also the best moment to make the post worth stopping for in the feed:
+// a round posted without a photo gets a big "Add a photo" tile, and one
+// without a caption gets a caption box with ideas built from the result
+// ("Broke 90!", "Back nine saved me"). View round and Done wait for a photo
+// that's still uploading, and save a caption that was typed but not saved,
+// so nothing the golfer added is lost by moving on.
+//
+// And it's when the rest of the group is easiest to bring in: "Who'd you play
+// with?" (PartnerPicker) tags playing partners. Tagged Dogleg golfers are
+// told and can log their own score from this round; friends who aren't on
+// Dogleg get the round and an invite. Picked partners are saved on the way
+// out too. partnersReady is false while CourseSearch is still linking a round
+// logged from a tag (that tags the other golfer back), so the picker reads
+// the round's partners after that.
+//
+// The weekly card (docs/weekly_card.md) gets one line under the badges:
+// "⛳ Tee It Up: par on your weekly card. Add a photo for a birdie." It
+// reads the card once when the screen opens, and again after a photo is
+// added (a photo makes the hole a birdie). Nothing shows while the card's
+// SQL isn't installed, when it's switched off, if the read fails, or when
+// this round can't count (private, backdated, a partial round).
 
 const HEADING_ID = 'post-round-title'
 const ROUNDS_FOR_AN_INDEX = 3 // the World Handicap System minimum
@@ -95,6 +125,8 @@ const TONE_CLASSES = {
 }
 const TONE_ICONS = { good: '✓', pending: '⏳', none: 'ℹ️' }
 
+const CAPTION_SAVE_ERROR = "We couldn't save your caption. Try again, or tap Done to skip it."
+
 function StrokesVsUsual({ value }) {
   const n = Number(value)
   if (!Number.isFinite(n)) return null
@@ -110,7 +142,7 @@ function StrokesVsUsual({ value }) {
   )
 }
 
-function PostRoundModal({ round: savedRound, onClose }) {
+function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
   const navigate = useNavigate()
   const { user, profile, loadProfile } = useAuth()
   const [round, setRound] = useState(savedRound)
@@ -119,6 +151,47 @@ function PostRoundModal({ round: savedRound, onClose }) {
   const [showShare, setShowShare] = useState(false)
   const headingRef = useRef(null)
   const panelRef = useRef(null)
+  // PartnerPicker's { needsSave(), save() }
+  const partnersRef = useRef(null)
+
+  // This week's card (null until it's read, and whenever it can't be)
+  const [weeklyCard, setWeeklyCard] = useState(null)
+  // Bumped after a photo is saved, to read the card again
+  const [cardReadKey, setCardReadKey] = useState(0)
+
+  // Offered only when the round was posted without them
+  const [offerPhoto] = useState(() => !!savedRound?.id && !savedRound.photo_url)
+  const [offerCaption] = useState(() => !!savedRound?.id && !String(savedRound.caption || '').trim())
+  const photoUpload = useRoundPhotoUpload({
+    roundId: savedRound?.id,
+    source: 'post_round',
+    onSaved: (url) => {
+      setRound(prev => (prev ? { ...prev, photo_url: url } : prev))
+      setCardReadKey(key => key + 1)
+    },
+  })
+
+  // The weekly card: once when the screen opens, and again after a photo is
+  // saved. (Not remembered for the Feed's progress toast: this is a one-off
+  // read.) A failed read keeps the card already on screen.
+  useEffect(() => {
+    if (!user?.id || !savedRound?.id) return undefined
+    let cancelled = false
+    Promise.resolve(cardService.getWeeklyCard()).then((reply) => {
+      if (cancelled || !reply || reply.error) return
+      setWeeklyCard(reply.data || null)
+    }, () => {})
+    return () => { cancelled = true }
+  }, [user?.id, savedRound?.id, cardReadKey])
+  const [captionDraft, setCaptionDraft] = useState('')
+  const [editingCaption, setEditingCaption] = useState(true)
+  const [captionSaving, setCaptionSaving] = useState(false)
+  const [captionError, setCaptionError] = useState(null)
+  const captionSavingRef = useRef(false)
+  // The words whose save just failed: a second tap on Done leaves anyway
+  const failedDraftRef = useRef(null)
+  // 'view' / 'done' while that button waits for the photo or the caption
+  const [leaving, setLeaving] = useState(null)
 
   // Once, when the modal opens: catch up with what the database did after
   // the save — a new handicap index, and (for nines) scores that posting
@@ -199,7 +272,9 @@ function PostRoundModal({ round: savedRound, onClose }) {
     if (event.key !== 'Tab' || !panelRef.current) return
     // Keys from a dialog opened on top (it's portaled elsewhere) are its own
     if (!panelRef.current.contains(event.target)) return
-    const focusable = panelRef.current.querySelectorAll('button:not([disabled]), a[href]')
+    const focusable = panelRef.current.querySelectorAll(
+      'button:not([disabled]), a[href], textarea:not([disabled])'
+    )
     if (focusable.length === 0) return
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
@@ -212,10 +287,90 @@ function PostRoundModal({ round: savedRound, onClose }) {
     }
   }
 
+  // A caption typed into the box but not saved yet
+  const savedCaption = String(round?.caption || '').trim()
+  const draftCaption = captionDraft.trim()
+  const hasUnsavedCaption = offerCaption && editingCaption && draftCaption !== '' && draftCaption !== savedCaption
+
+  // Writes the caption box to the round. Resolves true when saved.
+  const saveCaption = async () => {
+    if (captionSavingRef.current || !round?.id) return false
+    captionSavingRef.current = true
+    setCaptionSaving(true)
+    setCaptionError(null)
+    const draft = captionDraft
+    let result
+    try {
+      result = await roundsService.updateRoundCaption(round.id, draft)
+    } catch (error) {
+      result = { data: null, error }
+    }
+    captionSavingRef.current = false
+    setCaptionSaving(false)
+    if (result?.error || !result?.data) {
+      console.error('Could not save the caption:', result?.error)
+      failedDraftRef.current = draft
+      setCaptionError(CAPTION_SAVE_ERROR)
+      return false
+    }
+    const saved = result.data.caption ?? draft.trim()
+    failedDraftRef.current = null
+    // Whether a caption idea was used as-is (our own fixed words, never the
+    // golfer's text)
+    trackEvent('round_caption_saved', { source: 'post_round', starter: suggestCaptions(round).includes(saved) })
+    setRound(prev => (prev ? { ...prev, caption: saved } : prev))
+    // Cleared it: show the empty box again rather than an empty caption
+    setEditingCaption(saved === '')
+    return true
+  }
+
+  // View round / Done: first let a photo upload finish and save a typed
+  // caption and picked playing partners, so the next page shows them. If
+  // any fails, stay so the golfer sees why; tapping again then leaves
+  // without retrying.
+  const leave = async (path, which) => {
+    if (leaving) return
+    const waitForPhoto = photoUpload.busy
+    const saveDraft = hasUnsavedCaption && failedDraftRef.current !== captionDraft
+    const savePartners = partnersRef.current?.needsSave() === true
+    if (waitForPhoto || saveDraft || savePartners) {
+      setLeaving(which)
+      const [photoResult, captionResult, partnersResult] = await Promise.all([
+        photoUpload.whenIdle(),
+        saveDraft ? saveCaption() : Promise.resolve(true),
+        savePartners ? partnersRef.current.save() : Promise.resolve(true),
+      ])
+      setLeaving(null)
+      if (photoResult === false || captionResult === false || partnersResult === false) return
+    }
+    navigate(path)
+  }
+
+  // The share card replaces this screen (and the picker with it), so picked
+  // partners are saved first. If that fails, stay: the picker says why, and
+  // a second tap opens the card anyway.
+  const openShare = async () => {
+    if (leaving) return
+    if (partnersRef.current?.needsSave()) {
+      setLeaving('share')
+      const saved = await partnersRef.current.save()
+      setLeaving(null)
+      if (!saved) return
+    }
+    setShowShare(true)
+  }
+
   // Escape / backdrop. Ignored while the Dogleg Score explainer is open on
   // top: Escape there should close only the explainer.
   const handleDismiss = () => {
     if (document.querySelectorAll('[role="dialog"]').length > 1) return
+    // Closing with a caption typed but not saved: save it on the way out
+    // (nothing waits for it; the round is posted either way)
+    if (hasUnsavedCaption && !captionSavingRef.current && round?.id) {
+      roundsService.updateRoundCaption(round.id, captionDraft)
+    }
+    // The same for picked playing partners
+    if (partnersRef.current?.needsSave()) partnersRef.current.save()
     onClose()
   }
 
@@ -243,6 +398,14 @@ function PostRoundModal({ round: savedRound, onClose }) {
     : null
   const courseLabel = getDisplayName(round)
   const roundPath = `/rounds/${encodeURIComponent(round.short_code || round.id)}`
+  // "⛳ Tee It Up: par on your weekly card. ..." (null when it can't count)
+  const teeLine = weeklyCard ? postRoundTeeLine(weeklyCard, round) : null
+  // The Playing Partners line, only for a round that can count: a link
+  // needs both rounds to count, so a backdated or partial round can't score
+  // it for anyone
+  const partnerNote = weeklyCard && roundMayCount(round, new Date(), rulesOf(weeklyCard).posted_within_days)
+    ? POST_ROUND_PARTNER_LINE
+    : null
 
   let indexLine = null
   if (isSet(profile?.handicap_index)) {
@@ -296,6 +459,9 @@ function PostRoundModal({ round: savedRound, onClose }) {
           </div>
         )}
 
+        {/* The weekly card's Tee It Up hole, once the card has been read */}
+        {teeLine && <p className="mt-3 text-sm font-medium text-green-800">{teeLine}</p>}
+
         {/* Handicap */}
         {!refreshing && (
           <div className={`mt-4 rounded-lg border px-3 py-2 text-sm text-left ${TONE_CLASSES[handicap.tone]}`}>
@@ -305,29 +471,113 @@ function PostRoundModal({ round: savedRound, onClose }) {
           </div>
         )}
 
+        {/* Who'd you play with? (nothing shows until the database has it) */}
+        {/* The note is the weekly card's Playing Partners hole, under the
+            picker's heading (only when this round can count) */}
+        <PartnerPicker
+          ref={partnersRef}
+          round={round}
+          ready={partnersReady}
+          className="mt-5"
+          note={partnerNote}
+        />
+
+        {/* Make it a post worth stopping for: a photo and a caption */}
+        {offerPhoto && <input {...photoUpload.inputProps} />}
+        {(offerPhoto || offerCaption) && (
+          <div className="mt-5 space-y-4 text-left">
+            {offerPhoto && (round.photo_url ? (
+              <div>
+                <div className="relative h-40 rounded-lg overflow-hidden bg-gray-100">
+                  <img src={round.photo_url} alt="From this round" className="w-full h-full object-cover" />
+                  {photoUpload.busy && (
+                    <div role="status" className="absolute inset-0 flex items-center justify-center bg-black/40 text-white text-sm font-medium">
+                      {PHOTO_STATUS_TEXT[photoUpload.status]}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-1">
+                  <p className="text-xs font-medium text-green-700">✓ Photo added</p>
+                  <button
+                    type="button"
+                    onClick={photoUpload.openPicker}
+                    disabled={photoUpload.busy}
+                    className="px-2 py-1 -mr-2 text-xs font-medium text-gray-600 hover:text-gray-900 disabled:opacity-50"
+                  >
+                    Change photo
+                  </button>
+                </div>
+                {photoUpload.error && <p className="text-xs text-red-600 mt-1" role="alert">{photoUpload.error}</p>}
+              </div>
+            ) : (
+              <AddPhotoTile
+                tall
+                onPick={photoUpload.openPicker}
+                status={photoUpload.status}
+                error={photoUpload.error}
+                title="📸 Add a photo"
+                hint="Show your friends the course"
+              />
+            ))}
+
+            {offerCaption && (editingCaption ? (
+              <div>
+                <p className="text-sm font-semibold text-gray-800 mb-1">Add a caption</p>
+                <CaptionEditor
+                  value={captionDraft}
+                  onChange={setCaptionDraft}
+                  onSave={saveCaption}
+                  saving={captionSaving}
+                  error={captionError}
+                  canSave={draftCaption !== savedCaption}
+                  starters={suggestCaptions(round)}
+                />
+              </div>
+            ) : (
+              <div className="bg-amber-50 border-l-4 border-amber-300 p-3 rounded flex items-start justify-between gap-2">
+                <p className="text-sm min-w-0 break-words">💬 {round.caption}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCaptionDraft(round.caption || '')
+                    setCaptionError(null)
+                    setEditingCaption(true)
+                  }}
+                  className="shrink-0 px-2 py-0.5 -mr-1 text-xs font-medium text-gray-600 hover:text-gray-900"
+                >
+                  Edit
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Actions */}
         <div className="mt-6 space-y-2">
           <button
             type="button"
-            onClick={() => setShowShare(true)}
-            className="w-full py-3 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold"
+            onClick={openShare}
+            disabled={!!leaving}
+            className="w-full py-3 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold disabled:opacity-60"
           >
-            Share
+            {leaving === 'share' ? 'Saving…' : 'Share'}
           </button>
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => navigate(roundPath)}
-              className="flex-1 py-3 rounded-lg border border-gray-300 text-gray-800 font-semibold hover:bg-gray-50"
+              onClick={() => leave(roundPath, 'view')}
+              disabled={!!leaving}
+              className="flex-1 py-3 rounded-lg border border-gray-300 text-gray-800 font-semibold hover:bg-gray-50 disabled:opacity-60"
             >
-              View round
+              {leaving === 'view' ? 'Saving…' : 'View round'}
             </button>
             <button
               type="button"
-              onClick={() => navigate('/my-rounds')}
-              className="flex-1 py-3 rounded-lg bg-gray-900 hover:bg-gray-800 text-white font-semibold"
+              onClick={() => leave('/my-rounds', 'done')}
+              disabled={!!leaving}
+              className="flex-1 py-3 rounded-lg bg-gray-900 hover:bg-gray-800 text-white font-semibold disabled:opacity-60"
             >
-              Done
+              {leaving === 'done' ? 'Saving…' : 'Done'}
             </button>
           </div>
         </div>

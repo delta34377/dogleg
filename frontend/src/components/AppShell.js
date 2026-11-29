@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import Feed from './Feed'
@@ -7,9 +7,14 @@ import IOSInstallPrompt from './IOSInstallPrompt'
 import ErrorBoundary from './ErrorBoundary'
 import { PageSpinner } from './FullPageSpinner'
 import { usePendingInviteFollow } from './InvitePage'
+import { usePendingRoundAction } from './SingleRound'
 import { getInitials } from '../utils/avatarUtils'
+import { pendingActionToastText, pendingActionConfirmText } from '../utils/pendingAction'
 import { isAdmin } from '../utils/admin'
 import { takeRedirectAfterLogin } from '../utils/safeRedirect'
+import { trackEvent } from '../utils/track'
+import { cardService } from '../services/cardService'
+import { CARD_PROGRESS_EVENT, progressToastText } from '../utils/weeklyCard'
 
 // The signed-in app frame: header, tab bars and the current page.
 //
@@ -36,26 +41,41 @@ const TABS = [
 // Pages that belong to no tab and get a back arrow on phones
 const isDetailPage = (pathname) => /^\/(rounds|courses|profile)\/[^/]+/.test(pathname)
 
-const INVITE_TOAST_MS = 6000
+const TOAST_MS = 6000
 
-// "You're now following @x" after an invite link was applied. Closes by
-// itself after a few seconds, or with its × button. On phones it sits just
-// under the header: the bottom belongs to the tab bar and, for a new iPhone
-// user, the "Add to Home Screen" prompt that opens at the same time.
-function InviteFollowToast({ username, onDismiss }) {
+// A short note about something the app just did for a new member:
+// "You're now following @x" after an invite link, or "Sent your 🔥 to
+// @mike" after a tap on a shared round before signing up. Closes by itself
+// after a few seconds, or with its × button. On phones it sits just under
+// the header: the bottom belongs to the tab bar and, for a new iPhone user,
+// the "Add to Home Screen" prompt that opens at the same time.
+// link (optional): { to, label }, e.g. "View" for that round.
+function ShellToast({ message, detail = null, link = null, onDismiss }) {
   useEffect(() => {
-    const timer = setTimeout(onDismiss, INVITE_TOAST_MS)
+    const timer = setTimeout(onDismiss, TOAST_MS)
     return () => clearTimeout(timer)
   }, [onDismiss])
 
   return (
     <div className="fixed left-4 right-4 top-16 md:top-auto md:bottom-6 z-50 flex justify-center pointer-events-none">
       <div
-        className="pointer-events-auto w-full max-w-sm flex items-center gap-3 bg-gray-900 text-white rounded-xl shadow-xl pl-4 pr-1 py-1 animate-fade-up"
+        className="pointer-events-auto w-full max-w-sm flex items-center gap-2 bg-gray-900 text-white rounded-xl shadow-xl pl-4 pr-1 py-1 animate-fade-up"
         role="status"
         aria-live="polite"
       >
-        <span className="flex-1 min-w-0 text-sm font-medium break-words">You're now following @{username}</span>
+        <span className="flex-1 min-w-0 py-1.5 break-words">
+          <span className="block text-sm font-medium">{message}</span>
+          {detail && <span className="block text-xs text-gray-300">{detail}</span>}
+        </span>
+        {link && (
+          <Link
+            to={link.to}
+            onClick={onDismiss}
+            className="px-2 min-h-[44px] flex items-center text-sm font-semibold text-green-300 hover:text-green-200"
+          >
+            {link.label}
+          </Link>
+        )}
         <button
           type="button"
           onClick={onDismiss}
@@ -65,6 +85,46 @@ function InviteFollowToast({ username, onDismiss }) {
           ×
         </button>
       </div>
+    </div>
+  )
+}
+
+// A tap saved on a shared round before signing in, when this sign-in didn't
+// start from that round (the landing page, an email link in a new tab,
+// another person on a shared computer): "Send 🔥 to @mike?" with Send and
+// Discard, so nothing is posted in someone's name without asking. Stays
+// until answered, in the same spot as the toast.
+function SavedTapQuestion({ action, onSend, onDiscard }) {
+  const quote = action.kind === 'comment' && action.text ? action.text : null
+  const follow = !action.isOwn && action.author ? ` You'll also follow @${action.author}.` : ''
+  return (
+    <div className="fixed left-4 right-4 top-16 md:top-auto md:bottom-6 z-50 flex justify-center pointer-events-none">
+      <section
+        aria-label="Saved before signing in"
+        className="pointer-events-auto w-full max-w-sm bg-gray-900 text-white rounded-xl shadow-xl px-4 py-3 animate-fade-up"
+      >
+        <p className="text-sm font-medium break-words">{pendingActionConfirmText(action)}</p>
+        {quote && <p className="mt-1 text-sm text-gray-200 break-words">“{quote}”</p>}
+        <p className="mt-1 text-xs text-gray-300">
+          {action.kind === 'comment' ? 'Written' : 'Tapped'} on this device before signing in.{follow}
+        </p>
+        <div className="mt-2 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onDiscard}
+            className="px-3 min-h-[44px] text-sm font-medium text-gray-300 hover:text-white"
+          >
+            Discard
+          </button>
+          <button
+            type="button"
+            onClick={onSend}
+            className="px-4 min-h-[44px] rounded-lg bg-green-600 text-sm font-semibold hover:bg-green-700"
+          >
+            Send
+          </button>
+        </div>
+      </section>
     </div>
   )
 }
@@ -81,6 +141,60 @@ function AppShell() {
   // Opened a friend's invite link before signing up? Follow them now that
   // the account has a username (this shell only shows after UsernameSetup).
   const [invitedFollow, dismissInvitedFollow] = usePendingInviteFollow(user?.id, profile?.username)
+
+  // Tapped 🔥 or wrote a comment on a shared round before having an account?
+  // Send it now, and follow that golfer (see SingleRound.js).
+  // (Signed in some other way, it asks first: see SavedTapQuestion.)
+  const [roundAction, dismissRoundAction, roundActionAnswer] = usePendingRoundAction(user?.id, profile?.username)
+  const askingAboutRoundAction = roundAction?.status === 'confirm'
+  // Already on that round (by its short code or its id): the card shows it,
+  // so the toast needs no "View" link
+  const onActionRound = !!roundAction &&
+    (pathname === roundAction.roundPath || pathname === `/rounds/${roundAction.roundId}`)
+
+  // "⛳ Birdie on Gallery · Your card: −2 thru 3": your own comment just
+  // improved a hole on this week's card (cardService.checkProgress announces
+  // 'dogleg:card-progress'; docs/weekly_card.md). The lowest-priority note:
+  // it only shows when no other toast or question is up, and one that
+  // arrives while another is showing is simply dropped (the strip on the
+  // Feed shows the new mark anyway). { delta, seq }: seq gives each new
+  // toast its own timer.
+  const [cardToast, setCardToast] = useState(null)
+  const otherNoteShowing = !!roundAction || !!invitedFollow
+  const otherNoteShowingRef = useRef(otherNoteShowing)
+  const dismissCardToast = useCallback(() => setCardToast(null), [])
+
+  // Another note took the spot: drop the card's, so it can't pop up late
+  useEffect(() => {
+    otherNoteShowingRef.current = otherNoteShowing
+    if (otherNoteShowing) setCardToast(null)
+  }, [otherNoteShowing])
+
+  useEffect(() => {
+    const onProgress = (event) => {
+      const delta = event?.detail
+      if (otherNoteShowingRef.current || !progressToastText(delta)) return
+      setCardToast((prev) => ({ delta, seq: (prev?.seq || 0) + 1 }))
+      // The hole and its new mark only, never who or what was written
+      trackEvent('card_progress_toast', { hole: delta.hole, mark: delta.mark })
+    }
+    window.addEventListener(CARD_PROGRESS_EVENT, onProgress)
+    return () => window.removeEventListener(CARD_PROGRESS_EVENT, onProgress)
+  }, [])
+
+  // A different golfer signed in on this browser: never show the last one's
+  // note, and forget the card the last one's strip read. (cardService keeps
+  // it for the whole page, and signing out and back in by email doesn't
+  // reload the page. Without this, the next golfer's comments would be
+  // measured against the last golfer's card, even while their own strip
+  // isn't showing.) This also runs when the shell first shows after a
+  // sign-in. The Feed strip's own first read has already started by then
+  // (a child's effects run before its parent's), and it lands afterwards, so
+  // the new golfer's card is the one remembered.
+  useEffect(() => {
+    setCardToast(null)
+    cardService.forgetCard?.()
+  }, [user?.id])
 
   // The Feed stays mounted (just hidden) while you visit other pages, so Back
   // returns to the same spot instead of reloading it from the top. It is first
@@ -317,7 +431,32 @@ function AppShell() {
         </div>
       </nav>
 
-      {invitedFollow && <InviteFollowToast username={invitedFollow} onDismiss={dismissInvitedFollow} />}
+      {askingAboutRoundAction ? (
+        <SavedTapQuestion
+          key="round-action-question"
+          action={roundAction}
+          onSend={roundActionAnswer.send}
+          onDiscard={roundActionAnswer.discard}
+        />
+      ) : roundAction ? (
+        // One note at a time: the round first, then the invite (if both)
+        <ShellToast
+          key="round-action"
+          message={pendingActionToastText(roundAction)}
+          detail={roundAction.followed && roundAction.author ? `You're now following @${roundAction.author}` : null}
+          link={onActionRound ? null : { to: roundAction.roundPath, label: 'View' }}
+          onDismiss={dismissRoundAction}
+        />
+      ) : invitedFollow ? (
+        <ShellToast key="invite" message={`You're now following @${invitedFollow}`} onDismiss={dismissInvitedFollow} />
+      ) : cardToast ? (
+        // Last and lowest: the weekly card's progress note
+        <ShellToast
+          key={`card-${cardToast.seq}`}
+          message={progressToastText(cardToast.delta)}
+          onDismiss={dismissCardToast}
+        />
+      ) : null}
     </div>
   )
 }

@@ -1,12 +1,35 @@
 // src/services/notificationsService.js
 import { supabase } from './supabase';
+import { roundsService } from './roundsService';
+
+// The signed-in user's id, or null
+async function currentUserId() {
+  try {
+    const { data } = await supabase.auth.getUser();
+    return data?.user?.id || null;
+  } catch {
+    return null;
+  }
+}
+
+// "Return the favor" looks at no more than this many golfers at once
+export const MAX_FAVOR_GOLFERS = 5;
+// Rows to read per golfer in that one query: enough that one very active
+// golfer can't crowd everyone else out of the reply
+const FAVOR_ROWS_PER_GOLFER = 8;
 
 export const notificationsService = {
-  // Fetch recent notifications
+  // Fetch recent notifications. The database decides what may be shown
+  // (database/social_growth.sql hides a friend's round notification again
+  // once that round is hidden or made private), and a round the user can't
+  // see comes back as round: null.
   async getNotifications(limit = 50) {
+    const userId = await currentUserId();
+    if (!userId) return { data: [], error: null };
+
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    
+
     const { data, error } = await supabase
       .from('notifications')
       .select(`
@@ -28,35 +51,38 @@ export const notificationsService = {
           is_deleted
         )
       `)
-      .eq('user_id', (await supabase.auth.getUser()).data.user?.id)
+      .eq('user_id', userId)
       .gte('created_at', thirtyDaysAgo.toISOString())
       .order('created_at', { ascending: false })
       .limit(limit);
-    
+
     if (error) {
       console.error('Error fetching notifications:', error);
       return { data: [], error };
     }
-    
-    return { data, error: null };
+
+    return { data: data || [], error: null };
   },
 
   // Check if user has new notifications
   async hasNewNotifications() {
+    const userId = await currentUserId();
+    if (!userId) return false;
+
     const { data: profile } = await supabase
       .from('profiles')
       .select('last_notifications_check')
-      .eq('id', (await supabase.auth.getUser()).data.user?.id)
+      .eq('id', userId)
       .single();
-    
+
     if (!profile) return false;
-    
+
     const { count } = await supabase
       .from('notifications')
       .select('*', { count: 'exact', head: true })
-      .eq('user_id', (await supabase.auth.getUser()).data.user?.id)
+      .eq('user_id', userId)
       .gt('created_at', profile.last_notifications_check || new Date(0).toISOString());
-    
+
     return count > 0;
   },
 
@@ -64,5 +90,67 @@ export const notificationsService = {
   async markAsChecked() {
     const { error } = await supabase.rpc('mark_notifications_checked');
     return !error;
-  }
+  },
+
+  // "Return the favor": for golfers who just reacted to or commented on the
+  // user's rounds, each one's newest round, so the menu can offer a one-tap
+  // reaction back. Reciprocity is what keeps a small feed alive.
+  //
+  // One query for all of them (not one per golfer). Only rounds the user may
+  // see come back: the database already hides other people's private rounds
+  // and rounds by banned golfers, and hidden or private rounds are filtered
+  // here too. A golfer whose newest round the user already reacted to is
+  // left out (we don't dig up an older round instead).
+  //
+  // Resolves to { data: { [userId]: round } } and never throws; on any
+  // problem data is {} and the menu simply shows no reaction lines.
+  async getLatestRoundsToReactTo(userIds) {
+    const ids = [...new Set((Array.isArray(userIds) ? userIds : []).filter(Boolean))]
+      .slice(0, MAX_FAVOR_GOLFERS);
+    if (ids.length === 0) return { data: {}, error: null };
+
+    try {
+      const { data, error } = await supabase
+        .from('rounds')
+        .select('id, short_code, user_id, course_name, club_name, total_score, played_at, created_at')
+        .in('user_id', ids)
+        .not('is_deleted', 'is', true)
+        .not('is_private', 'is', true)
+        .order('played_at', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(ids.length * FAVOR_ROWS_PER_GOLFER);
+
+      if (error) {
+        console.error('Could not load rounds to react to:', error);
+        return { data: {}, error };
+      }
+
+      // Rows come newest first, so the first one per golfer is their latest
+      const latest = {};
+      for (const round of data || []) {
+        if (round?.id && ids.includes(round.user_id) && !latest[round.user_id]) {
+          latest[round.user_id] = round;
+        }
+      }
+
+      const roundIds = Object.values(latest).map((r) => r.id);
+      if (roundIds.length === 0) return { data: {}, error: null };
+
+      const mine = await roundsService.getUserReactions(roundIds);
+      if (mine?.error) {
+        // Can't tell which ones they already reacted to: offer none
+        return { data: {}, error: mine.error };
+      }
+      const reacted = new Set((mine?.data || []).map((r) => r.round_id));
+
+      const result = {};
+      for (const [userId, round] of Object.entries(latest)) {
+        if (!reacted.has(round.id)) result[userId] = round;
+      }
+      return { data: result, error: null };
+    } catch (error) {
+      console.error('Could not load rounds to react to:', error);
+      return { data: {}, error };
+    }
+  },
 };

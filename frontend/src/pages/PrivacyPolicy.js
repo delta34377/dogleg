@@ -5,7 +5,7 @@ import { getAnalyticsChoice, setAnalyticsOptOut } from '../utils/analyticsConsen
 // Keep this page describing only what Dogleg actually does. If a feature
 // changes (new service, push notifications, self-serve account deletion...),
 // update the text here and the "Last updated" date.
-const LAST_UPDATED = 'November 20, 2026'
+const LAST_UPDATED = 'November 29, 2026'
 const CONTACT_EMAIL = 'hello@dogleg.io'
 
 function EmailLink() {
@@ -135,7 +135,8 @@ function PrivacyPolicy() {
               <li><strong>Profile information (optional):</strong> a profile picture, bio, location and handicap, if you add them.</li>
               <li><strong>Golf data:</strong> the rounds you post: course, date, scores (including hole-by-hole scores if you enter them), any caption and photo you add, and the statistics we calculate from them, such as your handicap and Dogleg Scores.</li>
               <li><strong>Social activity:</strong> who you follow, who follows you, and the comments and reactions you post.</li>
-              <li><strong>Newsletter choice:</strong> whether you ticked the optional newsletter box when you signed up.</li>
+              <li><strong>Newsletter choice:</strong> whether you want our newsletter (the optional box when you sign up, or the switch on your Profile page), and when and where you made that choice.</li>
+              <li><strong>Invites:</strong> if you joined from a friend's invite link, which friend invited you.</li>
               <li><strong>Messages:</strong> anything you send us by email.</li>
             </ul>
 
@@ -149,7 +150,7 @@ function PrivacyPolicy() {
 
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">1.3 Your Device's Location</h3>
             <p className="text-gray-700 mb-4">
-              When you search for a course to add a round, you can choose to search for courses near you. Your browser will ask for permission first. Your device's location is then used only to find nearby courses; we don't save it to your account. You can say no and search by name instead, and you can turn off location access in your browser or device settings at any time.
+              When you search for a course to add a round, you can choose to search for courses near you, and when you set up a new account you can choose to see golfers who play near you. Your browser will ask for permission first. Your device's location is then used only for that search (nearby courses, or golfers who have posted rounds at nearby courses); we don't save it to your account. You can say no and search by name instead, and you can turn off location access in your browser or device settings at any time.
             </p>
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">2. How We Use Your Information</h2>
@@ -158,7 +159,8 @@ function PrivacyPolicy() {
               <li>Show and score your rounds, and calculate your handicap, Dogleg Scores and other statistics</li>
               <li>Power the social features: your feed (including choosing the order of posts in it), follows, comments, reactions and in-app notifications</li>
               <li>Send account emails, such as confirming your email address and resetting your password</li>
-              <li>Send our newsletter, only if you opted in when you signed up</li>
+              <li>Send our newsletter, only if you opted in (you can turn it off at any time on your Profile page)</li>
+              <li>Suggest golfers for you to follow, for example people who play near you or who are popular on Dogleg</li>
               <li>Understand how Dogleg is used so we can improve it (analytics)</li>
               <li>Find and fix bugs (error reports)</li>
               <li>Keep Dogleg safe: moderate content, enforce our Terms of Service, and prevent abuse</li>
@@ -173,6 +175,12 @@ function PrivacyPolicy() {
             </p>
             <p className="text-gray-700 mb-4">
               If your account has a phone number, it is kept with your sign-in details, not in your profile, and is not shown to other users. Your newsletter choice is not shown to other users in the app.
+            </p>
+            <p className="text-gray-700 mb-4">
+              If you join from a friend's invite link, you follow that friend, and they are told you joined so they can follow you back (either of you can unfollow at any time). Other users can see how many golfers someone has brought to Dogleg, but not who.
+            </p>
+            <p className="text-gray-700 mb-4">
+              When you post a round, you can say who you played with: golfers who follow you on Dogleg, or just a friend's name. A golfer you tag is told and can log their own score from your round, and the tag shows on your round wherever the round can be seen. A tagged golfer can remove themselves from your round at any time. Your followers are told about your big moments (for example breaking 90 for the first time), and golfers you follow each other with are told when you post a round; private rounds are never announced.
             </p>
 
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">3.2 Anyone With a Round's Link</h3>
@@ -200,6 +208,7 @@ function PrivacyPolicy() {
               <li><strong>Vercel:</strong> hosts the Dogleg website and provides Vercel Web Analytics (cookieless page-view counts).</li>
               <li><strong>Google:</strong> Google Sign-In (if you choose to use it) and Google Analytics.</li>
               <li><strong>Sentry:</strong> error monitoring (crash reports, as described in section 1.2).</li>
+              <li><strong>An email service:</strong> if we send a newsletter, the email addresses (and usernames) of the golfers who opted in are shared with the email service we use to send it, only to send the newsletter and handle unsubscribes.</li>
             </ul>
 
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">3.5 Legal Requirements and Business Transfers</h3>
@@ -212,7 +221,7 @@ function PrivacyPolicy() {
               Dogleg's notifications (for example, when someone follows you, reacts to or comments on your round) appear inside the app only. We don't send push notifications.
             </p>
             <p className="text-gray-700 mb-4">
-              We send account emails, such as email confirmation and password-reset emails, through Supabase. We only send newsletters if you ticked the newsletter box when you signed up; to stop them, email <EmailLink /> and we will take you off the list.
+              We send account emails, such as email confirmation and password-reset emails, through Supabase. We only send newsletters if you opted in. To stop them, turn off "Dogleg newsletter" on your Profile page, use the unsubscribe link in any newsletter, or email <EmailLink /> and we will take you off the list.
             </p>
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">5. Keeping and Deleting Your Information</h2>

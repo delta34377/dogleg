@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
+import { partnersService, withPartners } from '../services/partnersService'
 import { useAuth } from '../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../services/supabase'
@@ -172,6 +173,17 @@ const MyRounds = forwardRef((props, ref) => {
         // Replace rounds (initial load)
         setRounds(formattedRounds)
       }
+
+      // Who you played with ("with @mike and Jake"): a second, small request
+      // that fills the cards in when it lands, so the cards never wait for
+      // it. Merged by round id, so it's safe whatever loaded meanwhile; a
+      // failure (or a database without partners yet) just shows no line.
+      Promise.resolve(partnersService.getRoundPartners(formattedRounds.map(r => r.id)))
+        .then((reply) => {
+          const partners = reply?.data
+          if (partners && Object.keys(partners).length > 0) setRounds(prev => withPartners(prev, partners))
+        })
+        .catch(() => {})
     } catch (error) {
       if (requestId !== requestIdRef.current) return
       console.error('Failed to load your rounds:', error)
@@ -237,6 +249,12 @@ const MyRounds = forwardRef((props, ref) => {
     }
   }
 
+  // A photo or caption added from a card (RoundCard saves it): merge the
+  // changed fields into that round so the card updates in place
+  const updateRound = (roundId, patch) => {
+    setRounds(prev => prev.map(r => (r.id === roundId ? { ...r, ...patch } : r)))
+  }
+
   // In toggleReaction - update UI FIRST
   const toggleReaction = async (roundId, reaction) => {
     const round = rounds.find(r => r.id === roundId)
@@ -267,9 +285,11 @@ const MyRounds = forwardRef((props, ref) => {
   }
 
   const addComment = async (roundId, text) => {
-    if (!text.trim()) return
+    if (!text.trim()) return false
 
     const { data, error } = await roundsService.saveComment(roundId, text)
+    // false tells the card the save failed, so it puts the words back
+    if (error || !data) return false
 
     if (!error && data) {
       // Update local state with user info from database
@@ -448,6 +468,7 @@ const MyRounds = forwardRef((props, ref) => {
               onAddComment={addComment}
               onShare={setShareRound}
               onDelete={deleteRound}
+              onRoundUpdated={updateRound}
             />
           ))}
         </div>

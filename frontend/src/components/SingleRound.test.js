@@ -92,10 +92,13 @@ describe('SingleRound signed out', () => {
     expect(screen.getByRole('button', { name: 'Join Dogleg to react and comment' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument()
 
-    // Read-only: no comment box, no reaction picker, no options menu
-    expect(screen.queryByPlaceholderText('Add a comment...')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Add reaction' })).not.toBeInTheDocument()
+    // Nothing is saved from here: the reaction bar and the comment box only
+    // lead to the join sheet (SingleRound.guest.test.js). No options menu,
+    // and no Reply (it needs an account).
+    expect(screen.getByRole('button', { name: 'Add reaction' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Add a comment' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Round options' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Reply to/ })).not.toBeInTheDocument()
   })
 
   test('shows the unavailable state when the round is private or missing', async () => {

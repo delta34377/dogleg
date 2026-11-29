@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
-import { followService } from '../services/followService'
+import { followService, announceFollowChange } from '../services/followService'
+import { growthService } from '../services/growthService'
 import { getInitials } from '../utils/avatarUtils'
 import {
   isValidInviteUsername,
@@ -54,6 +55,24 @@ export async function applyPendingInvite({ userId, username }) {
   const inviterUsername = invite.username
   if (inviterUsername.toLowerCase() === String(username).toLowerCase()) {
     return { status: 'self', username: inviterUsername }
+  }
+
+  // The database records the invite and makes the two of you follow each
+  // other (database/social_growth.sql). If it can't (that SQL not run yet,
+  // or the call failed), follow the inviter the old way below.
+  try {
+    const { data: accepted, error: acceptError } = await growthService.acceptInvite(inviterUsername)
+    const status = !acceptError && accepted ? accepted.status : null
+    const shownName = isValidInviteUsername(accepted?.inviter?.username) ? accepted.inviter.username : inviterUsername
+    if (status === 'followed' || status === 'too_old') {
+      if (accepted?.inviter?.id) announceFollowChange(accepted.inviter.id, true)
+      return { status: 'followed', username: shownName }
+    }
+    if (status === 'already_recorded') return { status: 'already_following', username: shownName }
+    if (status === 'self') return { status: 'self', username: inviterUsername }
+    if (status === 'not_found') return { status: 'not_found', username: inviterUsername }
+  } catch (error) {
+    console.error('Could not record the invite:', error)
   }
 
   try {

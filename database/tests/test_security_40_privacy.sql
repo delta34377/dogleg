@@ -53,9 +53,12 @@ SELECT tests.api_insert('public.follows', jsonb_build_object('follower_id', :'bo
 SELECT tests.api_insert('public.reactions', jsonb_build_object('user_id', :'bob', 'round_id', :'pub_id', 'reaction_type', 'fire'));
 SELECT tests.api_insert('public.reactions', jsonb_build_object('user_id', :'bob', 'round_id', :'pub_id', 'reaction_type', 'clap'));
 SELECT tests.api_insert('public.reactions', jsonb_build_object('user_id', :'bob', 'round_id', :'carol_id', 'reaction_type', 'fire'));
-SELECT tests.api_insert('public.comments', jsonb_build_object('user_id', :'bob', 'round_id', :'pub_id',
-  'content', 'First!', 'created_at', '2026-08-01T10:00:00Z'));
 RESET ROLE;
+-- Bob's comment is dated in the past, so it is written as the owner: the
+-- app can't choose a comment's time (weekly_card.sql's comment clock gives
+-- it the server's), and the comments below are dated by the server
+INSERT INTO public.comments (round_id, user_id, content, created_at)
+VALUES (:'pub_id', :'bob', 'First!', '2026-08-01T10:00:00Z');
 SELECT tests.login_as(:'dave');
 SET ROLE authenticated;
 SELECT tests.api_insert('public.reactions', jsonb_build_object('user_id', :'dave', 'round_id', :'pub_id', 'reaction_type', 'fire'));

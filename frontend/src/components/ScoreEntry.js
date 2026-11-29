@@ -104,8 +104,31 @@ function SegmentedControl({ label, options, value, onChange, disabled }) {
 const SCORE_INPUT_CLASS =
   'w-full px-3 py-3 text-xl font-bold text-center border-2 rounded-lg focus:border-green-500 focus:outline-none'
 
-function ScoreEntry({ course, onComplete, onCancel }) {
+// prefill (optional): { teeId, date: 'YYYY-MM-DD', holes: 9 | 18,
+// nineSide: 'front' | 'back' } to start from instead of the usual defaults.
+// CourseSearch passes it when a golfer logs their score from a round they
+// were tagged on, so the course, tees and date match the friend's round.
+// Anything missing or odd is ignored, and the golfer can change all of it.
+function readPrefill(prefill, today) {
+  const p = prefill && typeof prefill === 'object' ? prefill : {}
+  const date = typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.date >= EARLIEST_DATE
+    // never a date the form would refuse (the friend's "today" can be ahead of ours)
+    ? (p.date > today ? today : p.date)
+    : null
+  return {
+    teeId: typeof p.teeId === 'string' && p.teeId ? p.teeId : null,
+    date,
+    holes: p.holes === 9 || p.holes === 18 ? p.holes : null,
+    nineSide: p.nineSide === 'back' ? 'back' : 'front',
+  }
+}
+
+// notice (optional): shown under the header, e.g. "Logging your score from
+// @mike's round at Torrey Pines"
+function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = null }) {
   const { user } = useAuth()
+  // Read once: the form starts from it and then belongs to the golfer
+  const [initial] = useState(() => readPrefill(prefill, localDateString()))
 
   // One id for this whole entry session. Every Save attempt sends the same
   // id, so retrying after a lost connection can't post the round twice.
@@ -116,15 +139,16 @@ function ScoreEntry({ course, onComplete, onCancel }) {
   const [fullCourseData, setFullCourseData] = useState(null)
 
   const [entryMode, setEntryMode] = useState('simple') // 'simple' (Quick Score) or 'holes'
-  // Quick Score: 18 or 9 holes. Starts from the course's hole count.
-  const [holesMode, setHolesMode] = useState(() => (Number(course?.num_holes) === 9 ? 9 : 18))
-  const holesModeChosenRef = useRef(false)
-  const [nineSide, setNineSide] = useState('front') // which nine, for 9 holes
+  // Quick Score: 18 or 9 holes. Starts from the course's hole count (or the
+  // prefill, which then counts as already chosen).
+  const [holesMode, setHolesMode] = useState(() => initial.holes ?? (Number(course?.num_holes) === 9 ? 9 : 18))
+  const holesModeChosenRef = useRef(initial.holes !== null)
+  const [nineSide, setNineSide] = useState(initial.nineSide) // which nine, for 9 holes
   const [quick, setQuick] = useState(EMPTY_QUICK) // 18 holes: Front 9 / Back 9 / Total boxes
   const [nineScore, setNineScore] = useState('') // 9 holes: the one score box
   const [holes, setHoles] = useState(Array(18).fill('')) // Hole by Hole boxes
 
-  const [date, setDate] = useState(() => localDateString())
+  const [date, setDate] = useState(() => initial.date || localDateString())
   const [comment, setComment] = useState('')
   const [trackPutts, setTrackPutts] = useState(false)
   const [putts, setPutts] = useState(Array(18).fill(''))
@@ -162,6 +186,9 @@ function ScoreEntry({ course, onComplete, onCancel }) {
 
         if (!error && data) {
           setTees(data)
+          // The prefilled tee, when the course still has it
+          const prefilledTee = initial.teeId ? data.find(t => t.tee_id === initial.teeId) : null
+          if (prefilledTee) setSelectedTee(prefilledTee)
         }
       } catch (error) {
         console.error('Error loading tees:', error)
@@ -171,7 +198,8 @@ function ScoreEntry({ course, onComplete, onCancel }) {
     if (course?.course_id) {
       loadTees()
     }
-  }, [course])
+    // (initial never changes: it's read once when the form opens)
+  }, [course, initial.teeId])
 
   // Preselect the tee the user last played here (most golfers play the same
   // tees every time, and a selected tee is what makes the round count toward
@@ -179,6 +207,8 @@ function ScoreEntry({ course, onComplete, onCancel }) {
   useEffect(() => {
     const preselectLastTee = async () => {
       if (!user || !course?.course_id || tees.length === 0 || selectedTee) return
+      // A prefilled tee wins (it's set in the same update as the tees)
+      if (initial.teeId && tees.some(t => t.tee_id === initial.teeId)) return
 
       try {
         const { data } = await supabase
@@ -536,6 +566,7 @@ function ScoreEntry({ course, onComplete, onCancel }) {
         {course.club_name && course.club_name !== courseLabel && (
           <p className="text-gray-500 text-sm">{course.club_name}</p>
         )}
+        {notice && <div className="mt-3">{notice}</div>}
       </div>
 
       <div className="p-6">
@@ -835,10 +866,12 @@ function ScoreEntry({ course, onComplete, onCancel }) {
           </div>
         )}
 
-        {/* Photo (re-encoded on pick, which also strips location data) */}
+        {/* Photo (re-encoded on pick, which also strips location data).
+            Big and friendly on purpose: rounds with a photo get far more
+            reactions in the feed. */}
         <div className="mb-4">
           {photo ? (
-            <div className="flex items-center justify-between gap-3 px-3 py-2 border-2 border-gray-200 rounded-lg">
+            <div className="flex items-center justify-between gap-3 px-3 py-3 border-2 border-green-200 bg-green-50/50 rounded-xl">
               <span className="text-sm text-gray-700 truncate">📷 {photo.name}</span>
               <button
                 type="button"
@@ -851,8 +884,8 @@ function ScoreEntry({ course, onComplete, onCancel }) {
             </div>
           ) : (
             <label
-              className={`w-full py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-600 block text-center focus-within:ring-2 focus-within:ring-green-500 ${
-                photoProcessing || isSaving ? 'cursor-wait' : 'cursor-pointer hover:border-gray-400 hover:text-gray-700'
+              className={`w-full min-h-[5.5rem] px-4 py-4 border-2 border-dashed border-green-300 bg-green-50/60 rounded-xl text-gray-700 flex flex-col items-center justify-center gap-1 text-center transition-colors focus-within:ring-2 focus-within:ring-green-500 ${
+                photoProcessing || isSaving ? 'cursor-wait' : 'cursor-pointer hover:border-green-400 hover:bg-green-50'
               }`}
             >
               <input
@@ -866,7 +899,10 @@ function ScoreEntry({ course, onComplete, onCancel }) {
               {photoProcessing ? (
                 <span>⏳ Processing photo...</span>
               ) : (
-                <span>📷 Add Photo (optional)</span>
+                <>
+                  <span className="text-base font-semibold text-green-800">📷 Add a photo from today</span>
+                  <span className="text-xs text-gray-500">Optional: the view, the card, the crew</span>
+                </>
               )}
             </label>
           )}

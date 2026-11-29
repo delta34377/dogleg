@@ -8,6 +8,13 @@ import {
   clearRedirectAfterLogin,
 } from '../../utils/safeRedirect'
 import { readPendingInvite } from '../../utils/invite'
+import {
+  readPendingAction,
+  pendingActionAuthLine,
+  armPendingAction,
+  disarmPendingAction,
+} from '../../utils/pendingAction'
+import { NEWSLETTER_LABEL } from '../../utils/constants'
 
 // Google's multi-colour "G" (inline so we don't need an icon library)
 function GoogleIcon() {
@@ -36,6 +43,9 @@ function AuthScreen({ onSuccess }) {
 
   // The invite this browser opened, if any (see utils/invite.js)
   const [pendingInvite] = useState(() => readPendingInvite())
+  // A reaction or comment a signed-out visitor tapped on that round, waiting
+  // to be sent once they're in (see utils/pendingAction.js)
+  const [pendingAction] = useState(() => (cameForRound ? readPendingAction() : null))
 
   // From an invite link (/join/:username) that this browser remembered:
   // continue to the Feed, where the app shell follows the inviter. (Signed
@@ -87,10 +97,20 @@ function AuthScreen({ onSuccess }) {
   }, [])
 
   // Forget any destination saved by an earlier, abandoned Google sign-in.
-  // (It is saved again only when the Google button is pressed.)
+  // (It is saved again only when the Google button is pressed.) Same for
+  // the "this sign-in is for that round's saved tap" mark.
   useEffect(() => {
     clearRedirectAfterLogin()
+    disarmPendingAction()
   }, [])
+
+  // Signing in or up from the round a tap was saved on: the app shell may
+  // send it without asking again (utils/pendingAction.js). Marked in this
+  // tab only, just before the sign-in starts, and unmarked if it fails, so
+  // anyone who signs in on this browser some other way is asked first.
+  const armSavedTap = () => {
+    if (cameForRound && pendingAction) armPendingAction(pendingAction)
+  }
 
   // Clear sensitive data when switching modes
   useEffect(() => {
@@ -147,6 +167,7 @@ function AuthScreen({ onSuccess }) {
     }
 
     safeSetState(setLoading)(true)
+    armSavedTap()
 
     // Passing `from` makes the confirmation email link open that page
     const { error } = await signUp(email, password, {
@@ -158,6 +179,7 @@ function AuthScreen({ onSuccess }) {
     if (!mountedRef.current) return
 
     if (error) {
+      disarmPendingAction()
       setError(error.message)
       setLoading(false)
     } else {
@@ -177,12 +199,14 @@ function AuthScreen({ onSuccess }) {
     e.preventDefault()
     safeSetState(setError)('')
     safeSetState(setLoading)(true)
+    armSavedTap()
 
     const { error } = await signIn(email, password)
 
     if (!mountedRef.current) return
 
     if (error) {
+      disarmPendingAction()
       setError('Invalid email or password')
       setLoading(false)
     } else {
@@ -216,11 +240,13 @@ function AuthScreen({ onSuccess }) {
         }
       } else {
         // Verify OTP
+        armSavedTap()
         const { error } = await verifyPhoneOTP(formattedPhone, otpCode)
         
         if (!mountedRef.current) return
 
         if (error) {
+          disarmPendingAction()
           setError(error.message)
           setLoading(false)
         } else {
@@ -228,6 +254,7 @@ function AuthScreen({ onSuccess }) {
         }
       }
     } catch (err) {
+      disarmPendingAction()
       if (mountedRef.current) {
         setError(err.message)
         setLoading(false)
@@ -242,12 +269,14 @@ function AuthScreen({ onSuccess }) {
   // Google always returns to the home page; remember where to continue.
   // The app shell reads this once after sign-in (and sign-out clears it).
   saveRedirectAfterLogin(from)
+  armSavedTap()
 
   const { error } = await signInWithGoogle()
 
   if (!mountedRef.current) return
 
   if (error) {
+    disarmPendingAction()
     setError(error.message)
     setLoading(false)
   }
@@ -309,9 +338,11 @@ function AuthScreen({ onSuccess }) {
       </p>
       {cameForRound && (
         <p className="text-sm font-medium text-gray-700 mb-3">
-          {authMode === 'signup'
-            ? 'Create a free account to react and comment on this round.'
-            : 'Sign in to react and comment on this round.'}
+          {pendingAction
+            ? pendingActionAuthLine(pendingAction, authMode === 'signup' ? 'signup' : 'signin')
+            : authMode === 'signup'
+              ? 'Create a free account to react and comment on this round.'
+              : 'Sign in to react and comment on this round.'}
         </p>
       )}
       {pendingInvite && (
@@ -552,7 +583,7 @@ function AuthScreen({ onSuccess }) {
                 disabled={loading}
               />
               <label htmlFor="newsletter-checkbox" className="text-sm text-gray-600">
-                Sign me up for the Dogleg.io newsletter (optional)
+                {NEWSLETTER_LABEL}
               </label>
             </div>
 

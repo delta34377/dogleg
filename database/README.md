@@ -19,6 +19,8 @@ changes, and you can fix the problem and run it again.
 | `stats_layer.sql` | The stats engine: score differentials, handicap index, Dogleg Score, badges, score limits, and the Stats tab / course page RPCs. | Run for this release. Safe to re-run; never rewrites old rounds. |
 | `feed_algorithm.sql` | The feed RPCs. The live one is `get_feed_chronological_mixed`. | Run for this release (it now hides private rounds and banned users). Safe to re-run. |
 | `security_hardening.sql` | Closes the "make yourself admin" hole and the other security gaps below. | Run for this release, **after** the two above. Safe to re-run. Re-run it after adding a column (see [The rule for new columns](#the-rule-for-new-columns)). |
+| `social_growth.sql` | Newsletter opt-in, the welcome screen's golfers to follow, invite tracking, friend/milestone/mention/reply notifications, "Played with" partner tags, the weekly Dogleg Cup and the year in review. See [The social growth release](#the-social-growth-release). | Run **after** `security_hardening.sql`, once the new app is live. Safe to re-run. |
+| `weekly_card.sql` | The Weekly Card: a six-hole social scorecard every week, avatar rings, the Card Book on profiles. See [The Weekly Card](#the-weekly-card). | Run **after** `social_growth.sql`, once the new app is live. Safe to re-run. |
 | `repair_nine_hole_totals.sql` | Optional one-time repair: finds nine-hole rounds that were scored as 18 holes and lets you fix them one by one. Changes nothing until you call its fix function. | Optional, after the three above. Read its header. |
 | `stats_backfill.sql` | **Rewrites every user's history**: recomputes every round's stats and badges. | Only deliberately (read its warning). Not part of this release. |
 | `notifications_hardening.sql` | July 2026 fix for forged notifications. | Already applied. Safe to re-run. |
@@ -26,7 +28,406 @@ changes, and you can fix the problem and run it again.
 | `admin_security_audit.sql` | Read-only diagnostic queries from the June 2026 audit. | Any time; changes nothing. |
 | `tests/` | A local test database that imitates Supabase, used to test these files before they go anywhere near production. See `tests/README.md`. | Developers only. |
 
-## Run order for this release
+## The social growth release
+
+This release adds the newsletter opt-in, the welcome screen for new golfers,
+invite tracking, the new notifications, "Played with" partner tags, the
+weekly Dogleg Cup, the year in review and the Weekly Card. Three SQL files,
+and this time the **app goes first**:
+
+1. **Merge the app** (the branch with these changes) to `master` and wait
+   for Vercel to finish deploying. The new app works with the old database:
+   every new section simply stays hidden until its SQL exists.
+2. Check that the November hardening release is in (it is, if you ran
+   `security_hardening.sql`). `social_growth.sql` stops with a clear message
+   if it isn't, and changes nothing.
+3. Paste **`feed_algorithm.sql`** (the whole file) and Run. New: a golfer
+   who follows fewer than 5 people also gets the community's recent rounds,
+   so a new account never opens an empty feed.
+4. Paste **`social_growth.sql`** (the whole file) and Run. It's one
+   transaction: if anything fails, nothing changes. It ends with a report
+   table; every row should say ok, a number, or "on".
+5. Paste **`weekly_card.sql`** (the whole file) and Run, any day of the
+   week (see [The Weekly Card](#the-weekly-card)). One transaction again,
+   ending with a report.
+
+Why the app goes first: the database starts writing new kinds of
+notification (milestones, mentions, partner tags...), and only the new app
+knows how to show them in the bell.
+
+You do **not** need to re-run `security_hardening.sql` afterwards: this file
+adds no columns to profiles, rounds or comments, and locks its own internal
+functions.
+
+### What to do once it's in
+
+- **Pick your "Dogleg picks"**: Admin → Growth → Dogleg picks. Every new
+  golfer sees these first on the welcome screen, already ticked. Pick 5-10
+  real, active golfers who post often (with photos) and are friendly in the
+  comments. Your own account is a good first pick.
+- **The newsletter list** is on the same page: Download CSV gives the email,
+  username, sign-up date and where they said yes. When you start a newsletter,
+  import it into an email tool (Buttondown, Beehiiv, Mailchimp...). The tool
+  adds the unsubscribe link and your postal address that US law (CAN-SPAM)
+  requires in every newsletter.
+- **Importing a new list never removes anyone from your email tool**: someone
+  who switched the newsletter off on their Profile page is simply missing
+  from the new file, and the tool keeps sending to them. So before **each**
+  send:
+  1. Get the people to remove: Admin → Growth → **Download opt-outs CSV**
+     (everyone who switched it off in the app, plus banned golfers, who are
+     left out of the subscriber list). Without the app, the same list in the
+     SQL editor:
+
+     ```sql
+     select u.email, p.username, e.newsletter_opted_out_at,
+            case when e.newsletter then 'banned' else 'opted out' end as reason
+     from public.email_preferences e
+     join auth.users u on u.id = e.user_id
+     left join public.profiles p on p.id = e.user_id
+     where (not e.newsletter and e.newsletter_opted_out_at is not null)
+        or (e.newsletter and coalesce(p.is_banned, false))
+     order by e.newsletter_opted_out_at desc nulls last;
+     ```
+  2. Unsubscribe those emails in the email tool (most tools have a "bulk
+     unsubscribe" or "import as unsubscribed" option).
+  3. Then download a fresh subscriber list and import it.
+- **Someone who unsubscribes in the email tool** stays unsubscribed there
+  when you import again, but the app still shows their Profile switch as on
+  and keeps them on your next download. Copy those emails over now and then,
+  so the app agrees (put the emails in the list):
+
+  ```sql
+  update public.email_preferences e
+  set newsletter = false, newsletter_opted_out_at = now(), updated_at = now()
+  from auth.users u
+  where u.id = e.user_id and e.newsletter
+    and lower(u.email) in ('someone@example.com', 'another@example.com');
+  ```
+- **Try it yourself** with a second account: sign up, go through the
+  welcome screen, follow, post a round, comment with `@yourname`, and open
+  the bell on the main account. To try partner tags, follow the second
+  account from your main account first: a golfer can only tag people who
+  follow them (or who tagged them before), so a stranger can't tag anyone.
+  A tagged golfer can take themselves off someone else's round.
+
+### How to check it worked (read-only)
+
+```sql
+-- 1. The new tables exist (3 rows)
+select table_name from information_schema.tables
+where table_schema = 'public' and table_name in ('email_preferences', 'referrals', 'round_partners');
+
+-- 2. Newsletter: how many said yes (the old sign-up box was copied in)
+select count(*) filter (where newsletter) as subscribed, count(*) as decided
+from public.email_preferences;
+
+-- 3. No newsletter choice is left in the profiles everyone can read (0)
+select count(*) from public.profiles where wants_newsletter;
+
+-- 4. The three new triggers are on (3 rows, tgenabled = 'O')
+select tgname, tgenabled from pg_trigger
+where tgname in ('trg_dogleg_capture_profile_newsletter', 'trg_dogleg_round_social', 'trg_dogleg_comment_social');
+
+-- 5. The app cannot write the new tables directly (all false)
+select has_table_privilege('authenticated', 'public.email_preferences', 'INSERT') as prefs,
+       has_table_privilege('authenticated', 'public.referrals', 'INSERT') as referrals,
+       has_table_privilege('authenticated', 'public.round_partners', 'INSERT') as partners;
+```
+
+The functions need a signed-in user, so in the SQL editor they answer "Sign
+in first". Check them in the app instead (the welcome screen, the Growth
+page, the Cup card on the Feed, `/recap`).
+
+### Things only production can answer
+
+- **Adding a photo or caption after posting** updates the golfer's own round.
+  That needs production's "update own rounds" policy, which isn't in git:
+  `select policyname, permissive, cmd from pg_policies where schemaname = 'public' and tablename = 'rounds';`
+  should list a PERMISSIVE row with cmd `UPDATE`. If not, the app shows "We
+  couldn't save that" instead of saving (nothing else breaks).
+- **Photos added later** are uploaded to `round-photos/<user id>/<round id>-<random>.jpg`,
+  in the golfer's own folder like today's uploads. If production's storage
+  policy only allows the exact name `<round id>.jpg`, late photos fail with a
+  friendly message.
+
+### How to roll it back
+
+Only roll back the part that causes trouble. Paste into the SQL editor:
+
+```sql
+-- Stop the new notifications (rounds, comments). Posting is unaffected.
+drop trigger if exists trg_dogleg_round_social on public.rounds;
+drop trigger if exists trg_dogleg_comment_social on public.comments;
+-- Show every new notification again, even about rounds that were hidden later
+drop policy if exists dogleg_social_notifications_visible on public.notifications;
+drop policy if exists dogleg_partner_notifications_visible on public.notifications;
+
+-- Stop moving the old sign-up box into email_preferences
+drop trigger if exists trg_dogleg_capture_profile_newsletter on public.profiles;
+
+-- "Played with" (deletes every partner tag)
+drop function if exists public.set_round_partners(uuid, uuid[], text[]),
+  public.link_partner_round(uuid, uuid), public.get_round_partners(uuid[]),
+  public.get_recent_partners(integer), public.remove_me_from_round(uuid);
+drop table if exists public.round_partners, public.round_partner_removals;
+
+-- The Cup and the year in review (the app hides their cards)
+drop function if exists public.get_weekly_cup(text), public.get_year_recap(integer);
+```
+
+Keep `email_preferences` (it is the record of who said yes to the newsletter)
+and `referrals`. The previous feed function is in git history
+(`git log -p database/feed_algorithm.sql`).
+
+## The Weekly Card
+
+`weekly_card.sql` adds the Weekly Card (the design is
+[docs/weekly_card.md](../docs/weekly_card.md)): every Monday each golfer
+gets a blank six-hole card for the social side of golf (post a round,
+cheer friends, get answered, welcome a new golfer, play with a Dogleg
+friend, bring a friend in), scored like golf with no bogeys. A card at 4
+under or better puts a red ring on the golfer's avatar all next week (6
+under: gold), and every signed card fills the Card Book on their profile.
+The golf score never counts.
+
+There is no scheduled job: a finished week is scored the first time
+anyone's app reads it after Monday 00:00 in that golfer's time zone, then
+stored for good in `weekly_cards`. Nobody can read that table from the app;
+the app only gets what the functions decide to show (other people see your
+ring and your book's totals, never your hole-by-hole card). It writes no
+notifications and adds no columns to profiles, rounds or comments, so you do
+**not** need to re-run `security_hardening.sql` afterwards. Its only changes
+to posting: two tiny triggers make the server's clock, not the phone's, the
+time of every new comment, and stop an edit from the app moving a comment
+(or when a round was posted) in time. A third notes when two playing
+partners' rounds were linked as the same game, in a new column,
+`round_partners.linked_at`: a link made after one golfer's finished week
+was already stored then counts in the week it was made, so both golfers
+still score. Only the card reads that column: the app can still read
+`round_partners` (where it can see the round), but only the columns it
+had before, since a link time could date a partner's round that is private
+by now. The card is scored by when things happened, so those times
+must be real. The triggers only set a time and can never stop a post or a
+link; posting rounds, comments, reactions, follows and partner tags
+otherwise works exactly as before.
+
+### Running it
+
+1. `social_growth.sql` must be in first (the file stops with "Run
+   social_growth.sql first" and changes nothing if it isn't). The app should
+   be live already: it hides every card surface until this file exists.
+2. Any day of the week is fine. The first run records that week's Monday
+   (New York) as `launch_week`, and `backfill_from` 4 weeks earlier: those
+   weeks are scored from rounds and comments already in the database the
+   first time each golfer opens the app, so long-time golfers start with a
+   real Card Book (and on the next Monday, a real reveal). Running it again
+   never moves these dates.
+3. Paste **`weekly_card.sql`** (the whole file) and Run. The first run takes
+   a few seconds, and posting may pause for a moment while it adds 1
+   column, 3 triggers and 5 indexes (a re-run skips them). It ends with a
+   report: `tables`, `internal functions`, `partner link times`, `server
+   clock` and `indexes` (added, or "ok (already there)"; if one says
+   "skipped (table busy...)", just run the file again later),
+   `launch_week`, `backfill_from`, `enabled: on`, `done`. If it stops with
+   "The playing partners table (round_partners) was busy", nothing was
+   changed: run it again in a minute.
+
+### How to check it worked (read-only)
+
+```sql
+-- 1. The settings: {"enabled": true, "launch_week": "...", "backfill_from": "..."}
+select value from public.app_settings where key = 'weekly_card';
+
+-- 2. Stored cards: 0 right after the run; it grows as golfers open the app
+select count(*) from public.weekly_cards;
+
+-- 3. The app can't read or write the tables directly, nor read when
+--    partners linked their rounds (all false)
+select has_table_privilege('authenticated', 'public.weekly_cards', 'SELECT') as cards_read,
+       has_table_privilege('authenticated', 'public.weekly_cards', 'INSERT') as cards_write,
+       has_table_privilege('authenticated', 'public.weekly_card_state', 'SELECT') as state_read,
+       has_table_privilege('authenticated', 'public.weekly_card_seasons', 'SELECT') as seasons_read,
+       has_column_privilege('authenticated', 'public.round_partners', 'linked_at', 'SELECT') as link_time_read;
+
+-- 4. The four app functions exist (4 rows)
+select proname from pg_proc
+where proname in ('get_weekly_card', 'get_card_book', 'get_card_flair', 'void_weekly_card_admin');
+
+-- 5. The three clock triggers are on (3 rows, tgenabled 'O')
+select tgname, tgenabled from pg_trigger
+where tgname in ('trg_dogleg_comment_clock', 'trg_dogleg_round_keep_created', 'trg_dogleg_partner_linked_at');
+```
+
+The functions need a signed-in user, so in the SQL editor they answer "Sign
+in first". Check them in the app: the "Your weekly card" strip above the Cup
+on the Feed, and the Card Book on your profile.
+
+### The kill switch
+
+Hides the strip, the rings and the Card Book everywhere, at once. Nothing is
+deleted, and turning it back on brings everything back.
+
+To switch it **off**, run only this line:
+
+```sql
+update public.app_settings set value = jsonb_set(value, '{enabled}', 'false') where key = 'weekly_card';
+```
+
+To switch it back **on** later, run only this line:
+
+```sql
+update public.app_settings set value = jsonb_set(value, '{enabled}', 'true') where key = 'weekly_card';
+```
+
+(Don't paste both at once: the second line would switch it straight back
+on. Running the whole `weekly_card.sql` again never changes this switch.)
+
+### Striking a card
+
+If someone clearly farmed a card (sock-puppet accounts answering them, for
+example), an admin can strike that week: it then counts for nothing (no
+ring, no bag tag, no title, not their card PR). In the SQL editor (put in the
+username and the Monday that started the week):
+
+```sql
+update public.weekly_cards set voided = true
+where user_id = (select id from public.profiles where username = 'their_username')
+  and week_start = '2026-12-07';
+```
+
+If it says `UPDATE 1`, it's done. If it says `UPDATE 0`, that week isn't
+stored yet (nobody has opened the app since it ended). Store their finished
+weeks first, then run the same `update` again:
+
+```sql
+select public.dogleg_card_settle((select id from public.profiles where username = 'their_username'));
+```
+
+The current week can't be struck until it ends (on Monday). Banning a golfer
+removes their ring and book, and stops anything they do counting on anyone
+else's card.
+
+### Tuning the numbers
+
+Every threshold (holes that sign a card, the red and gold bars, the title
+counts, how many friends make a birdie...) is in one function,
+`dogleg_card_rules()`, near the top of `weekly_card.sql`. To change one, copy
+that whole `CREATE OR REPLACE FUNCTION public.dogleg_card_rules() ...`
+statement into the SQL editor, edit the number and Run it. This week's cards
+use it on their next read; finished weeks keep the scores they had. The app
+shows the numbers it gets from the database (the sign, red and gold bars and
+every hole's birdie and eagle counts), so a tune shows up in its text too.
+`partners_eagle` is also what the Card Book counts as a "Full foursome" (you
+and 3 friends), so leave it at 3 unless you want that collectible to mean
+something else; the card's own rows stop saying "foursome" when it isn't 3.
+
+Titles and bag tags are counted from the stored cards with these numbers,
+each time a book or card is read. So changing `titles`, `tag_cards` or
+`tag_cards_winter` re-grades the season under way: raising one takes that
+title or bag tag away from golfers who have it this season, and lowering
+one hands it out. A season that has ended keeps the numbers it had when
+the year turned (the first read on or after 1 January stores them, in
+`weekly_card_seasons`), so a past season's titles never change. If you want
+to raise one of those bars, early January is the kindest time: a tune from
+New Year's Day on only counts for the new season. (1–3 January 2027 are
+still 2026's last week; that week is graded with 2026's stored numbers.)
+To see which seasons are stored:
+
+```sql
+select season, rules, frozen_at from public.weekly_card_seasons order by season desc;
+```
+
+If a season was ever stored with numbers you didn't mean (say you tuned on
+31 December), you can put its numbers back by hand, for example
+`update public.weekly_card_seasons set rules = jsonb_set(rules, '{titles,regular}', '3') where season = 2026;`
+
+Two numbers are about time, and they are separate: `posted_within_days`
+(8) is how many days after a game its round may be posted and still count
+(so last summer's rounds typed in today earn nothing), and `link_days` (8)
+is how long after both partners' rounds were posted a link between them
+still counts in the week it was made. Playing Partners works out how far
+back to look from both, so any values credit both partners. The app gets
+`posted_within_days` from the card too, for the post-round screen.
+
+**Keep a copy of your edited statement.** Running the whole `weekly_card.sql`
+again (for a later update, say) puts every number back to the file's
+defaults; run your saved statement again afterwards. If the file's
+statement has a number your saved copy doesn't (a later update can add
+one), copy it in; a copy saved before `link_days` existed works as it is
+(8 days).
+
+Before changing anything, look at how cards are doing (read-only; "active"
+means at least one hole played; give it 4 weeks after launch):
+
+```sql
+-- How each week's cards finished (the last 8 weeks)
+select week_start,
+       count(*) filter (where thru > 0)            as active,
+       count(*) filter (where signed)              as signed,
+       count(*) filter (where tier = 'signed')     as card_signed,
+       count(*) filter (where tier = 'red')        as in_the_red,
+       count(*) filter (where tier = 'lights_out') as lights_out
+from public.weekly_cards
+where not voided and week_start >= current_date - 56
+group by week_start
+order by week_start desc;
+
+-- How often each hole reaches each mark, as a % of active cards (the last 8 weeks)
+select h ->> 'key' as hole,
+       round(100.0 * count(*) filter (where h ->> 'mark' is not null) / count(*), 1) as pct_par_or_better,
+       round(100.0 * count(*) filter (where h ->> 'mark' in ('birdie', 'eagle', 'ace')) / count(*), 1)
+         as pct_birdie_or_better,
+       round(100.0 * count(*) filter (where h ->> 'mark' in ('eagle', 'ace')) / count(*), 1) as pct_eagle_or_ace
+from public.weekly_cards c
+cross join lateral jsonb_array_elements(c.holes) with ordinality as e(h, o)
+where not c.voided and c.thru > 0 and c.week_start >= current_date - 56
+group by h ->> 'key', o
+order by o;
+```
+
+How to read it: if most active cards end up in the red, the red ring means
+little (lower `red_at`, for example to -5). If hardly anyone signs a card,
+the bars are too high. If one hole is almost never played, its step text in
+the app may need work before its numbers do.
+
+### How to roll it back
+
+Prefer the kill switch above: it hides everything and keeps every card.
+A full rollback deletes every stored card and Card Book for good:
+
+```sql
+drop function if exists public.get_weekly_card(text), public.get_card_book(uuid),
+  public.get_card_flair(uuid[]), public.void_weekly_card_admin(uuid, date);
+do $$ declare f regprocedure; begin
+  for f in select oid::regprocedure from pg_proc
+           where pronamespace = 'public'::regnamespace and proname like 'dogleg\_card\_%' loop
+    execute format('drop function %s', f);
+  end loop;
+end $$;
+drop table if exists public.weekly_cards, public.weekly_card_state, public.weekly_card_seasons;
+delete from public.app_settings where key = 'weekly_card';
+```
+
+The app hides the card once the functions are gone. The 5 indexes it added
+(`comments_user_created_idx`, `comments_round_created_idx`,
+`rounds_user_created_idx`, `rounds_created_idx`,
+`follows_following_follower_idx`) can stay: they only speed up reads. So
+can the three clock triggers (`trg_dogleg_comment_clock` on comments,
+`trg_dogleg_round_keep_created` on rounds, `trg_dogleg_partner_linked_at`
+on round_partners) and the `round_partners.linked_at` column: they keep
+those times honest for everything else too. To remove them anyway:
+
+```sql
+drop trigger if exists trg_dogleg_comment_clock on public.comments;
+drop trigger if exists trg_dogleg_round_keep_created on public.rounds;
+drop trigger if exists trg_dogleg_partner_linked_at on public.round_partners;
+drop function if exists public.dogleg_comment_clock(), public.dogleg_round_keep_created(),
+  public.dogleg_partner_linked_at();
+alter table public.round_partners drop column if exists linked_at;
+```
+
+## Run order for the November 2026 hardening release
 
 Run these **before** merging the matching app changes (the new app sends
 `holes_declared` and uses `get_public_round`):

@@ -2,14 +2,22 @@ import { Fragment, useState, useEffect, useLayoutEffect, useCallback, useRef, fo
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
 import { useAuth } from '../context/AuthContext'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import FollowButton from './FollowButton'
 import InviteButton from './InviteButton'
+import EmptyFeedSuggestions from './EmptyFeedSuggestions'
+import GettingStartedCard, { markInviteShared } from './GettingStartedCard'
+import WeeklyCupCard from './WeeklyCupCard'
+import WeeklyCardStrip from './WeeklyCardStrip'
 import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettingsService'
 import { statsService } from '../services/statsService'
+import { partnersService } from '../services/partnersService'
+import { cardService } from '../services/cardService'
 import RoundCard from './RoundCard'
 import ShareModal from './ShareModal'
 import { withMyReaction } from '../utils/reactions'
+import { trackEvent } from '../utils/track'
+import { isRecapSeason, recapYearFor, isRecapBannerHidden, hideRecapBanner, checkRecapReady } from '../services/recapService'
 
 // Skeleton card shown during the initial load
 function SkeletonCard() {
@@ -31,6 +39,14 @@ function SkeletonCard() {
       </div>
     </div>
   )
+}
+
+// The chip on a discovery round, from the feed RPC's reason
+// (database/feed_algorithm.sql)
+export function discoveryLabel(reason) {
+  if (reason === 'Near courses you\'ve played') return '📍 Near courses you\'ve played'
+  if (reason === 'Recent on Dogleg') return '🆕 Recent on Dogleg'
+  return '🔥 Popular round'
 }
 
 // Defaults used if the feed settings can't be read at all
@@ -100,20 +116,35 @@ async function fetchSocialData(feedRounds, user) {
 async function formatFeedPage(feedRounds, user) {
   const roundIds = feedRounds.map(r => r.id)
 
-  // Stats fields ride a side query too (the feed RPC predates the stats columns)
-  const [social, statsFieldsData] = await Promise.all([
+  // The weekly card's avatar rings: one call for every golfer on the page,
+  // you included (docs/weekly_card.md). A golfer whose last week was in
+  // the red gets a thin red ring all week, Lights out a gold one.
+  const authorIds = [...new Set(feedRounds.map(r => r.user_id).filter(Boolean))]
+
+  // Stats fields ride a side query too (the feed RPC predates the stats
+  // columns), and so do playing partners ("with @mike and Jake") and the
+  // rings. Partners and rings are {} until the database has them (or when
+  // their call fails), which just means no partners line and no ring.
+  const [social, statsFieldsData, partnersData, flairData] = await Promise.all([
     fetchSocialData(feedRounds, user),
-    statsService.getRoundStatsFields(roundIds)
+    statsService.getRoundStatsFields(roundIds),
+    partnersService.getRoundPartners(roundIds),
+    // (it never throws, but even if it did, a ring isn't worth a page)
+    Promise.resolve().then(() => cardService.getCardFlair(authorIds)).catch(() => null)
   ])
 
   const reactions = social.reactions || []
   const comments = social.comments || []
   const userReactions = social.userReactions || []
   const statsFields = statsFieldsData.data || {}
+  const partners = partnersData?.data || {}
+  const flair = flairData?.data || {}
 
   return feedRounds.map(round => ({
     ...round,
     ...(statsFields[round.id] || {}),
+    ...(partners[round.id] ? { partners: partners[round.id] } : {}),
+    card_flair: flair[round.user_id] || null,
     reactions: countReactions(reactions, round.id),
     comments: formatComments(comments, round.id),
     userReacted: myReactionTypes(userReactions, round.id),
@@ -147,6 +178,53 @@ function withFreshSocialData(round, social, touched) {
   return next
 }
 
+// "🎉 Your 2026 on Dogleg is ready": from 1 December to 15 January, a slim
+// link at the very top of the Feed to the year-in-review story (/recap,
+// components/YearRecap.js). The × hides it for that year, in this browser.
+// It waits until the story can really be built (checkRecapReady): before
+// get_year_recap is pasted into the database, or for a year with no
+// rounds, "is ready" would lead to "almost ready" or an empty page.
+function YearRecapBanner() {
+  const { user } = useAuth()
+  const [year] = useState(() => recapYearFor(new Date()))
+  const [hidden, setHidden] = useState(() => !isRecapSeason(new Date()) || isRecapBannerHidden(year))
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    if (hidden || !user?.id) return
+    let cancelled = false
+    checkRecapReady(user.id, year).then((isReady) => {
+      if (!cancelled) setReady(isReady)
+    })
+    return () => { cancelled = true }
+  }, [hidden, user?.id, year])
+
+  if (hidden || !ready) return null
+
+  return (
+    <div className="mb-3 flex items-center rounded-xl bg-green-700 text-white shadow-sm">
+      <Link
+        to="/recap"
+        onClick={() => trackEvent('recap_banner_open', { year })}
+        className="flex-1 min-w-0 pl-4 pr-2 py-2.5 text-sm font-semibold hover:underline"
+      >
+        🎉 Your {year} on Dogleg is ready <span aria-hidden="true">→</span>
+      </Link>
+      <button
+        type="button"
+        onClick={() => {
+          hideRecapBanner(year)
+          setHidden(true)
+        }}
+        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-xl leading-none text-green-100 hover:text-white"
+        aria-label={`Hide the ${year} year in review banner`}
+      >
+        ×
+      </button>
+    </div>
+  )
+}
+
 // `active` is false while the app shell keeps the Feed mounted but hidden
 // (the user is on another page). A hidden Feed loads nothing on scroll and
 // closes anything it had open on top of the page. When it becomes active
@@ -164,6 +242,10 @@ const Feed = forwardRef(({ active = true }, ref) => {
   const [shareRound, setShareRound] = useState(null)
   // Bumped to rebuild the cards, which closes a pop-up a card opened itself
   const [cardsKey, setCardsKey] = useState(0)
+  // Bumped whenever the Feed refreshes, so the Getting started card re-reads
+  // its progress (e.g. back from posting a first round)
+  const [checklistKey, setChecklistKey] = useState(0)
+  const refreshChecklist = () => setChecklistKey(key => key + 1)
 
   // Paging bookkeeping lives in refs, not state: the scroll handler reads
   // them synchronously, so a burst of scroll events can never see a stale
@@ -280,6 +362,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
 
   // Start over from the first page (tab re-tap, a new follow, admin changes)
   const reloadFromTop = () => {
+    refreshChecklist()
     staleRef.current = false
     nextOffsetRef.current = 0
     hasMoreRef.current = true
@@ -326,6 +409,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
     if (staleRef.current || (rounds.length === 0 && !inFlightRef.current)) {
       reloadFromTop()
     } else if (rounds.length > 0) {
+      refreshChecklist()
       refreshSocialData(rounds)
     }
   }
@@ -475,12 +559,21 @@ const Feed = forwardRef(({ active = true }, ref) => {
   }
 
   const addComment = async (roundId, text) => {
-    if (!text.trim()) return
+    if (!text.trim()) return false
     touchedRef.current?.rounds.add(roundId)
 
     const { data, error } = await roundsService.saveComment(roundId, text)
+    // false tells the card the save failed, so it puts the words back
+    if (error || !data) return false
 
     if (!error && data) {
+      // Did that comment improve a hole on this week's card? Fire and
+      // forget: it re-reads the card, the strip redraws, and AppShell shows
+      // a small toast if a hole's mark went up. (It never throws, and does
+      // nothing until the strip has read the card this session.)
+      cardService.checkProgress()
+      // Their first comment on a friend's round ticks a Getting started step
+      refreshChecklist()
       setRounds(prevRounds =>
         prevRounds.map(round => {
           if (round.id === roundId) {
@@ -538,9 +631,14 @@ const Feed = forwardRef(({ active = true }, ref) => {
     )
   }
 
+  // The Getting started card is the first thing in both the empty Feed and
+  // the list below, so it stays the same card (no second set of reads) when
+  // the Feed goes from loading to empty
   if (rounds.length === 0 && !isLoading) {
     return (
       <div className="max-w-4xl mx-auto p-2 sm:p-4">
+        <YearRecapBanner />
+        <GettingStartedCard refreshKey={checklistKey} />
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-12 text-center">
           <div className="text-6xl mb-4">🏌️</div>
           <h2 className="text-xl font-semibold text-gray-700 mb-2">No rounds in your feed yet</h2>
@@ -555,8 +653,15 @@ const Feed = forwardRef(({ active = true }, ref) => {
               Find Golfers to Follow
             </button>
             {/* Friends not on Dogleg yet? Send them your invite link */}
-            <InviteButton variant="secondary" />
+            <InviteButton
+              variant="secondary"
+              onShared={() => {
+                markInviteShared(user?.id)
+                refreshChecklist()
+              }}
+            />
           </div>
+          <EmptyFeedSuggestions />
         </div>
       </div>
     )
@@ -564,6 +669,21 @@ const Feed = forwardRef(({ active = true }, ref) => {
 
   return (
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
+      <YearRecapBanner />
+      <GettingStartedCard refreshKey={checklistKey} />
+      {/* This week's social scorecard (docs/weekly_card.md), right above
+          the Cup, so Monday is results day for both. It hides itself while
+          the Getting started card is showing (one card at the top for a new
+          golfer), and re-reads on the same refreshes as the Cup. Not in the
+          empty Feed above either. `active` lets it close its own
+          "How the card works" sheet when you leave the Feed (it sits outside
+          the cards closeOverlays rebuilds). */}
+      <WeeklyCardStrip refreshKey={checklistKey} active={active} />
+      {/* This week's Dogleg Cup. It re-reads its board on the same refreshes
+          as the checklist (a tab re-tap, coming back to the Feed), and stays
+          mounted while the list reloads so it doesn't flicker. Not in the
+          empty Feed above: there's no one to compete with there yet. */}
+      <WeeklyCupCard refreshKey={checklistKey} />
       <div className="space-y-3 sm:space-y-4">
         {isLoading && rounds.length === 0 ? (
           <>
@@ -595,10 +715,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
                   topBadge={
                     round.source === 'discover' && round.reason ? (
                       <span className="inline-block text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-600">
-                        {round.reason === 'Near courses you\'ve played'
-                          ? '📍 Near courses you\'ve played'
-                          : '🔥 Popular round'
-                        }
+                        {discoveryLabel(round.reason)}
                       </span>
                     ) : null
                   }

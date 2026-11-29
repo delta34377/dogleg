@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
+import { growthService } from '../services/growthService'
+import { NEWSLETTER_LABEL } from '../utils/constants'
 
 const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/
 
@@ -10,6 +12,10 @@ function UsernameSetup() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // Google sign-ups never saw the sign-up form's newsletter box: ask here.
+  // (Email sign-ups ticked it there already; don't ask them twice.)
+  const askNewsletter = user?.user_metadata?.wants_newsletter === undefined
+  const [wantsNewsletter, setWantsNewsletter] = useState(false)
 
   // Pre-fill with a suggestion based on their name or email
   const suggestedUsername = profile?.full_name
@@ -35,6 +41,24 @@ function UsernameSetup() {
       return
     }
     navigate('/', { replace: true })
+  }
+
+  // The newsletter "yes" ticked here. It is also kept on the account itself
+  // (where the email sign-up form's box goes), because set_newsletter_opt_in
+  // may not be in the database yet (the app ships before
+  // social_growth.sql) or may fail: claim_signup_newsletter and that file's
+  // backfill read the account's wants_newsletter, so the "yes" is still
+  // recorded later. (Not profiles.wants_newsletter: other users can read
+  // profile rows.) A later "off" on the Profile page still wins.
+  const saveNewsletterYes = async () => {
+    try {
+      const { error: accountError } = await supabase.auth.updateUser({ data: { wants_newsletter: true } })
+      if (accountError) console.error('Could not keep the newsletter choice on the account:', accountError)
+    } catch (err) {
+      console.error('Could not keep the newsletter choice on the account:', err)
+    }
+    // (logs real failures itself; "not installed yet" is covered above)
+    await growthService.setNewsletterOptIn(true, 'signup')
   }
 
   const handleSubmit = async (e) => {
@@ -76,6 +100,11 @@ function UsernameSetup() {
 
       if (updateError) {
         throw updateError
+      }
+
+      // Best effort: a failure here must not block choosing a username
+      if (askNewsletter && wantsNewsletter) {
+        await saveNewsletterYes()
       }
 
       // Reload the profile to get the updated data
@@ -171,6 +200,22 @@ function UsernameSetup() {
               3-20 characters. Letters, numbers, and underscores only.
             </p>
           </div>
+
+          {askNewsletter && (
+            <div className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                id="username-newsletter-checkbox"
+                checked={wantsNewsletter}
+                onChange={(e) => setWantsNewsletter(e.target.checked)}
+                className="mt-1 h-4 w-4 text-green-600 rounded border-gray-300 focus:ring-green-500"
+                disabled={loading}
+              />
+              <label htmlFor="username-newsletter-checkbox" className="text-sm text-gray-600">
+                {NEWSLETTER_LABEL}
+              </label>
+            </div>
+          )}
 
           <button
             type="submit"

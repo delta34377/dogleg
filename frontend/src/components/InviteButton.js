@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { buildInviteUrl, isValidInviteUsername } from '../utils/invite'
+import { buildInviteUrl, isValidInviteUsername, markInviteShared } from '../utils/invite'
 
 // "Invite friends": shares the signed-in golfer's invite link
 // (www.dogleg.io/join/<username>, see utils/invite.js).
@@ -19,7 +19,8 @@ const VARIANT_CLASSES = {
   secondary: 'border border-gray-300 text-gray-700 bg-white hover:bg-gray-50',
 }
 
-function InviteButton({ variant = 'primary', className = '' }) {
+// onShared (optional): called after the link was shared or copied
+function InviteButton({ variant = 'primary', className = '', label = 'Invite friends', onShared }) {
   const { profile } = useAuth()
   const username = profile?.username
   // 'idle' | 'copied' | 'manual' (copy it yourself from the box)
@@ -53,6 +54,8 @@ function InviteButton({ variant = 'primary', className = '' }) {
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({ title: INVITE_SHARE_TITLE, text: INVITE_SHARE_TEXT, url })
+        markInviteShared(profile?.id)
+        onShared?.('share')
         return
       } catch (error) {
         // Closing the share sheet without picking an app: they changed their mind
@@ -66,6 +69,8 @@ function InviteButton({ variant = 'primary', className = '' }) {
         throw new Error('Clipboard unavailable')
       }
       await navigator.clipboard.writeText(url)
+      markInviteShared(profile?.id)
+      onShared?.('copy')
       if (mountedRef.current) showCopied()
     } catch {
       if (mountedRef.current) setStatus('manual')
@@ -94,7 +99,7 @@ function InviteButton({ variant = 'primary', className = '' }) {
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
         </svg>
-        <span aria-live="polite">{status === 'copied' ? 'Link copied' : 'Invite friends'}</span>
+        <span aria-live="polite">{status === 'copied' ? 'Link copied' : label}</span>
       </button>
 
       {status === 'manual' && (

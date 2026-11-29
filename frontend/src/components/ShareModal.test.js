@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react'
+import { render, waitFor, screen, fireEvent } from '@testing-library/react'
 import ShareModal from './ShareModal'
 
 // The share image is drawn on a <canvas>, which jsdom doesn't implement.
@@ -79,4 +79,68 @@ it('a normal 18-hole round still reads against the course par', async () => {
   render(<ShareModal round={round} username="alex_fairway" onClose={() => {}} />)
 
   await waitFor(() => expect(drawnText).toContain('(+7)'))
+})
+
+describe('Copy for group chat', () => {
+  // 18 holes, hole by hole, on a par-36 nine-hole course played twice
+  const holeByHole = {
+    ...eighteenOnANineHoleCourse,
+    dogleg_score: 6.1,
+    //       par: 4  4  3  5  4  4  3  5  4
+    holes: [4, 5, 3, 4, 6, 4, 4, 7, 5, // 42
+            5, 4, 4, 5, 6, 4, 3, 7, 6], // 44
+  }
+
+  const setClipboard = (clipboard) => {
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true })
+  }
+
+  afterEach(() => {
+    delete navigator.clipboard
+  })
+
+  it('copies the round with an emoji scorecard and says Copied', async () => {
+    const writeText = jest.fn(() => Promise.resolve())
+    setClipboard({ writeText })
+    render(<ShareModal round={holeByHole} username="alex_fairway" onClose={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy for group chat' }))
+
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
+    // Signed out here, so it's someone else's round: it names the golfer
+    expect(writeText).toHaveBeenCalledWith(
+      'Dogleg · @alex_fairway · Little Links · 86 (+14) · 🐶 6.1/10\n' +
+      '🟩🟨🟩🟦🟥🟩🟨🟥🟨\n' +
+      '🟨🟩🟨🟩🟥🟩🟩🟥🟥\n' +
+      'https://dogleg.io/rounds/ABC123'
+    )
+  })
+
+  it('no hole scores: just the numbers and the link', async () => {
+    const writeText = jest.fn(() => Promise.resolve())
+    setClipboard({ writeText })
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy for group chat' }))
+    await screen.findByText('Copied')
+    expect(writeText).toHaveBeenCalledWith('Dogleg · @alex_fairway · Little Links · 86 (+14)\nhttps://dogleg.io/rounds/ABC123')
+  })
+
+  it('copying blocked: the text shows in a box to copy by hand', async () => {
+    setClipboard({ writeText: jest.fn(() => Promise.reject(new Error('NotAllowedError'))) })
+    render(<ShareModal round={holeByHole} username="alex_fairway" onClose={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy for group chat' }))
+
+    const box = await screen.findByLabelText('Copy this into your group chat')
+    expect(box).toHaveAttribute('readonly')
+    expect(box.value).toMatch(/^Dogleg · @alex_fairway · Little Links · 86 \(\+14\)/)
+    expect(box.value.split('\n')).toHaveLength(4)
+  })
+
+  it('no clipboard at all (an old in-app browser): the box too', async () => {
+    render(<ShareModal round={holeByHole} username="alex_fairway" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy for group chat' }))
+    expect(await screen.findByLabelText('Copy this into your group chat')).toBeInTheDocument()
+  })
 })

@@ -48,8 +48,8 @@ const renderEntry = async (course = COURSE, onComplete = jest.fn()) => {
 
 const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 const save = () => fireEvent.click(screen.getByRole('button', { name: /Save Round|Processing photo/ }))
-// The file input sits inside its "Add Photo" label
-const pickPhoto = (file) => fireEvent.change(screen.getByLabelText(/Add Photo/), { target: { files: [file] } })
+// The file input sits inside its "Add a photo from today" label
+const pickPhoto = (file) => fireEvent.change(screen.getByLabelText(/Add a photo/), { target: { files: [file] } })
 const savedPayload = () => roundsService.saveRound.mock.calls[roundsService.saveRound.mock.calls.length - 1][0]
 
 beforeEach(() => {

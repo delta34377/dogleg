@@ -1,5 +1,147 @@
 # 💡 Dogleg — Feature Ideas Backlog
 
+## 🚀 Social growth roadmap (November 29, 2026)
+
+Made from a structured brainstorm: eight angles (viral loops, habit
+psychology, golf culture, posting friction, conversation, re-engagement,
+competition, cold start) produced 96 ideas, a skeptic cut the gimmicks and
+the spammy ones, and the rest were merged and ranked by impact on invites,
+posts, comments and photos per hour of work.
+
+### Built on the social-growth branch (goes live with `database/social_growth.sql`)
+
+- **Newsletter opt-in** that's usable later: unticked box at email *and*
+  Google sign-up, a switch on Profile, consent time and source stored
+  privately, Admin → Growth → Download CSV.
+- **Welcome screen** for new accounts: the inviter's golf circle, your
+  "Dogleg picks" (Admin → Growth), golfers near me, popular and active
+  golfers, the best 8 already ticked; then Invite; then "Post my first
+  round". New golfers' feeds are backfilled with community rounds until they
+  follow 5 people, and an empty feed shows golfers to follow inline.
+- **Invite loop closed**: joining from your link follows you (with a "follow
+  them back?" note to you),
+  the inviter is told ("@jake joined Dogleg from your invite"), and profiles
+  show "brought 3 golfers to Dogleg".
+- **Friends hear about rounds**: milestones go to all followers ("mark broke
+  90 for the first time. Send congrats 🎉"), other rounds to mutual follows.
+  Never backdated, private or hidden rounds; one per friend per 12 hours.
+- **Conversation**: @mentions and "also commented" notifications, Reply on
+  every comment, comment starter chips that fill the box (never auto-post),
+  "Be the first to tell @mike how that 84 went".
+- **Photos and captions after posting**: card menu, a photo tile on your
+  recent photo-less rounds, and a photo tile plus caption ideas right after
+  posting.
+- **Notification bell**: every new type has its own text and destination,
+  plus one-tap "return the favor" reactions on the round of whoever reacted
+  to yours.
+- **Getting started checklist** on the Feed for a new golfer's first 30 days.
+- **"Who'd you play with?"**: tag partners after posting; tagged golfers
+  get "Log your score", which opens Add Round prefilled and links the two
+  rounds; friends not on Dogleg get the round plus your invite link.
+- **The Dogleg Cup**: this week's board among you and who you follow, ranked
+  by Dogleg Score so every handicap can win.
+- **Shared round links that convert**: a signed-out visitor can react or
+  comment; it's sent once they sign up (and they follow the golfer).
+- **"Copy for group chat"**: a Wordle-style emoji scorecard.
+- **"Your 2026 on Dogleg"**: a year-in-review story and share image at
+  `/recap`, with a Feed banner Dec 1 – Jan 15.
+- **The Weekly Card** (goes live with its own file, `database/weekly_card.sql`,
+  run after `social_growth.sql`; design in [weekly_card.md](weekly_card.md)):
+  a blank six-hole social scorecard every Monday (post a round, cheer
+  friends, get answered, welcome a new golfer, play with a Dogleg friend,
+  bring a friend in), scored like golf with no bogeys and never by golf
+  score. A slim strip above the Cup on the Feed, a Monday reveal with a
+  Wordle-style share ending in your invite link, a red (−4) or gold (−6)
+  ring on your round-card and profile avatar all next week, and a Card Book
+  on profiles (bag tags, card PR, season titles). Eagles need company, so
+  the best cards always need real friends; no streaks and no card
+  leaderboard. It also covers part of "Say hi to new golfers" (#3 below):
+  Welcome Committee points at new golfers' first rounds that few people
+  have commented on.
+
+### Next, ranked (no new accounts or keys needed unless marked)
+
+1. **Notification center, part 2**: a number on the bell instead of a dot
+   (and "(3) Dogleg" in the tab title), grouped reactions ("mike, sara + 3
+   others reacted 🔥👏"), reply to a comment right in the bell, and "mute this
+   conversation".
+2. **Attribution on every link**: round links and share cards carry
+   `?via=<sharer>`, so a sign-up from a shared round counts as that golfer's
+   invite; tell the inviter when their friend posts their first round ("Be
+   the first to react 👏").
+3. **"Say hi to new golfers"**: a strip with up to 3 first rounds from the
+   last 48 hours that have few reactions, with a one-tap 👏 and a prefilled,
+   editable welcome comment. A first round met with silence is the biggest
+   leak in the funnel.
+4. **Your welcome queue** (`/admin/welcome`): "5 minutes a day: make sure
+   nobody's first round gets silence." New accounts, who invited them, their
+   first round and its reactions, with Follow / 👏 / Comment buttons that you
+   tap yourself (never automated).
+5. **Share pack**: a 9:16 Story card, an automatic Milestone card for a big
+   badge, every image footed with the round's short link.
+6. **"What'd you shoot? 👀"**: a button on a friend's profile that asks them
+   to post; they get a notification, and you hear back when they do.
+7. **Web push** *(needs keys and a small Supabase function)*: comments,
+   replies, mentions, follows, invites and partner tags on the lock screen,
+   asked for only after someone first reacts to your round. Per-type
+   switches and quiet hours. On iPhone it works only once Dogleg is on the
+   Home Screen.
+8. **Claim links** (partner tagging, part 2): type a buddy's name and score;
+   he gets "your 91 at Rancho Park is waiting on Dogleg. Claim it and start
+   your handicap".
+9. **Crew board**: three podiums on the Cup (best Dogleg Score, most rounds,
+   most friends' rounds commented on), "@mark just passed you", and a
+   Monday results image for the group chat.
+10. **Activity email** *(needs an email provider)*: "Mike and 2 others
+    commented on your 84", only when there's something real and you haven't
+    opened Dogleg for a day; later a Sunday digest. Separate opt-out from the
+    newsletter.
+11. **More badges for real golfers**: first birdie, first eagle, bogey-free
+    nine, new course #12, and handicap milestones (under 20 for the first
+    time), which feed the milestone notifications.
+12. **Quick history**: add your last 3-5 rounds in a minute and get a
+    handicap index today.
+13. **One-tap posting**: "Your courses" strip on Add Round, drafts that
+    survive bad signal, "At Torrey Pines? Post your round".
+14. **Round of the Week**, picked by you and pinned for everyone.
+15. **"Where do you usually play?"** on the welcome screen (home course and a
+    rough handicap) for local suggestions without sharing location.
+16. **Link previews with the scorecard image** for shared rounds and invites.
+17. **Course crowns**: King/Queen of the Course and Local Legend, with
+    "@sam took your crown" alerts.
+18. **Group result strip** on linked rounds ("Low gross: Mark 84 · Best day:
+    Jen 8.1").
+19. **Crew links**: one group-chat link that makes the whole foursome follow
+    each other.
+20. **"While you were away"** card and a "3 new rounds ↑" pill.
+21. **Hole talk**: tap a scorecard hole to comment on it.
+22. **Course photo galleries.**
+23. Later: challenges, up to 4 photos per round, a heart from the round's
+    owner on comments, golf-week streaks with rain checks and a winter rule.
+
+### Deliberately not doing
+
+- Auto-posting canned comments, bot or scheduled engagement (including from
+  the founder's account), or made-up social proof ("photos get 2.4× more
+  reactions" unless real data says so).
+- Shaming: "Blow-up of the week", bottom-of-the-board lists, public "off by
+  15" guesses. Celebrate wins publicly, keep losses private.
+- Vanity scarcity ("Golfer #412", "588 founding spots left") and farmable
+  points or badges for comments and reactions.
+- Broadcasting where and when someone will be (tee-time check-ins).
+- Anonymous writes from signed-out visitors (they stay in the visitor's
+  browser until a real account exists).
+- Notification floods: every new kind needs a dedup window, a cap and an
+  opt-out, and never fires for backdated, private or hidden rounds.
+- Pre-ticked marketing consent. The newsletter box stays unticked; activity
+  emails would get their own switch.
+- A caching service worker (it would break the app's reload-after-deploy
+  recovery); push needs only push/notificationclick handlers.
+
+---
+
+## 📜 Earlier backlog (June 2026)
+
 Captured June 2026 from a product brainstorm. Parking these here to refer back to later.
 
 ## 📌 Current strategy (June 2026)

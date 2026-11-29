@@ -1,10 +1,87 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../services/supabase'
+import { partnersService } from '../services/partnersService'
+import { useAuth } from '../context/AuthContext'
 import ScoreEntry from './ScoreEntry'
 import PostRoundModal from './PostRoundModal'
 import { getDisplayName } from '../utils/courseNameUtils'
+import { formatDate } from '../utils/dateFormat'
+import { trackEvent } from '../utils/track'
 
+// "Logging your score from @mike's round at Torrey Pines": the banner on the
+// score form when it was filled in from a round you were tagged on
+function PartnerRoundNotice({ tagger, place }) {
+  const whose = tagger?.username ? `@${tagger.username}'s` : "your friend's"
+  return (
+    <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-green-900">
+      <p className="text-sm font-semibold">
+        <span aria-hidden="true">🤝 </span>Logging your score from {whose} round{place ? ` at ${place}` : ''}
+      </p>
+      <p className="text-xs text-green-800 mt-0.5">
+        The course, tees and date come from their round. Change anything that was different for you.
+      </p>
+    </div>
+  )
+}
+
+// Tagged on a game you had already posted yourself: link that round
+// instead of logging the same holes a second time (which would count twice
+// in your handicap, stats, the Dogleg Cup and the feed)
+function OwnRoundChoice({ choice, linkingId, error, onLink, onNew }) {
+  const whose = choice.tagger?.username ? `@${choice.tagger.username}` : 'your friend'
+  const busy = !!linkingId
+  return (
+    <section
+      aria-label="Already posted this round?"
+      className="mx-1 mb-3 rounded-lg border border-green-200 bg-green-50 px-3 py-3 text-green-900"
+    >
+      <p className="text-sm font-semibold">
+        <span aria-hidden="true">🤝 </span>You already posted a round{choice.place ? ` at ${choice.place}` : ''} around then
+      </p>
+      <p className="text-xs text-green-800 mt-0.5">
+        If it's the one you played with {whose}, link it to their round instead of logging the same holes twice.
+      </p>
+      <div className="mt-3 flex flex-col gap-2">
+        {choice.candidates.map((candidate) => {
+          const score = candidate.total_score !== null ? `my ${candidate.total_score}` : 'my round'
+          const day = formatDate(candidate.date)
+          return (
+            <button
+              key={candidate.id}
+              type="button"
+              onClick={() => onLink(candidate)}
+              disabled={busy}
+              className="w-full py-2.5 bg-green-600 text-white rounded-lg text-sm font-semibold hover:bg-green-700 disabled:bg-gray-400"
+            >
+              {linkingId === candidate.id ? 'Linking…' : `Link ${score}${day ? ` (${day})` : ''}`}
+            </button>
+          )
+        })}
+        <button
+          type="button"
+          onClick={onNew}
+          disabled={busy}
+          className="w-full py-2.5 border border-gray-300 bg-white text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50"
+        >
+          It's a different round: log my score
+        </button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+    </section>
+  )
+}
+
+// The Add Round page. /add?with=<round id> (a "played with you"
+// notification, or "Log your score from this round" on a card) opens the
+// score form straight away, filled in from that round, if you were tagged on
+// it. Once your round is saved, the two are linked (link_partner_round), so
+// each card shows the other's score and your friend hears about it.
 function CourseSearch() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const withRoundId = searchParams.get('with')
   const [activeTab, setActiveTab] = useState('name')
   const [nameSearch, setNameSearch] = useState('')
   const [locationSearch, setLocationSearch] = useState('')
@@ -16,6 +93,139 @@ function CourseSearch() {
   const [showScoreEntry, setShowScoreEntry] = useState(false)
   // The round just saved (with its server-computed stats) for the payoff screen
   const [postedRound, setPostedRound] = useState(null)
+
+  // Logging your score from a round you were tagged on:
+  // { taggedRoundId, tagger, place, prefill } (see partnersService.loadTaggedRound)
+  const [partnerContext, setPartnerContext] = useState(null)
+  // null, 'loading' while that round is read, or 'unavailable' (can't be used)
+  const [withStatus, setWithStatus] = useState(null)
+  // true while the saved round is being linked to the friend's (the payoff
+  // screen's "Who'd you play with?" waits, because linking tags them back)
+  const [linking, setLinking] = useState(false)
+  // Tagged on a game you'd already posted: { round, tagger, place, prefill,
+  // candidates } while you choose to link it or log a new score
+  const [ownRoundChoice, setOwnRoundChoice] = useState(null)
+  // The candidate being linked (its id), and what went wrong
+  const [linkingExisting, setLinkingExisting] = useState(null)
+  const [linkError, setLinkError] = useState('')
+  const withRequestRef = useRef(0)
+
+  // Drop ?with= from the address (replacing, so Back doesn't reopen it)
+  const forgetWithParam = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.delete('with')
+      return next
+    }, { replace: true })
+  }
+
+  useEffect(() => {
+    if (!withRoundId || !user?.id) return
+    const requestId = ++withRequestRef.current
+    setWithStatus('loading')
+    setOwnRoundChoice(null)
+    partnersService.loadTaggedRound(withRoundId, user.id).then(({ data, reason }) => {
+      if (requestId !== withRequestRef.current) return
+      if (!reason) {
+        setWithStatus(null)
+        openPrefilledForm(data)
+        return
+      }
+      if (reason === 'has_own_round') {
+        // Ask first: link the round already posted, or log a new one
+        setWithStatus(null)
+        setLinkError('')
+        setOwnRoundChoice(data)
+        return
+      }
+      forgetWithParam()
+      if (reason === 'already_linked' || reason === 'not_tagged') {
+        // Your score from that game is already in (their round now shows it
+        // next to theirs), or you're no longer tagged on it: show the round
+        setWithStatus(null)
+        navigate(`/rounds/${encodeURIComponent(data.round.short_code || data.round.id)}`, { replace: true })
+      } else if (reason === 'unavailable' || reason === 'no_course') {
+        setWithStatus('unavailable')
+      } else {
+        // 'missing' (not set up yet), 'invalid', 'own': just the normal page
+        setWithStatus(null)
+      }
+    })
+    // Runs when the ?with= round (or the user) changes; forgetWithParam and
+    // navigate change on every render and must not restart it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [withRoundId, user?.id])
+
+  // The score form, filled in from the round you were tagged on
+  const openPrefilledForm = (data) => {
+    setPartnerContext({
+      taggedRoundId: data.round.id,
+      tagger: data.tagger,
+      place: data.place,
+      prefill: data.prefill,
+    })
+    setSelectedCourse(data.prefill.course)
+    setShowScoreEntry(true)
+    trackEvent('partner_prefill_opened')
+  }
+
+  // "It's a different round": log a new score after all
+  const logNewScoreInstead = () => {
+    const choice = ownRoundChoice
+    setOwnRoundChoice(null)
+    setLinkError('')
+    if (choice) openPrefilledForm(choice)
+  }
+
+  // "Link my 88": that round becomes your score from the game, and their
+  // round (now showing both scores) opens
+  const linkExistingRound = async (candidate) => {
+    const choice = ownRoundChoice
+    if (!choice || linkingExisting) return
+    setLinkingExisting(candidate.id)
+    setLinkError('')
+    const { data, error } = await partnersService.linkPartnerRound(choice.round.id, candidate.id)
+    setLinkingExisting(null)
+    if (error) {
+      trackEvent('partner_round_linked', { status: 'failed', existing: true })
+      // The database's own words for these (a private round, no longer
+      // tagged, their round gone); anything else is the connection
+      setLinkError(['22023', '42501', 'P0002'].includes(error.code)
+        ? error.message
+        : "Couldn't link them. Check your connection and try again.")
+      return
+    }
+    trackEvent('partner_round_linked', { status: data.status, existing: true })
+    setOwnRoundChoice(null)
+    forgetWithParam()
+    navigate(`/rounds/${encodeURIComponent(choice.round.short_code || choice.round.id)}`, { replace: true })
+  }
+
+  const closeScoreEntry = () => {
+    setShowScoreEntry(false)
+    setSelectedCourse(null)
+    if (partnerContext) {
+      setPartnerContext(null)
+      forgetWithParam()
+    }
+  }
+
+  const handleRoundSaved = (round) => {
+    const context = partnerContext
+    setShowScoreEntry(false)
+    setSelectedCourse(null)
+    if (context) {
+      setPartnerContext(null)
+      forgetWithParam()
+      setLinking(true)
+      partnersService.linkPartnerRound(context.taggedRoundId, round.id).then(({ data, error }) => {
+        trackEvent('partner_round_linked', { status: error ? 'failed' : data.status })
+        setLinking(false)
+      })
+    }
+    // Show the payoff: Dogleg Score, badges, handicap, Share
+    setPostedRound(round)
+  }
 
   const switchTab = (tab) => {
     setActiveTab(tab)
@@ -317,6 +527,12 @@ function CourseSearch() {
   const selectCourse = (courseId) => {
   const selected = results.find(r => r.course_id === courseId)
   if (selected) {
+    setWithStatus(null)
+    // Searched for a course instead of answering "Link my 88"
+    if (ownRoundChoice) {
+      setOwnRoundChoice(null)
+      forgetWithParam()
+    }
     setSelectedCourse(selected)
     setShowScoreEntry(true)
   }
@@ -330,6 +546,25 @@ function CourseSearch() {
         <h1 className="text-xl sm:text-2xl font-bold text-gray-900">⛳ Add a Round</h1>
         <p className="text-sm text-gray-500 mt-0.5">Search from over 22,000 golf courses in the United States</p>
       </div>
+
+      {/* Opening a round you were tagged on (/add?with=...) */}
+      {withStatus === 'loading' && (
+        <p role="status" className="mx-1 mb-3 text-sm text-gray-500 animate-pulse">Opening the round you were tagged on…</p>
+      )}
+      {withStatus === 'unavailable' && (
+        <div role="status" className="mx-1 mb-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
+          We couldn't fill this in from that round (it may have been removed or made private). Search for your course below to log your score.
+        </div>
+      )}
+      {ownRoundChoice && (
+        <OwnRoundChoice
+          choice={ownRoundChoice}
+          linkingId={linkingExisting}
+          error={linkError}
+          onLink={linkExistingRound}
+          onNew={logNewScoreInstead}
+        />
+      )}
 
       {/* Search Tabs */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -524,17 +759,13 @@ function CourseSearch() {
   <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-start justify-center overflow-y-auto">
     <div className="w-full max-w-md mt-10 mb-10">
       <ScoreEntry 
+        // A new form for each round it's filled in from
+        key={partnerContext ? `with-${partnerContext.taggedRoundId}` : 'search'}
         course={selectedCourse}
-        onComplete={(round) => {
-          setShowScoreEntry(false)
-          setSelectedCourse(null)
-          // Show the payoff: Dogleg Score, badges, handicap, Share
-          setPostedRound(round)
-        }}
-        onCancel={() => {
-          setShowScoreEntry(false)
-          setSelectedCourse(null)
-        }}
+        prefill={partnerContext?.prefill}
+        notice={partnerContext ? <PartnerRoundNotice tagger={partnerContext.tagger} place={partnerContext.place} /> : null}
+        onComplete={handleRoundSaved}
+        onCancel={closeScoreEntry}
       />
     </div>
   </div>
@@ -543,7 +774,7 @@ function CourseSearch() {
       {/* After saving: View round and Done navigate away; closing stays here
           so the golfer can add another round */}
       {postedRound && (
-        <PostRoundModal round={postedRound} onClose={() => setPostedRound(null)} />
+        <PostRoundModal round={postedRound} partnersReady={!linking} onClose={() => setPostedRound(null)} />
       )}
     </div>
   )

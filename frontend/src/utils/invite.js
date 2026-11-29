@@ -104,3 +104,17 @@ export function readPendingInvite(now = Date.now()) {
   }
   return { username: saved.username, savedAt }
 }
+
+// "This golfer has shared their invite link" (ticks "Invite a friend" on the
+// Feed's Getting started card, components/GettingStartedCard.js). Set by
+// every InviteButton after a share or copy. Per user, in this browser.
+export const inviteSharedKey = (userId) => `dogleg_invite_shared:${userId}`
+
+export function markInviteShared(userId) {
+  if (!userId) return
+  try {
+    localStorage.setItem(inviteSharedKey(userId), '1')
+  } catch {
+    // storage blocked: a referral still ticks the step
+  }
+}

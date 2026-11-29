@@ -1,0 +1,268 @@
+import {
+  partnersService, resetPartnersAvailability, normalizePartner, withPartners, cleanPartnerName,
+  partnerShareText, roundShareUrl, prefillFromRound, partnerLabel, roundPlace,
+} from './partnersService'
+import { supabase } from './supabase'
+import { roundsService } from './roundsService'
+
+jest.mock('./supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }))
+jest.mock('./roundsService', () => ({ roundsService: { getRound: jest.fn() } }))
+
+const R1 = '11111111-1111-4111-8111-111111111111'
+const R2 = '22222222-2222-4222-8222-222222222222'
+const ME = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const MIKE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const MISSING = { code: 'PGRST202', message: 'Could not find the function public.get_round_partners' }
+
+const mikeRow = (extra = {}) => ({
+  partner_id: MIKE, username: 'mike', full_name: 'Mike Lee', avatar_url: null,
+  partner_name: null, partner_round_id: null, partner_score: null, ...extra,
+})
+const jakeRow = { partner_id: null, username: null, full_name: null, avatar_url: null, partner_name: 'Jake', partner_round_id: null, partner_score: null }
+
+// Your own rounds (loadTaggedRound looks for one of the same game): the
+// rows the next look-up finds, and the filters it used
+let ownRounds
+let ownRoundsQuery
+
+beforeEach(() => {
+  resetPartnersAvailability()
+  ownRounds = { data: [], error: null }
+  ownRoundsQuery = []
+  // (CRA resets mock implementations before every test)
+  supabase.from.mockImplementation((table) => {
+    const builder = {}
+    ;['select', 'eq', 'gte', 'lt', 'or', 'order', 'limit'].forEach((name) => {
+      builder[name] = (...args) => {
+        ownRoundsQuery.push([name, ...args])
+        return builder
+      }
+    })
+    builder.then = (resolve, reject) => Promise.resolve(table === 'rounds' ? ownRounds : { data: [], error: null }).then(resolve, reject)
+    return builder
+  })
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  console.error.mockRestore()
+})
+
+describe('getRoundPartners', () => {
+  test('asks once for the real round ids and tidies the answer', async () => {
+    supabase.rpc.mockResolvedValue({
+      data: { [R1]: [mikeRow({ partner_round_id: R2, partner_score: '88' }), jakeRow, { partner_id: MIKE }], [R2]: [] },
+      error: null,
+    })
+    const { data, error } = await partnersService.getRoundPartners([R1, R1, 'round-1', null, R2])
+    expect(error).toBeNull()
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    expect(supabase.rpc).toHaveBeenCalledWith('get_round_partners', { p_round_ids: [R1, R2] })
+    // (the golfer without a username is dropped; the score becomes a number)
+    expect(data[R1]).toEqual([mikeRow({ partner_round_id: R2, partner_score: 88 }), jakeRow])
+    expect(data[R2]).toEqual([])
+  })
+
+  test('no real ids: no request', async () => {
+    expect(await partnersService.getRoundPartners(['round-1', undefined])).toEqual({ data: {}, error: null })
+    expect(supabase.rpc).not.toHaveBeenCalled()
+  })
+
+  test('a database without the functions: {} and missing, then no more requests', async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: MISSING })
+    const first = await partnersService.getRoundPartners([R1])
+    expect(first.data).toEqual({})
+    expect(first.error.missing).toBe(true)
+    expect(console.error).not.toHaveBeenCalled()
+
+    const second = await partnersService.getRoundPartners([R2])
+    expect(second.error.missing).toBe(true)
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+  })
+
+  test('a failed request or a thrown error never throws', async () => {
+    supabase.rpc.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'timeout' } })
+    const failed = await partnersService.getRoundPartners([R1])
+    expect(failed).toEqual({ data: {}, error: expect.objectContaining({ code: '57014', missing: false }) })
+
+    supabase.rpc.mockRejectedValueOnce(new Error('Failed to fetch'))
+    const thrown = await partnersService.getRoundPartners([R1])
+    expect(thrown.data).toEqual({})
+    expect(thrown.error.message).toBe('Failed to fetch')
+  })
+
+  test('more than 100 rounds go in batches', async () => {
+    supabase.rpc.mockResolvedValue({ data: {}, error: null })
+    const ids = Array.from({ length: 150 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)
+    await partnersService.getRoundPartners(ids)
+    expect(supabase.rpc).toHaveBeenCalledTimes(2)
+    expect(supabase.rpc.mock.calls[0][1].p_round_ids).toHaveLength(100)
+    expect(supabase.rpc.mock.calls[1][1].p_round_ids).toHaveLength(50)
+  })
+})
+
+describe('setRoundPartners', () => {
+  test('sends golfer ids and tidied names, and returns this round\'s list', async () => {
+    supabase.rpc.mockResolvedValue({ data: { [R1]: [mikeRow(), jakeRow] }, error: null })
+    const { data, error } = await partnersService.setRoundPartners(R1, {
+      partnerIds: [MIKE, MIKE, 'nope'],
+      names: ['  Jake  ', '', 'Big\n  Al'],
+    })
+    expect(error).toBeNull()
+    expect(supabase.rpc).toHaveBeenCalledWith('set_round_partners', {
+      p_round_id: R1, p_partner_ids: [MIKE], p_names: ['Jake', 'Big Al'],
+    })
+    expect(data).toEqual([mikeRow(), jakeRow])
+  })
+
+  test('passes the database\'s reason along', async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: '22023', message: 'You can tag golfers you follow or who follow you. Follow sam to tag them.' } })
+    const { data, error } = await partnersService.setRoundPartners(R1, { partnerIds: [MIKE] })
+    expect(data).toBeNull()
+    expect(error).toMatchObject({ code: '22023', message: expect.stringContaining('Follow sam') })
+  })
+})
+
+describe('linkPartnerRound and getRecentPartners', () => {
+  test('link: the status, whether they were tagged back, and both rounds\' partners', async () => {
+    supabase.rpc.mockResolvedValue({ data: { status: 'linked', tagged_back: true, partners: { [R2]: [mikeRow({ partner_round_id: R1, partner_score: 91 })] } }, error: null })
+    const { data } = await partnersService.linkPartnerRound(R1, R2)
+    expect(supabase.rpc).toHaveBeenCalledWith('link_partner_round', { p_tagged_round_id: R1, p_my_round_id: R2 })
+    expect(data.status).toBe('linked')
+    expect(data.taggedBack).toBe(true)
+    expect(data.partners[R2][0].partner_score).toBe(91)
+  })
+
+  test('link: not a round id, no request', async () => {
+    const { error } = await partnersService.linkPartnerRound('x', R2)
+    expect(error).toBeTruthy()
+    expect(supabase.rpc).not.toHaveBeenCalled()
+  })
+
+  test('recent partners: only golfers with an id and a username', async () => {
+    supabase.rpc.mockResolvedValue({ data: [{ id: MIKE, username: 'mike', full_name: '', avatar_url: null }, { id: 'x', username: 'bad' }, { id: R1 }], error: null })
+    const { data } = await partnersService.getRecentPartners(5)
+    expect(supabase.rpc).toHaveBeenCalledWith('get_recent_partners', { p_limit: 5 })
+    expect(data).toEqual([{ id: MIKE, username: 'mike', full_name: null, avatar_url: null }])
+  })
+})
+
+describe('loadTaggedRound (/add?with=...)', () => {
+  const mikesRound = {
+    id: R1, user_id: MIKE, short_code: 'K7FX9M', course_id: 'c1', course_name: 'South', club_name: 'Torrey Pines',
+    city: 'La Jolla', state: 'CA', tee_id: 't-blue', played_at: '2026-11-27T00:00:00', holes_played: 18,
+    front9: 44, back9: 44, total_score: 88, profiles: { username: 'mike', full_name: 'Mike Lee', avatar_url: null },
+  }
+
+  test('tagged and not logged yet: the round, who tagged you and what to fill in', async () => {
+    roundsService.getRound.mockResolvedValue({ data: mikesRound, error: null })
+    supabase.rpc.mockResolvedValue({ data: { [R1]: [{ ...mikeRow(), partner_id: ME, username: 'tiger' }] }, error: null })
+    const { data, reason } = await partnersService.loadTaggedRound(R1, ME)
+    expect(reason).toBeNull()
+    expect(data.tagger.username).toBe('mike')
+    expect(data.place).toMatch(/Torrey Pines/)
+    expect(data.prefill).toEqual({
+      course: { course_id: 'c1', course_name: 'South', club_name: 'Torrey Pines', city: 'La Jolla', state: 'CA' },
+      teeId: 't-blue', date: '2026-11-27', holes: 18, nineSide: 'front',
+    })
+  })
+
+  test('you already posted that game yourself (before being tagged): offered to link it, not to log it twice', async () => {
+    roundsService.getRound.mockResolvedValue({ data: mikesRound, error: null })
+    supabase.rpc.mockResolvedValue({ data: { [R1]: [{ ...mikeRow(), partner_id: ME, username: 'tiger' }] }, error: null })
+    ownRounds = { data: [{ id: R2, total_score: 91, played_at: '2026-11-27T00:00:00+00:00' }, { id: 'junk' }], error: null }
+
+    const { data, reason } = await partnersService.loadTaggedRound(R1, ME)
+    expect(reason).toBe('has_own_round')
+    expect(data.candidates).toEqual([{ id: R2, total_score: 91, date: '2026-11-27' }])
+    // still everything needed for "it's a different round"
+    expect(data.prefill.date).toBe('2026-11-27')
+    expect(data.tagger.username).toBe('mike')
+
+    // Only your own rounds, at that course, a day either side, not hidden
+    expect(supabase.from).toHaveBeenCalledWith('rounds')
+    expect(ownRoundsQuery).toEqual(expect.arrayContaining([
+      ['eq', 'user_id', ME],
+      ['eq', 'course_id', 'c1'],
+      ['gte', 'played_at', '2026-11-26'],
+      ['lt', 'played_at', '2026-11-29'],
+      ['or', 'is_deleted.is.null,is_deleted.eq.false'],
+    ]))
+  })
+
+  test('the look-up for your own round failing just opens the score form as before', async () => {
+    roundsService.getRound.mockResolvedValue({ data: mikesRound, error: null })
+    supabase.rpc.mockResolvedValue({ data: { [R1]: [{ ...mikeRow(), partner_id: ME, username: 'tiger' }] }, error: null })
+    ownRounds = { data: null, error: { code: '500', message: 'boom' } }
+    expect((await partnersService.loadTaggedRound(R1, ME)).reason).toBeNull()
+  })
+
+  test('already logged, not tagged, your own round, gone, or not set up', async () => {
+    roundsService.getRound.mockResolvedValue({ data: mikesRound, error: null })
+    supabase.rpc.mockResolvedValueOnce({ data: { [R1]: [{ ...mikeRow(), partner_id: ME, username: 'tiger', partner_round_id: R2 }] }, error: null })
+    expect(await partnersService.loadTaggedRound(R1, ME)).toEqual({ data: { round: mikesRound, myRoundId: R2 }, reason: 'already_linked' })
+
+    supabase.rpc.mockResolvedValueOnce({ data: { [R1]: [jakeRow] }, error: null })
+    expect(await partnersService.loadTaggedRound(R1, ME)).toEqual({ data: { round: mikesRound }, reason: 'not_tagged' })
+
+    supabase.rpc.mockResolvedValueOnce({ data: { [R1]: [] }, error: null })
+    expect((await partnersService.loadTaggedRound(R1, MIKE)).reason).toBe('own')
+
+    roundsService.getRound.mockResolvedValueOnce({ data: null, error: { code: 'PGRST116' } })
+    supabase.rpc.mockResolvedValueOnce({ data: {}, error: null })
+    expect((await partnersService.loadTaggedRound(R1, ME)).reason).toBe('unavailable')
+
+    expect((await partnersService.loadTaggedRound('not-a-round', ME)).reason).toBe('invalid')
+
+    supabase.rpc.mockResolvedValueOnce({ data: null, error: MISSING })
+    expect((await partnersService.loadTaggedRound(R1, ME)).reason).toBe('missing')
+  })
+})
+
+describe('helpers', () => {
+  test('normalizePartner keeps golfers with a username and names, and only scores with a round', () => {
+    expect(normalizePartner(mikeRow({ partner_score: 88 }))).toMatchObject({ partner_score: null })
+    expect(normalizePartner({ partner_id: MIKE })).toBeNull()
+    expect(normalizePartner({ partner_name: '  ' })).toBeNull()
+    expect(normalizePartner(null)).toBeNull()
+    expect(partnerLabel(normalizePartner(mikeRow()))).toBe('@mike')
+    expect(partnerLabel(normalizePartner(jakeRow))).toBe('Jake')
+  })
+
+  test('withPartners adds lists by round id and keeps the same array when nothing matches', () => {
+    const rounds = [{ id: R1 }, { id: R2 }]
+    const next = withPartners(rounds, { [R1]: [jakeRow] })
+    expect(next[0].partners).toEqual([jakeRow])
+    expect(next[1]).toBe(rounds[1])
+    expect(withPartners(rounds, {})).toBe(rounds)
+  })
+
+  test('cleanPartnerName puts a name on one tidy line', () => {
+    expect(cleanPartnerName('  Big \t\n Al ')).toBe('Big Al')
+    expect(cleanPartnerName(null)).toBe('')
+  })
+
+  test('share text with and without an invite link', () => {
+    expect(partnerShareText({ place: 'Torrey Pines', roundUrl: 'https://x/rounds/K7', inviteUrl: 'https://x/join/tiger' }))
+      .toBe('I logged our round at Torrey Pines on Dogleg. See the card and log your score: https://x/rounds/K7 Join me: https://x/join/tiger')
+    expect(partnerShareText({ place: null, roundUrl: 'https://x/rounds/K7', inviteUrl: null }))
+      .toBe('I logged our round on Dogleg. See the card and log your score: https://x/rounds/K7')
+    expect(roundShareUrl({ id: R1, short_code: 'K7FX9M' })).toMatch(/\/rounds\/K7FX9M$/)
+    expect(roundShareUrl({ id: R1 })).toMatch(new RegExp(`/rounds/${R1}$`))
+  })
+
+  test('prefillFromRound: a back nine, no tee, and no course', () => {
+    expect(prefillFromRound({ course_id: 'c1', holes_declared: 9, front9: null, back9: 41, played_at: '2026-11-01' }))
+      .toMatchObject({ holes: 9, nineSide: 'back', teeId: null, date: '2026-11-01' })
+    expect(prefillFromRound({ course_id: null })).toBeNull()
+  })
+})
+
+describe('roundPlace', () => {
+  test('the club name first (like the notifications), else the course, tidied', () => {
+    expect(roundPlace({ course_name: 'South', club_name: 'Torrey Pines' })).toBe('Torrey Pines')
+    expect(roundPlace({ course_name: 'BETHPAGE BLACK', club_name: '' })).toBe('Bethpage Black')
+    expect(roundPlace({ course_name: 'Unknown Course', club_name: null })).toBeNull()
+    expect(roundPlace(null)).toBeNull()
+  })
+})

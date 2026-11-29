@@ -8,7 +8,7 @@ import { supabase } from './supabase'
 // while the user is on other pages, so without this a new follow made on the
 // search page or a profile would not show up in it. detail says who changed,
 // so a Feed that is on screen can just update those cards.
-function announceFollowChange(targetUserId, following) {
+export function announceFollowChange(targetUserId, following) {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
   try {
     window.dispatchEvent(new CustomEvent('feedRefresh', {

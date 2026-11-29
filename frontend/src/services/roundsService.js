@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { CAPTION_MAX_LENGTH } from '../utils/captionStarters'
 
 const PHOTO_BUCKET = 'round-photos'
 
@@ -72,11 +73,12 @@ async function removeRoundPhoto(path) {
 
 // Uploads the photo to "{userId}/{roundId}.jpg". The path is the same on every
 // retry of one save, so retries can't pile up extra files.
+// fileStem replaces "{roundId}" in the name (setRoundPhoto uses a fresh one).
 // Returns { url, path, created } or { error }. created is true when this call
 // put the file there (and so may remove it again if the save fails).
-async function uploadRoundPhoto(userId, roundId, photo) {
+async function uploadRoundPhoto(userId, roundId, photo, fileStem = roundId) {
   const contentType = photo.type || 'image/jpeg'
-  const path = `${userId}/${roundId}.${photoExtension(contentType)}`
+  const path = `${userId}/${fileStem}.${photoExtension(contentType)}`
   const bucket = supabase.storage.from(PHOTO_BUCKET)
 
   // First try a plain upload: that needs only the storage INSERT policy
@@ -118,6 +120,20 @@ async function withShortCode(row) {
 
 const insertRound = (dbRound) =>
   supabase.from('rounds').insert([dbRound]).select().single()
+
+// A file name for a photo added after posting: "{roundId}-{short tag}". Never
+// the old name, for three reasons:
+//  - uploading a new file needs only the storage "upload" permission that
+//    posting a round already uses, never "overwrite" (which the bucket may not
+//    allow);
+//  - a new address means phones and the image cache can't keep showing the
+//    old picture;
+//  - a file left behind by an earlier failed post can never be shown by
+//    mistake in place of the photo just picked.
+function freshPhotoStem(roundId) {
+  const tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+  return `${roundId}-${tag}`
+}
 
 export const roundsService = {
   // Save a new round.
@@ -550,6 +566,109 @@ getFeedWithDiscovery: async (limit = 10, offset = 0, mode = 'mixed', discoverRat
       return { error: null }
     } catch (error) {
       return { error }
+    }
+  },
+
+  // Add a photo to one of your own rounds after it was posted, or swap the
+  // one it has. photo must already be re-encoded by prepareRoundPhoto
+  // (utils/roundPhoto.js), which strips the location data; never pass the
+  // file the golfer picked.
+  //
+  // Returns { data: { photo_url }, error, stage }:
+  //   stage 'photo' -> the upload failed; the round is unchanged
+  //   stage 'round' -> the round couldn't be updated (or isn't yours); the
+  //                    round still shows its old photo (or none)
+  // The database allows this: photo_url is one of the columns the app may
+  // write on its own rounds (database/security_hardening.sql), and changing
+  // it doesn't re-score anything or notify anyone.
+  setRoundPhoto: async (roundId, photo) => {
+    try {
+      const userId = await getSignedInUserId()
+      if (!userId) {
+        return { data: null, error: new Error('User not authenticated'), stage: 'round' }
+      }
+      if (!(photo instanceof Blob)) {
+        return { data: null, error: new Error('No photo given'), stage: 'photo' }
+      }
+
+      // Check it's our round first (so we never upload a file nothing will
+      // use), and note its current photo so the old file can be tidied away
+      const { data: existing, error: lookupError } = await supabase
+        .from('rounds')
+        .select('id, photo_url')
+        .eq('id', roundId)
+        .eq('user_id', userId)
+        .maybeSingle()
+      if (lookupError) return { data: null, error: lookupError, stage: 'round' }
+      if (!existing) {
+        return { data: null, error: new Error('Round not found (or not yours)'), stage: 'round' }
+      }
+
+      const upload = await uploadRoundPhoto(userId, roundId, photo, freshPhotoStem(roundId))
+      if (upload.error) {
+        console.error('Photo upload failed:', upload.error)
+        return { data: null, error: upload.error, stage: 'photo' }
+      }
+
+      // .select() returns the changed rows, so "nothing was updated" (not our
+      // round, or no permission) shows up as an error instead of a photo that
+      // vanishes on the next refresh
+      const { data: updated, error } = await supabase
+        .from('rounds')
+        .update({ photo_url: upload.url })
+        .eq('id', roundId)
+        .eq('user_id', userId)
+        .select('id, photo_url')
+
+      const changed = !error && Array.isArray(updated) && updated.length > 0
+      if (!changed) {
+        // The round still points at its old photo, so the new file is unused.
+        // Only remove it when we know that for sure: after a network error
+        // the update may have happened.
+        if (upload.created && (!error || isServerRejection(error))) await removeRoundPhoto(upload.path)
+        return {
+          data: null,
+          error: error || new Error('Photo not saved (round not found, or not yours)'),
+          stage: 'round',
+        }
+      }
+
+      // The old file is public by URL and nothing uses it now: remove it
+      // (best effort, in the background, and only from the user's own folder)
+      const oldPath = photoPathFromUrl(existing.photo_url)
+      if (oldPath && oldPath !== upload.path && oldPath.startsWith(`${userId}/`)) {
+        removeRoundPhoto(oldPath)
+      }
+
+      return { data: { photo_url: updated[0].photo_url || upload.url }, error: null }
+    } catch (error) {
+      return { data: null, error, stage: 'round' }
+    }
+  },
+
+  // Write the caption (the note under the score) on one of your own rounds.
+  // An empty caption clears it. Returns { data: { caption }, error }.
+  updateRoundCaption: async (roundId, caption) => {
+    try {
+      const userId = await getSignedInUserId()
+      if (!userId) return { data: null, error: new Error('User not authenticated') }
+
+      const text = typeof caption === 'string' ? caption.trim().slice(0, CAPTION_MAX_LENGTH) : ''
+
+      const { data: updated, error } = await supabase
+        .from('rounds')
+        .update({ caption: text })
+        .eq('id', roundId)
+        .eq('user_id', userId)
+        .select('id, caption')
+
+      if (error) return { data: null, error }
+      if (!Array.isArray(updated) || updated.length === 0) {
+        return { data: null, error: new Error('Caption not saved (round not found, or not yours)') }
+      }
+      return { data: { caption: updated[0].caption ?? text }, error: null }
+    } catch (error) {
+      return { data: null, error }
     }
   },
 

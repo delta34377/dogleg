@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../services/supabase'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
+import { partnersService } from '../services/partnersService'
 import { useAuth } from '../context/AuthContext'
 import FollowButton from './FollowButton'
 import { getInitials } from '../utils/avatarUtils'
@@ -10,6 +11,10 @@ import ShareModal from './ShareModal'
 import RoundCard from './RoundCard'
 import UserListModal from './UserListModal'
 import ProfileStatsCard from './ProfileStatsCard'
+import CardRing from './CardRing'
+import CardBook, { CardTitle, LastWeekChip } from './CardBook'
+import { lastWeekChipText, titlePillText } from '../utils/weeklyCard'
+import { cardService } from '../services/cardService'
 import { withMyReaction } from '../utils/reactions'
 
 // PostgREST's answer to .single() when no row matched: no such golfer
@@ -30,6 +35,11 @@ function UserProfile() {
   const [loadError, setLoadError] = useState(null)
   const [isFollowing, setIsFollowing] = useState(false)
   const [shareRound, setShareRound] = useState(null)
+  // Their Card Book from the weekly card: { userId, data }, so a book can
+  // never show on the wrong golfer's page. null until read, and whenever
+  // the feature isn't installed, is switched off or the read fails: then
+  // the ring, the chips and the book simply don't show.
+  const [cardBook, setCardBook] = useState(null)
 
   // Profile stats state
   const [profileStats, setProfileStats] = useState({
@@ -65,6 +75,23 @@ function UserProfile() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileUser])
+
+  // Their Card Book, once the profile is known (and again for a different
+  // golfer). Reading it may score their last finished week if nobody has
+  // yet; the database never shows anyone else your hole-by-hole details.
+  const profileUserId = profileUser?.id || null
+  const signedIn = !!currentUser?.id
+  useEffect(() => {
+    setCardBook(null)
+    if (!profileUserId || !signedIn) return undefined
+    let cancelled = false
+    Promise.resolve(cardService.getCardBook(profileUserId)).then((reply) => {
+      if (!cancelled && reply && !reply.error && reply.data) {
+        setCardBook({ userId: profileUserId, data: reply.data })
+      }
+    }, () => {})
+    return () => { cancelled = true }
+  }, [profileUserId, signedIn])
 
   const loadUserProfile = async () => {
     setProfileError(false)
@@ -168,12 +195,16 @@ function UserProfile() {
         // Get all the social data
         const roundIds = visibleRounds.map(r => r.id)
 
-        const [reactionsData, commentsData, userReactionsData] = await Promise.all([
+        // Playing partners ride along ("with @mike and Jake"; {} when the
+        // database doesn't have them yet, which just means no partners line)
+        const [reactionsData, commentsData, userReactionsData, partnersData] = await Promise.all([
           roundsService.getReactions(roundIds),
           roundsService.getComments(roundIds),
-          roundsService.getUserReactions(roundIds)
+          roundsService.getUserReactions(roundIds),
+          partnersService.getRoundPartners(roundIds)
         ])
         if (requestId !== requestIdRef.current) return
+        const partnersByRound = partnersData?.data || {}
 
         // Normalize for the shared card
         formattedRounds = visibleRounds.map(round => {
@@ -224,7 +255,8 @@ function UserProfile() {
               user_id: c.user_id
             })),
             userReacted: myReactions,
-            user_id: round.user_id
+            user_id: round.user_id,
+            ...(partnersByRound[round.id] ? { partners: partnersByRound[round.id] } : {})
           }
         })
       }
@@ -320,10 +352,19 @@ function UserProfile() {
     }
   }
 
+  // A photo or caption added from a card (only offered on your own rounds,
+  // so only when this is your profile): merge it into that round so the card
+  // updates in place
+  const updateRound = (roundId, patch) => {
+    setRounds(prev => prev.map(r => (r.id === roundId ? { ...r, ...patch } : r)))
+  }
+
   const addComment = async (roundId, text) => {
-    if (!text.trim()) return
+    if (!text.trim()) return false
 
     const { data, error } = await roundsService.saveComment(roundId, text)
+    // false tells the card the save failed, so it puts the words back
+    if (error || !data) return false
 
     if (!error && data) {
       setRounds(prevRounds =>
@@ -407,6 +448,8 @@ function UserProfile() {
   }
 
   const isOwnProfile = currentUser?.id === profileUser?.id
+  const book = cardBook && cardBook.userId === profileUser.id ? cardBook.data : null
+  const hasCardBadges = !!(lastWeekChipText(book?.last_week) || titlePillText(book?.title, book?.season))
 
   return (
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
@@ -415,23 +458,38 @@ function UserProfile() {
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-3 sm:mb-4">
         <div className="p-3 sm:p-6">
           <div className="flex flex-row items-center gap-3 sm:gap-4">
-            <div className="w-12 h-12 sm:w-20 sm:h-20 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
-              {profileUser?.avatar_url ? (
-                <img
-                  src={profileUser.avatar_url}
-                  alt={profileUser?.username}
-                  className="w-full h-full rounded-full object-cover"
-                />
-              ) : (
-                <span className="text-green-700 font-semibold text-sm sm:text-2xl">
-                  {getInitials(profileUser) || '?'}
-                </span>
-              )}
-            </div>
+            {/* The weekly card's ring: red after a week in the red, gold
+                after Lights out (nothing otherwise) */}
+            <CardRing flair={book?.last_week}>
+              <div className="w-12 h-12 sm:w-20 sm:h-20 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
+                {profileUser?.avatar_url ? (
+                  <img
+                    src={profileUser.avatar_url}
+                    alt={profileUser?.username}
+                    className="w-full h-full rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="text-green-700 font-semibold text-sm sm:text-2xl">
+                    {getInitials(profileUser) || '?'}
+                  </span>
+                )}
+              </div>
+            </CardRing>
             <div className="flex-1 min-w-0">
-              <h2 className="text-base sm:text-2xl font-bold truncate">{profileUser?.username || 'Golfer'}</h2>
+              <h2 className="min-w-0 text-base sm:text-2xl font-bold truncate">{profileUser?.username || 'Golfer'}</h2>
               {profileUser?.full_name && (
                 <p className="text-xs sm:text-base text-gray-600 truncate">{profileUser.full_name}</p>
+              )}
+              {/* "−4 last week" (after a red or gold week) and "Regular ·
+                  2026" (the season title, once earned), on their own row
+                  under the name, as on your own profile. Beside the name, the
+                  chip left a phone only a few letters of the username next
+                  to the Follow button. */}
+              {hasCardBadges && (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <LastWeekChip book={book} />
+                  <CardTitle book={book} />
+                </div>
               )}
 
               {/* Location with icon */}
@@ -509,6 +567,10 @@ function UserProfile() {
         </div>
       </div>
 
+      {/* Their Card Book (the weekly card): only positive totals, and not
+          drawn at all until there's something in it */}
+      <CardBook book={book} own={isOwnProfile && book?.is_me === true} variant="card" />
+
       {/* Stats digest — the profile is stat-forward, not just a feed */}
       <ProfileStatsCard userId={profileUser?.id} />
 
@@ -553,10 +615,12 @@ function UserProfile() {
             <RoundCard
               key={round.id}
               round={round}
+              author={profileUser}
               currentUserId={currentUser?.id}
               onToggleReaction={toggleReaction}
               onAddComment={addComment}
               onShare={setShareRound}
+              onRoundUpdated={updateRound}
             />
           ))}
         </div>

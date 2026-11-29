@@ -1,7 +1,7 @@
 # Dogleg: technical briefing
 
 The one technical briefing for AI assistants and developers. Read it before
-changing code or SQL. Last checked against the code on 2026-11-20.
+changing code or SQL. Last checked against the code on 2026-11-29.
 
 Related docs: [readme.md](readme.md) (human overview),
 [project_status.md](project_status.md) (what's shipped, gaps, next steps),
@@ -94,7 +94,10 @@ picks the frame:
 | `/login` | `AuthScreen` | returns you to the page you came from |
 | `/reset-password` | `ResetPassword` | |
 | `/terms`, `/privacy` | legal pages | the Privacy page has the analytics on/off switch |
-| `/admin/*` | `AdminHub`: overview, `analytics`, `stats-engine`, `feed-algorithm`, `moderation` | outside the shell; `ProtectedRoute` + `AdminGate` |
+| `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds |
+| `/recap` (`?year=YYYY`) | `YearRecap` | "Your 2026 on Dogleg": tap-through story and share image, `get_year_recap`; Feed banner Dec 1 – Jan 15, link on Profile |
+| `/join/:username` | `InvitePage` | invite link: signed out, "x invited you" and the invite is remembered; signed in, the inviter's profile |
+| `/admin/*` | `AdminHub`: overview, `analytics`, `stats-engine`, `feed-algorithm`, `moderation`, `growth` | outside the shell; `ProtectedRoute` + `AdminGate`. `growth`: newsletter CSV and the "Dogleg picks" |
 
 - The four tabs (Feed, Add Round, Stats, My Rounds) are URLs, defined in
   `AppShell.js`. Re-tapping Feed refreshes it, and re-tapping My Rounds
@@ -103,7 +106,12 @@ picks the frame:
   again afterwards. Any other unknown path goes to `/`. Signed in, an unknown
   path shows "Page not found" inside the shell.
 - `ProtectedRoute` is the only place that redirects to `/login`. It also shows
-  `UsernameSetup` to signed-in users without a username (new Google users).
+  `UsernameSetup` to signed-in users without a username (new Google users),
+  then `WelcomeFlow` once to brand-new accounts (`utils/welcome.js`: created
+  within 7 days and not done yet; "done" is `user_metadata.welcome_completed_at`
+  plus a localStorage flag). The welcome screen applies a pending invite,
+  offers `get_starter_follows` with the best 8 ticked, then Invite and "Post
+  your first round". The page underneath (e.g. a shared round) shows after it.
 - Pages are code-split with `React.lazy`. If a chunk is missing after a
   deploy, `lazyPage()` reloads the page once.
 
@@ -135,11 +143,37 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
 - **`reactions`** (`reaction_type`: fire, clap, dart, goat, vomit, clown,
   skull, laugh), **`comments`** (`content`, at most 280 characters;
   `is_deleted`), **`follows`** (`follower_id`, `following_id`),
-  **`notifications`** (written only by triggers; see
-  `database/notifications_hardening.sql`), and **`app_settings`** (key
-  `'feed'`: the global feed mode).
-- **Storage:** `round-photos` (public; files at `{userId}/{roundId}.jpg`) and
-  `profile-pictures`.
+  **`notifications`** (written only by triggers and SECURITY DEFINER
+  functions; see `database/notifications_hardening.sql` and
+  `database/social_growth.sql`), and **`app_settings`** (key `'feed'`: the
+  global feed mode; key `'onboarding'`: `featuredUserIds`, the admin's
+  "Dogleg picks").
+- **Notification types:** `reaction`, `comment`, `follow` (the original
+  triggers) and, from `social_growth.sql`: `invite_joined`, `milestone` (to all
+  followers when a round earns a big badge), `friend_round` (to mutual
+  follows), `mention`, `reply` ("also commented"), `partner_tag` (two
+  messages: "played with you... Log your score" and "logged their score from
+  your round"). `message` is a full sentence that starts with the actor's
+  username. RESTRICTIVE policies hide the newer kinds while their round is
+  private/hidden or a golfer is banned. `NotificationDropdown.js` renders each.
+- **New tables (`social_growth.sql`):** `email_preferences` (the newsletter
+  choice, private to its owner; write only through `set_newsletter_opt_in` /
+  `claim_signup_newsletter`; `profiles.wants_newsletter` is legacy and kept
+  empty by a trigger), `referrals` (who invited whom, written by
+  `accept_invite`), `round_partners` ("Played with": Dogleg golfers or plain
+  names; write only through `set_round_partners` / `link_partner_round`,
+  readable where the round is).
+- **Social RPCs:** `get_starter_follows`, `accept_invite`,
+  `get_referral_stats`, `get_round_partners`, `get_recent_partners`,
+  `get_weekly_cup` (the Dogleg Cup), `get_year_recap`, and the admin
+  `get_newsletter_subscribers_admin`, `get_onboarding_settings_admin`,
+  `set_featured_golfers_admin`. The frontend calls them through
+  `growthService`, `partnersService`, `leaderboardService` and
+  `recapService`, which treat a missing function (`PGRST202`/`42883`) as
+  "feature not installed yet" and hide it.
+- **Storage:** `round-photos` (public; files at `{userId}/{roundId}.jpg` when
+  posted with the round, `{userId}/{roundId}-{tag}.jpg` when added or changed
+  later through `roundsService.setRoundPhoto`) and `profile-pictures`.
 - **Deleting:** a user's own rounds and comments are **hard-deleted**
   (`roundsService.deleteRound` also removes the round's photo).
   `deleteComment` hard-deletes too. Moderators **hide** rounds and comments
@@ -230,7 +264,12 @@ chronological. The admin Feed Algorithm panel sets a global `mode`
 (`following`, `mixed` or `discover`) and `feedLimit` in `app_settings`.
 Discovery rounds are filtered in by mode, not mixed in by quota. The
 discovery-ratio slider currently **does nothing** (the live function ignores
-the parameter), and the popular threshold isn't saved. The older scored blends
+the parameter), and the popular threshold isn't saved. A golfer who follows
+fewer than 5 people also gets every public round of the last 30 days
+(reason `'Recent on Dogleg'`), in every mode, so a new account never opens an
+empty feed (`discoveryLabel` in `Feed.js` maps the reasons to chips). The
+Feed's top also holds `GettingStartedCard` (accounts under 30 days),
+`WeeklyCupCard` and, Dec 1 – Jan 15, the year-recap banner. The older scored blends
 in that file (`get_feed_with_discovery`, ...) are legacy and unused. Read the
 file's header before you touch it.
 
@@ -302,7 +341,12 @@ The pure helpers are in `api/_lib/roundPreview.js`. Its course-name rules copy
   change them together.
 - **Vercel Web Analytics:** `<Analytics />` in `App.js`.
 - There is no first-party event or page-view tracking. The old
-  `analyticsService.js` was never imported and has been deleted.
+  `analyticsService.js` was never imported and has been deleted. Product
+  events go to Google Analytics through `trackEvent` (`src/utils/track.js`):
+  e.g. `welcome_start`, `welcome_follow`, `welcome_done`, `invite_share`,
+  `comment_starter`, `partners_saved`, `round_intent_saved`,
+  `round_intent_sent`, `share_group_chat`. Never pass names, emails or other
+  personal details as parameters.
 - **Errors:** `ErrorBoundary` wraps the whole app (`src/index.js`) and each
   page in the shell, and shows Reload / Go home. **Sentry** is optional. It
   loads lazily only when `REACT_APP_SENTRY_DSN` is set
@@ -335,6 +379,15 @@ The service key bypasses RLS. Never use it in the frontend.
   - `23505`: a duplicate. `saveRound` sends a client-made round id, so a
     retry that hits `23505` counts as success.
   - `PGRST204`: an unknown column. Retry once without `holes_declared`.
+- **Things remembered in localStorage** (always in try/catch; a failure
+  just means "nothing saved"): `dogleg_pending_invite` (invite link,
+  30 days, `utils/invite.js`), `dogleg_pending_action` (a signed-out
+  visitor's reaction or comment on a shared round, 2 days, applied once after
+  sign-in by `AppShell`, `utils/pendingAction.js`), `dogleg_welcome_done:<id>`,
+  `dogleg_getting_started:<id>`, `dogleg_invite_shared:<id>`.
+- **Comment starters** (`utils/commentStarters.js`) fill the comment box; they
+  never post by themselves. The @mention pattern there matches the one the
+  database uses for `mention` notifications: change both together.
 - **Photos** are always re-encoded to JPEG in the browser
   (`src/utils/roundPhoto.js`: at most 1 MB and 2048 px), which strips
   EXIF/GPS data. Never upload the original file.

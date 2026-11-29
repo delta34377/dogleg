@@ -19,6 +19,7 @@ changes, and you can fix the problem and run it again.
 | `stats_layer.sql` | The stats engine: score differentials, handicap index, Dogleg Score, badges, score limits, and the Stats tab / course page RPCs. | Run for this release. Safe to re-run; never rewrites old rounds. |
 | `feed_algorithm.sql` | The feed RPCs. The live one is `get_feed_chronological_mixed`. | Run for this release (it now hides private rounds and banned users). Safe to re-run. |
 | `security_hardening.sql` | Closes the "make yourself admin" hole and the other security gaps below. | Run for this release, **after** the two above. Safe to re-run. Re-run it after adding a column (see [The rule for new columns](#the-rule-for-new-columns)). |
+| `social_growth.sql` | Newsletter opt-in, the welcome screen's golfers to follow, invite tracking, friend/milestone/mention/reply notifications, "Played with" partner tags, the weekly Dogleg Cup and the year in review. See [The social growth release](#the-social-growth-release). | Run **after** `security_hardening.sql`, once the new app is live. Safe to re-run. |
 | `repair_nine_hole_totals.sql` | Optional one-time repair: finds nine-hole rounds that were scored as 18 holes and lets you fix them one by one. Changes nothing until you call its fix function. | Optional, after the three above. Read its header. |
 | `stats_backfill.sql` | **Rewrites every user's history**: recomputes every round's stats and badges. | Only deliberately (read its warning). Not part of this release. |
 | `notifications_hardening.sql` | July 2026 fix for forged notifications. | Already applied. Safe to re-run. |
@@ -26,7 +27,121 @@ changes, and you can fix the problem and run it again.
 | `admin_security_audit.sql` | Read-only diagnostic queries from the June 2026 audit. | Any time; changes nothing. |
 | `tests/` | A local test database that imitates Supabase, used to test these files before they go anywhere near production. See `tests/README.md`. | Developers only. |
 
-## Run order for this release
+## The social growth release
+
+This release adds the newsletter opt-in, the welcome screen for new golfers,
+invite tracking, the new notifications, "Played with" partner tags, the
+weekly Dogleg Cup and the year in review. Two SQL files, and this time the
+**app goes first**:
+
+1. **Merge the app** (the branch with these changes) to `master` and wait
+   for Vercel to finish deploying. The new app works with the old database:
+   every new section simply stays hidden until its SQL exists.
+2. Check that the November hardening release is in (it is, if you ran
+   `security_hardening.sql`). `social_growth.sql` stops with a clear message
+   if it isn't, and changes nothing.
+3. Paste **`feed_algorithm.sql`** (the whole file) and Run. New: a golfer
+   who follows fewer than 5 people also gets the community's recent rounds,
+   so a new account never opens an empty feed.
+4. Paste **`social_growth.sql`** (the whole file) and Run. It's one
+   transaction: if anything fails, nothing changes. It ends with a report
+   table; every row should say ok, a number, or "on".
+
+Why the app goes first: the database starts writing new kinds of
+notification (milestones, mentions, partner tags...), and only the new app
+knows how to show them in the bell.
+
+You do **not** need to re-run `security_hardening.sql` afterwards: this file
+adds no columns to profiles, rounds or comments, and locks its own internal
+functions.
+
+### What to do once it's in
+
+- **Pick your "Dogleg picks"**: Admin → Growth → Dogleg picks. Every new
+  golfer sees these first on the welcome screen, already ticked. Pick 5-10
+  real, active golfers who post often (with photos) and are friendly in the
+  comments. Your own account is a good first pick.
+- **The newsletter list** is on the same page: Download CSV gives the email,
+  username, sign-up date and where they said yes. When you start a newsletter,
+  import it into an email tool (Buttondown, Beehiiv, Mailchimp...). The tool
+  adds the unsubscribe link and your postal address that US law (CAN-SPAM)
+  requires in every newsletter. Download a fresh list before each send:
+  golfers can switch the newsletter off on their Profile page, and someone who
+  unsubscribes in the email tool should also stay off your next import.
+- **Try it yourself** with a second account: sign up, go through the
+  welcome screen, follow, post a round, tag your main account as a partner,
+  comment with `@yourname`, and open the bell on the main account.
+
+### How to check it worked (read-only)
+
+```sql
+-- 1. The new tables exist (3 rows)
+select table_name from information_schema.tables
+where table_schema = 'public' and table_name in ('email_preferences', 'referrals', 'round_partners');
+
+-- 2. Newsletter: how many said yes (the old sign-up box was copied in)
+select count(*) filter (where newsletter) as subscribed, count(*) as decided
+from public.email_preferences;
+
+-- 3. No newsletter choice is left in the profiles everyone can read (0)
+select count(*) from public.profiles where wants_newsletter;
+
+-- 4. The three new triggers are on (3 rows, tgenabled = 'O')
+select tgname, tgenabled from pg_trigger
+where tgname in ('trg_dogleg_capture_profile_newsletter', 'trg_dogleg_round_social', 'trg_dogleg_comment_social');
+
+-- 5. The app cannot write the new tables directly (all false)
+select has_table_privilege('authenticated', 'public.email_preferences', 'INSERT') as prefs,
+       has_table_privilege('authenticated', 'public.referrals', 'INSERT') as referrals,
+       has_table_privilege('authenticated', 'public.round_partners', 'INSERT') as partners;
+```
+
+The functions need a signed-in user, so in the SQL editor they answer "Sign
+in first". Check them in the app instead (the welcome screen, the Growth
+page, the Cup card on the Feed, `/recap`).
+
+### Things only production can answer
+
+- **Adding a photo or caption after posting** updates the golfer's own round.
+  That needs production's "update own rounds" policy, which isn't in git:
+  `select policyname, permissive, cmd from pg_policies where schemaname = 'public' and tablename = 'rounds';`
+  should list a PERMISSIVE row with cmd `UPDATE`. If not, the app shows "We
+  couldn't save that" instead of saving (nothing else breaks).
+- **Photos added later** are uploaded to `round-photos/<user id>/<round id>-<random>.jpg`,
+  in the golfer's own folder like today's uploads. If production's storage
+  policy only allows the exact name `<round id>.jpg`, late photos fail with a
+  friendly message.
+
+### How to roll it back
+
+Only roll back the part that causes trouble. Paste into the SQL editor:
+
+```sql
+-- Stop the new notifications (rounds, comments). Posting is unaffected.
+drop trigger if exists trg_dogleg_round_social on public.rounds;
+drop trigger if exists trg_dogleg_comment_social on public.comments;
+-- Show every new notification again, even about rounds that were hidden later
+drop policy if exists dogleg_social_notifications_visible on public.notifications;
+drop policy if exists dogleg_partner_notifications_visible on public.notifications;
+
+-- Stop moving the old sign-up box into email_preferences
+drop trigger if exists trg_dogleg_capture_profile_newsletter on public.profiles;
+
+-- "Played with" (deletes every partner tag)
+drop function if exists public.set_round_partners(uuid, uuid[], text[]),
+  public.link_partner_round(uuid, uuid), public.get_round_partners(uuid[]),
+  public.get_recent_partners(integer);
+drop table if exists public.round_partners;
+
+-- The Cup and the year in review (the app hides their cards)
+drop function if exists public.get_weekly_cup(text), public.get_year_recap(integer);
+```
+
+Keep `email_preferences` (it is the record of who said yes to the newsletter)
+and `referrals`. The previous feed function is in git history
+(`git log -p database/feed_algorithm.sql`).
+
+## Run order for the November 2026 hardening release
 
 Run these **before** merging the matching app changes (the new app sends
 `holes_declared` and uses `get_public_round`):

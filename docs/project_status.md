@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-11-20
+Last updated: 2026-11-29
 
 ## Where things stand
 
@@ -13,6 +13,46 @@ Last updated: 2026-11-20
   The new app sends `holes_declared` and calls `get_public_round`, which the
   SQL adds. One piece is already in production: the founder installed the
   `trg_dogleg_guard_profile_columns` stopgap on 2026-11-20.
+
+## Social growth release (2026-11-29, on a branch)
+
+Built on `claude/sleepy-carson-xx3ek6`, not yet on `master`. To go live:
+merge the app first, then paste `database/feed_algorithm.sql` and
+`database/social_growth.sql` (order, checks and rollback:
+[database/README.md](../database/README.md), "The social growth release").
+The new app hides every new section until its SQL exists.
+
+- **Newsletter opt-in:** the unticked box at email sign-up and now at Google
+  sign-up (username screen), a switch on Profile, the choice stored privately
+  in `email_preferences` with consent time and source, and Admin → Growth →
+  Download CSV for an email tool.
+- **Welcome screen for new accounts:** follow suggestions (the inviter's
+  circle, the admin's "Dogleg picks", golfers near me, popular and active
+  golfers; the best 8 ticked), search for friends, Invite, then "Post my
+  first round". Feeds of golfers following fewer than 5 people are
+  backfilled with recent community rounds; the empty feed shows golfers to
+  follow.
+- **Invites:** joining from a link makes you follow each other, the inviter
+  gets "joined from your invite", profiles show how many golfers someone
+  brought in.
+- **Notifications:** milestones to followers, rounds to mutual follows,
+  @mentions, "also commented", partner tags, "joined from your invite"; the
+  bell renders every type and offers "return the favor" reactions.
+- **Posting and photos:** add a photo or caption after posting (card menu,
+  photo tile, post-round screen), bigger photo button in score entry.
+- **Comments:** starter chips that fill the box, Reply, @mention links,
+  "Be the first to tell @mike...".
+- **"Who'd you play with?"** partner tags, with a prefilled "Log your
+  score" for the partner and linked rounds.
+- **The Dogleg Cup** (weekly friends board by Dogleg Score), a **Getting
+  started** checklist, **shared-round intents** (react or comment signed
+  out, sent after sign-up), **Copy for group chat**, and **Your 2026 on
+  Dogleg** at `/recap`.
+- **Privacy Policy** updated (newsletter switch and email service, invites,
+  location for nearby golfers).
+
+The ranked list of what to build next is in
+[feature_ideas.md](feature_ideas.md).
 
 ## Shipped
 
@@ -200,13 +240,24 @@ These come from the branch's commit messages (`git log 76adfc1..`):
 - **No in-app control** to make a round private.
 - **Feed:** the discovery-ratio slider does nothing, and the popular
   threshold isn't saved (see the header of `database/feed_algorithm.sql`).
-- **Notifications** are in-app only (no push), and nothing works offline.
+- **Notifications** are in-app only (no push, no email), and nothing works
+  offline. Push is the top "needs keys" item in feature_ideas.md.
+- **Partner tags by name** (friends not on Dogleg) stay names after the
+  friend joins; claim links are on the roadmap.
+- **Production-only checks for the social release:** the "update own rounds"
+  policy (adding a photo or caption after posting) and the round-photos
+  storage policy for `{userId}/{roundId}-{tag}.jpg` (database/README.md,
+  "Things only production can answer").
 - **No in-app account deletion.** The Privacy Policy describes the manual
   request.
 - **Google Ads:** the Search account still needs its stats-first restructure
   (the checklist at the top of [google_ads.md](google_ads.md)).
 
 ## Next steps
+
+0. Ship the social growth release: merge the app, then paste
+   `feed_algorithm.sql` and `social_growth.sql`, then pick 5-10 "Dogleg
+   picks" in Admin → Growth.
 
 1. Run the November SQL in production and do its checks
    ([database/README.md](../database/README.md)), then merge this branch to

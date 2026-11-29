@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useNavigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { isAdmin } from '../../utils/admin';
-import { BarChart3, Sliders, Home, Shield, Gauge } from 'lucide-react';
+import { BarChart3, Sliders, Home, Shield, Gauge, Mail } from 'lucide-react';
 
 const AdminHub = () => {
   const navigate = useNavigate();
@@ -25,6 +25,7 @@ const AdminHub = () => {
     if (path.includes('/admin/stats-engine')) return 'stats-engine';
     if (path.includes('/admin/feed-algorithm')) return 'feed';
     if (path.includes('/admin/moderation')) return 'moderation';
+    if (path.includes('/admin/growth')) return 'growth';
     return 'overview';
   };
 
@@ -107,6 +108,18 @@ const AdminHub = () => {
             >
               <Shield className="w-4 h-4" />
               <span className="hidden sm:inline">Moderation</span>
+            </button>
+
+            <button
+              onClick={() => navigate('/admin/growth')}
+              className={`px-4 py-3 border-b-2 font-medium transition-colors flex items-center gap-2 whitespace-nowrap ${
+                activeTab === 'growth'
+                  ? 'border-green-600 text-green-600'
+                  : 'border-transparent text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <Mail className="w-4 h-4" />
+              <span className="hidden sm:inline">Growth</span>
             </button>
           </div>
         </div>

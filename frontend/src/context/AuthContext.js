@@ -3,6 +3,7 @@ import { supabase } from '../services/supabase'
 import { setMonitoringUser } from '../utils/monitoring'
 import { getSafeRedirectPath, clearRedirectAfterLogin } from '../utils/safeRedirect'
 import { trackSignUpIfNew } from '../utils/adsConversion'
+import { growthService } from '../services/growthService'
 
 const AuthContext = createContext({})
 export const useAuth = () => useContext(AuthContext)
@@ -199,6 +200,16 @@ export const AuthProvider = ({ children }) => {
     if (user) trackSignUpIfNew(user)
   }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The sign-up form's newsletter box is saved with the account; once the
+  // user is signed in with a profile, record it as their newsletter choice
+  // (database/social_growth.sql). Once per user per page load, best effort.
+  const newsletterClaimedRef = useRef(null)
+  useEffect(() => {
+    if (!user?.id || !profile?.id || newsletterClaimedRef.current === user.id) return
+    newsletterClaimedRef.current = user.id
+    growthService.claimSignupNewsletter().catch(() => {})
+  }, [user?.id, profile?.id])
+
   // ---- Profile helpers (latest-only) ----
   const loadProfileLatest = async (userId) => {
     const seq = ++profileSeqRef.current
@@ -244,8 +255,10 @@ export const AuthProvider = ({ children }) => {
         full_name: metadata.full_name || null,
         avatar_url: metadata.avatar_url || null,
         // No phone number here: other users can read profile rows, and the
-        // sign-in record (auth.users) already keeps it for the owner
-          wants_newsletter: metadata.wants_newsletter || false,
+        // sign-in record (auth.users) already keeps it for the owner.
+        // The newsletter box: the database moves it into the private
+        // email_preferences table (database/social_growth.sql).
+        wants_newsletter: metadata.wants_newsletter === true,
         created_at: new Date().toISOString()
       }
 

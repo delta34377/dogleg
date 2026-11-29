@@ -1,0 +1,146 @@
+import { growthService, isMissingFunction, subscribersToCsv } from './growthService'
+import { supabase } from './supabase'
+
+jest.mock('./supabase', () => {
+  const maybeSingle = jest.fn()
+  const eq = jest.fn(() => ({ maybeSingle }))
+  const select = jest.fn(() => ({ eq }))
+  return {
+    supabase: {
+      rpc: jest.fn(),
+      from: jest.fn(() => ({ select })),
+      __query: { select, eq, maybeSingle },
+    },
+  }
+})
+
+const MISSING = { code: 'PGRST202', message: 'Could not find the function public.get_starter_follows' }
+
+beforeEach(() => {
+  // (CRA resets mock implementations before every test)
+  const q = supabase.__query
+  q.eq.mockImplementation(() => ({ maybeSingle: q.maybeSingle }))
+  q.select.mockImplementation(() => ({ eq: q.eq }))
+  supabase.from.mockImplementation(() => ({ select: q.select }))
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  console.error.mockRestore()
+})
+
+describe('isMissingFunction', () => {
+  test.each([
+    [{ code: 'PGRST202' }, true],
+    [{ code: '42883' }, true],
+    [{ status: 404 }, true],
+    [{ message: 'function public.x() does not exist' }, true],
+    [{ code: '42501', message: 'permission denied' }, false],
+    [null, false],
+  ])('%j -> %s', (error, expected) => {
+    expect(isMissingFunction(error)).toBe(expected)
+  })
+})
+
+describe('newsletter', () => {
+  test('setNewsletterOptIn sends a known source, and only true/false', async () => {
+    supabase.rpc.mockResolvedValue({ data: { newsletter: true }, error: null })
+    await growthService.setNewsletterOptIn(true, 'onboarding')
+    expect(supabase.rpc).toHaveBeenLastCalledWith('set_newsletter_opt_in', { p_opt_in: true, p_source: 'onboarding' })
+    await growthService.setNewsletterOptIn('yes', 'made-up')
+    expect(supabase.rpc).toHaveBeenLastCalledWith('set_newsletter_opt_in', { p_opt_in: false, p_source: 'settings' })
+  })
+
+  test('getNewsletterPreference: a saved choice, no choice, and an older database', async () => {
+    supabase.__query.maybeSingle.mockResolvedValueOnce({ data: { newsletter: true, newsletter_opted_in_at: '2026-11-01' }, error: null })
+    expect(await growthService.getNewsletterPreference('me')).toEqual({ data: { newsletter: true, opted_in_at: '2026-11-01' }, error: null })
+    expect(supabase.from).toHaveBeenCalledWith('email_preferences')
+    expect(supabase.__query.eq).toHaveBeenCalledWith('user_id', 'me')
+
+    supabase.__query.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+    expect((await growthService.getNewsletterPreference('me')).data).toBeNull()
+
+    supabase.__query.maybeSingle.mockResolvedValueOnce({ data: null, error: { code: '42P01', message: 'relation does not exist' } })
+    const { error } = await growthService.getNewsletterPreference('me')
+    expect(error.missing).toBe(true)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  test('no user, no query', async () => {
+    expect(await growthService.getNewsletterPreference(null)).toEqual({ data: null, error: null })
+    expect(supabase.from).not.toHaveBeenCalledWith('nothing')
+  })
+})
+
+describe('getStarterFollows', () => {
+  test('sends the location only when it is a real pair of numbers', async () => {
+    supabase.rpc.mockResolvedValue({ data: [], error: null })
+    await growthService.getStarterFollows({ lat: 30.2, lng: -97.7, limit: 12 })
+    expect(supabase.rpc).toHaveBeenLastCalledWith('get_starter_follows', { p_limit: 12, p_lat: 30.2, p_lng: -97.7 })
+    await growthService.getStarterFollows({ lat: NaN, lng: -97.7 })
+    expect(supabase.rpc).toHaveBeenLastCalledWith('get_starter_follows', { p_limit: 20 })
+  })
+
+  test('drops rows without an id or username', async () => {
+    supabase.rpc.mockResolvedValue({ data: [{ id: 'a', username: 'al' }, { id: 'b' }, null], error: null })
+    expect((await growthService.getStarterFollows()).data).toEqual([{ id: 'a', username: 'al' }])
+  })
+
+  test('an older database: empty list, error.missing, nothing logged', async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: MISSING })
+    const { data, error } = await growthService.getStarterFollows()
+    expect(data).toEqual([])
+    expect(error.missing).toBe(true)
+    expect(error.message).toMatch(/Could not find/)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  test('a thrown error never escapes', async () => {
+    supabase.rpc.mockRejectedValue(new Error('offline'))
+    const { data, error } = await growthService.getStarterFollows()
+    expect(data).toEqual([])
+    expect(error).toMatchObject({ message: 'offline', missing: false })
+  })
+})
+
+describe('invites', () => {
+  test('acceptInvite passes the username through', async () => {
+    supabase.rpc.mockResolvedValue({ data: { status: 'followed' }, error: null })
+    expect(await growthService.acceptInvite('alex')).toEqual({ data: { status: 'followed' }, error: null })
+    expect(supabase.rpc).toHaveBeenCalledWith('accept_invite', { p_inviter_username: 'alex' })
+  })
+
+  test('getReferralStats: own (no argument) and someone else', async () => {
+    supabase.rpc.mockResolvedValueOnce({ data: { count: 2, recent: [{ username: 'x' }] }, error: null })
+    expect((await growthService.getReferralStats()).data).toEqual({ count: 2, recent: [{ username: 'x' }] })
+    expect(supabase.rpc).toHaveBeenLastCalledWith('get_referral_stats', {})
+    supabase.rpc.mockResolvedValueOnce({ data: { count: 'junk' }, error: null })
+    expect((await growthService.getReferralStats('u1')).data).toEqual({ count: 0, recent: [] })
+    expect(supabase.rpc).toHaveBeenLastCalledWith('get_referral_stats', { p_user_id: 'u1' })
+  })
+})
+
+describe('admin', () => {
+  test('setFeaturedGolfers cleans up the names', async () => {
+    supabase.rpc.mockResolvedValue({ data: { featured: [{ username: 'a' }], not_found: ['zz'] }, error: null })
+    const { data } = await growthService.setFeaturedGolfers(['@a', ' ', 'zz', null])
+    expect(supabase.rpc).toHaveBeenCalledWith('set_featured_golfers_admin', { p_usernames: ['a', 'zz'] })
+    expect(data).toEqual({ featured: [{ username: 'a' }], notFound: ['zz'] })
+  })
+})
+
+describe('subscribersToCsv', () => {
+  test('email first, quoted where needed, and formulas defused', () => {
+    const csv = subscribersToCsv([
+      { email: 'a@x.test', username: 'al', full_name: 'Al, "The Ace"', subscribed_at: '2026-11-01T00:00:00Z', source: 'signup', email_confirmed: true },
+      { email: 'b@x.test', username: 'bo', full_name: '=HYPERLINK("evil")', subscribed_at: null, source: 'settings', email_confirmed: false },
+      { username: 'no_email' },
+    ])
+    expect(csv.split('\r\n')).toEqual([
+      'email,username,full_name,subscribed_at,source,email_confirmed',
+      'a@x.test,al,"Al, ""The Ace""",2026-11-01T00:00:00Z,signup,true',
+      `b@x.test,bo,"'=HYPERLINK(""evil"")",,settings,false`,
+      '',
+    ])
+  })
+})

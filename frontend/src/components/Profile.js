@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import AvatarUpload from '../components/AvatarUpload'
 import InviteButton from './InviteButton'
+import NewsletterToggle from './NewsletterToggle'
+import ReferralBadge from './ReferralBadge'
 import { supabase } from '../services/supabase'
 import { followService } from '../services/followService'
 import { formatHandicap, parseHandicapInput } from '../utils/handicap'
@@ -223,6 +225,7 @@ function Profile() {
 
           {/* Share your invite link (www.dogleg.io/join/<username>) */}
           <InviteButton className="mt-4 sm:max-w-xs" />
+          <ReferralBadge own className="mt-2" />
         </div>
 
         {/* Stats */}
@@ -409,6 +412,8 @@ function Profile() {
             </div>
            )}
         </div>
+
+        <NewsletterToggle />
 
         {/* Legal Links */}
         <div className="px-6 py-4 border-t border-gray-200 bg-gray-50">

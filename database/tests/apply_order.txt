@@ -24,3 +24,8 @@ database/admin_security_audit.sql
 # Column lockdown, own-rows-only/ban/privacy policies, get_public_round.
 # Last: it needs stats_layer.sql and must see every function created before it.
 database/security_hardening.sql
+
+# Newsletter opt-in (email_preferences), onboarding starter follows,
+# invite tracking (referrals), and the social notifications.
+# Last: it needs security_hardening.sql (dogleg_is_banned, is_admin()).
+database/social_growth.sql

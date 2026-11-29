@@ -8,6 +8,7 @@ import {
   clearRedirectAfterLogin,
 } from '../../utils/safeRedirect'
 import { readPendingInvite } from '../../utils/invite'
+import { NEWSLETTER_LABEL } from '../../utils/constants'
 
 // Google's multi-colour "G" (inline so we don't need an icon library)
 function GoogleIcon() {
@@ -552,7 +553,7 @@ function AuthScreen({ onSuccess }) {
                 disabled={loading}
               />
               <label htmlFor="newsletter-checkbox" className="text-sm text-gray-600">
-                Sign me up for the Dogleg.io newsletter (optional)
+                {NEWSLETTER_LABEL}
               </label>
             </div>
 

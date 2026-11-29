@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
+import { growthService } from '../services/growthService'
+import { NEWSLETTER_LABEL } from '../utils/constants'
 
 const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/
 
@@ -10,6 +12,10 @@ function UsernameSetup() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // Google sign-ups never saw the sign-up form's newsletter box: ask here.
+  // (Email sign-ups ticked it there already; don't ask them twice.)
+  const askNewsletter = user?.user_metadata?.wants_newsletter === undefined
+  const [wantsNewsletter, setWantsNewsletter] = useState(false)
 
   // Pre-fill with a suggestion based on their name or email
   const suggestedUsername = profile?.full_name
@@ -76,6 +82,11 @@ function UsernameSetup() {
 
       if (updateError) {
         throw updateError
+      }
+
+      // Best effort: a failure here must not block choosing a username
+      if (askNewsletter && wantsNewsletter) {
+        await growthService.setNewsletterOptIn(true, 'signup')
       }
 
       // Reload the profile to get the updated data
@@ -171,6 +182,22 @@ function UsernameSetup() {
               3-20 characters. Letters, numbers, and underscores only.
             </p>
           </div>
+
+          {askNewsletter && (
+            <div className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                id="username-newsletter-checkbox"
+                checked={wantsNewsletter}
+                onChange={(e) => setWantsNewsletter(e.target.checked)}
+                className="mt-1 h-4 w-4 text-green-600 rounded border-gray-300 focus:ring-green-500"
+                disabled={loading}
+              />
+              <label htmlFor="username-newsletter-checkbox" className="text-sm text-gray-600">
+                {NEWSLETTER_LABEL}
+              </label>
+            </div>
+          )}
 
           <button
             type="submit"

@@ -102,6 +102,7 @@ const AdminOverview = lazyPage(() => import('./components/admin/AdminOverview'))
 const AdminDashboard = lazyPage(() => import('./components/admin/AdminDashboard'))
 const AdminStatsEngine = lazyPage(() => import('./components/admin/AdminStatsEngine'))
 const ModerationDashboard = lazyPage(() => import('./components/admin/ModerationDashboard'))
+const AdminGrowth = lazyPage(() => import('./components/admin/AdminGrowth'))
 const AdminPanel = lazyPage(() => import('./components/AdminPanel'))
 
 // Pages that need an account. A signed-out visitor on one of these goes to
@@ -219,6 +220,7 @@ function App() {
               <Route path="stats-engine" element={<AdminStatsEngine />} />
               <Route path="feed-algorithm" element={<AdminPanel />} />
               <Route path="moderation" element={<ModerationDashboard />} />
+              <Route path="growth" element={<AdminGrowth />} />
             </Route>
 
             {/* Everything else lives inside one shared layout (see AppLayout) */}

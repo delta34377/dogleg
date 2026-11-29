@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import FollowButton from './FollowButton'
 import InviteButton from './InviteButton'
+import EmptyFeedSuggestions from './EmptyFeedSuggestions'
 import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettingsService'
 import { statsService } from '../services/statsService'
 import RoundCard from './RoundCard'
@@ -557,6 +558,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
             {/* Friends not on Dogleg yet? Send them your invite link */}
             <InviteButton variant="secondary" />
           </div>
+          <EmptyFeedSuggestions />
         </div>
       </div>
     )

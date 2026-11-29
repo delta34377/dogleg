@@ -270,7 +270,7 @@ BACK AND FORTH
 - Always, as a second line (text-[11px] text-gray-400): "Your answers score on their card."
 
 WELCOME
-- none, with a hint: "@sam just posted their first round. Nobody's said hi yet." When the round has 1–2 commenters: "1 golfer said hi." or "2 golfers said hi." [Say hi → that round]
+- none, with a hint: "@sam is new to Dogleg. Nobody's said hi yet." When the round has 1–2 commenters: "1 golfer said hi." or "2 golfers said hi." [Say hi → that round]
 - none, no hint: "Say hi on a new golfer's first rounds."
 - par: "You welcomed 1 new golfer. 1 more for a birdie." [Say hi], only when there is a hint
 - birdie: "Birdie: you welcomed 2 new golfers."

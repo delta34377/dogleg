@@ -57,7 +57,9 @@
 --   there and re-run that one CREATE OR REPLACE FUNCTION statement: this
 --   week's cards use it on their next read. Finished weeks stay as they were
 --   scored. database/README.md has a read-only query to see how cards are
---   doing before you change anything.
+--   doing before you change anything. Re-running this whole file puts every
+--   number back to these defaults, so keep a copy of your edited statement
+--   and run it again afterwards.
 -- ============================================================================
 
 BEGIN;
@@ -1375,7 +1377,15 @@ BEGIN
       'sign_needed', CASE WHEN v_winter THEN (v_rules ->> 'sign_holes_winter')::int
                           ELSE (v_rules ->> 'sign_holes')::int END,
       'red_at', (v_rules ->> 'red_at')::int,
-      'lights_out_at', (v_rules ->> 'lights_out_at')::int),
+      'lights_out_at', (v_rules ->> 'lights_out_at')::int,
+      -- Each hole's bars, so the app's copy and "How the card works" follow
+      -- a tune of dogleg_card_rules()
+      'gallery_birdie', (v_rules ->> 'gallery_birdie')::int,
+      'answers_birdie', (v_rules ->> 'answers_birdie')::int,
+      'answers_eagle', (v_rules ->> 'answers_eagle')::int,
+      'welcome_birdie', (v_rules ->> 'welcome_birdie')::int,
+      'partners_birdie', (v_rules ->> 'partners_birdie')::int,
+      'partners_eagle', (v_rules ->> 'partners_eagle')::int),
     'holes', v_holes,
     'thru', v_card -> 'thru',
     'to_par', v_card -> 'to_par',

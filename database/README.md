@@ -47,9 +47,9 @@ and this time the **app goes first**:
 4. Paste **`social_growth.sql`** (the whole file) and Run. It's one
    transaction: if anything fails, nothing changes. It ends with a report
    table; every row should say ok, a number, or "on".
-5. Paste **`weekly_card.sql`** (the whole file) and Run, best on the Monday
-   of the week you launch it (see [The Weekly Card](#the-weekly-card)). One
-   transaction again, ending with a report.
+5. Paste **`weekly_card.sql`** (the whole file) and Run, any day of the
+   week (see [The Weekly Card](#the-weekly-card)). One transaction again,
+   ending with a report.
 
 Why the app goes first: the database starts writing new kinds of
 notification (milestones, mentions, partner tags...), and only the new app
@@ -260,13 +260,22 @@ on the Feed, and the Card Book on your profile.
 ### The kill switch
 
 Hides the strip, the rings and the Card Book everywhere, at once. Nothing is
-deleted, and turning it back on brings everything back:
+deleted, and turning it back on brings everything back.
+
+To switch it **off**, run only this line:
 
 ```sql
 update public.app_settings set value = jsonb_set(value, '{enabled}', 'false') where key = 'weekly_card';
--- back on
+```
+
+To switch it back **on** later, run only this line:
+
+```sql
 update public.app_settings set value = jsonb_set(value, '{enabled}', 'true') where key = 'weekly_card';
 ```
+
+(Don't paste both at once: the second line would switch it straight back
+on. Running the whole `weekly_card.sql` again never changes this switch.)
 
 ### Striking a card
 
@@ -281,12 +290,17 @@ where user_id = (select id from public.profiles where username = 'their_username
   and week_start = '2026-12-07';
 ```
 
-That works for a week that is already stored (the golfer or one of their
-followers has opened the app since it ended). The app's
-`void_weekly_card_admin(user id, week)` function also strikes a week that
-isn't stored yet, but it only works from a signed-in admin account. Banning a
-golfer removes their ring and book, and stops anything they do counting on
-anyone else's card.
+If it says `UPDATE 1`, it's done. If it says `UPDATE 0`, that week isn't
+stored yet (nobody has opened the app since it ended). Store their finished
+weeks first, then run the same `update` again:
+
+```sql
+select public.dogleg_card_settle((select id from public.profiles where username = 'their_username'));
+```
+
+The current week can't be struck until it ends (on Monday). Banning a golfer
+removes their ring and book, and stops anything they do counting on anyone
+else's card.
 
 ### Tuning the numbers
 
@@ -295,7 +309,13 @@ counts, how many friends make a birdie...) is in one function,
 `dogleg_card_rules()`, near the top of `weekly_card.sql`. To change one, copy
 that whole `CREATE OR REPLACE FUNCTION public.dogleg_card_rules() ...`
 statement into the SQL editor, edit the number and Run it. This week's cards
-use it on their next read; finished weeks keep the scores they had.
+use it on their next read; finished weeks keep the scores they had. The app
+shows the numbers it gets from the database (the sign, red and gold bars and
+every hole's birdie and eagle counts), so a tune shows up in its text too.
+
+**Keep a copy of your edited statement.** Running the whole `weekly_card.sql`
+again (for a later update, say) puts every number back to the file's
+defaults; run your saved statement again afterwards.
 
 Before changing anything, look at how cards are doing (read-only; "active"
 means at least one hole played; give it 4 weeks after launch):

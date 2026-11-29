@@ -356,7 +356,7 @@ export function holeStepText(hole, card) {
       if (sayHi) {
         const others = count(hint.commenters)
         const said = others === 0 ? "Nobody's said hi yet." : `${others} ${plural(others, 'golfer')} said hi.`
-        return step(`@${hint.username} just posted their first round. ${said}`, sayHi)
+        return step(`@${hint.username} is new to Dogleg. ${said}`, sayHi)
       }
       return step("Say hi on a new golfer's first rounds.")
     }

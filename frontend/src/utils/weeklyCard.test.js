@@ -206,9 +206,9 @@ describe('holeStepText', () => {
     })
     const sayHi = { kind: 'round', to: '/rounds/NEW1', label: 'Say hi' }
     expect(holeStepText(hole('welcome'), hint(0)))
-      .toEqual({ text: "@sam just posted their first round. Nobody's said hi yet.", sub: null, cta: sayHi })
-    expect(holeStepText(hole('welcome'), hint(1)).text).toBe('@sam just posted their first round. 1 golfer said hi.')
-    expect(holeStepText(hole('welcome'), hint(2)).text).toBe('@sam just posted their first round. 2 golfers said hi.')
+      .toEqual({ text: "@sam is new to Dogleg. Nobody's said hi yet.", sub: null, cta: sayHi })
+    expect(holeStepText(hole('welcome'), hint(1)).text).toBe('@sam is new to Dogleg. 1 golfer said hi.')
+    expect(holeStepText(hole('welcome'), hint(2)).text).toBe('@sam is new to Dogleg. 2 golfers said hi.')
     expect(holeStepText(hole('welcome'), c)).toEqual({ text: "Say hi on a new golfer's first rounds.", sub: null, cta: null })
 
     expect(holeStepText(hole('welcome', { mark: 'par', n: 1 }), hint(0)))

@@ -466,14 +466,15 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
         )}
 
         {/* Who'd you play with? (nothing shows until the database has it) */}
-        <PartnerPicker ref={partnersRef} round={round} ready={partnersReady} className="mt-5 peer" />
-        {/* The weekly card's Playing Partners hole. Only right after the
-            picker: "[.peer~&]:block" shows it only when the picker is on
-            screen (the picker is the "peer"; when it renders nothing, this
-            stays hidden). Not for a private round, which can't count. */}
-        {weeklyCard && round.is_private !== true && (
-          <p className="hidden [.peer~&]:block mt-1 text-xs text-gray-500 text-left">{POST_ROUND_PARTNER_LINE}</p>
-        )}
+        {/* The note is the weekly card's Playing Partners hole, under the
+            picker's heading (the picker drops it for a private round) */}
+        <PartnerPicker
+          ref={partnersRef}
+          round={round}
+          ready={partnersReady}
+          className="mt-5"
+          note={weeklyCard ? POST_ROUND_PARTNER_LINE : null}
+        />
 
         {/* Make it a post worth stopping for: a photo and a caption */}
         {offerPhoto && <input {...photoUpload.inputProps} />}

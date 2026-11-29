@@ -96,7 +96,7 @@ HOLE 5 · PLAYING PARTNERS (together)
 
 HOLE 6 · BRING A FRIEND (together)
 - Par: a golfer joined from your invite this week. That is a referrals row with inviter_id = you, created this week, for an invitee who isn't banned.
-- Hole-in-one (-2): a golfer you invited posted their first counting round this week, no more than 30 days after their referrals.created_at. Each invitee counts once, ever: an invitee already in one of your earlier cards' ace_ids never counts again.
+- Hole-in-one (-2): a golfer you invited posted their first counting round this week, no more than 30 days after their referrals.created_at. Each invitee counts once, ever: an invitee already in the ace_ids of any other stored card of yours (earlier or later, struck included) never counts again.
 - A friend who joins one week and posts the next gives you par, then an ace.
 - Sharing your link scores nothing.
 
@@ -461,7 +461,7 @@ PRINCIPLE: the cheapest path to the reward is real engagement, for three reasons
 
 7. Invite spam
 - Sharing the link scores nothing. A join scores par, which is 0 strokes.
-- The hole-in-one needs the invitee's first COUNTING round within 30 days. Each invitee counts once ever (guarded with ace_ids on earlier cards).
+- The hole-in-one needs the invitee's first COUNTING round within 30 days. Each invitee counts once ever (guarded with ace_ids on every other stored card).
 - accept_invite already records referrals only for accounts under 30 days old.
 
 8. Reply pacts ("thanks!" between buddies)
@@ -496,7 +496,7 @@ FILE AND RUN ORDER
 - One BEGIN/COMMIT, safe to paste twice.
 - It ends with a report, like social_growth.sql: a temp table pg_temp.dogleg_card_report, then SELECT item, result.
 - Add it to /home/user/dogleg/database/tests/apply_order.txt after database/social_growth.sql, with a comment.
-- It adds no columns to profiles, rounds or comments, and no triggers, so no write path is touched and security_hardening.sql doesn't need a re-run.
+- It adds no columns to profiles, rounds or comments, so security_hardening.sql doesn't need a re-run. It adds two server-clock triggers (PART 8, added after review): trg_dogleg_comment_clock (comments inserted from the app get now(); app edits can't move created_at or round_id) and trg_dogleg_round_keep_created (app edits can't move rounds.created_at). The card scores by time, so client-set times would let anyone fake an answer or fill in a backfilled week.
 - It writes NO notifications, so social_growth.sql and its known_types list are NOT changed.
 - Header comment: what it adds, how to run it, the kill switch, and where the tuning numbers live.
 - Prerequisite DO block: RAISE 'weekly_card.sql: nothing was changed. Run social_growth.sql first' unless all of these exist:
@@ -535,6 +535,7 @@ PART 2 — TABLES (RLS on; REVOKE ALL FROM PUBLIC, anon, authenticated; NO polic
    - tier text CHECK (tier IN ('signed','red','lights_out')), NULL when unsigned
    - welcomes smallint NOT NULL DEFAULT 0
    - ace_ids uuid[] NOT NULL DEFAULT '{}' (invitees; names shown to the owner only)
+   - welcome_ids uuid[] NOT NULL DEFAULT '{}' (welcomed new golfers; never returned; keeps "once ever" true after a comment or round is deleted)
    - foursome boolean NOT NULL DEFAULT false
    - voided boolean NOT NULL DEFAULT false
    - settled_at timestamptz NOT NULL DEFAULT now()
@@ -609,7 +610,7 @@ SIX INDEXED QUERIES, one per hole, exactly as in the rules
 - FRIEND:
   - joined = count of referrals with inviter_id = me, created_at in the week, and the invitee not banned.
   - aces = invitee ids whose first counting round (LATERAL ... ORDER BY created_at, id LIMIT 1) falls in the week and was posted no later than referrals.created_at + 30 days.
-  - Exclude any invitee in the ace_ids of one of my weekly_cards rows with week_start < p_week.
+  - Exclude any invitee in the ace_ids of one of my other weekly_cards rows (week_start <> p_week, so a later week stored first also counts).
 MARKS AND TOTALS (thresholds from dogleg_card_rules())
 - tee: birdie if days >= 2 or photo; else par if there is at least 1 round.
 - gallery: birdie at 3; par at 1.

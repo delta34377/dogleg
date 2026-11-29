@@ -223,7 +223,7 @@ function Profile() {
           <div className="flex items-center gap-4">
             {/* The weekly card's ring: red after a week in the red, gold
                 after Lights out (nothing otherwise) */}
-            <CardRing flair={cardBook?.last_week}>
+            <CardRing flair={cardBook?.last_week} showTitle={false}>
               <AvatarUpload
                 size="lg"
                 editable={true}  // Always editable on profile page

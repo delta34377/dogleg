@@ -32,6 +32,8 @@ import { trackEvent } from '../utils/track'
 //   picker waits, then reads them.
 // ref: { needsSave(), save() } so the modal's Done / View round can save a
 //   picked list on the way out, like the caption.
+// note: an optional extra line under the heading (PostRoundModal passes the
+//   weekly card's Playing Partners line). Not shown for a private round.
 
 export const SHARE_TITLE = 'Our round on Dogleg'
 const COPIED_MS = 2000
@@ -174,7 +176,7 @@ function SendRoundButton({ name, text }) {
   )
 }
 
-const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, source = 'post_round', onSaved, className = '' }, ref) {
+const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, source = 'post_round', onSaved, className = '', note = null }, ref) {
   const { user, profile } = useAuth()
   const roundId = round?.id
   const isPrivate = round?.is_private === true
@@ -346,6 +348,9 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
           ? "This round is private, so add your group by name."
           : 'Tag your group. Friends on Dogleg can add their score from your round.'}
       </p>
+      {/* An extra line from the screen showing the picker (the weekly card's
+          Playing Partners hole). Not for a private round, which can't count. */}
+      {note && !isPrivate && <p className="text-xs text-gray-500 mt-0.5">{note}</p>}
 
       {(recent.length > 0 || others.length > 0) && (
         <div role="group" aria-label="Playing partners" className="mt-2 flex flex-wrap gap-1.5">

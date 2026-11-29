@@ -170,9 +170,15 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   per golfer per finished week, unsigned weeks included but never shown;
   `voided` strikes one) and `weekly_card_state` (each golfer's locked time
   zone and how far their weeks are settled). RLS on with no policies and no
-  grants: the app reads them only through the RPCs below. No triggers, no
-  notifications, no new columns. There is no cron: a finished week is
-  "settled" by the first read after Monday 00:00 in the golfer's zone.
+  grants: the app reads them only through the RPCs below. No notifications
+  and no new columns on profiles, rounds or comments. Two server-clock
+  triggers: `trg_dogleg_comment_clock` (a comment inserted from the app gets
+  the server's `now()`; an app edit can't change its `created_at` or
+  `round_id`) and `trg_dogleg_round_keep_created` (an app edit can't change
+  `rounds.created_at`). `weekly_cards.welcome_ids` (never returned) keeps
+  "welcome a new golfer once ever" true after a comment is deleted. There is
+  no cron: a finished week is "settled" by the first read after Monday 00:00
+  in the golfer's zone.
 - **Social RPCs:** `get_starter_follows`, `accept_invite`,
   `get_referral_stats`, `get_round_partners`, `get_recent_partners`,
   `get_weekly_cup` (the Dogleg Cup), `get_year_recap`, and the admin

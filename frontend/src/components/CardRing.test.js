@@ -23,6 +23,14 @@ describe('CardRing', () => {
     expect(screen.getByTitle(`Lights out on last week's Dogleg card (${MINUS}7)`)).toHaveClass('ring-amber-400')
   })
 
+  test('showTitle={false}: the ring and screen-reader text, but no hover tooltip', () => {
+    render(<CardRing flair={{ tier: 'red', to_par: -5 }} showTitle={false}><Avatar /></CardRing>)
+    const label = `Under par on last week's Dogleg card (${MINUS}5)`
+    expect(screen.queryByTitle(label)).not.toBeInTheDocument()
+    expect(screen.getByText(label)).toHaveClass('sr-only')
+    expect(screen.getByText(label).parentElement).toHaveClass('ring-red-600')
+  })
+
   test('no ring at all otherwise: the avatar is left exactly as it was', () => {
     for (const flair of [null, undefined, {}, { tier: 'signed', to_par: -2 }]) {
       const { unmount } = render(<div data-testid="slot"><CardRing flair={flair}><Avatar /></CardRing></div>)

@@ -84,10 +84,13 @@ test('reads your own book (no id), and shows the ring, the chip, the title and t
   expect(cardService.getCardBook).toHaveBeenCalledTimes(1)
   expect(cardService.getCardBook).toHaveBeenCalledWith()
 
-  // The ring goes around the avatar (the chip carries the same title)
-  const titled = screen.getAllByTitle(RED)
-  expect(titled).toHaveLength(2)
-  expect(titled.filter((el) => within(el).queryByTestId('avatar'))).toHaveLength(1)
+  // The ring goes around the avatar, named for screen readers. It has no
+  // hover tooltip here (the "change photo" pop-up renders inside it), so
+  // only the chip carries the title.
+  const ring = screen.getByText(RED, { selector: '.sr-only' }).parentElement
+  expect(within(ring).getByTestId('avatar')).toBeInTheDocument()
+  expect(ring).not.toHaveAttribute('title')
+  expect(screen.getAllByTitle(RED)).toHaveLength(1)
   // Under @username: "−4 last week" and "Regular · 2026"
   const username = screen.getAllByText('@mark')[0]
   const chip = screen.getByText(`${M}4 last week`)

@@ -166,9 +166,8 @@ it('the partner line sits with "Who\'d you play with?" once the card is read', a
   const heading = screen.getByRole('heading', { name: /Who'd you play with\?/ })
   const line = screen.getByText(PARTNER_LINE)
   expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  // Drawn only while the picker is on screen (a CSS sibling rule: the picker
-  // renders nothing when partners can't be read)
-  expect(line).toHaveClass('hidden', '[.peer~&]:block')
+  // Inside the picker's own section, so it goes when the picker renders nothing
+  expect(heading.closest('section')).toContainElement(line)
 })
 
 it('the card SQL not installed, switched off, or a failed read: neither line, the screen as before', async () => {

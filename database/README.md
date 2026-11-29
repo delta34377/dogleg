@@ -210,11 +210,11 @@ works exactly as before.
 1. `social_growth.sql` must be in first (the file stops with "Run
    social_growth.sql first" and changes nothing if it isn't). The app should
    be live already: it hides every card surface until this file exists.
-2. Run it **on the Monday you launch it, or later that week**. The first
-   run records that week's Monday (New York) as `launch_week`, and
-   `backfill_from` 4 weeks earlier: those 4 weeks are scored from rounds and
-   comments already in the database the first time each golfer opens the
-   app, so long-time golfers start with a real Card Book. Running it again
+2. Any day of the week is fine. The first run records that week's Monday
+   (New York) as `launch_week`, and `backfill_from` 4 weeks earlier: those
+   weeks are scored from rounds and comments already in the database the
+   first time each golfer opens the app, so long-time golfers start with a
+   real Card Book (and on the next Monday, a real reveal). Running it again
    never moves these dates.
 3. Paste **`weekly_card.sql`** (the whole file) and Run. The first run takes
    a few seconds, and posting may pause for a moment while it adds 2

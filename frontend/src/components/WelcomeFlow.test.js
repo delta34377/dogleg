@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import WelcomeFlow from './WelcomeFlow'
 import ProtectedRoute from './ProtectedRoute'
@@ -42,7 +42,7 @@ function WhereAmI() {
   return <p data-testid="path">{useLocation().pathname}</p>
 }
 
-function renderFlow(onDone = jest.fn()) {
+function showFlow(onDone = jest.fn()) {
   render(
     <MemoryRouter initialEntries={['/']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <WelcomeFlow onDone={onDone} />
@@ -66,7 +66,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks())
 
 test('the best eight start ticked, and one tap follows them all', async () => {
-  renderFlow()
+  showFlow()
   expect(await screen.findByText('Golfer 1')).toBeInTheDocument()
   expect(screen.getByText('Shot 81 at Pine Valley · 7.1/10')).toBeInTheDocument()
   expect(screen.getByLabelText('Follow Golfer 8')).toBeChecked()
@@ -81,7 +81,7 @@ test('the best eight start ticked, and one tap follows them all', async () => {
 })
 
 test('finishing marks it done (browser and account) and can go straight to Add Round', async () => {
-  const onDone = renderFlow()
+  const onDone = showFlow()
   await screen.findByText('Golfer 1')
   fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
   fireEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -97,21 +97,21 @@ test('finishing marks it done (browser and account) and can go straight to Add R
 
 test('shows who invited them', async () => {
   mockInvitedBy = 'alex_fairway'
-  renderFlow()
+  showFlow()
   expect(await screen.findByText("You're following @alex_fairway, who invited you. 🤝")).toBeInTheDocument()
 })
 
 test('an older database: the Find Golfers suggestions are used instead', async () => {
   growthService.getStarterFollows.mockResolvedValue({ data: [], error: { missing: true, message: 'no fn' } })
   searchService.getSuggestedUsers.mockResolvedValue({ data: [{ id: 's1', username: 'suggested', full_name: 'Sam Suggest', reason: 'Active this week' }], error: null })
-  renderFlow()
+  showFlow()
   expect(await screen.findByText('Sam Suggest')).toBeInTheDocument()
   expect(screen.getByLabelText('Follow Sam Suggest')).toBeChecked()
 })
 
 test('nobody to suggest: says so and still lets them continue', async () => {
   growthService.getStarterFollows.mockResolvedValue({ data: [], error: null })
-  renderFlow()
+  showFlow()
   expect(await screen.findByText(/You're early!/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
   expect(await screen.findByRole('heading', { name: "Golf's better with your group" })).toBeInTheDocument()
@@ -120,13 +120,13 @@ test('nobody to suggest: says so and still lets them continue', async () => {
 test('"Show golfers near me" asks for the location and ticks the local golfers', async () => {
   const getCurrentPosition = jest.fn((ok) => ok({ coords: { latitude: 30.2, longitude: -97.7 } }))
   Object.defineProperty(global.navigator, 'geolocation', { value: { getCurrentPosition }, configurable: true })
-  renderFlow()
+  showFlow()
   await screen.findByText('Golfer 1')
   growthService.getStarterFollows.mockResolvedValue({
     data: [golfer(20, { reason_type: 'near', reason: 'Plays near you · Lions', full_name: 'Local Lou' }), golfer(1)],
     error: null,
   })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Show golfers near me/ })) })
+  fireEvent.click(screen.getByRole('button', { name: /Show golfers near me/ }))
   expect(growthService.getStarterFollows).toHaveBeenLastCalledWith({ lat: 30.2, lng: -97.7, limit: 20 })
   expect(await screen.findByText('Local Lou')).toBeInTheDocument()
   expect(screen.getByLabelText('Follow Local Lou')).toBeChecked()
@@ -160,6 +160,6 @@ describe('ProtectedRoute', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: 'Take me to my feed' }))
-    await waitFor(() => expect(screen.getByText('the app')).toBeInTheDocument())
+    expect(await screen.findByText('the app')).toBeInTheDocument()
   })
 })

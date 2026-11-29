@@ -37,6 +37,18 @@
 --      and earlier commenters on the round hear that someone else commented.
 --      These notifications disappear again if the round or comment is later
 --      hidden or made private, or the golfer is banned.
+--   6. "PLAYED WITH": tag the people you played with on a round (Dogleg
+--      golfers you follow or who follow you, or just a friend's name). A
+--      tagged golfer hears "mark played with you at ... Log your score from
+--      the round →", and when they do, the two rounds are linked ("Played
+--      with sam (88)"). Table public.round_partners; set_round_partners,
+--      link_partner_round, get_round_partners, get_recent_partners.
+--   7. THE DOGLEG CUP: get_weekly_cup(time zone), this week's board of you
+--      and the golfers you follow, by best Dogleg Score, plus last week's
+--      winner.
+--   8. "YOUR 2026 ON DOGLEG": get_year_recap(year), the signed-in golfer's
+--      year in review (rounds, best round, handicap then and now, birdies,
+--      biggest fan, playing partner, badges) for the story at /recap.
 --
 -- HOW TO RUN (details, checks and rollback: database/README.md)
 --   Run it AFTER security_hardening.sql. Supabase dashboard -> SQL Editor ->
@@ -1125,6 +1137,984 @@ VALUES ('comment notifications', 'on: @mentions and replies (hidden again if the
 
 
 -- ============================================================================
+-- PART 6 — "Played with": tag your playing partners on a round
+--   public.round_partners has one row per partner on a round. A partner is
+--   either a Dogleg golfer (partner_id) or just the name of a friend who
+--   isn't on Dogleg yet (partner_name, 1-40 characters). Once a tagged golfer
+--   logs their own score from the same game, partner_round_id points at
+--   their round, so a round card can show "Played with sam (88)".
+--   * set_round_partners(round, golfer ids, names): the app's only way to
+--     change the list (it replaces it). Only on your own round; at most 7
+--     partners; only golfers you follow or who follow you (so nobody can
+--     spam strangers); no Dogleg golfers on a private round. Newly tagged
+--     golfers hear "mark played with you at Torrey Pines. Log your score
+--     from the round →" (at most 3 of those a day from the same golfer).
+--   * link_partner_round(their round, my round): a tagged golfer has logged
+--     their own round of that game. The two rounds point at each other, the
+--     golfer who tagged them is tagged back, and hears once: "sam logged
+--     their score from your round: 88". When two golfers simply tag each
+--     other on rounds played the same day, set_round_partners links them in
+--     the same way (and sends that message instead of "log your score").
+--   * get_round_partners(round ids): the partners of up to 100 rounds, for
+--     the round cards. get_recent_partners(): who you played with lately,
+--     for the "Played with" picker.
+--   The rows are readable only where the round itself is, so nothing about a
+--   private or hidden round, or a banned golfer, ever shows; nobody writes
+--   them directly. Taking someone off the list also takes back their
+--   "played with you" notification.
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.round_partners (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  round_id         uuid NOT NULL REFERENCES public.rounds (id) ON DELETE CASCADE,
+  tagger_id        uuid NOT NULL REFERENCES public.profiles (id) ON DELETE CASCADE,  -- the round's golfer
+  partner_id       uuid REFERENCES public.profiles (id) ON DELETE CASCADE,           -- a Dogleg golfer, or
+  partner_name     text,                                                             -- a friend's name
+  partner_round_id uuid REFERENCES public.rounds (id) ON DELETE SET NULL,            -- their round of this game
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT round_partners_golfer_or_name CHECK ((partner_id IS NULL) <> (partner_name IS NULL)),
+  CONSTRAINT round_partners_name_length CHECK (
+    partner_name IS NULL OR (partner_name = btrim(partner_name) AND char_length(partner_name) BETWEEN 1 AND 40)),
+  CONSTRAINT round_partners_not_self CHECK (partner_id <> tagger_id)
+);
+-- Each golfer, and each name (whatever the case), once per round
+CREATE UNIQUE INDEX IF NOT EXISTS round_partners_golfer_once
+  ON public.round_partners (round_id, partner_id) WHERE partner_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS round_partners_name_once
+  ON public.round_partners (round_id, lower(partner_name)) WHERE partner_name IS NOT NULL;
+CREATE INDEX IF NOT EXISTS round_partners_round_idx ON public.round_partners (round_id);
+CREATE INDEX IF NOT EXISTS round_partners_partner_idx
+  ON public.round_partners (partner_id, created_at DESC) WHERE partner_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS round_partners_tagger_idx ON public.round_partners (tagger_id, created_at DESC);
+-- (so deleting a round doesn't have to read the whole table to unlink it)
+CREATE INDEX IF NOT EXISTS round_partners_partner_round_idx
+  ON public.round_partners (partner_round_id) WHERE partner_round_id IS NOT NULL;
+
+ALTER TABLE public.round_partners ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.round_partners FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.round_partners TO authenticated;
+-- Readable exactly where the round is: the EXISTS reads public.rounds as the
+-- signed-in user, so the rounds privacy policy (other people's private
+-- rounds, banned golfers' rounds) applies. Hidden rounds and banned partners
+-- are left out too.
+DROP POLICY IF EXISTS round_partners_select_visible ON public.round_partners;
+CREATE POLICY round_partners_select_visible ON public.round_partners
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (SELECT 1 FROM public.rounds r
+            WHERE r.id = round_partners.round_id
+              AND NOT coalesce(r.is_deleted, false))
+    AND (partner_id IS NULL OR NOT public.dogleg_is_banned(partner_id)));
+
+-- A 'partner_tag' notification points at a round ("mark played with you at
+-- ...", "sam logged their score from your round: 88"). Like the four kinds
+-- in part 5, it disappears for its reader while that round is hidden or
+-- private, or its golfer or the sender is banned, and comes back after.
+DROP POLICY IF EXISTS dogleg_partner_notifications_visible ON public.notifications;
+CREATE POLICY dogleg_partner_notifications_visible ON public.notifications
+  AS RESTRICTIVE FOR SELECT TO anon, authenticated
+  USING (
+    coalesce(type, '') <> 'partner_tag'
+    OR (
+      NOT public.dogleg_is_banned(actor_id)
+      AND (round_id IS NULL OR EXISTS (
+            SELECT 1 FROM public.rounds r
+            WHERE r.id = notifications.round_id
+              AND NOT coalesce(r.is_deleted, false)
+              AND NOT coalesce(r.is_private, false)
+              AND NOT public.dogleg_is_banned(r.user_id)))
+    ));
+
+-- The partners of up to 100 rounds (the first 100 ids given), for the round
+-- cards: { "<round_id>": [ { partner_id, username, full_name, avatar_url,
+-- partner_name, partner_round_id, partner_score }, ... ], ... }.
+--   * Only rounds the caller may see are in it (a round with no partners
+--     gives []). Dogleg golfers come first, then names, in the order added.
+--   * partner_score is the total of the partner's own round of that game,
+--     and partner_round_id its id, when the caller may see that round
+--     (otherwise both are null). Banned partners are left out.
+-- Runs with the caller's rights, and also checks privacy itself, because
+-- set_round_partners and link_partner_round call it as the owner.
+CREATE OR REPLACE FUNCTION public.get_round_partners(p_round_ids uuid[])
+RETURNS jsonb
+LANGUAGE sql STABLE
+SET search_path = public
+AS $$
+WITH me AS (
+  SELECT auth.uid() AS id
+),
+wanted AS (
+  SELECT w.id
+  FROM (SELECT DISTINCT ON (t.id) t.id, t.ord
+        FROM unnest(coalesce(p_round_ids, ARRAY[]::uuid[])) WITH ORDINALITY AS t(id, ord)
+        WHERE t.id IS NOT NULL
+        ORDER BY t.id, t.ord) w
+  ORDER BY w.ord
+  LIMIT 100
+),
+visible AS (
+  SELECT r.id
+  FROM wanted w
+  JOIN public.rounds r ON r.id = w.id
+  JOIN public.profiles o ON o.id = r.user_id
+  WHERE NOT coalesce(r.is_deleted, false)
+    AND (r.user_id = (SELECT id FROM me)
+         OR (NOT coalesce(r.is_private, false) AND NOT coalesce(o.is_banned, false)))
+),
+tagged AS (
+  SELECT rp.round_id, rp.partner_id, rp.partner_name, rp.created_at, rp.id,
+         p.username, p.full_name, p.avatar_url,
+         pr.id AS their_round_id, pr.total_score AS their_score
+  FROM visible v
+  JOIN public.round_partners rp ON rp.round_id = v.id
+  LEFT JOIN public.profiles p ON p.id = rp.partner_id
+  LEFT JOIN LATERAL (
+    SELECT r2.id, r2.total_score
+    FROM public.rounds r2
+    JOIN public.profiles o2 ON o2.id = r2.user_id
+    WHERE r2.id = rp.partner_round_id
+      AND NOT coalesce(r2.is_deleted, false)
+      AND (r2.user_id = (SELECT id FROM me)
+           OR (NOT coalesce(r2.is_private, false) AND NOT coalesce(o2.is_banned, false)))
+  ) pr ON true
+  WHERE rp.partner_id IS NULL
+     OR (p.id IS NOT NULL AND NOT coalesce(p.is_banned, false))
+)
+SELECT coalesce(jsonb_object_agg(v.id::text, coalesce((
+  SELECT jsonb_agg(jsonb_build_object(
+           'partner_id', t.partner_id,
+           'username', t.username,
+           'full_name', t.full_name,
+           'avatar_url', t.avatar_url,
+           'partner_name', t.partner_name,
+           'partner_round_id', t.their_round_id,
+           'partner_score', t.their_score)
+         ORDER BY (t.partner_id IS NULL), t.created_at, lower(coalesce(t.username, t.partner_name)), t.id)
+  FROM tagged t
+  WHERE t.round_id = v.id), '[]'::jsonb)), '{}'::jsonb)
+FROM visible v;
+$$;
+
+-- Replace the playing partners on one of your rounds: p_partner_ids are
+-- Dogleg golfers, p_names friends who aren't on Dogleg. Whoever stays on the
+-- list keeps their row (and its link to their own round); whoever is new is
+-- added and told. Returns get_round_partners for this round.
+-- Errors (the message is written to show to the golfer):
+--   42501  not signed in, not your round (or hidden), or a banned account
+--   22023  no username yet, more than 7 partners, a name over 40
+--          characters, a golfer who can't be tagged (banned, unknown, no
+--          username), a golfer you don't follow and who doesn't follow you,
+--          or Dogleg golfers on a private round
+CREATE OR REPLACE FUNCTION public.set_round_partners(
+  p_round_id uuid, p_partner_ids uuid[] DEFAULT NULL, p_names text[] DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  uid uuid := auth.uid();
+  me public.profiles;
+  rnd public.rounds;
+  pal public.profiles;
+  v_ids uuid[];          -- the golfers asked for (each once, never yourself)
+  v_names text[];        -- the names asked for (tidied, each once)
+  v_long text;           -- a name that is too long, if any
+  v_new uuid[];          -- golfers who weren't on the round before
+  v_pid uuid;
+  v_place text;
+  v_score text;
+  v_their_row uuid;
+  v_their_round uuid;
+BEGIN
+  IF uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO me FROM public.profiles WHERE id = uid;
+  IF NOT FOUND OR btrim(coalesce(me.username, '')) = '' THEN
+    RAISE EXCEPTION 'Pick a username first' USING ERRCODE = '22023';
+  END IF;
+  IF coalesce(me.is_banned, false) THEN
+    RAISE EXCEPTION 'This account can''t tag playing partners' USING ERRCODE = '42501';
+  END IF;
+
+  -- FOR UPDATE: two saves of the same round's list (a double tap) take turns
+  SELECT * INTO rnd FROM public.rounds WHERE id = p_round_id FOR UPDATE;
+  IF NOT FOUND OR rnd.user_id IS DISTINCT FROM uid OR coalesce(rnd.is_deleted, false) THEN
+    RAISE EXCEPTION 'You can only tag playing partners on your own rounds' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT coalesce(array_agg(DISTINCT t.x), ARRAY[]::uuid[]) INTO v_ids
+  FROM unnest(coalesce(p_partner_ids, ARRAY[]::uuid[])) AS t(x)
+  WHERE t.x IS NOT NULL AND t.x <> uid;
+
+  -- Names on one line, trimmed, blanks dropped, the first spelling of each kept
+  WITH cleaned AS (
+    SELECT btrim(regexp_replace(t.n, '[[:space:][:cntrl:]]+', ' ', 'g')) AS nm, t.ord
+    FROM unnest(coalesce(p_names, ARRAY[]::text[])) WITH ORDINALITY AS t(n, ord)
+    WHERE t.n IS NOT NULL
+  )
+  SELECT (SELECT c.nm FROM cleaned c WHERE char_length(c.nm) > 40 ORDER BY c.ord LIMIT 1),
+         coalesce((SELECT array_agg(d.nm ORDER BY d.ord)
+                   FROM (SELECT DISTINCT ON (lower(c.nm)) c.nm, c.ord
+                         FROM cleaned c
+                         WHERE c.nm <> ''
+                         ORDER BY lower(c.nm), c.ord) d), ARRAY[]::text[])
+    INTO v_long, v_names;
+
+  IF v_long IS NOT NULL THEN
+    RAISE EXCEPTION 'Names can be up to 40 characters (%…)', left(v_long, 40) USING ERRCODE = '22023';
+  END IF;
+  IF cardinality(v_ids) + cardinality(v_names) > 7 THEN
+    RAISE EXCEPTION 'You can tag up to 7 playing partners on a round' USING ERRCODE = '22023';
+  END IF;
+  IF coalesce(rnd.is_private, false) AND cardinality(v_ids) > 0 THEN
+    RAISE EXCEPTION 'This round is private, so you can''t tag Dogleg golfers on it. Add them by name instead.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  -- Only the newly added golfers are checked: someone already on the round
+  -- stays even if one of you has unfollowed since
+  SELECT coalesce(array_agg(t.x ORDER BY t.x), ARRAY[]::uuid[]) INTO v_new
+  FROM unnest(v_ids) AS t(x)
+  WHERE NOT EXISTS (SELECT 1 FROM public.round_partners rp
+                    WHERE rp.round_id = p_round_id AND rp.partner_id = t.x);
+
+  FOREACH v_pid IN ARRAY v_new LOOP
+    SELECT * INTO pal FROM public.profiles WHERE id = v_pid;
+    IF NOT FOUND OR coalesce(pal.is_banned, false) OR btrim(coalesce(pal.username, '')) = '' THEN
+      RAISE EXCEPTION 'One of these golfers can''t be tagged' USING ERRCODE = '22023';
+    END IF;
+    -- The anti-spam rule: you can only tag people you already know on Dogleg
+    IF NOT EXISTS (SELECT 1 FROM public.follows f
+                   WHERE (f.follower_id = uid AND f.following_id = v_pid)
+                      OR (f.follower_id = v_pid AND f.following_id = uid)) THEN
+      RAISE EXCEPTION 'You can tag golfers you follow or who follow you. Follow % to tag them.', pal.username
+        USING ERRCODE = '22023';
+    END IF;
+  END LOOP;
+
+  -- Partners taken off the list, and their "played with you" notification
+  WITH gone AS (
+    DELETE FROM public.round_partners rp
+    WHERE rp.round_id = p_round_id
+      AND CASE WHEN rp.partner_id IS NOT NULL THEN NOT (rp.partner_id = ANY (v_ids))
+               ELSE NOT (lower(rp.partner_name) = ANY (SELECT lower(n) FROM unnest(v_names) AS n)) END
+    RETURNING rp.partner_id
+  )
+  DELETE FROM public.notifications n
+  USING gone g
+  WHERE g.partner_id IS NOT NULL
+    AND n.user_id = g.partner_id
+    AND n.actor_id = uid
+    AND n.type = 'partner_tag'
+    AND n.round_id = p_round_id;
+
+  -- Names that stay take the latest spelling ("bob" -> "Bob"); new ones are added
+  UPDATE public.round_partners rp
+  SET partner_name = n.nm
+  FROM unnest(v_names) AS n(nm)
+  WHERE rp.round_id = p_round_id
+    AND rp.partner_name IS NOT NULL
+    AND lower(rp.partner_name) = lower(n.nm)
+    AND rp.partner_name <> n.nm;
+
+  INSERT INTO public.round_partners (round_id, tagger_id, partner_name)
+  SELECT p_round_id, uid, n.nm
+  FROM unnest(v_names) WITH ORDINALITY AS n(nm, ord)
+  WHERE NOT EXISTS (SELECT 1 FROM public.round_partners rp
+                    WHERE rp.round_id = p_round_id AND lower(rp.partner_name) = lower(n.nm))
+  ORDER BY n.ord;
+
+  v_place := public.dogleg_round_place(rnd.club_name, rnd.course_name);
+  v_score := rnd.total_score::text
+             || CASE WHEN coalesce(rnd.holes_played, rnd.holes_declared) = 9 THEN ' (9 holes)' ELSE '' END;
+
+  FOREACH v_pid IN ARRAY v_new LOOP
+    -- Did they already post this game (played the same day) and tag you?
+    -- Then the two rounds are linked straight away.
+    SELECT rp.id, rp.round_id INTO v_their_row, v_their_round
+    FROM public.round_partners rp
+    JOIN public.rounds pr ON pr.id = rp.round_id
+    WHERE rp.tagger_id = v_pid
+      AND rp.partner_id = uid
+      AND rp.partner_round_id IS NULL
+      AND pr.user_id = v_pid
+      AND NOT coalesce(pr.is_deleted, false)
+      AND NOT coalesce(pr.is_private, false)
+      AND pr.played_at::date = rnd.played_at::date
+    ORDER BY pr.created_at DESC, pr.id
+    LIMIT 1;
+
+    INSERT INTO public.round_partners (round_id, tagger_id, partner_id, partner_round_id)
+    VALUES (p_round_id, uid, v_pid, v_their_round);
+
+    IF v_their_round IS NOT NULL THEN
+      UPDATE public.round_partners SET partner_round_id = p_round_id WHERE id = v_their_row;
+      IF NOT EXISTS (SELECT 1 FROM public.notifications n
+                     WHERE n.user_id = v_pid AND n.actor_id = uid
+                       AND n.type = 'partner_tag' AND n.round_id = p_round_id) THEN
+        PERFORM public.dogleg_notify(v_pid, 'partner_tag', uid,
+          me.username || ' logged their score from your round' || coalesce(': ' || v_score, ''), p_round_id);
+      END IF;
+    ELSIF NOT EXISTS (SELECT 1 FROM public.notifications n
+                      WHERE n.user_id = v_pid AND n.actor_id = uid
+                        AND n.type = 'partner_tag' AND n.round_id = p_round_id)
+          -- Someone who keeps posting rounds can't keep pinging the same golfer
+          AND (SELECT count(*) FROM public.notifications n
+               WHERE n.user_id = v_pid AND n.actor_id = uid
+                 AND n.type = 'partner_tag' AND n.created_at > now() - interval '1 day') < 3 THEN
+      PERFORM public.dogleg_notify(v_pid, 'partner_tag', uid,
+        me.username || ' played with you' || coalesce(' at ' || v_place, '')
+        || '. Log your score from the round →', p_round_id);
+    END IF;
+  END LOOP;
+
+  RETURN public.get_round_partners(ARRAY[p_round_id]);
+END;
+$$;
+
+-- A tagged golfer logged their own score from that game (p_my_round_id is
+-- their new round): link the two rounds, tag the golfer who tagged them on
+-- their round too (unless it already has 7 partners), and tell that golfer,
+-- the first time only. Returns { status: linked | already_linked |
+-- relinked, tagged_back: true/false, partners: get_round_partners for both
+-- rounds }.
+-- Errors: 42501 not signed in, banned, not your round, or you weren't
+-- tagged on that round; 22023 your round is private (or no username);
+-- P0002 the round you were tagged on is no longer available.
+CREATE OR REPLACE FUNCTION public.link_partner_round(p_tagged_round_id uuid, p_my_round_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  uid uuid := auth.uid();
+  me public.profiles;
+  mine public.rounds;
+  theirs public.rounds;
+  tag public.round_partners;
+  v_prev uuid;
+  v_back boolean := false;
+  v_score text;
+BEGIN
+  IF uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO me FROM public.profiles WHERE id = uid;
+  IF NOT FOUND OR btrim(coalesce(me.username, '')) = '' THEN
+    RAISE EXCEPTION 'Pick a username first' USING ERRCODE = '22023';
+  END IF;
+  IF coalesce(me.is_banned, false) THEN
+    RAISE EXCEPTION 'This account can''t tag playing partners' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO mine FROM public.rounds WHERE id = p_my_round_id FOR UPDATE;
+  IF NOT FOUND OR mine.user_id IS DISTINCT FROM uid OR coalesce(mine.is_deleted, false) THEN
+    RAISE EXCEPTION 'You can only link your own round' USING ERRCODE = '42501';
+  END IF;
+  IF coalesce(mine.is_private, false) THEN
+    RAISE EXCEPTION 'This round is private, so it can''t be linked to your playing partners'' rounds'
+      USING ERRCODE = '22023';
+  END IF;
+
+  -- Being tagged is the permission. (Checked before anything is said about
+  -- the round itself, so nobody else learns whether it exists.)
+  SELECT * INTO tag FROM public.round_partners
+  WHERE round_id = p_tagged_round_id AND partner_id = uid
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'You weren''t tagged on that round' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO theirs FROM public.rounds WHERE id = p_tagged_round_id;
+  IF NOT FOUND OR coalesce(theirs.is_deleted, false) OR coalesce(theirs.is_private, false)
+     OR public.dogleg_is_banned(theirs.user_id) THEN
+    RAISE EXCEPTION 'That round isn''t available any more' USING ERRCODE = 'P0002';
+  END IF;
+
+  v_prev := tag.partner_round_id;
+  UPDATE public.round_partners SET partner_round_id = p_my_round_id WHERE id = tag.id;
+
+  -- Linked to a different round before: that one no longer claims this game
+  IF v_prev IS NOT NULL AND v_prev <> p_my_round_id THEN
+    UPDATE public.round_partners SET partner_round_id = NULL
+    WHERE round_id = v_prev AND partner_id = theirs.user_id AND partner_round_id = p_tagged_round_id;
+  END IF;
+
+  -- Tag them back on your round, pointing at theirs
+  UPDATE public.round_partners SET partner_round_id = p_tagged_round_id
+  WHERE round_id = p_my_round_id AND partner_id = theirs.user_id;
+  IF FOUND THEN
+    v_back := true;
+  ELSIF (SELECT count(*) FROM public.round_partners WHERE round_id = p_my_round_id) < 7 THEN
+    INSERT INTO public.round_partners (round_id, tagger_id, partner_id, partner_round_id)
+    VALUES (p_my_round_id, uid, theirs.user_id, p_tagged_round_id);
+    v_back := true;
+  END IF;
+
+  IF v_prev IS NULL AND NOT EXISTS (
+       SELECT 1 FROM public.notifications n
+       WHERE n.user_id = theirs.user_id AND n.actor_id = uid
+         AND n.type = 'partner_tag' AND n.round_id = p_my_round_id) THEN
+    v_score := mine.total_score::text
+               || CASE WHEN coalesce(mine.holes_played, mine.holes_declared) = 9 THEN ' (9 holes)' ELSE '' END;
+    PERFORM public.dogleg_notify(theirs.user_id, 'partner_tag', uid,
+      me.username || ' logged their score from your round' || coalesce(': ' || v_score, ''), p_my_round_id);
+  END IF;
+
+  RETURN jsonb_build_object(
+    'status', CASE WHEN v_prev IS NULL THEN 'linked'
+                   WHEN v_prev = p_my_round_id THEN 'already_linked'
+                   ELSE 'relinked' END,
+    'tagged_back', v_back,
+    'partners', public.get_round_partners(ARRAY[p_my_round_id, p_tagged_round_id]));
+END;
+$$;
+
+-- The golfers you played with most recently (you tagged them, or they tagged
+-- you), newest game first, for the "Played with" picker:
+-- [ { id, username, full_name, avatar_url } ]. Never banned golfers or
+-- accounts without a username. Runs with the caller's rights, so a round
+-- you can't see never counts.
+CREATE OR REPLACE FUNCTION public.get_recent_partners(p_limit integer DEFAULT 8)
+RETURNS jsonb
+LANGUAGE sql STABLE
+SET search_path = public
+AS $$
+WITH me AS (
+  SELECT auth.uid() AS id
+),
+games AS (
+  SELECT rp.partner_id AS other, r.played_at::date AS played_on, rp.created_at
+  FROM public.round_partners rp
+  JOIN public.rounds r ON r.id = rp.round_id
+  WHERE rp.tagger_id = (SELECT id FROM me)
+    AND rp.partner_id IS NOT NULL
+    AND NOT coalesce(r.is_deleted, false)
+  UNION ALL
+  SELECT rp.tagger_id, r.played_at::date, rp.created_at
+  FROM public.round_partners rp
+  JOIN public.rounds r ON r.id = rp.round_id
+  WHERE rp.partner_id = (SELECT id FROM me)
+    AND NOT coalesce(r.is_deleted, false)
+    AND NOT coalesce(r.is_private, false)
+),
+latest AS (
+  SELECT g.other, max(g.played_on) AS played_on, max(g.created_at) AS tagged_at
+  FROM games g
+  GROUP BY g.other
+),
+picked AS (
+  SELECT p.id, p.username, p.full_name, p.avatar_url, l.played_on, l.tagged_at
+  FROM latest l
+  JOIN public.profiles p ON p.id = l.other
+  WHERE p.id <> (SELECT id FROM me)
+    AND NOT coalesce(p.is_banned, false)
+    AND btrim(coalesce(p.username, '')) <> ''
+  ORDER BY l.played_on DESC NULLS LAST, l.tagged_at DESC, p.id
+  LIMIT greatest(1, least(coalesce(p_limit, 8), 20))
+)
+SELECT coalesce(jsonb_agg(
+  jsonb_build_object('id', k.id, 'username', k.username, 'full_name', k.full_name, 'avatar_url', k.avatar_url)
+  ORDER BY k.played_on DESC NULLS LAST, k.tagged_at DESC, k.id), '[]'::jsonb)
+FROM picked k;
+$$;
+
+INSERT INTO dogleg_growth_report (item, result)
+VALUES ('playing partners', (SELECT count(*) FROM public.round_partners) || ' tagged so far');
+
+
+-- ============================================================================
+-- PART 7 — The Dogleg Cup: this week's board among you and who you follow
+--   get_weekly_cup(time zone) ranks you and everyone you follow by your best
+--   Dogleg Score this week (Monday to Sunday in that time zone; New York if
+--   it isn't a real zone name), using the date each round was played. Ties:
+--   more strokes better than usual, then whoever posted first. Only public
+--   rounds count, your own private ones included (everyone on the board can
+--   see it), and never hidden rounds or banned golfers. Returns
+--   { week_start, week_end, ends_at (next Monday 00:00 there), tz,
+--     leaders: top 10 (plus you at the end if you are further down),
+--     me: your row or null, field_size: how many golfers you follow (who you
+--     compete with), players: how many are on the board this week,
+--     last_week: last week's winner or null }
+--   Each row: { rank, user_id, username, full_name, avatar_url, best_score,
+--   rounds (this week), round_id, short_code, course_name, club_name,
+--   total_score, holes_played, is_me } (the best round's details).
+--   Runs with the caller's rights: it only reads rounds the caller can see
+--   anyway, and filters privacy itself as well.
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.get_weekly_cup(p_tz text DEFAULT 'America/New_York')
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SET search_path = public
+AS $$
+DECLARE
+  uid uuid := auth.uid();
+  v_tz text := 'America/New_York';
+  v_start date;
+  v_end date;
+  v_ends_at timestamptz;
+  result jsonb;
+BEGIN
+  IF uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
+  END IF;
+
+  -- Only a real zone name is used (not "EST" or "UTC+3", which Postgres reads
+  -- in surprising ways). Looking the name up takes a few milliseconds, so
+  -- New York, the default, skips it.
+  IF p_tz IS NOT NULL AND p_tz <> v_tz AND length(p_tz) <= 64
+     AND EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = p_tz) THEN
+    v_tz := p_tz;
+  END IF;
+
+  v_start := date_trunc('week', now() AT TIME ZONE v_tz)::date;   -- this Monday there
+  v_end := v_start + 6;                                           -- Sunday
+  v_ends_at := (v_start + 7)::timestamp AT TIME ZONE v_tz;        -- next Monday 00:00 there
+
+  WITH field AS (
+    -- you, and everyone you follow
+    SELECT p.id, p.username, p.full_name, p.avatar_url
+    FROM public.profiles p
+    WHERE (p.id = uid
+           OR p.id IN (SELECT f.following_id FROM public.follows f WHERE f.follower_id = uid))
+      AND NOT coalesce(p.is_banned, false)
+  ),
+  played AS (
+    -- this week's and last week's rounds (by the date played, as entered)
+    SELECT r.id, r.user_id, r.short_code, r.course_name, r.club_name, r.total_score, r.holes_played,
+           r.dogleg_score, r.strokes_vs_usual, r.created_at,
+           CASE WHEN r.played_at::date >= v_start THEN 'this' ELSE 'last' END AS wk
+    FROM public.rounds r
+    JOIN field f ON f.id = r.user_id
+    WHERE r.played_at >= v_start - 8          -- (lets Postgres use the played_at index)
+      AND r.played_at::date BETWEEN v_start - 7 AND v_end
+      AND r.dogleg_score IS NOT NULL
+      AND NOT coalesce(r.is_deleted, false)
+      AND NOT coalesce(r.is_private, false)
+  ),
+  best AS (
+    -- each golfer's best round of the week, and how many they played
+    SELECT DISTINCT ON (pl.wk, pl.user_id)
+           pl.*, count(*) OVER (PARTITION BY pl.wk, pl.user_id) AS n_rounds
+    FROM played pl
+    ORDER BY pl.wk, pl.user_id, pl.dogleg_score DESC, pl.strokes_vs_usual ASC NULLS LAST, pl.created_at, pl.id
+  ),
+  ranked AS (
+    SELECT b.*,
+           row_number() OVER (PARTITION BY b.wk
+                              ORDER BY b.dogleg_score DESC, b.strokes_vs_usual ASC NULLS LAST,
+                                       b.created_at, b.id) AS rnk
+    FROM best b
+  ),
+  board AS (
+    SELECT rk.wk, rk.rnk, (rk.user_id = uid) AS is_me,
+           jsonb_build_object(
+             'rank', rk.rnk,
+             'user_id', rk.user_id,
+             'username', f.username,
+             'full_name', f.full_name,
+             'avatar_url', f.avatar_url,
+             'best_score', rk.dogleg_score,
+             'rounds', rk.n_rounds,
+             'round_id', rk.id,
+             'short_code', rk.short_code,
+             'course_name', rk.course_name,
+             'club_name', rk.club_name,
+             'total_score', rk.total_score,
+             'holes_played', rk.holes_played,
+             'is_me', rk.user_id = uid) AS j
+    FROM ranked rk
+    JOIN field f ON f.id = rk.user_id
+  )
+  SELECT jsonb_build_object(
+           'week_start', v_start,
+           'week_end', v_end,
+           'ends_at', v_ends_at,
+           'tz', v_tz,
+           'leaders', coalesce((SELECT jsonb_agg(b.j ORDER BY b.rnk) FROM board b
+                                WHERE b.wk = 'this' AND (b.rnk <= 10 OR b.is_me)), '[]'::jsonb),
+           'me', (SELECT b.j FROM board b WHERE b.wk = 'this' AND b.is_me),
+           'field_size', (SELECT count(*) FROM field WHERE id <> uid),
+           'players', (SELECT count(*) FROM board b WHERE b.wk = 'this'),
+           'last_week', (SELECT b.j FROM board b WHERE b.wk = 'last' AND b.rnk = 1))
+    INTO result;
+
+  RETURN result;
+END;
+$$;
+
+INSERT INTO dogleg_growth_report (item, result)
+VALUES ('Dogleg Cup', 'on: weekly board of you and who you follow');
+
+
+-- ============================================================================
+-- PART 8 — "Your 2026 on Dogleg": the year in review
+--   get_year_recap(year) sums up the signed-in golfer's own year for the
+--   tap-through story at /recap and its share image. The year defaults to
+--   this year, or to last year during January (while people are still
+--   sharing it). It reads only the caller's own account: their rounds
+--   played that year, minus any a moderator hid. Their own private rounds
+--   count too: the story is shown to them alone, and they decide what to
+--   share. Returns
+--     { year, through (the last day covered), complete (the year is over),
+--       rounds, rounds_18, rounds_9, holes, strokes, courses,
+--       avg_score_18, avg_dogleg_score,
+--       most_played_course: { course_id, course_name, club_name, rounds,
+--         best_score, private_only (every round there was private) } | null,
+--       best_round: the lowest full 18-hole score (ties: the latest)
+--         { id, short_code, total_score, par, vs_par, played_at, course_id,
+--           course_name, club_name, dogleg_score, is_private } | null,
+--       best_dogleg_round: the best Dogleg Score (ties: more strokes better
+--         than usual, then the latest) { id, short_code, dogleg_score,
+--         strokes_vs_usual, total_score, holes_played, played_at, course_id,
+--         course_name, club_name, is_private } | null,
+--       handicap: { start (index on 1 January), end (at the end of the
+--         year; today's for this year), change } (null before an index),
+--       birdies, eagles (or better), aces, pars, holes_with_scores,
+--         most_birdies_in_a_round (hole-by-hole rounds only),
+--       achievements: [ { type, label, count, round_id, played_at } ] (the
+--         biggest first; label and round from the latest one),
+--       achievements_count,
+--       reactions_received, comments_received, fans (how many golfers),
+--       biggest_fan: { id, username, full_name, avatar_url, reactions,
+--         comments } | null (whoever reacted most),
+--       top_partner: { id, username, full_name, avatar_url, name, rounds }
+--         | null (a Dogleg golfer, or a friend's name you tagged),
+--       reactions_given, comments_given (on other golfers' rounds of that
+--         year), golfers_invited (joined from your invite that year),
+--       rounds_by_month: [12 numbers], busiest_month (1-12) | null,
+--       longest_streak_weeks (weeks in a row with a round),
+--       first_round_on, last_round_on }
+--   Other golfers only appear where it is safe: never banned accounts,
+--   hidden comments, or anything from someone else's private or hidden
+--   round. SECURITY DEFINER because the handicap comes from the stats
+--   engine's own helper (dogleg_index_as_of), which the app may not call;
+--   it takes no user id, so it can only ever read the caller's own year.
+--   Errors: 42501 not signed in; 22023 a year before 2000 or after this one.
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.get_year_recap(p_year integer DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  -- The order the story lists badges in (the keys stats_layer.sql stamps)
+  badge_order constant text[] := ARRAY['broke_70', 'broke_80', 'broke_90', 'broke_100',
+                                       'personal_best', 'course_pr', 'most_birdies',
+                                       'best_vs_par', 'rounds_milestone', 'first_round'];
+  zero_id constant uuid := '00000000-0000-0000-0000-000000000000';
+  uid uuid := auth.uid();
+  v_today date := current_date;
+  v_this_year int := extract(year FROM current_date)::int;
+  v_year int;
+  v_from date;
+  v_to date;
+  v_start numeric;
+  v_end numeric;
+  result jsonb;
+BEGIN
+  IF uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in to see your year on Dogleg' USING ERRCODE = '42501';
+  END IF;
+
+  -- January still belongs to last year's story
+  v_year := coalesce(p_year, CASE WHEN extract(month FROM v_today) = 1
+                                  THEN v_this_year - 1 ELSE v_this_year END);
+  IF v_year < 2000 OR v_year > v_this_year THEN
+    RAISE EXCEPTION 'Pick a year from 2000 to %', v_this_year USING ERRCODE = '22023';
+  END IF;
+  v_from := make_date(v_year, 1, 1);
+  v_to := make_date(v_year + 1, 1, 1);
+
+  -- The handicap index on 1 January and at the end of the year (today's,
+  -- for this year), by the stats engine's own rule: from the rounds played
+  -- before that day. ('-infinity' puts the cut before every round played
+  -- on the day itself.)
+  v_start := public.dogleg_index_as_of(uid, v_from::timestamptz, '-infinity'::timestamptz, zero_id);
+  v_end := public.dogleg_index_as_of(uid, v_to::timestamptz, '-infinity'::timestamptz, zero_id);
+
+  WITH mine AS (
+    -- the golfer's own rounds of the year (to_jsonb: these columns are
+    -- int[], text[], json or jsonb depending on the database)
+    SELECT r.id, r.short_code, r.course_id::text AS course_id, r.course_name, r.club_name,
+           r.played_at::date AS played_on, r.created_at, r.total_score, r.par,
+           coalesce(r.holes_played, r.holes_declared)::int AS holes,
+           r.dogleg_score, r.strokes_vs_usual,
+           coalesce(r.is_private, false) AS is_private,
+           public.dogleg_counts_for_records(r.holes_played, r.differential, r.total_score) AS counts,
+           public.dogleg_nums(to_jsonb(r.scores_by_hole)) AS scores_arr,
+           public.dogleg_nums(to_jsonb(r.course_pars)) AS pars_arr,
+           CASE WHEN jsonb_typeof(to_jsonb(r.achievements)) = 'array'
+                THEN to_jsonb(r.achievements) ELSE '[]'::jsonb END AS badges,
+           -- Custom courses share a made-up id ('-1'), so they go by name
+           CASE WHEN nullif(btrim(r.course_id::text), '') IS NULL OR btrim(r.course_id::text) = '-1'
+                THEN 'name:' || lower(coalesce(btrim(r.club_name), '') || '|' || coalesce(btrim(r.course_name), ''))
+                ELSE r.course_id::text END AS course_key
+    FROM public.rounds r
+    WHERE r.user_id = uid
+      AND NOT coalesce(r.is_deleted, false)
+      AND r.played_at >= v_from
+      AND r.played_at < v_to
+  ),
+  hole_rows AS (
+    -- one row per scored hole of the hole-by-hole rounds (the Stats tab's rule)
+    SELECT m.id, m.scores_arr[i] AS score, m.pars_arr[i] AS hole_par
+    FROM mine m
+    CROSS JOIN generate_series(1, 18) AS i
+    WHERE array_length(m.scores_arr, 1) = 18 AND array_length(m.pars_arr, 1) = 18
+      AND m.scores_arr[i] IS NOT NULL AND m.pars_arr[i] IS NOT NULL
+  ),
+  hole_totals AS (
+    SELECT count(*) FILTER (WHERE h.score = h.hole_par - 1) AS birdies,
+           count(*) FILTER (WHERE h.score <= h.hole_par - 2) AS eagles,
+           count(*) FILTER (WHERE h.score = 1) AS aces,
+           count(*) FILTER (WHERE h.score = h.hole_par) AS pars,
+           count(*) AS holes_with_scores
+    FROM hole_rows h
+  ),
+  birdie_rounds AS (
+    -- birdies or better in each round (as the "most birdies" badge counts them)
+    SELECT h.id, count(*) FILTER (WHERE h.score <= h.hole_par - 1) AS n
+    FROM hole_rows h
+    GROUP BY h.id
+  ),
+  course_rows AS (
+    SELECT m.course_key,
+           (array_agg(m.course_id ORDER BY m.played_on DESC, m.created_at DESC))[1] AS course_id,
+           (array_agg(m.course_name ORDER BY m.played_on DESC, m.created_at DESC))[1] AS course_name,
+           (array_agg(m.club_name ORDER BY m.played_on DESC, m.created_at DESC))[1] AS club_name,
+           count(*) AS rounds,
+           min(m.total_score) FILTER (WHERE m.counts) AS best_score,
+           bool_and(m.is_private) AS private_only,
+           max(m.played_on) AS last_on
+    FROM mine m
+    GROUP BY m.course_key
+  ),
+  fan_reactions AS (
+    SELECT x.user_id, count(*) AS n
+    FROM public.reactions x
+    JOIN mine m ON m.id = x.round_id
+    WHERE x.user_id <> uid
+    GROUP BY x.user_id
+  ),
+  fan_comments AS (
+    SELECT c.user_id, count(*) AS n
+    FROM public.comments c
+    JOIN mine m ON m.id = c.round_id
+    WHERE c.user_id <> uid
+      AND NOT coalesce(c.is_deleted, false)
+    GROUP BY c.user_id
+  ),
+  fans AS (
+    -- everyone who reacted to or commented on those rounds, minus banned accounts
+    SELECT p.id, p.username, p.full_name, p.avatar_url,
+           coalesce(fr.n, 0) AS reactions, coalesce(fc.n, 0) AS comments
+    FROM (SELECT user_id FROM fan_reactions UNION SELECT user_id FROM fan_comments) u
+    JOIN public.profiles p ON p.id = u.user_id
+    LEFT JOIN fan_reactions fr ON fr.user_id = u.user_id
+    LEFT JOIN fan_comments fc ON fc.user_id = u.user_id
+    WHERE NOT coalesce(p.is_banned, false)
+  ),
+  partner_games AS (
+    -- who you tagged on your rounds of the year (golfers and friends' names)...
+    SELECT CASE WHEN rp.partner_id IS NOT NULL THEN 'golfer:' || rp.partner_id::text
+                ELSE 'name:' || lower(rp.partner_name) END AS k,
+           rp.partner_id, rp.partner_name, m.played_on, rp.created_at
+    FROM public.round_partners rp
+    JOIN mine m ON m.id = rp.round_id
+    UNION ALL
+    -- ...and golfers who tagged you on their own rounds of the year, only
+    -- where you could see that round (not private, not hidden)
+    SELECT 'golfer:' || r.user_id::text, r.user_id, NULL::text, r.played_at::date, rp.created_at
+    FROM public.round_partners rp
+    JOIN public.rounds r ON r.id = rp.round_id
+    WHERE rp.partner_id = uid
+      AND r.user_id <> uid
+      AND NOT coalesce(r.is_deleted, false)
+      AND NOT coalesce(r.is_private, false)
+      AND r.played_at >= v_from
+      AND r.played_at < v_to
+  ),
+  partners AS (
+    -- one game per partner per day (both of you tagging it is still one game)
+    SELECT g.k,
+           (array_agg(g.partner_id) FILTER (WHERE g.partner_id IS NOT NULL))[1] AS partner_id,
+           (array_agg(g.partner_name ORDER BY g.created_at DESC)
+              FILTER (WHERE g.partner_name IS NOT NULL))[1] AS partner_name,
+           count(DISTINCT g.played_on) AS rounds,
+           max(g.played_on) AS last_on
+    FROM partner_games g
+    GROUP BY g.k
+  ),
+  top_partner AS (
+    SELECT pa.partner_id, pa.partner_name, pa.rounds, p.username, p.full_name, p.avatar_url
+    FROM partners pa
+    LEFT JOIN public.profiles p ON p.id = pa.partner_id
+    WHERE pa.partner_id IS NULL
+       OR (p.id IS NOT NULL AND NOT coalesce(p.is_banned, false) AND btrim(coalesce(p.username, '')) <> '')
+    -- ties: a Dogleg golfer before a name, then whoever you played with last
+    ORDER BY pa.rounds DESC, (pa.partner_id IS NULL), pa.last_on DESC, pa.k
+    LIMIT 1
+  ),
+  badge_rows AS (
+    SELECT b.value ->> 'type' AS type, b.value ->> 'label' AS label,
+           m.id AS round_id, m.played_on, m.created_at
+    FROM mine m
+    CROSS JOIN LATERAL jsonb_array_elements(m.badges) AS b(value)
+    WHERE jsonb_typeof(b.value) = 'object'
+      AND coalesce(b.value ->> 'type', '') <> ''
+  ),
+  badge_groups AS (
+    SELECT bd.type, count(*) AS n,
+           (array_agg(bd.label ORDER BY bd.played_on DESC, bd.created_at DESC))[1] AS label,
+           (array_agg(bd.round_id ORDER BY bd.played_on DESC, bd.created_at DESC))[1] AS round_id,
+           max(bd.played_on) AS played_on
+    FROM badge_rows bd
+    GROUP BY bd.type
+  ),
+  months AS (
+    SELECT g.mon, count(m.id) AS n
+    FROM generate_series(1, 12) AS g(mon)
+    LEFT JOIN mine m ON extract(month FROM m.played_on)::int = g.mon
+    GROUP BY g.mon
+  ),
+  weeks AS (
+    SELECT DISTINCT date_trunc('week', m.played_on::timestamp)::date AS wk
+    FROM mine m
+  ),
+  streaks AS (
+    -- weeks in a row share a group: the week minus 7 days per week counted
+    SELECT w.wk - (7 * row_number() OVER (ORDER BY w.wk))::int AS grp
+    FROM weeks w
+  )
+  SELECT jsonb_build_object(
+    'year', v_year,
+    'through', least(v_to - 1, v_today),
+    'complete', v_today >= v_to,
+    'rounds', (SELECT count(*) FROM mine),
+    'rounds_18', (SELECT count(*) FROM mine WHERE holes = 18),
+    'rounds_9', (SELECT count(*) FROM mine WHERE holes = 9),
+    'holes', (SELECT coalesce(sum(holes), 0) FROM mine),
+    'strokes', (SELECT coalesce(sum(total_score), 0) FROM mine),
+    'courses', (SELECT count(*) FROM course_rows),
+    'avg_score_18', (SELECT round(avg(total_score), 1) FROM mine WHERE counts),
+    'avg_dogleg_score', (SELECT round(avg(dogleg_score), 1) FROM mine),
+    'most_played_course', (
+      SELECT jsonb_build_object(
+               'course_id', CASE WHEN c.course_key LIKE 'name:%' THEN NULL ELSE c.course_id END,
+               'course_name', c.course_name,
+               'club_name', c.club_name,
+               'rounds', c.rounds,
+               'best_score', c.best_score,
+               'private_only', c.private_only)
+      FROM course_rows c
+      ORDER BY c.rounds DESC, c.last_on DESC, c.course_key
+      LIMIT 1),
+    'best_round', (
+      SELECT jsonb_build_object(
+               'id', m.id, 'short_code', m.short_code,
+               'total_score', m.total_score, 'par', m.par, 'vs_par', m.total_score - m.par,
+               'played_at', m.played_on,
+               'course_id', m.course_id, 'course_name', m.course_name, 'club_name', m.club_name,
+               'dogleg_score', m.dogleg_score, 'is_private', m.is_private)
+      FROM mine m
+      WHERE m.counts
+      ORDER BY m.total_score, m.played_on DESC, m.created_at DESC, m.id
+      LIMIT 1),
+    'best_dogleg_round', (
+      SELECT jsonb_build_object(
+               'id', m.id, 'short_code', m.short_code,
+               'dogleg_score', m.dogleg_score, 'strokes_vs_usual', m.strokes_vs_usual,
+               'total_score', m.total_score, 'holes_played', m.holes,
+               'played_at', m.played_on,
+               'course_id', m.course_id, 'course_name', m.course_name, 'club_name', m.club_name,
+               'is_private', m.is_private)
+      FROM mine m
+      WHERE m.dogleg_score IS NOT NULL
+      ORDER BY m.dogleg_score DESC, m.strokes_vs_usual ASC NULLS LAST, m.played_on DESC,
+               m.created_at DESC, m.id
+      LIMIT 1),
+    'handicap', jsonb_build_object('start', v_start, 'end', v_end, 'change', round(v_end - v_start, 1)),
+    'birdies', (SELECT birdies FROM hole_totals),
+    'eagles', (SELECT eagles FROM hole_totals),
+    'aces', (SELECT aces FROM hole_totals),
+    'pars', (SELECT pars FROM hole_totals),
+    'holes_with_scores', (SELECT holes_with_scores FROM hole_totals),
+    'most_birdies_in_a_round', (SELECT max(n) FROM birdie_rounds),
+    'achievements', coalesce((
+      SELECT jsonb_agg(jsonb_build_object('type', bg.type, 'label', bg.label, 'count', bg.n,
+                                          'round_id', bg.round_id, 'played_at', bg.played_on)
+                       ORDER BY coalesce(array_position(badge_order, bg.type), 999), bg.n DESC, bg.type)
+      FROM badge_groups bg), '[]'::jsonb),
+    'achievements_count', (SELECT count(*) FROM badge_rows),
+    'reactions_received', (SELECT coalesce(sum(f.reactions), 0) FROM fans f),
+    'comments_received', (SELECT coalesce(sum(f.comments), 0) FROM fans f),
+    'fans', (SELECT count(*) FROM fans),
+    'biggest_fan', (
+      SELECT jsonb_build_object('id', f.id, 'username', f.username, 'full_name', f.full_name,
+                                'avatar_url', f.avatar_url, 'reactions', f.reactions,
+                                'comments', f.comments)
+      FROM fans f
+      WHERE btrim(coalesce(f.username, '')) <> ''
+      ORDER BY f.reactions DESC, f.comments DESC, lower(f.username), f.id
+      LIMIT 1),
+    'top_partner', (
+      SELECT jsonb_build_object('id', t.partner_id, 'username', t.username, 'full_name', t.full_name,
+                                'avatar_url', t.avatar_url, 'name', t.partner_name, 'rounds', t.rounds)
+      FROM top_partner t),
+    -- (only rounds you can still see: not private, not hidden, golfer not banned)
+    'reactions_given', (
+      SELECT count(*)
+      FROM public.reactions x
+      JOIN public.rounds r ON r.id = x.round_id
+      JOIN public.profiles o ON o.id = r.user_id
+      WHERE x.user_id = uid
+        AND r.user_id <> uid
+        AND NOT coalesce(r.is_deleted, false)
+        AND NOT coalesce(r.is_private, false)
+        AND NOT coalesce(o.is_banned, false)
+        AND r.played_at >= v_from
+        AND r.played_at < v_to),
+    'comments_given', (
+      SELECT count(*)
+      FROM public.comments c
+      JOIN public.rounds r ON r.id = c.round_id
+      JOIN public.profiles o ON o.id = r.user_id
+      WHERE c.user_id = uid
+        AND NOT coalesce(c.is_deleted, false)
+        AND r.user_id <> uid
+        AND NOT coalesce(r.is_deleted, false)
+        AND NOT coalesce(r.is_private, false)
+        AND NOT coalesce(o.is_banned, false)
+        AND r.played_at >= v_from
+        AND r.played_at < v_to),
+    'golfers_invited', (
+      SELECT count(*)
+      FROM public.referrals rf
+      JOIN public.profiles p ON p.id = rf.invitee_id
+      WHERE rf.inviter_id = uid
+        AND NOT coalesce(p.is_banned, false)
+        AND rf.created_at >= v_from
+        AND rf.created_at < v_to),
+    'rounds_by_month', (SELECT jsonb_agg(mo.n ORDER BY mo.mon) FROM months mo),
+    'busiest_month', (SELECT mo.mon FROM months mo WHERE mo.n > 0 ORDER BY mo.n DESC, mo.mon LIMIT 1),
+    'longest_streak_weeks', coalesce((SELECT max(s.cnt) FROM (SELECT count(*) AS cnt FROM streaks GROUP BY grp) s), 0),
+    'first_round_on', (SELECT min(played_on) FROM mine),
+    'last_round_on', (SELECT max(played_on) FROM mine)
+  )
+  INTO result;
+
+  RETURN result;
+END;
+$$;
+
+INSERT INTO dogleg_growth_report (item, result)
+VALUES ('year in review', 'on: get_year_recap(year) for the /recap story');
+
+
+-- ============================================================================
 -- PART 9 — Who may call what
 --   The app may call the public functions; the dogleg_* helpers are
 --   internal (triggers and the functions above use them).
@@ -1147,12 +2137,26 @@ REVOKE EXECUTE ON FUNCTION public.get_referral_stats(uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.get_newsletter_subscribers_admin() FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.get_onboarding_settings_admin() FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.set_featured_golfers_admin(text[]) FROM PUBLIC, anon;
+-- PART 6 and 7: signed-in golfers only
+REVOKE EXECUTE ON FUNCTION public.set_round_partners(uuid, uuid[], text[]) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.link_partner_round(uuid, uuid) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.get_round_partners(uuid[]) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.get_recent_partners(integer) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.get_weekly_cup(text) FROM PUBLIC, anon;
+-- PART 8: your own year in review, signed-in golfers only
+REVOKE EXECUTE ON FUNCTION public.get_year_recap(integer) FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION public.set_newsletter_opt_in(boolean, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_signup_newsletter() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_starter_follows(double precision, double precision, integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.accept_invite(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_referral_stats(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_round_partners(uuid, uuid[], text[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.link_partner_round(uuid, uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_round_partners(uuid[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_recent_partners(integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_weekly_cup(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_year_recap(integer) TO authenticated;
 -- (admin functions check is_admin() themselves)
 GRANT EXECUTE ON FUNCTION public.get_newsletter_subscribers_admin() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_onboarding_settings_admin() TO authenticated;

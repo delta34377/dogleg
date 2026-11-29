@@ -1,13 +1,25 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
+import { partnersService } from '../services/partnersService'
 import { supabase } from '../services/supabase'
 import { useAuth } from '../context/AuthContext'
 import FollowButton from './FollowButton'
 import ShareModal from './ShareModal'
 import RoundCard from './RoundCard'
+import ModalShell from './ModalShell'
 import { withMyReaction } from '../utils/reactions'
+import { isValidUsername, COMMENT_MAX_LENGTH } from '../utils/commentStarters'
+import { trackEvent } from '../utils/track'
+import {
+  storePendingAction,
+  readPendingAction,
+  clearPendingAction,
+  joinSheetTitle,
+  pendingActionEmoji,
+  PENDING_ACTION_APPLIED_EVENT,
+} from '../utils/pendingAction'
 
 // One round on its own page (/rounds/:roundId — a short code or the id).
 //
@@ -16,6 +28,13 @@ import { withMyReaction } from '../utils/reactions'
 // the get_public_round database function, which only returns public rounds,
 // plus a "Join Dogleg" call to action. The app shell wraps this page in the
 // small PublicShell frame for signed-out visitors.
+//
+// "Intent first": a signed-out visitor can still tap a reaction or type a
+// comment. Nothing is saved to the round; what they wanted is remembered in
+// this browser (utils/pendingAction.js) and a sheet asks them to join. Once
+// they have an account, the app shell does it for them (applyPendingAction
+// and usePendingRoundAction below) and this page, if it's open on that
+// round, reloads to show it.
 
 const EMPTY_REACTIONS = {
   fire: 0, clap: 0, dart: 0, goat: 0,
@@ -70,6 +89,186 @@ export function normalizePublicRound(payload) {
   }
 }
 
+// ---- After sign-up: send what the visitor tapped (utils/pendingAction.js) ----
+
+// Does what a signed-out visitor tapped on a shared round, once the signed-in
+// user has a username: the reaction or comment goes on that round, and they
+// follow the golfer who posted it, so their new feed starts with a friend in
+// it. The intent is forgotten as soon as it is picked up, whatever happens
+// next (round gone, a database error), so it is never applied twice.
+//
+// Resolves to { status } where status is:
+//  - 'waiting': no username yet (UsernameSetup comes first); kept for later
+//  - 'none': nothing saved (or it had expired, or was junk)
+//  - 'gone': the round can't be seen any more. Row Level Security hides other
+//    people's private rounds and rounds by banned golfers from this account,
+//    and getRound skips hidden ones, so nothing is sent and nothing is said.
+//  - 'sent' or 'error' (the save failed), with { kind, reaction, author,
+//    roundId, roundPath, followed, isOwn } for the toast.
+export async function applyPendingAction({ userId, username }) {
+  if (!userId || !username) return { status: 'waiting' }
+
+  const action = readPendingAction()
+  if (!action) return { status: 'none' }
+  clearPendingAction()
+
+  let round = null
+  try {
+    const { data, error } = await roundsService.getRound(action.roundId)
+    if (error && error.code !== 'PGRST116') {
+      // Not "no such round" but a failed request: say it didn't go out
+      console.error('Could not look up the round for the saved tap:', error)
+      return { status: 'error', kind: action.kind, reaction: action.reaction, author: action.author }
+    }
+    if (data && data.id === action.roundId) round = data
+  } catch (error) {
+    console.error('Could not look up the round for the saved tap:', error)
+    return { status: 'error', kind: action.kind, reaction: action.reaction, author: action.author }
+  }
+  // (RLS already hides these; checked again so a looser policy can't leak them)
+  if (!round || round.is_deleted || (round.is_private && round.user_id !== userId)) {
+    return { status: 'gone' }
+  }
+
+  const isOwn = round.user_id === userId
+  const result = {
+    kind: action.kind,
+    reaction: action.reaction,
+    author: isValidUsername(round.profiles?.username) ? round.profiles.username : action.author,
+    roundId: round.id,
+    roundPath: `/rounds/${encodeURIComponent(round.short_code || round.id)}`,
+    isOwn,
+    followed: false,
+  }
+
+  let saved = false
+  try {
+    if (action.kind === 'reaction') {
+      const { error } = await roundsService.saveReaction(round.id, action.reaction, true)
+      if (error) throw error
+    } else {
+      const { data, error } = await roundsService.saveComment(round.id, action.text)
+      if (error || !data) throw error || new Error('The comment was not saved')
+    }
+    saved = true
+  } catch (error) {
+    console.error('Could not send the saved reaction or comment:', error)
+  }
+
+  // Follow the golfer whose round brought them here (even if the tap itself
+  // failed: their rounds in the feed are the bigger win). followUser also
+  // tells the Feed to refresh; the "started following you" notification
+  // comes from the database.
+  if (!isOwn && round.user_id) {
+    try {
+      if (!(await followService.isFollowing(round.user_id))) {
+        const { error } = await followService.followUser(round.user_id)
+        if (error) console.error('Could not follow the golfer:', error)
+        else result.followed = true
+      }
+    } catch (error) {
+      console.error('Could not follow the golfer:', error)
+    }
+  }
+
+  // A round page already open on this round reloads to show it
+  try {
+    window.dispatchEvent(new CustomEvent(PENDING_ACTION_APPLIED_EVENT, {
+      detail: { roundId: round.id, shortCode: round.short_code || null },
+    }))
+  } catch {
+    // no CustomEvent (a very old browser): the page shows it on its next load
+  }
+
+  return { ...result, status: saved ? 'sent' : 'error' }
+}
+
+// For the app shell: applies a saved tap once per signed-in user, in the
+// background. Returns [result for the toast or null, dismiss] (dismiss keeps
+// the same identity across renders). Safe under StrictMode's doubled
+// effects, like usePendingInviteFollow in InvitePage.js: the ref keeps the
+// second run from starting again.
+export function usePendingRoundAction(userId, username) {
+  const [result, setResult] = useState(null)
+  const startedForRef = useRef(null)
+  const mountedRef = useRef(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  useEffect(() => {
+    if (!userId || !username) return
+    if (startedForRef.current === userId) return
+    startedForRef.current = userId
+
+    applyPendingAction({ userId, username }).then(
+      (outcome) => {
+        if (outcome.status !== 'sent' && outcome.status !== 'error') return
+        // How many shared-link taps turn into real ones (no personal data)
+        trackEvent('round_intent_sent', { kind: outcome.kind, ok: outcome.status === 'sent' })
+        if (mountedRef.current) setResult(outcome)
+      },
+      (error) => console.error('Could not send the saved tap:', error)
+    )
+  }, [userId, username])
+
+  const dismiss = useCallback(() => setResult(null), [])
+  return [result, dismiss]
+}
+
+// The sheet a signed-out visitor gets after tapping a reaction or posting a
+// comment: "Join Dogleg to send your 🔥 to @mike". When this browser could
+// remember the tap it goes out as soon as they're in; otherwise joining
+// still brings them straight back to this round.
+function JoinToSendSheet({ action, saved, onJoin, onLogIn, onClose }) {
+  const author = isValidUsername(action.author) ? action.author : null
+  const followLine = author ? `, and you'll follow @${author} so their rounds show up in your feed` : ''
+
+  return (
+    <ModalShell onClose={onClose}>
+      <div className="p-6 text-center">
+        <div className="text-5xl leading-none mb-3" aria-hidden="true">{pendingActionEmoji(action)}</div>
+        <h2 className="text-xl font-bold text-gray-900 break-words">{joinSheetTitle(action)}</h2>
+        {action.kind === 'comment' && action.text && (
+          <p className="mt-3 text-sm text-gray-700 bg-gray-50 rounded-lg px-3 py-2 break-words">
+            “{action.text}”
+          </p>
+        )}
+        <p className="mt-3 text-sm text-gray-600">
+          {saved
+            ? `It's free. We'll send it the moment you're in${followLine}.`
+            : "It's free, and you'll come straight back to this round."}
+        </p>
+        <div className="mt-5 flex flex-col gap-2.5">
+          <button
+            type="button"
+            onClick={onJoin}
+            className="w-full py-3 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700"
+          >
+            Join free
+          </button>
+          <button
+            type="button"
+            onClick={onLogIn}
+            className="w-full py-3 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
+          >
+            Log in
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-2 text-sm text-gray-500 hover:text-gray-800"
+          >
+            Not now
+          </button>
+        </div>
+      </div>
+    </ModalShell>
+  )
+}
+
 function LoadingCard() {
   return (
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
@@ -101,11 +300,16 @@ function SingleRound() {
   const navigate = useNavigate()
   const location = useLocation()
   const [shareRound, setShareRound] = useState(null)
+  // Signed out: the "Join Dogleg to send your 🔥" sheet ({ action, saved })
+  const [joinSheet, setJoinSheet] = useState(null)
 
   // Bumped on every load, so a slow reply for an earlier load is ignored
   const loadIdRef = useRef(0)
+  // The latest loader, for the listener below
+  const quietReloadRef = useRef(null)
 
   const isPublicView = !user
+  const isSignedIn = !!user
 
   useEffect(() => {
     if (user) {
@@ -115,6 +319,26 @@ function SingleRound() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roundId, user?.id])
+
+  useEffect(() => {
+    quietReloadRef.current = () => loadSingleRound({ quiet: true })
+  })
+
+  // Just signed up from this round's link: the app shell sends the saved
+  // reaction or comment (and follows the golfer) while this page loads, so
+  // reload quietly once it's done to show it
+  useEffect(() => {
+    if (!isSignedIn) return
+    const onApplied = (event) => {
+      const detail = event?.detail || {}
+      if (!detail.roundId) return
+      if (detail.roundId === roundId || (detail.shortCode && detail.shortCode === roundId)) {
+        quietReloadRef.current?.()
+      }
+    }
+    window.addEventListener(PENDING_ACTION_APPLIED_EVENT, onApplied)
+    return () => window.removeEventListener(PENDING_ACTION_APPLIED_EVENT, onApplied)
+  }, [roundId, isSignedIn])
 
   // Signed-out visitors: everything comes from one database function that
   // returns only public, non-deleted rounds (defined in database/security_hardening.sql)
@@ -141,9 +365,11 @@ function SingleRound() {
     setIsLoading(false)
   }
 
-  const loadSingleRound = async () => {
+  // quiet: a refresh of the round already on screen (no loading skeleton,
+  // and the card stays if the refresh fails)
+  const loadSingleRound = async ({ quiet = false } = {}) => {
     const loadId = ++loadIdRef.current
-    setIsLoading(true)
+    if (!quiet) setIsLoading(true)
 
     // Check if roundId is a UUID or short_code
     const isUUID = roundId.length === 36 && roundId.includes('-')
@@ -156,7 +382,7 @@ function SingleRound() {
 
     if (!roundData || roundError) {
       setIsLoading(false)
-      setRound(null)
+      setRound(current => (quiet ? current : null))
       return
     }
 
@@ -165,10 +391,13 @@ function SingleRound() {
 
     const roundIds = [actualRoundId]
 
-    const [reactionsData, commentsData, userReactionsData] = await Promise.all([
+    // Playing partners ride along ("with @mike and Jake"; {} when the
+    // database doesn't have them yet, which just means no partners line)
+    const [reactionsData, commentsData, userReactionsData, partnersData] = await Promise.all([
       roundsService.getReactions(roundIds),
       roundsService.getComments(roundIds),
-      user ? roundsService.getUserReactions(roundIds) : { data: [] }
+      user ? roundsService.getUserReactions(roundIds) : { data: [] },
+      partnersService.getRoundPartners(roundIds)
     ])
 
     const reactions = reactionsData.data || []
@@ -195,8 +424,11 @@ function SingleRound() {
     const roundComments = comments.filter(c => c.round_id === actualRoundId) || []
     const myReactions = userReactions.filter(r => r.round_id === actualRoundId).map(r => r.reaction_type) || []
 
+    const partners = partnersData?.data?.[actualRoundId]
+
     const formattedRound = {
       ...roundData,
+      ...(partners ? { partners } : {}),
       reactions: reactionCounts,
       comments: roundComments.map(c => ({
         id: c.id,
@@ -273,6 +505,25 @@ function SingleRound() {
     navigate('/login', { state: { mode, from: location.pathname } })
   }
 
+  // Signed out: a tap on a reaction, or a comment posted, from the card.
+  // Remember it for after sign-up and ask them to join.
+  const handleGuestAction = (intent) => {
+    if (!round || !intent) return
+    const action = {
+      kind: intent.kind,
+      reaction: intent.reaction,
+      text: typeof intent.text === 'string' ? intent.text.trim().slice(0, COMMENT_MAX_LENGTH) : undefined,
+      roundId: round.id,
+      author: round.profiles?.username || null,
+    }
+    const saved = storePendingAction(action)
+    // Which taps bring people in: the kind and the emoji, never the words
+    trackEvent('round_intent_saved', action.kind === 'reaction'
+      ? { kind: 'reaction', reaction: action.reaction }
+      : { kind: 'comment' })
+    setJoinSheet({ action, saved })
+  }
+
   // Loading state
   if (isLoading) {
     return <LoadingCard />
@@ -345,6 +596,7 @@ function SingleRound() {
           author={profile}
           showAuthor
           readOnly
+          onGuestAction={handleGuestAction}
           onShare={setShareRound}
         />
 
@@ -377,6 +629,16 @@ function SingleRound() {
             round={shareRound}
             username={profile?.username || 'golfer'}
             onClose={() => setShareRound(null)}
+          />
+        )}
+
+        {joinSheet && (
+          <JoinToSendSheet
+            action={joinSheet.action}
+            saved={joinSheet.saved}
+            onJoin={() => goToLogin('signup')}
+            onLogIn={() => goToLogin('signin')}
+            onClose={() => setJoinSheet(null)}
           />
         )}
       </div>

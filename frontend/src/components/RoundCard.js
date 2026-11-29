@@ -33,12 +33,24 @@ import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPho
 // shows the reaction counts and comments but no buttons to react, comment or
 // delete, and no links into pages that need an account.
 //
+// onGuestAction (only with readOnly): the public view also gets the reaction
+// bar and the comment box, but nothing is saved. A tap hands the page
+// { kind: 'reaction', reaction } or { kind: 'comment', text } instead, and
+// SingleRound remembers it and asks the visitor to join (utils/pendingAction.js).
+// The typed words stay in the box in case they close that sheet.
+//
 // onRoundUpdated(roundId, patch): pages that pass it let the golfer add a
 // photo or caption to their OWN rounds after posting (the 3-dot menu, and a
 // dashed "add a photo" tile on recent rounds without one). The card saves
 // it, then hands the page the changed fields, in both spellings
 // ({ photo_url, photo } or { caption, comment }), to merge into its copy of
 // the round so the card updates in place.
+//
+// round.partners (optional, from partnersService.getRoundPartners; the list
+// pages load them in one batch): who the golfer played with, shown as
+// "👥 with @mike 88, @jen and Jake" under the course name. A golfer tagged on
+// someone else's round who hasn't logged their own score yet also gets
+// "Log your score from this round", which opens Add Round filled in from it.
 
 // A photo-less round of yours from the last two weeks gets the dashed tile.
 // After that the moment (and the camera roll) has moved on, so older rounds
@@ -240,8 +252,10 @@ function CommentText({ text }) {
 //  - each comment from someone else has Reply, which starts "@name " in the box
 //  - @names in comments link to that golfer's profile
 // The public view (readOnly) gets none of this: it shows the comments
-// exactly as before, with no box and no links.
-function CommentsSection({ round, onAddComment, readOnly = false, isOwn = false, currentUserId = null, authorUsername = null }) {
+// exactly as before, with no box and no links. A guest (readOnly with
+// onGuestAction, see the top) gets the box and the starters back, still
+// with no links; onAddComment then only reports what they wanted to say.
+function CommentsSection({ round, onAddComment, readOnly = false, guest = false, isOwn = false, currentUserId = null, authorUsername = null }) {
   const navigate = useNavigate()
   const [showAllComments, setShowAllComments] = useState(false)
   const [newComment, setNewComment] = useState('')
@@ -274,9 +288,10 @@ function CommentsSection({ round, onAddComment, readOnly = false, isOwn = false,
   const visibleComments = showAllComments ? comments : comments.slice(-3)
 
   // Nothing to show and no comment box: skip the grey panel entirely
-  if (readOnly && comments.length === 0) return null
+  const hasBox = !readOnly || guest
+  if (!hasBox && comments.length === 0) return null
 
-  const starters = readOnly || isOwn ? [] : suggestStarters(round, { isOwn })
+  const starters = !hasBox || isOwn ? [] : suggestStarters(round, { isOwn })
   const showStarters = starters.length > 0 && !starterSent && newComment.trim() === '' &&
     (boxUsed || comments.length === 0)
   const placeholder = commentPlaceholder(round, { isOwn, authorUsername })
@@ -341,7 +356,7 @@ function CommentsSection({ round, onAddComment, readOnly = false, isOwn = false,
         )}
 
         {visibleComments.length > 0 && (
-          <div className={`space-y-2 ${readOnly ? '' : 'mb-3'}`}>
+          <div className={`space-y-2 ${hasBox ? 'mb-3' : ''}`}>
             {visibleComments.map(comment => (
               <div key={comment.id} className="bg-white rounded-lg p-2">
                 <div className="flex gap-2">
@@ -401,7 +416,7 @@ function CommentsSection({ round, onAddComment, readOnly = false, isOwn = false,
           </div>
         )}
 
-        {!readOnly && (
+        {hasBox && (
           <form onSubmit={handleSubmit} className="flex gap-2">
             <div className="flex-1 relative">
               <input
@@ -433,6 +448,67 @@ function CommentsSection({ round, onAddComment, readOnly = false, isOwn = false,
         )}
       </div>
     </div>
+  )
+}
+
+// "👥 with @mike 88, you and Jake": Dogleg golfers link to their profile,
+// and their score (when the round they logged from this game is one you can
+// see) links to that round. Friends who aren't on Dogleg are plain names.
+// The public view (readOnly) has no links, since profiles need an account.
+// Exported for the tests.
+export function PartnersLine({ partners, currentUserId = null, readOnly = false }) {
+  const list = Array.isArray(partners)
+    ? partners.filter(p => p && (p.partner_id ? p.username : p.partner_name))
+    : []
+  if (list.length === 0) return null
+
+  const nameClass = 'font-medium text-gray-800'
+  return (
+    <p className="text-xs text-gray-600 mt-1 leading-relaxed">
+      <span aria-hidden="true">👥 </span>with{' '}
+      {list.map((p, i) => {
+        const separator = i === 0 ? '' : i === list.length - 1 ? ' and ' : ', '
+        const isMe = !!p.partner_id && p.partner_id === currentUserId
+        let who
+        if (!p.partner_id) {
+          who = <span className={nameClass}>{p.partner_name}</span>
+        } else if (isMe) {
+          who = <span className={nameClass}>you</span>
+        } else if (readOnly) {
+          who = <span className={nameClass}>@{p.username}</span>
+        } else {
+          who = (
+            <Link to={`/profile/${encodeURIComponent(p.username)}`} className={`${nameClass} hover:text-green-700 hover:underline`}>
+              @{p.username}
+            </Link>
+          )
+        }
+
+        const hasScore = !!p.partner_id && !!p.partner_round_id &&
+          p.partner_score !== null && p.partner_score !== undefined
+        let score = null
+        if (hasScore) {
+          const scoreClass = 'ml-1 px-1.5 py-px rounded bg-gray-100 font-semibold text-gray-700 tabular-nums'
+          score = readOnly ? (
+            <span className={scoreClass}>{p.partner_score}</span>
+          ) : (
+            <Link
+              to={`/rounds/${encodeURIComponent(p.partner_round_id)}`}
+              aria-label={`${isMe ? 'Your' : `${p.username}'s`} round: ${p.partner_score}`}
+              className={`${scoreClass} hover:bg-green-50 hover:text-green-800`}
+            >
+              {p.partner_score}
+            </Link>
+          )
+        }
+
+        return (
+          <Fragment key={p.partner_id ? `u:${p.partner_id}` : `n:${String(p.partner_name).toLowerCase()}`}>
+            {separator}{who}{score}
+          </Fragment>
+        )
+      })}
+    </p>
   )
 }
 
@@ -494,11 +570,21 @@ function RoundCard({
   onDelete = null,        // renders the 3-dot menu (with Delete) when provided
   onRoundUpdated = null,  // own rounds: add/change photo, caption (see top)
   readOnly = false,       // public view: counts and comments only (see top)
+  onGuestAction = null,   // public view: taps to react or comment (see top)
 }) {
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
   const [trayOpen, setTrayOpen] = useState(false)
   const menuRef = useRef(null)
+
+  // A signed-out visitor who may tap to react or comment (see top)
+  const guest = readOnly && typeof onGuestAction === 'function'
+  // A guest's comment isn't posted; false keeps their words in the box
+  const guestComment = (roundId, text) => {
+    onGuestAction({ kind: 'comment', text })
+    return false
+  }
+  const react = (key) => (guest ? onGuestAction({ kind: 'reaction', reaction: key }) : onToggleReaction(round.id, key))
 
   // Photo and caption editing, only on your own rounds in the signed-in app
   const isOwn = round.user_id === currentUserId
@@ -596,6 +682,12 @@ function RoundCard({
   if (!showAuthor) metaParts.push(formatDate(round.date))
   if (round.tee) metaParts.push(formatTeeDetails(round.tee))
 
+  // Tagged on someone else's round and not logged yours from it yet
+  const myTag = !readOnly && !!currentUserId && !isOwn && Array.isArray(round.partners)
+    ? round.partners.find(p => p?.partner_id === currentUserId)
+    : null
+  const canLogFromTag = !!myTag && !myTag.partner_round_id
+
   return (
     <article className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden animate-fade-up">
       {/* Identity row — who played, when */}
@@ -652,6 +744,16 @@ function RoundCard({
               <div className="text-xs text-gray-500 mt-0.5 truncate">
                 {metaParts.join(' • ')}
               </div>
+            )}
+            <PartnersLine partners={round.partners} currentUserId={currentUserId} readOnly={readOnly} />
+            {canLogFromTag && (
+              <button
+                type="button"
+                onClick={() => navigate(`/add?with=${encodeURIComponent(round.id)}`)}
+                className="mt-1.5 inline-flex items-center gap-1 min-h-[32px] px-3 rounded-full bg-green-50 text-xs font-semibold text-green-800 hover:bg-green-100"
+              >
+                <span aria-hidden="true">⛳</span> Log your score from this round →
+              </button>
             )}
           </div>
 
@@ -812,16 +914,16 @@ function RoundCard({
       {/* Social row */}
       <div className="px-2 sm:px-4 pb-2 sm:pb-4">
         {/* In readOnly mode the row is only drawn when there's something in it */}
-        {(!readOnly || hasReactions || onShare) && (
+        {(!readOnly || guest || hasReactions || onShare) && (
           <div className="flex items-start justify-between gap-2 pt-2.5 mt-1.5 border-t border-gray-100">
             <div className="flex-1 min-w-0">
-              {readOnly ? (
+              {readOnly && !guest ? (
                 <ReactionCounts reactions={round.reactions} />
               ) : (
                 <ReactionBar
                   reactions={round.reactions}
                   userReacted={round.userReacted}
-                  onToggle={(key) => onToggleReaction(round.id, key)}
+                  onToggle={react}
                   trayOpen={trayOpen}
                   onToggleTray={() => setTrayOpen(open => !open)}
                 />
@@ -840,11 +942,11 @@ function RoundCard({
           </div>
         )}
 
-        {!readOnly && trayOpen && (
+        {(!readOnly || guest) && trayOpen && (
           <ReactionTray
             userReacted={round.userReacted}
             onPick={(key) => {
-              onToggleReaction(round.id, key)
+              react(key)
               setTrayOpen(false)
             }}
           />
@@ -852,8 +954,9 @@ function RoundCard({
 
         <CommentsSection
           round={round}
-          onAddComment={onAddComment}
+          onAddComment={guest ? guestComment : onAddComment}
           readOnly={readOnly}
+          guest={guest}
           isOwn={isOwn}
           currentUserId={currentUserId}
           authorUsername={author?.username || round.profiles?.username || null}

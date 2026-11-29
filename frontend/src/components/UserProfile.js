@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../services/supabase'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
+import { partnersService } from '../services/partnersService'
 import { useAuth } from '../context/AuthContext'
 import FollowButton from './FollowButton'
 import { getInitials } from '../utils/avatarUtils'
@@ -168,12 +169,16 @@ function UserProfile() {
         // Get all the social data
         const roundIds = visibleRounds.map(r => r.id)
 
-        const [reactionsData, commentsData, userReactionsData] = await Promise.all([
+        // Playing partners ride along ("with @mike and Jake"; {} when the
+        // database doesn't have them yet, which just means no partners line)
+        const [reactionsData, commentsData, userReactionsData, partnersData] = await Promise.all([
           roundsService.getReactions(roundIds),
           roundsService.getComments(roundIds),
-          roundsService.getUserReactions(roundIds)
+          roundsService.getUserReactions(roundIds),
+          partnersService.getRoundPartners(roundIds)
         ])
         if (requestId !== requestIdRef.current) return
+        const partnersByRound = partnersData?.data || {}
 
         // Normalize for the shared card
         formattedRounds = visibleRounds.map(round => {
@@ -224,7 +229,8 @@ function UserProfile() {
               user_id: c.user_id
             })),
             userReacted: myReactions,
-            user_id: round.user_id
+            user_id: round.user_id,
+            ...(partnersByRound[round.id] ? { partners: partnersByRound[round.id] } : {})
           }
         })
       }

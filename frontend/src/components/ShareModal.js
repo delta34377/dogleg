@@ -1,7 +1,12 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react'
 import ModalShell from './ModalShell'
 import { useAuth } from '../context/AuthContext'
 import { calculateVsPar, cardFor } from '../utils/roundHelpers'
+import { buildGroupChatText, emojiGrid } from '../utils/emojiScorecard'
+import { isValidUsername } from '../utils/commentStarters'
+import { trackEvent } from '../utils/track'
+
+const COPIED_MS = 2000
 
 // Utility function to intelligently display course/club names
 const getDisplayName = (round) => {
@@ -80,11 +85,32 @@ function ShareModal({ round, username, onClose }) {
   const [linkCopied, setLinkCopied] = useState(false)
   const [previewUrl, setPreviewUrl] = useState(null)
   const [generatedBlob, setGeneratedBlob] = useState(null)
+  // "Copy for group chat": 'idle' | 'copied' | 'manual' (copy it from the box)
+  const [chatCopy, setChatCopy] = useState('idle')
+  const chatTimerRef = useRef(null)
+  const mountedRef = useRef(false)
+  const chatBoxId = useId()
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      clearTimeout(chatTimerRef.current)
+    }
+  }, [])
   
   const shareUrl = `https://dogleg.io/rounds/${round.short_code || round.id}`
   const photoUrl = round.photo || round.photo_url
   // Whose round is this? (signed-out visitors on a shared link: never theirs)
   const isOwn = !!user && !!round.user_id && round.user_id === user.id
+
+  // The round as text with an emoji scorecard (utils/emojiScorecard.js).
+  // Someone else's round names them, so it never reads as yours.
+  const groupChatText = useMemo(() => buildGroupChatText({
+    round,
+    shareUrl,
+    golfer: !isOwn && isValidUsername(username) ? username : null,
+  }), [round, shareUrl, isOwn, username])
 
   // Helper to shrink text to fit width
   const drawTextToFit = (ctx, text, x, y, maxWidth, initialFontSize) => {
@@ -515,6 +541,27 @@ try {
     setTimeout(() => setLinkCopied(false), 2000)
   }
 
+  // Copy the group-chat text. If the browser won't let us (an in-app
+  // browser, or permission denied), show it in a box to copy by hand.
+  const handleCopyForChat = async () => {
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
+        throw new Error('Clipboard unavailable')
+      }
+      await navigator.clipboard.writeText(groupChatText)
+      // Whether the squares were in it (nothing about the round or golfer)
+      trackEvent('share_group_chat', { grid: emojiGrid(round).length > 0 })
+      if (!mountedRef.current) return
+      setChatCopy('copied')
+      clearTimeout(chatTimerRef.current)
+      chatTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) setChatCopy(current => (current === 'copied' ? 'idle' : current))
+      }, COPIED_MS)
+    } catch {
+      if (mountedRef.current) setChatCopy('manual')
+    }
+  }
+
   const handleShareImage = async () => {
     if (!generatedBlob) return
     
@@ -608,6 +655,44 @@ try {
               </>
             )}
           </button>
+
+          {/* Plain text with an emoji scorecard: pastes into any chat app */}
+          <button
+            type="button"
+            onClick={handleCopyForChat}
+            className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-gray-100 hover:bg-gray-200 rounded-lg font-medium transition-colors"
+          >
+            {chatCopy === 'copied' ? (
+              <>
+                <svg className="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+                <span className="text-green-600" aria-live="polite">Copied</span>
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true">💬</span>
+                <span aria-live="polite">Copy for group chat</span>
+              </>
+            )}
+          </button>
+
+          {chatCopy === 'manual' && (
+            <div className="text-left">
+              <label htmlFor={chatBoxId} className="block text-xs text-gray-500 mb-1">
+                Copy this into your group chat
+              </label>
+              <textarea
+                id={chatBoxId}
+                readOnly
+                rows={groupChatText.split('\n').length}
+                value={groupChatText}
+                onFocus={(e) => e.target.select()}
+                onClick={(e) => e.target.select()}
+                className="w-full px-3 py-2 text-sm text-gray-700 border border-gray-300 rounded-lg bg-gray-50 resize-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
+              />
+            </div>
+          )}
           
           <button
             onClick={handleShareImage}

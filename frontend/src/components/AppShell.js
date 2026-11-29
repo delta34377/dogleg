@@ -7,7 +7,9 @@ import IOSInstallPrompt from './IOSInstallPrompt'
 import ErrorBoundary from './ErrorBoundary'
 import { PageSpinner } from './FullPageSpinner'
 import { usePendingInviteFollow } from './InvitePage'
+import { usePendingRoundAction } from './SingleRound'
 import { getInitials } from '../utils/avatarUtils'
+import { pendingActionToastText } from '../utils/pendingAction'
 import { isAdmin } from '../utils/admin'
 import { takeRedirectAfterLogin } from '../utils/safeRedirect'
 
@@ -36,26 +38,41 @@ const TABS = [
 // Pages that belong to no tab and get a back arrow on phones
 const isDetailPage = (pathname) => /^\/(rounds|courses|profile)\/[^/]+/.test(pathname)
 
-const INVITE_TOAST_MS = 6000
+const TOAST_MS = 6000
 
-// "You're now following @x" after an invite link was applied. Closes by
-// itself after a few seconds, or with its × button. On phones it sits just
-// under the header: the bottom belongs to the tab bar and, for a new iPhone
-// user, the "Add to Home Screen" prompt that opens at the same time.
-function InviteFollowToast({ username, onDismiss }) {
+// A short note about something the app just did for a new member:
+// "You're now following @x" after an invite link, or "Sent your 🔥 to
+// @mike" after a tap on a shared round before signing up. Closes by itself
+// after a few seconds, or with its × button. On phones it sits just under
+// the header: the bottom belongs to the tab bar and, for a new iPhone user,
+// the "Add to Home Screen" prompt that opens at the same time.
+// link (optional): { to, label }, e.g. "View" for that round.
+function ShellToast({ message, detail = null, link = null, onDismiss }) {
   useEffect(() => {
-    const timer = setTimeout(onDismiss, INVITE_TOAST_MS)
+    const timer = setTimeout(onDismiss, TOAST_MS)
     return () => clearTimeout(timer)
   }, [onDismiss])
 
   return (
     <div className="fixed left-4 right-4 top-16 md:top-auto md:bottom-6 z-50 flex justify-center pointer-events-none">
       <div
-        className="pointer-events-auto w-full max-w-sm flex items-center gap-3 bg-gray-900 text-white rounded-xl shadow-xl pl-4 pr-1 py-1 animate-fade-up"
+        className="pointer-events-auto w-full max-w-sm flex items-center gap-2 bg-gray-900 text-white rounded-xl shadow-xl pl-4 pr-1 py-1 animate-fade-up"
         role="status"
         aria-live="polite"
       >
-        <span className="flex-1 min-w-0 text-sm font-medium break-words">You're now following @{username}</span>
+        <span className="flex-1 min-w-0 py-1.5 break-words">
+          <span className="block text-sm font-medium">{message}</span>
+          {detail && <span className="block text-xs text-gray-300">{detail}</span>}
+        </span>
+        {link && (
+          <Link
+            to={link.to}
+            onClick={onDismiss}
+            className="px-2 min-h-[44px] flex items-center text-sm font-semibold text-green-300 hover:text-green-200"
+          >
+            {link.label}
+          </Link>
+        )}
         <button
           type="button"
           onClick={onDismiss}
@@ -81,6 +98,14 @@ function AppShell() {
   // Opened a friend's invite link before signing up? Follow them now that
   // the account has a username (this shell only shows after UsernameSetup).
   const [invitedFollow, dismissInvitedFollow] = usePendingInviteFollow(user?.id, profile?.username)
+
+  // Tapped 🔥 or wrote a comment on a shared round before having an account?
+  // Send it now, and follow that golfer (see SingleRound.js).
+  const [roundAction, dismissRoundAction] = usePendingRoundAction(user?.id, profile?.username)
+  // Already on that round (by its short code or its id): the card shows it,
+  // so the toast needs no "View" link
+  const onActionRound = !!roundAction &&
+    (pathname === roundAction.roundPath || pathname === `/rounds/${roundAction.roundId}`)
 
   // The Feed stays mounted (just hidden) while you visit other pages, so Back
   // returns to the same spot instead of reloading it from the top. It is first
@@ -317,7 +342,18 @@ function AppShell() {
         </div>
       </nav>
 
-      {invitedFollow && <InviteFollowToast username={invitedFollow} onDismiss={dismissInvitedFollow} />}
+      {roundAction ? (
+        // One note at a time: the round first, then the invite (if both)
+        <ShellToast
+          key="round-action"
+          message={pendingActionToastText(roundAction)}
+          detail={roundAction.followed && roundAction.author ? `You're now following @${roundAction.author}` : null}
+          link={onActionRound ? null : { to: roundAction.roundPath, label: 'View' }}
+          onDismiss={dismissRoundAction}
+        />
+      ) : invitedFollow ? (
+        <ShellToast key="invite" message={`You're now following @${invitedFollow}`} onDismiss={dismissInvitedFollow} />
+      ) : null}
     </div>
   )
 }

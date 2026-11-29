@@ -6,8 +6,11 @@ import { useNavigate } from 'react-router-dom'
 import FollowButton from './FollowButton'
 import InviteButton from './InviteButton'
 import EmptyFeedSuggestions from './EmptyFeedSuggestions'
+import GettingStartedCard, { markInviteShared } from './GettingStartedCard'
+import WeeklyCupCard from './WeeklyCupCard'
 import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettingsService'
 import { statsService } from '../services/statsService'
+import { partnersService } from '../services/partnersService'
 import RoundCard from './RoundCard'
 import ShareModal from './ShareModal'
 import { withMyReaction } from '../utils/reactions'
@@ -109,20 +112,25 @@ async function fetchSocialData(feedRounds, user) {
 async function formatFeedPage(feedRounds, user) {
   const roundIds = feedRounds.map(r => r.id)
 
-  // Stats fields ride a side query too (the feed RPC predates the stats columns)
-  const [social, statsFieldsData] = await Promise.all([
+  // Stats fields ride a side query too (the feed RPC predates the stats
+  // columns), and so do playing partners ("with @mike and Jake"; {} until
+  // the database has them, which just means no partners line)
+  const [social, statsFieldsData, partnersData] = await Promise.all([
     fetchSocialData(feedRounds, user),
-    statsService.getRoundStatsFields(roundIds)
+    statsService.getRoundStatsFields(roundIds),
+    partnersService.getRoundPartners(roundIds)
   ])
 
   const reactions = social.reactions || []
   const comments = social.comments || []
   const userReactions = social.userReactions || []
   const statsFields = statsFieldsData.data || {}
+  const partners = partnersData?.data || {}
 
   return feedRounds.map(round => ({
     ...round,
     ...(statsFields[round.id] || {}),
+    ...(partners[round.id] ? { partners: partners[round.id] } : {}),
     reactions: countReactions(reactions, round.id),
     comments: formatComments(comments, round.id),
     userReacted: myReactionTypes(userReactions, round.id),
@@ -173,6 +181,10 @@ const Feed = forwardRef(({ active = true }, ref) => {
   const [shareRound, setShareRound] = useState(null)
   // Bumped to rebuild the cards, which closes a pop-up a card opened itself
   const [cardsKey, setCardsKey] = useState(0)
+  // Bumped whenever the Feed refreshes, so the Getting started card re-reads
+  // its progress (e.g. back from posting a first round)
+  const [checklistKey, setChecklistKey] = useState(0)
+  const refreshChecklist = () => setChecklistKey(key => key + 1)
 
   // Paging bookkeeping lives in refs, not state: the scroll handler reads
   // them synchronously, so a burst of scroll events can never see a stale
@@ -289,6 +301,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
 
   // Start over from the first page (tab re-tap, a new follow, admin changes)
   const reloadFromTop = () => {
+    refreshChecklist()
     staleRef.current = false
     nextOffsetRef.current = 0
     hasMoreRef.current = true
@@ -335,6 +348,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
     if (staleRef.current || (rounds.length === 0 && !inFlightRef.current)) {
       reloadFromTop()
     } else if (rounds.length > 0) {
+      refreshChecklist()
       refreshSocialData(rounds)
     }
   }
@@ -490,6 +504,8 @@ const Feed = forwardRef(({ active = true }, ref) => {
     const { data, error } = await roundsService.saveComment(roundId, text)
 
     if (!error && data) {
+      // Their first comment on a friend's round ticks a Getting started step
+      refreshChecklist()
       setRounds(prevRounds =>
         prevRounds.map(round => {
           if (round.id === roundId) {
@@ -547,9 +563,13 @@ const Feed = forwardRef(({ active = true }, ref) => {
     )
   }
 
+  // The Getting started card is the first thing in both the empty Feed and
+  // the list below, so it stays the same card (no second set of reads) when
+  // the Feed goes from loading to empty
   if (rounds.length === 0 && !isLoading) {
     return (
       <div className="max-w-4xl mx-auto p-2 sm:p-4">
+        <GettingStartedCard refreshKey={checklistKey} />
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-12 text-center">
           <div className="text-6xl mb-4">🏌️</div>
           <h2 className="text-xl font-semibold text-gray-700 mb-2">No rounds in your feed yet</h2>
@@ -564,7 +584,13 @@ const Feed = forwardRef(({ active = true }, ref) => {
               Find Golfers to Follow
             </button>
             {/* Friends not on Dogleg yet? Send them your invite link */}
-            <InviteButton variant="secondary" />
+            <InviteButton
+              variant="secondary"
+              onShared={() => {
+                markInviteShared(user?.id)
+                refreshChecklist()
+              }}
+            />
           </div>
           <EmptyFeedSuggestions />
         </div>
@@ -574,6 +600,12 @@ const Feed = forwardRef(({ active = true }, ref) => {
 
   return (
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
+      <GettingStartedCard refreshKey={checklistKey} />
+      {/* This week's Dogleg Cup. It re-reads its board on the same refreshes
+          as the checklist (a tab re-tap, coming back to the Feed), and stays
+          mounted while the list reloads so it doesn't flicker. Not in the
+          empty Feed above: there's no one to compete with there yet. */}
+      <WeeklyCupCard refreshKey={checklistKey} />
       <div className="space-y-3 sm:space-y-4">
         {isLoading && rounds.length === 0 ? (
           <>

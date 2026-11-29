@@ -5,6 +5,7 @@ import ShareModal from './ShareModal'
 import DoglegScoreChip, { formatStrokesVsUsual } from './DoglegScoreChip'
 import AchievementBadges from './AchievementBadges'
 import CaptionEditor from './CaptionEditor'
+import PartnerPicker from './PartnerPicker'
 import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPhotoPicker'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
@@ -28,6 +29,14 @@ import { trackEvent } from '../utils/track'
 // ("Broke 90!", "Back nine saved me"). View round and Done wait for a photo
 // that's still uploading, and save a caption that was typed but not saved,
 // so nothing the golfer added is lost by moving on.
+//
+// And it's when the rest of the group is easiest to bring in: "Who'd you play
+// with?" (PartnerPicker) tags playing partners. Tagged Dogleg golfers are
+// told and can log their own score from this round; friends who aren't on
+// Dogleg get the round and an invite. Picked partners are saved on the way
+// out too. partnersReady is false while CourseSearch is still linking a round
+// logged from a tag (that tags the other golfer back), so the picker reads
+// the round's partners after that.
 
 const HEADING_ID = 'post-round-title'
 const ROUNDS_FOR_AN_INDEX = 3 // the World Handicap System minimum
@@ -124,7 +133,7 @@ function StrokesVsUsual({ value }) {
   )
 }
 
-function PostRoundModal({ round: savedRound, onClose }) {
+function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
   const navigate = useNavigate()
   const { user, profile, loadProfile } = useAuth()
   const [round, setRound] = useState(savedRound)
@@ -133,6 +142,8 @@ function PostRoundModal({ round: savedRound, onClose }) {
   const [showShare, setShowShare] = useState(false)
   const headingRef = useRef(null)
   const panelRef = useRef(null)
+  // PartnerPicker's { needsSave(), save() }
+  const partnersRef = useRef(null)
 
   // Offered only when the round was posted without them
   const [offerPhoto] = useState(() => !!savedRound?.id && !savedRound.photo_url)
@@ -284,22 +295,39 @@ function PostRoundModal({ round: savedRound, onClose }) {
   }
 
   // View round / Done: first let a photo upload finish and save a typed
-  // caption, so the next page shows them. If either fails, stay so the
-  // golfer sees why; tapping again then leaves without retrying.
+  // caption and picked playing partners, so the next page shows them. If
+  // any fails, stay so the golfer sees why; tapping again then leaves
+  // without retrying.
   const leave = async (path, which) => {
     if (leaving) return
     const waitForPhoto = photoUpload.busy
     const saveDraft = hasUnsavedCaption && failedDraftRef.current !== captionDraft
-    if (waitForPhoto || saveDraft) {
+    const savePartners = partnersRef.current?.needsSave() === true
+    if (waitForPhoto || saveDraft || savePartners) {
       setLeaving(which)
-      const [photoResult, captionResult] = await Promise.all([
+      const [photoResult, captionResult, partnersResult] = await Promise.all([
         photoUpload.whenIdle(),
         saveDraft ? saveCaption() : Promise.resolve(true),
+        savePartners ? partnersRef.current.save() : Promise.resolve(true),
       ])
       setLeaving(null)
-      if (photoResult === false || captionResult === false) return
+      if (photoResult === false || captionResult === false || partnersResult === false) return
     }
     navigate(path)
+  }
+
+  // The share card replaces this screen (and the picker with it), so picked
+  // partners are saved first. If that fails, stay: the picker says why, and
+  // a second tap opens the card anyway.
+  const openShare = async () => {
+    if (leaving) return
+    if (partnersRef.current?.needsSave()) {
+      setLeaving('share')
+      const saved = await partnersRef.current.save()
+      setLeaving(null)
+      if (!saved) return
+    }
+    setShowShare(true)
   }
 
   // Escape / backdrop. Ignored while the Dogleg Score explainer is open on
@@ -311,6 +339,8 @@ function PostRoundModal({ round: savedRound, onClose }) {
     if (hasUnsavedCaption && !captionSavingRef.current && round?.id) {
       roundsService.updateRoundCaption(round.id, captionDraft)
     }
+    // The same for picked playing partners
+    if (partnersRef.current?.needsSave()) partnersRef.current.save()
     onClose()
   }
 
@@ -400,6 +430,9 @@ function PostRoundModal({ round: savedRound, onClose }) {
           </div>
         )}
 
+        {/* Who'd you play with? (nothing shows until the database has it) */}
+        <PartnerPicker ref={partnersRef} round={round} ready={partnersReady} className="mt-5" />
+
         {/* Make it a post worth stopping for: a photo and a caption */}
         {offerPhoto && <input {...photoUpload.inputProps} />}
         {(offerPhoto || offerCaption) && (
@@ -474,10 +507,11 @@ function PostRoundModal({ round: savedRound, onClose }) {
         <div className="mt-6 space-y-2">
           <button
             type="button"
-            onClick={() => setShowShare(true)}
-            className="w-full py-3 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold"
+            onClick={openShare}
+            disabled={!!leaving}
+            className="w-full py-3 rounded-lg bg-green-600 hover:bg-green-700 text-white font-semibold disabled:opacity-60"
           >
-            Share
+            {leaving === 'share' ? 'Saving…' : 'Share'}
           </button>
           <div className="flex gap-2">
             <button

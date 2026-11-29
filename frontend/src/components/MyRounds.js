@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
+import { partnersService, withPartners } from '../services/partnersService'
 import { useAuth } from '../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../services/supabase'
@@ -172,6 +173,17 @@ const MyRounds = forwardRef((props, ref) => {
         // Replace rounds (initial load)
         setRounds(formattedRounds)
       }
+
+      // Who you played with ("with @mike and Jake"): a second, small request
+      // that fills the cards in when it lands, so the cards never wait for
+      // it. Merged by round id, so it's safe whatever loaded meanwhile; a
+      // failure (or a database without partners yet) just shows no line.
+      Promise.resolve(partnersService.getRoundPartners(formattedRounds.map(r => r.id)))
+        .then((reply) => {
+          const partners = reply?.data
+          if (partners && Object.keys(partners).length > 0) setRounds(prev => withPartners(prev, partners))
+        })
+        .catch(() => {})
     } catch (error) {
       if (requestId !== requestIdRef.current) return
       console.error('Failed to load your rounds:', error)

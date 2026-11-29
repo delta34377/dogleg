@@ -392,6 +392,22 @@ SELECT tests.assert_eq(
   'the season under way follows a tune');
 SELECT pg_temp.set_rules(:'rules_before'::jsonb);
 
+-- New Year: Jan 1-3 2027 are still 2026's last week, but a tune from New
+-- Year's Day on is for 2027. The first read on or after 1 January stores
+-- 2026's numbers. (fol reads, so keeper's week of Dec 28 stays unsettled
+-- for the reveal check below.)
+SELECT public.dogleg_card_weekly(:'fol', 'America/New_York', '2026-12-31 23:30-05') IS NOT NULL AS ny_read \gset
+SELECT tests.assert_eq((SELECT count(*) FROM public.weekly_card_seasons WHERE season = 2026), 0::bigint,
+  '(New Year''s Eve: 2026 is still under way)');
+SELECT public.dogleg_card_weekly(:'fol', 'America/New_York', '2027-01-01 00:30-05') IS NOT NULL AS ny_read \gset
+SELECT tests.assert_eq((SELECT rules -> 'titles' ->> 'regular' FROM public.weekly_card_seasons WHERE season = 2026), '3',
+  'a read on New Year''s Day stores how 2026 was graded');
+SELECT pg_temp.set_rules(:'rules_before'::jsonb || '{"titles": {"regular": 4, "club_captain": 10, "clubhouse_legend": 20}}');
+SELECT public.dogleg_card_weekly(:'fol', 'America/New_York', '2027-01-05 12:00-05') IS NOT NULL AS ny_read \gset
+SELECT tests.assert_eq(public.dogleg_card_season(:'keeper', 2026) ->> 'title', 'regular',
+  'a tune on Jan 2 doesn''t take 2026''s title away');
+SELECT pg_temp.set_rules(:'rules_before'::jsonb);
+
 -- January 2027: someone's read settles keeper's last week, and stores how
 -- 2026 was graded
 SELECT public.dogleg_card_book(:'keeper', :'fol', '2027-01-20 12:00-05') -> 'past_titles' AS kpast \gset

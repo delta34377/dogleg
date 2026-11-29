@@ -172,7 +172,8 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   `voided` strikes one), `weekly_card_state` (each golfer's locked time
   zone and how far their weeks are settled) and `weekly_card_seasons` (the
   title and bag-tag numbers each ended season was graded with, stored by
-  the first read of the next season, so a later tune never re-grades it).
+  the first read on or after 1 January, so a later tune never re-grades it
+  and a tune from New Year's Day on is for the new season).
   RLS on with no policies and no grants: the app reads them only through
   the RPCs below. No notifications
   and no new columns on profiles, rounds or comments. Two server-clock

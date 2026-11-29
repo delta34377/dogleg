@@ -63,7 +63,8 @@
 --   scored. Titles and bag tags are counted from the stored cards, so a
 --   change to titles, tag_cards or tag_cards_winter re-grades the season
 --   under way (raising one takes it away from golfers who have it this
---   season); a season that has ended keeps the numbers it ended with.
+--   season); a season that has ended keeps the numbers it had on 1 January,
+--   so a tune from New Year's Day on is for the new season.
 --   database/README.md has a read-only query to see how cards are doing
 --   before you change anything. Re-running this whole file puts every
 --   number back to these defaults, so keep a copy of your edited statement
@@ -922,9 +923,11 @@ $$;
 --     waiting if their card is being settled right now.
 --   Two reads at once can't settle a week twice: an advisory lock per
 --   golfer, plus ON CONFLICT DO NOTHING. Returns the number of weeks written.
---   * The first read (anyone's) in a new season also stores the numbers the
---     season before was graded with (weekly_card_seasons), so its titles and
---     bag tags stay as they were whatever is tuned later.
+--   * The first read (anyone's) on or after 1 January also stores the
+--     numbers the season before was graded with (weekly_card_seasons), so
+--     its titles and bag tags stay as they were whatever is tuned later
+--     (a season's last week can run to Jan 3: it is graded with those
+--     stored numbers too).
 --   p_now exists so the tests can travel in time.
 -- ============================================================================
 
@@ -973,7 +976,12 @@ BEGIN
   -- The season before this one has ended: keep the numbers it is graded
   -- with, once (one index look-up on every read after that). A read that
   -- would have to wait for another one doing it right now skips it.
-  v_ended := extract(year FROM v_cur + 3)::int - 1;
+  -- "Ended" from 1 January (in this golfer's zone), not only from the new
+  -- season's first Monday: Jan 1-3 2027 are still 2026's last week, but a
+  -- founder tuning on New Year's Day means the new season, so 2026 is kept
+  -- with the numbers it had when the year turned.
+  v_ended := greatest(extract(year FROM v_cur + 3)::int,
+                      extract(year FROM p_now AT TIME ZONE v_tz)::int) - 1;
   IF NOT EXISTS (SELECT 1 FROM public.weekly_card_seasons s WHERE s.season = v_ended)
      AND pg_try_advisory_xact_lock(hashtext('dogleg_card_seasons')) THEN
     INSERT INTO public.weekly_card_seasons (season, rules)

@@ -326,10 +326,21 @@ Titles and bag tags are counted from the stored cards with these numbers,
 each time a book or card is read. So changing `titles`, `tag_cards` or
 `tag_cards_winter` re-grades the season under way: raising one takes that
 title or bag tag away from golfers who have it this season, and lowering
-one hands it out. A season that has ended keeps the numbers it ended with
-(the first read of the new season stores them, in `weekly_card_seasons`),
-so a past season's titles never change. If you want to raise one of those
-bars, the start of a season (early January) is the kindest time.
+one hands it out. A season that has ended keeps the numbers it had when
+the year turned (the first read on or after 1 January stores them, in
+`weekly_card_seasons`), so a past season's titles never change. If you want
+to raise one of those bars, early January is the kindest time: a tune from
+New Year's Day on only counts for the new season. (1–3 January 2027 are
+still 2026's last week; that week is graded with 2026's stored numbers.)
+To see which seasons are stored:
+
+```sql
+select season, rules, frozen_at from public.weekly_card_seasons order by season desc;
+```
+
+If a season was ever stored with numbers you didn't mean (say you tuned on
+31 December), you can put its numbers back by hand, for example
+`update public.weekly_card_seasons set rules = jsonb_set(rules, '{titles,regular}', '3') where season = 2026;`
 
 Two numbers are about time, and they are separate: `posted_within_days`
 (8) is how many days after a game its round may be posted and still count

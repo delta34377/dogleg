@@ -124,7 +124,7 @@ SEASON
   - Regular at 3
   - Club Captain at 10
   - Clubhouse Legend at 20
-  - Titles reset each season. Each past season keeps its title forever: when a season ends, the first read of the next one stores the numbers it was graded with (titles, tag_cards, tag_cards_winter, in weekly_card_seasons), so a later tune of those bars never re-grades it. A tune during a season re-grades that season, since titles and tags are counted from the stored cards. A struck card still drops out of its season's counts.
+  - Titles reset each season. Each past season keeps its title forever: when the year turns, the first read on or after 1 January (in the reader's stored zone) stores the numbers the old season was graded with (titles, tag_cards, tag_cards_winter, in weekly_card_seasons), so a later tune of those bars never re-grades it. A season's last week can run to Jan 3 (the week of Dec 28 2026 is 2026's); it is graded with those stored numbers too, so a tune from New Year's Day on only affects the new season. A tune during a season re-grades that season, since titles and tags are counted from the stored cards. A struck card still drops out of its season's counts.
 - Bag tags: one per month (the month of the week's Thursday).
   - Earned with 2 signed cards in that month (1 in December, January and February).
   - The tag takes the colour of the month's best tier.
@@ -663,7 +663,7 @@ PART 5 — SETTLING AND SEASONS
   1. Return 0 for NULL, banned, or a disabled feature.
   2. PERFORM pg_advisory_xact_lock(hashtext('dogleg_card:' || p_user)).
   3. tz = stored tz or 'America/New_York'. cur = week_of(p_now, tz). last = cur - 7.
-     - The season before cur's has ended: if weekly_card_seasons has no row for it, store {titles, tag_cards, tag_cards_winter} from dogleg_card_rules() for it (ON CONFLICT DO NOTHING), under pg_try_advisory_xact_lock(hashtext('dogleg_card_seasons')), so a read never waits for another one doing it. Every read does this, the first one of a new season stores it.
+     - The season before has ended: ended = greatest(year of cur's Thursday, year of now in the stored zone) - 1, so from 1 January on (not only from the new season's first Monday). If weekly_card_seasons has no row for it, store {titles, tag_cards, tag_cards_winter} from dogleg_card_rules() for it (ON CONFLICT DO NOTHING), under pg_try_advisory_xact_lock(hashtext('dogleg_card_seasons')), so a read never waits for another one doing it. Every read does this; the first one on or after 1 January stores it.
   4. floor = greatest(backfill_from, week_of(dogleg_card_joined_at(p_user), tz), cur - 7*26, settled_through + 7). In p_last_only mode floor = greatest(last, backfill_from, account week).
   5. For each week w from floor to last, stepping 7 days, with no existing row: INSERT the compute result, with ids stripped from holes, welcomes = welcome n, ace_ids = friend ids, foursome = partners n >= partners_eagle (3), plus season, month and winter from w + 3. ON CONFLICT DO NOTHING.
   6. Unless p_last_only: upsert weekly_card_state.settled_through = greatest(existing, last).
@@ -770,7 +770,7 @@ TESTS (/home/user/dogleg/database/tests)
   - p_last_only leaves weekly_card_state untouched; voided rows are excluded.
   - The zone lock: a new zone mid-week is ignored and adopted the next week; moving west, a first read on Sunday evening in the new zone doesn't lock the old one, and the new zone is adopted at the first read after its own Monday.
   - News: title, tag and PR.
-  - Seasons: a tune re-grades the season under way; the first read of the next season stores the ended season's numbers, so raising the title and tag bars later keeps its title, tags and last reveal as they were; struck cards still drop out.
+  - Seasons: a tune re-grades the season under way; the first read on or after 1 January stores the ended season's numbers (a read on New Year's Day, while the week of Dec 28 2026 is still 2026's, stores 2026; a tune on Jan 2 doesn't take 2026's title away), so raising the title and tag bars later keeps its title, tags and last reveal as they were; struck cards still drop out.
   - Applying the file twice keeps the launch settings; the kill switch works.
 - test_card_60_privacy.sql:
   - authenticated and anon can't SELECT, INSERT, UPDATE or DELETE the three tables (0 rows or 42501).

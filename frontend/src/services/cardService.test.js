@@ -121,6 +121,12 @@ describe('normalizeWeeklyCard', () => {
     expect(rules).toMatchObject({ partners_birdie: 2, welcome_birdie: 2, answers_birdie: 2, partners_eagle: 3 })
   })
 
+  test("the winter number comes through only when it's sent (no default)", () => {
+    expect(normalizeWeeklyCard(rawCard({ rules: { sign_needed: 3, sign_needed_winter: '3' } })).rules.sign_needed_winter).toBe(3)
+    expect(normalizeWeeklyCard(rawCard()).rules).not.toHaveProperty('sign_needed_winter')
+    expect(normalizeWeeklyCard(rawCard({ rules: { sign_needed: 3, sign_needed_winter: 0 } })).rules).not.toHaveProperty('sign_needed_winter')
+  })
+
   test('a signed card with no tier gets one from its score', () => {
     expect(normalizeWeeklyCard(rawCard({ to_par: -4, tier: undefined })).tier).toBe('red')
     expect(normalizeWeeklyCard(rawCard({ to_par: -6, tier: null })).tier).toBe('lights_out')
@@ -485,6 +491,61 @@ describe('checkProgress', () => {
     finish({ data: withGallery(null), error: null })
     await slow
     expect(cardService.getRememberedCard().holes[1].mark).toBe('par')
+  })
+
+  test('two overlapping checks, the older one landing last: no older card on the strip, no second toast', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    const withMarks = (marks) => rawCard({
+      holes: rawCard().holes.map((h) => (h.key in marks ? { ...h, mark: marks[h.key], n: marks[h.key] ? 1 : 0 } : h)),
+    })
+    replies.get_weekly_card = { data: withMarks({}), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+
+    // Comment 1 earns Gallery par; its check is slow (a weak signal)
+    let finish
+    supabase.rpc.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const first = cardService.checkProgress()
+
+    // 3.5 s later comment 2 says hi to a new golfer: its check comes back
+    // first, with Gallery and Welcome par
+    now.mockReturnValue(1_003_500)
+    replies.get_weekly_card = { data: withMarks({ gallery: 'par', welcome: 'par' }), error: null }
+    const second = await cardService.checkProgress()
+    expect(second).toMatchObject({ hole: 'gallery', mark: 'par' })
+
+    // Then the slow check lands, with the card from before comment 2
+    finish({ data: withMarks({ gallery: 'par' }), error: null })
+    expect(await first).toBeNull()
+
+    // The strip only ever heard about the newer card, and there was one toast
+    expect(updated.map((c) => c.holes[3].mark)).toEqual(['par'])
+    expect(progress).toEqual([second])
+    expect(cardService.getRememberedCard().holes[3].mark).toBe('par')
+    now.mockRestore()
+  })
+
+  test("a check that comes back after the strip's newer re-read: the strip keeps the newer card, the toast still shows", async () => {
+    const withMarks = (marks) => rawCard({
+      holes: rawCard().holes.map((h) => (h.key in marks ? { ...h, mark: marks[h.key], n: marks[h.key] ? 1 : 0 } : h)),
+    })
+    replies.get_weekly_card = { data: withMarks({}), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+
+    // The comment's check is slow; the Feed's refresh re-reads the strip
+    // and that read comes back first (with an answer from someone else too)
+    let finish
+    supabase.rpc.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const check = cardService.checkProgress()
+    replies.get_weekly_card = { data: withMarks({ gallery: 'par', welcome: 'par' }), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+
+    finish({ data: withMarks({ gallery: 'par' }), error: null })
+    const delta = await check
+    // The toast is the comment's (Gallery, from the card before it)...
+    expect(delta).toMatchObject({ hole: 'gallery', mark: 'par', from: null })
+    expect(progress).toEqual([delta])
+    // ...and the strip is told about the newest card, not this older answer
+    expect(updated.map((c) => c.holes[3].mark)).toEqual(['par'])
   })
 
   test("a one-off read still on its way when the golfer signed out never comes back", async () => {

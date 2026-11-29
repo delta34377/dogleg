@@ -54,9 +54,12 @@ export const SHARE_HOLE_NAMES = 'Tee · Gallery · Back & forth · Welcome · Pa
 // (dogleg_card_rules() in database/weekly_card.sql is the real source, and
 // the founder can tune it). The copy reads every number it shows from the
 // card's rules and holes, so a tuned rule shows up in the app too; these
-// are only the fallback. get_weekly_card sends sign_needed, red_at and
-// lights_out_at; the per-hole bars (gallery_birdie ... partners_eagle) are
-// read the same way whenever it sends them.
+// are only the fallback. get_weekly_card sends sign_needed (this week's),
+// red_at, lights_out_at and every hole's bars (gallery_birdie ...
+// partners_eagle); these defaults only fill gaps for an older
+// weekly_card.sql. (sign_needed_winter here only picks this week's number
+// when sign_needed is missing; the How-it-works sheet reads the database's
+// own winter number, never this one.)
 export const DEFAULT_RULES = {
   sign_needed: 3,
   sign_needed_winter: 2,
@@ -362,10 +365,18 @@ export function holeStepText(hole, card) {
     }
 
     case 'partners': {
-      if (mark === 'eagle') return step('Eagle: a full foursome on Dogleg.')
+      // "A full foursome" is you and 3 partners: the default eagle bar. A
+      // tuned bar (2 or 4 partners) isn't a foursome, so it says the count.
+      const foursome = rules.partners_eagle === 3
+      if (mark === 'eagle') {
+        return step(foursome
+          ? 'Eagle: a full foursome on Dogleg.'
+          : `Eagle: played with ${namesText(hole.who, countOr(n, rules.partners_eagle), 'Dogleg golfer')}.`)
+      }
       if (mark === 'birdie') {
         const partners = countOr(n, rules.partners_birdie)
-        return step(`Played with ${namesText(hole.who, partners, 'Dogleg golfer')}. ${needOf(hole, rules.partners_eagle - partners)} more for a full foursome.`)
+        const need = needOf(hole, rules.partners_eagle - partners)
+        return step(`Played with ${namesText(hole.who, partners, 'Dogleg golfer')}. ${need} more for ${foursome ? 'a full foursome' : 'an eagle'}.`)
       }
       if (mark === 'par') {
         const partners = countOr(n, 1)

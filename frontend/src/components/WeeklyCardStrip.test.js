@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import WeeklyCardStrip from './WeeklyCardStrip'
+import { GETTING_STARTED_EVENT } from './GettingStartedCard'
 import { cardService } from '../services/cardService'
 import { trackEvent } from '../utils/track'
 import { CARD_UPDATED_EVENT, MINUS, cardIntroKey, cardOpenKey, cardRevealKey, shareText } from '../utils/weeklyCard'
@@ -152,6 +153,21 @@ describe('when it renders nothing', () => {
     await flush()
     expect(stripHeading()).not.toBeInTheDocument()
     expect(cardService.getWeeklyCard).not.toHaveBeenCalled()
+  })
+
+  test('the checklist hidden while the strip is on screen: it reads and shows at once', async () => {
+    mockAuth = { user: { id: 'me', created_at: new Date(Date.now() - 2 * DAY).toISOString() }, profile: { id: 'me', username: 'mark' } }
+    renderStrip()
+    await flush()
+    expect(cardService.getWeeklyCard).not.toHaveBeenCalled()
+
+    // (what GettingStartedCard's × does: store it, then say so)
+    act(() => {
+      localStorage.setItem('dogleg_getting_started:me', 'dismissed')
+      window.dispatchEvent(new CustomEvent(GETTING_STARTED_EVENT, { detail: { userId: 'me', state: 'dismissed' } }))
+    })
+    expect(await screen.findByRole('heading', { name: /Your weekly card/ })).toBeInTheDocument()
+    expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(1)
   })
 
   test('once the checklist is done, the strip shows', async () => {
@@ -355,7 +371,7 @@ describe('expanded', () => {
     // the sheet must then agree with the strip's summary
     localStorage.setItem(cardOpenKey('me'), '1')
     cardService.getWeeklyCard.mockResolvedValue(cardReply(rawCard({
-      rules: { sign_needed: 3, red_at: -5, lights_out_at: -7, gallery_birdie: 2 },
+      rules: { sign_needed: 3, sign_needed_winter: 2, red_at: -5, lights_out_at: -7, gallery_birdie: 2 },
     })))
     renderStrip()
     fireEvent.click(await screen.findByRole('button', { name: 'How the card works' }))

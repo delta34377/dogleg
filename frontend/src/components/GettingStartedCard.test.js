@@ -1,18 +1,27 @@
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import GettingStartedCard, {
+  GETTING_STARTED_EVENT,
   gettingStartedKey,
   inviteSharedKey,
   isNewAccount,
   markInviteShared,
 } from './GettingStartedCard'
+import WeeklyCardStrip from './WeeklyCardStrip'
 import { supabase } from '../services/supabase'
 import { growthService } from '../services/growthService'
+import { cardService, normalizeWeeklyCard } from '../services/cardService'
+import { cardIntroKey } from '../utils/weeklyCard'
 import { trackEvent } from '../utils/track'
 
 jest.mock('../services/supabase', () => ({ supabase: { from: jest.fn() } }))
 jest.mock('../services/growthService', () => ({ growthService: { getReferralStats: jest.fn() } }))
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
+// (only for the tests with the weekly card strip under the checklist)
+jest.mock('../services/cardService', () => ({
+  ...jest.requireActual('../services/cardService'),
+  cardService: { getWeeklyCard: jest.fn(), forgetCard: jest.fn() },
+}))
 // A stand-in for the share button: tapping it "shares" the invite link
 jest.mock('./InviteButton', () => ({ label, onShared }) => (
   <button type="button" onClick={() => onShared?.('copy')}>{label}</button>
@@ -192,6 +201,85 @@ test('the × hides it for good on this browser', async () => {
   renderCard()
   expect(screen.queryByRole('heading', { name: /Getting started/ })).not.toBeInTheDocument()
   expect(supabase.from).not.toHaveBeenCalled()
+})
+
+describe('the weekly card strip under it (hidden while the checklist is up)', () => {
+  const HOLES = ['tee', 'gallery', 'answers', 'welcome', 'partners', 'friend']
+  const weeklyCard = () => ({
+    data: normalizeWeeklyCard({
+      enabled: true, week_start: '2026-11-23', ends_at: new Date(Date.now() + 3 * DAY).toISOString(), winter: false,
+      holes: HOLES.map((key) => ({ key, mark: null, n: 0 })), thru: 0, to_par: 0, signed: false,
+    }),
+    error: null,
+  })
+  const stripHeading = () => screen.queryByRole('heading', { name: /Your weekly card/ })
+
+  // The Feed draws the two one above the other and re-renders neither when
+  // the checklist is hidden
+  function renderBoth() {
+    return render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <GettingStartedCard />
+        <WeeklyCardStrip />
+      </MemoryRouter>,
+    )
+  }
+
+  beforeEach(() => {
+    localStorage.setItem(cardIntroKey('me'), '1')
+    cardService.getWeeklyCard.mockResolvedValue(weeklyCard())
+  })
+
+  test('the × shows the strip straight away', async () => {
+    const heard = []
+    const listen = (event) => heard.push(event.detail)
+    window.addEventListener(GETTING_STARTED_EVENT, listen)
+    try {
+      renderBoth()
+      await title()
+      expect(stripHeading()).not.toBeInTheDocument()
+      expect(cardService.getWeeklyCard).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hide getting started' }))
+      expect(await screen.findByRole('heading', { name: /Your weekly card/ })).toBeInTheDocument()
+      expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(1)
+      expect(heard).toEqual([{ userId: 'me', state: 'dismissed' }])
+    } finally {
+      window.removeEventListener(GETTING_STARTED_EVENT, listen)
+    }
+  })
+
+  test('finishing every step shows it too, under "You\'re all set"', async () => {
+    markInviteShared('me')
+    mockAuth = { ...mockAuth, profile: { ...mockAuth.profile, avatar_url: 'https://x/me.jpg' } }
+    Object.assign(db, { follows: 7, rounds: 2, comments: [{ round_id: 'r1' }], friendRounds: 1 })
+    renderBoth()
+    expect(await screen.findByText("You're all set 🎉")).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /Your weekly card/ })).toBeInTheDocument()
+  })
+
+  test('a browser that blocks storage: the × still shows the strip', async () => {
+    const getItem = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    try {
+      renderBoth()
+      await title()
+      fireEvent.click(screen.getByRole('button', { name: 'Hide getting started' }))
+      expect(await screen.findByRole('heading', { name: /Your weekly card/ })).toBeInTheDocument()
+    } finally {
+      getItem.mockRestore()
+      setItem.mockRestore()
+    }
+  })
+
+  test("another account's checklist doesn't show this golfer's strip", async () => {
+    renderBoth()
+    await title()
+    act(() => { window.dispatchEvent(new CustomEvent(GETTING_STARTED_EVENT, { detail: { userId: 'someone-else', state: 'dismissed' } })) })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(stripHeading()).not.toBeInTheDocument()
+    expect(cardService.getWeeklyCard).not.toHaveBeenCalled()
+  })
 })
 
 test('a Feed refresh re-reads the progress', async () => {

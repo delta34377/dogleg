@@ -35,6 +35,12 @@ const COMMENTS_TO_CHECK = 50
 
 export const gettingStartedKey = (userId) => `dogleg_getting_started:${userId}`
 
+// Announced (on window, detail: { userId, state }) when the card stores
+// 'dismissed' or 'done', so the weekly card strip, which stays hidden while
+// this checklist is up, shows straight away rather than at the next Feed
+// re-render. (Writing localStorage in this tab fires no event of its own.)
+export const GETTING_STARTED_EVENT = 'dogleg:getting-started'
+
 function readStorage(key) {
   try {
     return localStorage.getItem(key)
@@ -56,6 +62,16 @@ export function readGettingStartedState(userId) {
   if (!userId) return null
   const value = readStorage(gettingStartedKey(userId))
   return value === 'dismissed' || value === 'done' ? value : null
+}
+
+// Store 'dismissed' or 'done', and tell the rest of the Feed
+function storeGettingStartedState(userId, state) {
+  writeStorage(gettingStartedKey(userId), state)
+  try {
+    window.dispatchEvent(new CustomEvent(GETTING_STARTED_EVENT, { detail: { userId, state } }))
+  } catch {
+    // no window (never in the browser)
+  }
 }
 
 // Every InviteButton calls markInviteShared after a share (utils/invite.js);
@@ -292,7 +308,7 @@ function GettingStartedCard({ refreshKey = 0 }) {
   // Everything ticked: celebrate once, and never show the checklist again
   useEffect(() => {
     if (!active || !allDone) return
-    writeStorage(gettingStartedKey(userId), 'done')
+    storeGettingStartedState(userId, 'done')
     setStored('done')
     setCelebrating(true)
     trackEvent('getting_started_complete')
@@ -321,7 +337,7 @@ function GettingStartedCard({ refreshKey = 0 }) {
   if (!active || !steps) return null
 
   const dismiss = () => {
-    writeStorage(gettingStartedKey(userId), 'dismissed')
+    storeGettingStartedState(userId, 'dismissed')
     setStored('dismissed')
     trackEvent('getting_started_dismiss', { done: doneCount })
   }

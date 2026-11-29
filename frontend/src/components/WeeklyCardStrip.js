@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { cardService } from '../services/cardService'
 import { cupEndsLabel } from './WeeklyCupCard'
-import { isNewAccount, readGettingStartedState } from './GettingStartedCard'
+import { GETTING_STARTED_EVENT, isNewAccount, readGettingStartedState } from './GettingStartedCard'
 import InviteButton from './InviteButton'
 import HoleMark from './HoleMark'
 import CardHowItWorks from './CardHowItWorks'
@@ -39,7 +39,8 @@ import {
 // It renders nothing while the database doesn't have the function yet, while
 // the feature is switched off, if the first read fails, or while the
 // Getting started checklist is showing (a new golfer sees one card at the
-// top; their weekly card is still scored).
+// top; their weekly card is still scored). Hiding or finishing the
+// checklist shows the strip straight away ('dogleg:getting-started').
 //
 // Remembered in this browser only (utils/weeklyCard.js):
 //   dogleg_weekly_card_open:<userId>    '1' while it's expanded
@@ -181,8 +182,13 @@ function WeeklyCardStrip({ refreshKey = 0, active = true }) {
   const titleId = useId()
   const bodyId = useId()
 
-  // The Getting started checklist is showing: it's the one card at the top
-  const gated = !!userId && isNewAccount(user) && !readGettingStartedState(userId)
+  // The Getting started checklist is showing: it's the one card at the top.
+  // (Read from this browser on every render. The checklist also announces
+  // its × and its "all done": that re-renders the strip so it shows at once,
+  // and still counts when this browser blocks storage.)
+  const [checklist, setChecklist] = useState(null)
+  const checklistState = readGettingStartedState(userId) || (checklist?.userId === userId ? checklist.state : null)
+  const gated = !!userId && isNewAccount(user) && !checklistState
 
   useEffect(() => {
     mountedRef.current = true
@@ -236,6 +242,17 @@ function WeeklyCardStrip({ refreshKey = 0, active = true }) {
     }, () => {})
     return () => { cancelled = true }
   }, [userId, refreshKey, gated])
+
+  // The Getting started checklist was hidden or finished: look again
+  useEffect(() => {
+    if (!userId) return undefined
+    const onChecklist = (event) => {
+      const { userId: whose, state } = event?.detail || {}
+      if (whose === userId && (state === 'dismissed' || state === 'done')) setChecklist({ userId, state })
+    }
+    window.addEventListener(GETTING_STARTED_EVENT, onChecklist)
+    return () => window.removeEventListener(GETTING_STARTED_EVENT, onChecklist)
+  }, [userId])
 
   // A comment just re-read the card (cardService.checkProgress)
   useEffect(() => {

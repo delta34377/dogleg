@@ -45,6 +45,11 @@ let reads = 0
 let lastCardRead = 0
 // When checkProgress last asked
 let lastCheckAt = 0
+// The read number of the newest check that has come back and been
+// announced. A slower, older check that lands after it says nothing: the
+// newer one already redrew the strip and showed any toast, and the older
+// card would put a hole just earned back to blank.
+let lastCheckRead = 0
 // Bumped by forgetCard, so a check that was already on its way when the
 // golfer signed out can't bring the old card back
 let generation = 0
@@ -55,6 +60,7 @@ export function resetCardService() {
   lastCard = null
   lastCardRead = 0
   lastCheckAt = 0
+  lastCheckRead = 0
   generation += 1
 }
 
@@ -179,6 +185,11 @@ function normalizeRules(raw, winter) {
     const n = int(rules[key], 0)
     out[key] = n > 0 ? n : DEFAULT_RULES[key]
   }
+  // How many holes sign a card under winter rules, only when the answer
+  // has it (no default: the How-it-works sheet promises fewer holes in
+  // winter only when the database says so)
+  const signWinter = int(rules.sign_needed_winter, 0)
+  if (signWinter > 0) out.sign_needed_winter = signWinter
   return out
 }
 
@@ -454,11 +465,13 @@ export const cardService = {
 
   // Called after the golfer posts a comment (fire and forget): reads the
   // card again and tells the app what changed.
-  //   'dogleg:card-updated'  every time (the strip redraws)
+  //   'dogleg:card-updated'  every time, with the newest card read so far
+  //                          (the strip redraws)
   //   'dogleg:card-progress' only when a hole's mark actually improved
   //                          (AppShell shows the toast)
   // Does nothing until the Feed strip has read the card this session, while
-  // the feature is missing, or within 3 seconds of the last check.
+  // the feature is missing, or within 3 seconds of the last check. A slow
+  // check that comes back after a newer one says nothing at all.
   // Resolves to the progress (progressDelta) or null; never throws.
   async checkProgress() {
     if (featureMissing || !lastCard) return null
@@ -470,8 +483,18 @@ export const cardService = {
     const read = ++reads
     const { data, error } = await readWeeklyCard(undefined)
     if (error || asked !== generation) return null
+    // A newer check already came back (this one was slow): it has redrawn
+    // the strip and shown the toast, so this older answer says nothing
+    if (read < lastCheckRead) return null
+    lastCheckRead = read
     keepCard(data, read)
-    announce(CARD_UPDATED_EVENT, data)
+    // The strip always gets the newest card read so far: when a newer read
+    // (the strip's own re-read) came back first, that one, never this
+    // older answer
+    announce(CARD_UPDATED_EVENT, lastCard)
+    // (The toast still compares this answer with the card from before the
+    // comment, even when the strip's re-read came back first: that re-read
+    // doesn't show a toast)
     const delta = data ? progressDelta(prev, data) : null
     if (delta) announce(CARD_PROGRESS_EVENT, delta)
     return delta
@@ -487,6 +510,7 @@ export const cardService = {
     lastCard = null
     lastCardRead = 0
     lastCheckAt = 0
+    lastCheckRead = 0
     generation += 1
   },
 }

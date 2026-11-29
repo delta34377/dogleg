@@ -237,6 +237,12 @@ const MyRounds = forwardRef((props, ref) => {
     }
   }
 
+  // A photo or caption added from a card (RoundCard saves it): merge the
+  // changed fields into that round so the card updates in place
+  const updateRound = (roundId, patch) => {
+    setRounds(prev => prev.map(r => (r.id === roundId ? { ...r, ...patch } : r)))
+  }
+
   // In toggleReaction - update UI FIRST
   const toggleReaction = async (roundId, reaction) => {
     const round = rounds.find(r => r.id === roundId)
@@ -448,6 +454,7 @@ const MyRounds = forwardRef((props, ref) => {
               onAddComment={addComment}
               onShare={setShareRound}
               onDelete={deleteRound}
+              onRoundUpdated={updateRound}
             />
           ))}
         </div>

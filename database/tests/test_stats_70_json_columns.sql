@@ -194,8 +194,11 @@ SELECT tests.assert_eq(
   'get_user_stats reads json putts');
 SELECT tests.assert_eq((public.get_course_page('js-course') ->> 'rounds_count')::int, 4,
   'get_course_page works');
+-- (Erin follows fewer than 5 golfers, so the feed also adds the community's
+-- recent rounds; count the ones from people she follows)
 SELECT tests.assert_eq(
-  jsonb_array_length(public.get_feed_chronological_mixed(10, 0, 'mixed', 0.3) -> 'rounds'), 2,
+  (SELECT count(*)::int FROM jsonb_array_elements(public.get_feed_chronological_mixed(10, 0, 'mixed', 0.3) -> 'rounds') e
+   WHERE e ->> 'source' = 'following'), 2,
   'the live feed shows Erin the rounds of people she follows');
 RESET ROLE;
 SELECT tests.logout();

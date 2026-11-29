@@ -835,10 +835,12 @@ function ScoreEntry({ course, onComplete, onCancel }) {
           </div>
         )}
 
-        {/* Photo (re-encoded on pick, which also strips location data) */}
+        {/* Photo (re-encoded on pick, which also strips location data).
+            Big and friendly on purpose: rounds with a photo get far more
+            reactions in the feed. */}
         <div className="mb-4">
           {photo ? (
-            <div className="flex items-center justify-between gap-3 px-3 py-2 border-2 border-gray-200 rounded-lg">
+            <div className="flex items-center justify-between gap-3 px-3 py-3 border-2 border-green-200 bg-green-50/50 rounded-xl">
               <span className="text-sm text-gray-700 truncate">📷 {photo.name}</span>
               <button
                 type="button"
@@ -851,8 +853,8 @@ function ScoreEntry({ course, onComplete, onCancel }) {
             </div>
           ) : (
             <label
-              className={`w-full py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-600 block text-center focus-within:ring-2 focus-within:ring-green-500 ${
-                photoProcessing || isSaving ? 'cursor-wait' : 'cursor-pointer hover:border-gray-400 hover:text-gray-700'
+              className={`w-full min-h-[5.5rem] px-4 py-4 border-2 border-dashed border-green-300 bg-green-50/60 rounded-xl text-gray-700 flex flex-col items-center justify-center gap-1 text-center transition-colors focus-within:ring-2 focus-within:ring-green-500 ${
+                photoProcessing || isSaving ? 'cursor-wait' : 'cursor-pointer hover:border-green-400 hover:bg-green-50'
               }`}
             >
               <input
@@ -866,7 +868,10 @@ function ScoreEntry({ course, onComplete, onCancel }) {
               {photoProcessing ? (
                 <span>⏳ Processing photo...</span>
               ) : (
-                <span>📷 Add Photo (optional)</span>
+                <>
+                  <span className="text-base font-semibold text-green-800">📷 Add a photo from today</span>
+                  <span className="text-xs text-gray-500">Optional, but rounds with photos get more love</span>
+                </>
               )}
             </label>
           )}

@@ -4,11 +4,16 @@ import ModalShell from './ModalShell'
 import ShareModal from './ShareModal'
 import DoglegScoreChip, { formatStrokesVsUsual } from './DoglegScoreChip'
 import AchievementBadges from './AchievementBadges'
+import CaptionEditor from './CaptionEditor'
+import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPhotoPicker'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
+import { roundsService } from '../services/roundsService'
 import { getDisplayName } from '../utils/courseNameUtils'
 import { calculateVsPar, getScoreColor } from '../utils/roundHelpers'
 import { formatHandicap } from '../utils/handicap'
+import { suggestCaptions } from '../utils/captionStarters'
+import { trackEvent } from '../utils/track'
 
 // The "you just posted a round" screen (replaces the old alert()).
 //
@@ -16,6 +21,13 @@ import { formatHandicap } from '../utils/handicap'
 // the Dogleg Score, strokes vs your usual, achievements, and whether the
 // round counts toward the handicap. This shows that off, with Share, View
 // round and Done buttons.
+//
+// It's also the best moment to make the post worth stopping for in the feed:
+// a round posted without a photo gets a big "Add a photo" tile, and one
+// without a caption gets a caption box with ideas built from the result
+// ("Broke 90!", "Back nine saved me"). View round and Done wait for a photo
+// that's still uploading, and save a caption that was typed but not saved,
+// so nothing the golfer added is lost by moving on.
 
 const HEADING_ID = 'post-round-title'
 const ROUNDS_FOR_AN_INDEX = 3 // the World Handicap System minimum
@@ -95,6 +107,8 @@ const TONE_CLASSES = {
 }
 const TONE_ICONS = { good: '✓', pending: '⏳', none: 'ℹ️' }
 
+const CAPTION_SAVE_ERROR = "We couldn't save your caption. Try again, or tap Done to skip it."
+
 function StrokesVsUsual({ value }) {
   const n = Number(value)
   if (!Number.isFinite(n)) return null
@@ -119,6 +133,24 @@ function PostRoundModal({ round: savedRound, onClose }) {
   const [showShare, setShowShare] = useState(false)
   const headingRef = useRef(null)
   const panelRef = useRef(null)
+
+  // Offered only when the round was posted without them
+  const [offerPhoto] = useState(() => !!savedRound?.id && !savedRound.photo_url)
+  const [offerCaption] = useState(() => !!savedRound?.id && !String(savedRound.caption || '').trim())
+  const photoUpload = useRoundPhotoUpload({
+    roundId: savedRound?.id,
+    source: 'post_round',
+    onSaved: (url) => setRound(prev => (prev ? { ...prev, photo_url: url } : prev)),
+  })
+  const [captionDraft, setCaptionDraft] = useState('')
+  const [editingCaption, setEditingCaption] = useState(true)
+  const [captionSaving, setCaptionSaving] = useState(false)
+  const [captionError, setCaptionError] = useState(null)
+  const captionSavingRef = useRef(false)
+  // The words whose save just failed: a second tap on Done leaves anyway
+  const failedDraftRef = useRef(null)
+  // 'view' / 'done' while that button waits for the photo or the caption
+  const [leaving, setLeaving] = useState(null)
 
   // Once, when the modal opens: catch up with what the database did after
   // the save — a new handicap index, and (for nines) scores that posting
@@ -199,7 +231,9 @@ function PostRoundModal({ round: savedRound, onClose }) {
     if (event.key !== 'Tab' || !panelRef.current) return
     // Keys from a dialog opened on top (it's portaled elsewhere) are its own
     if (!panelRef.current.contains(event.target)) return
-    const focusable = panelRef.current.querySelectorAll('button:not([disabled]), a[href]')
+    const focusable = panelRef.current.querySelectorAll(
+      'button:not([disabled]), a[href], textarea:not([disabled])'
+    )
     if (focusable.length === 0) return
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
@@ -212,10 +246,71 @@ function PostRoundModal({ round: savedRound, onClose }) {
     }
   }
 
+  // A caption typed into the box but not saved yet
+  const savedCaption = String(round?.caption || '').trim()
+  const draftCaption = captionDraft.trim()
+  const hasUnsavedCaption = offerCaption && editingCaption && draftCaption !== '' && draftCaption !== savedCaption
+
+  // Writes the caption box to the round. Resolves true when saved.
+  const saveCaption = async () => {
+    if (captionSavingRef.current || !round?.id) return false
+    captionSavingRef.current = true
+    setCaptionSaving(true)
+    setCaptionError(null)
+    const draft = captionDraft
+    let result
+    try {
+      result = await roundsService.updateRoundCaption(round.id, draft)
+    } catch (error) {
+      result = { data: null, error }
+    }
+    captionSavingRef.current = false
+    setCaptionSaving(false)
+    if (result?.error || !result?.data) {
+      console.error('Could not save the caption:', result?.error)
+      failedDraftRef.current = draft
+      setCaptionError(CAPTION_SAVE_ERROR)
+      return false
+    }
+    const saved = result.data.caption ?? draft.trim()
+    failedDraftRef.current = null
+    // Whether a caption idea was used as-is (our own fixed words, never the
+    // golfer's text)
+    trackEvent('round_caption_saved', { source: 'post_round', starter: suggestCaptions(round).includes(saved) })
+    setRound(prev => (prev ? { ...prev, caption: saved } : prev))
+    // Cleared it: show the empty box again rather than an empty caption
+    setEditingCaption(saved === '')
+    return true
+  }
+
+  // View round / Done: first let a photo upload finish and save a typed
+  // caption, so the next page shows them. If either fails, stay so the
+  // golfer sees why; tapping again then leaves without retrying.
+  const leave = async (path, which) => {
+    if (leaving) return
+    const waitForPhoto = photoUpload.busy
+    const saveDraft = hasUnsavedCaption && failedDraftRef.current !== captionDraft
+    if (waitForPhoto || saveDraft) {
+      setLeaving(which)
+      const [photoResult, captionResult] = await Promise.all([
+        photoUpload.whenIdle(),
+        saveDraft ? saveCaption() : Promise.resolve(true),
+      ])
+      setLeaving(null)
+      if (photoResult === false || captionResult === false) return
+    }
+    navigate(path)
+  }
+
   // Escape / backdrop. Ignored while the Dogleg Score explainer is open on
   // top: Escape there should close only the explainer.
   const handleDismiss = () => {
     if (document.querySelectorAll('[role="dialog"]').length > 1) return
+    // Closing with a caption typed but not saved: save it on the way out
+    // (nothing waits for it; the round is posted either way)
+    if (hasUnsavedCaption && !captionSavingRef.current && round?.id) {
+      roundsService.updateRoundCaption(round.id, captionDraft)
+    }
     onClose()
   }
 
@@ -305,6 +400,76 @@ function PostRoundModal({ round: savedRound, onClose }) {
           </div>
         )}
 
+        {/* Make it a post worth stopping for: a photo and a caption */}
+        {offerPhoto && <input {...photoUpload.inputProps} />}
+        {(offerPhoto || offerCaption) && (
+          <div className="mt-5 space-y-4 text-left">
+            {offerPhoto && (round.photo_url ? (
+              <div>
+                <div className="relative h-40 rounded-lg overflow-hidden bg-gray-100">
+                  <img src={round.photo_url} alt="From this round" className="w-full h-full object-cover" />
+                  {photoUpload.busy && (
+                    <div role="status" className="absolute inset-0 flex items-center justify-center bg-black/40 text-white text-sm font-medium">
+                      {PHOTO_STATUS_TEXT[photoUpload.status]}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-1">
+                  <p className="text-xs font-medium text-green-700">✓ Photo added</p>
+                  <button
+                    type="button"
+                    onClick={photoUpload.openPicker}
+                    disabled={photoUpload.busy}
+                    className="px-2 py-1 -mr-2 text-xs font-medium text-gray-600 hover:text-gray-900 disabled:opacity-50"
+                  >
+                    Change photo
+                  </button>
+                </div>
+                {photoUpload.error && <p className="text-xs text-red-600 mt-1" role="alert">{photoUpload.error}</p>}
+              </div>
+            ) : (
+              <AddPhotoTile
+                tall
+                onPick={photoUpload.openPicker}
+                status={photoUpload.status}
+                error={photoUpload.error}
+                title="📸 Add a photo"
+                hint="Rounds with a photo get more reactions"
+              />
+            ))}
+
+            {offerCaption && (editingCaption ? (
+              <div>
+                <p className="text-sm font-semibold text-gray-800 mb-1">Add a caption</p>
+                <CaptionEditor
+                  value={captionDraft}
+                  onChange={setCaptionDraft}
+                  onSave={saveCaption}
+                  saving={captionSaving}
+                  error={captionError}
+                  canSave={draftCaption !== savedCaption}
+                  starters={suggestCaptions(round)}
+                />
+              </div>
+            ) : (
+              <div className="bg-amber-50 border-l-4 border-amber-300 p-3 rounded flex items-start justify-between gap-2">
+                <p className="text-sm min-w-0 break-words">💬 {round.caption}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCaptionDraft(round.caption || '')
+                    setCaptionError(null)
+                    setEditingCaption(true)
+                  }}
+                  className="shrink-0 px-2 py-0.5 -mr-1 text-xs font-medium text-gray-600 hover:text-gray-900"
+                >
+                  Edit
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Actions */}
         <div className="mt-6 space-y-2">
           <button
@@ -317,17 +482,19 @@ function PostRoundModal({ round: savedRound, onClose }) {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => navigate(roundPath)}
-              className="flex-1 py-3 rounded-lg border border-gray-300 text-gray-800 font-semibold hover:bg-gray-50"
+              onClick={() => leave(roundPath, 'view')}
+              disabled={!!leaving}
+              className="flex-1 py-3 rounded-lg border border-gray-300 text-gray-800 font-semibold hover:bg-gray-50 disabled:opacity-60"
             >
-              View round
+              {leaving === 'view' ? 'Saving…' : 'View round'}
             </button>
             <button
               type="button"
-              onClick={() => navigate('/my-rounds')}
-              className="flex-1 py-3 rounded-lg bg-gray-900 hover:bg-gray-800 text-white font-semibold"
+              onClick={() => leave('/my-rounds', 'done')}
+              disabled={!!leaving}
+              className="flex-1 py-3 rounded-lg bg-gray-900 hover:bg-gray-800 text-white font-semibold disabled:opacity-60"
             >
-              Done
+              {leaving === 'done' ? 'Saving…' : 'Done'}
             </button>
           </div>
         </div>

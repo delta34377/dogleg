@@ -27,6 +27,16 @@
 --      friend's invite link: the two now follow each other, and the inviter
 --      gets an "@x joined Dogleg from your invite" notification.
 --      get_referral_stats(user) gives the count ("brought 3 golfers").
+--   4. ROUND NOTIFICATIONS: when a golfer posts a round, their followers hear
+--      about a big moment ("mark broke 90 for the first time ...", a personal
+--      best, a first round), and otherwise their mutual follows get "mark
+--      posted a round: 84 at ...". Never for private or hidden rounds, banned
+--      golfers, or rounds played more than 7 days ago; at most one every 12
+--      hours per golfer per friend.
+--   5. @MENTIONS AND REPLIES in comments: "@mark" in a comment tells mark,
+--      and earlier commenters on the round hear that someone else commented.
+--      These notifications disappear again if the round or comment is later
+--      hidden or made private, or the golfer is banned.
 --
 -- HOW TO RUN (details, checks and rollback: database/README.md)
 --   Run it AFTER security_hardening.sql. Supabase dashboard -> SQL Editor ->
@@ -748,6 +758,373 @@ $$;
 
 
 -- ============================================================================
+-- PART 4 — Tell friends when a round is posted
+--   A trigger runs after every new round:
+--   * A big moment goes to ALL the golfer's followers, one notification
+--     each, naming the best one ('milestone'):
+--       "mark broke 90 for the first time at Torrey Pines. Send congrats 🎉"
+--       "mark shot a personal best: 84 at Torrey Pines"
+--       "mark posted their first round on Dogleg. Give them a welcome 👋"
+--     (also: best round vs par, most birdies, course PR, round #10/25/50...)
+--   * Any other round goes to MUTUAL follows only, the golfer's actual
+--     friends ('friend_round'): "mark posted a round: 84 at Torrey Pines"
+--     ("posted 9 holes: 42 at ..." for a nine).
+--   Nothing at all for a private or hidden round, a banned golfer, a golfer
+--   without a username, or a round played more than 7 days ago (someone
+--   typing in last month's rounds must not flood their friends). A friend
+--   hears from the same golfer at most once every 12 hours, and one round
+--   reaches at most 500 people. A problem here never stops the round posting.
+-- ============================================================================
+
+-- A golfer's notifications, newest first. The notification tray reads them
+-- this way, and the "already told them recently?" checks below do too.
+CREATE INDEX IF NOT EXISTS notifications_user_created_idx
+  ON public.notifications (user_id, created_at DESC);
+
+-- Where a round was played, short enough for a notification: the club name
+-- ("Torrey Pines Golf Course"), else the course name. ALL-CAPS names are
+-- tidied the same way the app's getDisplayName does ("TORREY PINES GC" ->
+-- "Torrey Pines Gc"). NULL when the round has no usable name.
+CREATE OR REPLACE FUNCTION public.dogleg_round_place(p_club text, p_course text)
+RETURNS text
+LANGUAGE sql IMMUTABLE
+SET search_path = public
+AS $$
+  WITH picked AS (
+    SELECT regexp_replace(coalesce(
+             nullif(btrim(p_club), ''),
+             CASE WHEN btrim(coalesce(p_course, '')) NOT IN ('', 'Unknown Course', 'Course Name N/A')
+                  THEN btrim(p_course) END), '\s+', ' ', 'g') AS nm
+  ),
+  cased AS (
+    SELECT CASE
+             WHEN nm = upper(nm) AND length(nm) > 2 THEN (
+               SELECT string_agg(CASE WHEN w.i > 1 AND w.word IN ('of', 'at', 'the') THEN w.word
+                                      ELSE upper(left(w.word, 1)) || substr(w.word, 2) END,
+                                 ' ' ORDER BY w.i)
+               FROM regexp_split_to_table(lower(nm), ' ') WITH ORDINALITY AS w(word, i))
+             ELSE nm
+           END AS nm
+    FROM picked
+  )
+  SELECT CASE WHEN length(nm) > 60 THEN rtrim(left(nm, 59)) || '…' ELSE nm END
+  FROM cased
+$$;
+
+CREATE OR REPLACE FUNCTION public.dogleg_round_social()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  -- The achievement keys stats_layer.sql stamps on a round
+  -- (dogleg_achievements), best first: a follower hears about one of them
+  notable constant text[] := ARRAY['broke_70', 'broke_80', 'broke_90', 'broke_100',
+                                   'personal_best', 'first_round', 'best_vs_par',
+                                   'most_birdies', 'course_pr', 'rounds_milestone'];
+  rnd public.rounds;
+  author public.profiles;
+  v_badge text;       -- the best notable achievement's type, if any
+  v_label text;       -- ...and its label ("🔥 Most birdies in a round (5)")
+  v_kind text := 'milestone';
+  v_msg text;
+  v_at text;          -- ' at Torrey Pines', or ''
+  v_score text;       -- '84', or '42 (9 holes)'
+  v_nine boolean;
+  v_n int;
+BEGIN
+  BEGIN
+    -- Read the round back rather than trusting NEW: trg_dogleg_round_after_change
+    -- runs first (triggers run in name order) and re-scores a backdated
+    -- round's badges
+    SELECT * INTO rnd FROM public.rounds WHERE id = NEW.id;
+    IF NOT FOUND
+       OR coalesce(rnd.is_private, false)
+       OR coalesce(rnd.is_deleted, false)
+       OR rnd.played_at IS NULL
+       OR rnd.played_at::date < current_date - 7 THEN
+      RETURN NULL;
+    END IF;
+
+    SELECT * INTO author FROM public.profiles WHERE id = rnd.user_id;
+    IF NOT FOUND OR coalesce(author.is_banned, false) OR btrim(coalesce(author.username, '')) = '' THEN
+      RETURN NULL;
+    END IF;
+
+    -- Badges only count when this is the golfer's newest round. A round
+    -- typed in from three days ago can be a "personal best" or even a
+    -- "first round" by date while followers have already seen better since,
+    -- so it goes out as an ordinary round instead.
+    IF NOT EXISTS (SELECT 1 FROM public.rounds o
+                   WHERE o.user_id = rnd.user_id
+                     AND o.id <> rnd.id
+                     AND NOT coalesce(o.is_deleted, false)
+                     AND (o.played_at, o.created_at, o.id) > (rnd.played_at, rnd.created_at, rnd.id)) THEN
+      -- (to_jsonb: the column is json in some databases)
+      SELECT a.value ->> 'type', a.value ->> 'label' INTO v_badge, v_label
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(to_jsonb(rnd.achievements)) = 'array'
+                                     THEN to_jsonb(rnd.achievements) ELSE '[]'::jsonb END) AS a
+      WHERE (a.value ->> 'type') = ANY (notable)
+      ORDER BY array_position(notable, a.value ->> 'type')
+      LIMIT 1;
+    END IF;
+
+    v_at := coalesce(' at ' || public.dogleg_round_place(rnd.club_name, rnd.course_name), '');
+    v_nine := coalesce(coalesce(rnd.holes_played, rnd.holes_declared) = 9, false);
+    v_score := rnd.total_score::text || CASE WHEN v_nine THEN ' (9 holes)' ELSE '' END;
+
+    v_msg := CASE
+      WHEN left(v_badge, 6) = 'broke_' THEN
+        author.username || ' broke ' || substr(v_badge, 7) || ' for the first time' || v_at
+        || '. Send congrats 🎉'
+      WHEN v_badge = 'personal_best' THEN
+        author.username || ' shot a personal best: ' || v_score || v_at
+      WHEN v_badge = 'first_round' THEN
+        author.username || ' posted their first round on Dogleg. Give them a welcome 👋'
+      WHEN v_badge = 'best_vs_par' THEN
+        author.username || ' had their best round vs par: ' || v_score || v_at
+      WHEN v_badge = 'most_birdies' THEN
+        author.username || ' made a career-high '
+        || coalesce(substring(v_label FROM '\((\d+)\)') || ' birdies', 'number of birdies') || v_at
+      WHEN v_badge = 'course_pr' THEN
+        author.username || ' set a new course PR' || v_at || ': ' || v_score
+      WHEN v_badge = 'rounds_milestone' THEN
+        author.username || ' posted round #' || coalesce(substring(v_label FROM '#(\d+)'), '?')
+        || ' on Dogleg' || coalesce(': ' || v_score || v_at, v_at)
+    END;
+
+    IF v_msg IS NULL THEN
+      v_kind := 'friend_round';
+      v_msg := author.username || CASE WHEN v_nine THEN ' posted 9 holes' ELSE ' posted a round' END
+               || coalesce(': ' || rnd.total_score::text, '') || v_at;
+    END IF;
+
+    -- One insert for everyone (rather than one at a time): a popular golfer
+    -- can have hundreds of followers. Mutual follows go first if the 500 cap
+    -- is reached, as they are the golfer's real friends.
+    WITH fans AS (
+      SELECT DISTINCT f.follower_id AS id
+      FROM public.follows f
+      JOIN public.profiles p ON p.id = f.follower_id
+      WHERE f.following_id = rnd.user_id
+        AND f.follower_id <> rnd.user_id
+        AND NOT coalesce(p.is_banned, false)
+    ),
+    candidates AS (
+      SELECT fa.id,
+             EXISTS (SELECT 1 FROM public.follows b
+                     WHERE b.follower_id = rnd.user_id AND b.following_id = fa.id) AS mutual
+      FROM fans fa
+    )
+    INSERT INTO public.notifications (user_id, type, actor_id, round_id, message)
+    SELECT c.id, v_kind, rnd.user_id, rnd.id, v_msg
+    FROM candidates c
+    WHERE (v_kind = 'milestone' OR c.mutual)
+      AND NOT EXISTS (SELECT 1 FROM public.notifications n
+                      WHERE n.user_id = c.id
+                        AND n.actor_id = rnd.user_id
+                        AND n.type IN ('milestone', 'friend_round')
+                        AND n.created_at > now() - interval '12 hours')
+    ORDER BY c.mutual DESC, c.id
+    LIMIT 500;
+  EXCEPTION WHEN OTHERS THEN
+    -- Notifications must never block posting a round
+    RAISE WARNING 'dogleg_round_social: notifications for round % skipped: %', NEW.id, SQLERRM;
+  END;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_dogleg_round_social ON public.rounds;
+CREATE TRIGGER trg_dogleg_round_social
+  AFTER INSERT ON public.rounds
+  FOR EACH ROW EXECUTE FUNCTION public.dogleg_round_social();
+
+INSERT INTO dogleg_growth_report (item, result)
+VALUES ('round notifications', 'on: big moments to followers, other rounds to mutual follows');
+
+
+-- ============================================================================
+-- PART 5 — @mentions and replies in comments
+--   A trigger runs after every new comment (the round's owner already gets
+--   "x commented on your round" from the existing trigger):
+--   * 'mention': "@mia" in a comment tells mia:
+--       "carl mentioned you: “great putt @mia”" (the first 80 characters)
+--     An @ only counts at the start or after a space or punctuation, so an
+--     email address like me@gmail.com never mentions @gmail. At most 5
+--     people per comment; never the commenter, the round's owner or a banned
+--     golfer.
+--   * 'reply': people who commented on the round in the last 14 days hear
+--     "carl also commented on olly's round" ("olly replied on their round"
+--     when it's the owner). Not the commenter, the owner, anyone mentioned
+--     in this comment (they got the mention) or banned golfers; at most one
+--     every 6 hours per person per round, and at most 20 people.
+--   Nothing on private or hidden rounds, rounds by banned golfers, hidden
+--   comments, or from banned commenters. A problem here never stops the
+--   comment posting.
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.dogleg_comment_social()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_owner uuid;
+  v_owner_name text;
+  v_commenter text;
+  v_text text;
+  v_snippet text;
+  v_mentioned uuid[] := ARRAY[]::uuid[];
+  v_reply_msg text;
+  v_to uuid;
+BEGIN
+  BEGIN
+    IF coalesce(NEW.is_deleted, false) THEN
+      RETURN NULL;
+    END IF;
+
+    -- Only public, visible rounds by golfers who aren't banned
+    SELECT rd.user_id, po.username INTO v_owner, v_owner_name
+    FROM public.rounds rd
+    JOIN public.profiles po ON po.id = rd.user_id
+    WHERE rd.id = NEW.round_id
+      AND NOT coalesce(rd.is_private, false)
+      AND NOT coalesce(rd.is_deleted, false)
+      AND NOT coalesce(po.is_banned, false);
+    IF NOT FOUND THEN
+      RETURN NULL;
+    END IF;
+
+    SELECT username INTO v_commenter
+    FROM public.profiles
+    WHERE id = NEW.user_id AND NOT coalesce(is_banned, false);
+    IF btrim(coalesce(v_commenter, '')) = '' THEN
+      RETURN NULL;
+    END IF;
+
+    -- One line of text (line breaks and runs of spaces become one space)
+    v_text := btrim(regexp_replace(left(coalesce(NEW.content, ''), 2000), '\s+', ' ', 'g'));
+
+    -- @mentions. The same rule as the app's commentStarters.js: "@" plus 3-20
+    -- letters, digits or underscores, at the start or after a character that
+    -- can't be in a username, and not running on into more of them (so a
+    -- 25-letter "@name" isn't cut down to its first 20). Usernames match
+    -- whatever the case; an exact-case match wins if two differ only in case.
+    IF strpos(v_text, '@') > 0 THEN
+      BEGIN
+        SELECT coalesce(array_agg(pick.id ORDER BY pick.first_at), ARRAY[]::uuid[]) INTO v_mentioned
+        FROM (
+          SELECT hit.id, hit.first_at
+          FROM (
+            SELECT DISTINCT ON (t.tok) p.id, p.is_banned, t.first_at
+            FROM (
+              SELECT lower(x.m[2]) AS tok,
+                     min(x.ord) AS first_at,
+                     (array_agg(x.m[2] ORDER BY x.ord))[1] AS typed
+              FROM regexp_matches(v_text, '(^|[^A-Za-z0-9_])@([A-Za-z0-9_]{3,20})(?![A-Za-z0-9_])', 'g')
+                   WITH ORDINALITY AS x(m, ord)
+              GROUP BY 1
+            ) t
+            JOIN public.profiles p ON lower(p.username) = t.tok
+            ORDER BY t.tok, (p.username = t.typed) DESC, p.id
+          ) hit
+          WHERE hit.id <> NEW.user_id
+            AND hit.id <> v_owner
+            AND NOT coalesce(hit.is_banned, false)
+          ORDER BY hit.first_at
+          LIMIT 5
+        ) pick;
+
+        v_snippet := CASE WHEN length(v_text) > 80 THEN rtrim(left(v_text, 80)) || '…' ELSE v_text END;
+        FOREACH v_to IN ARRAY v_mentioned LOOP
+          PERFORM public.dogleg_notify(v_to, 'mention', NEW.user_id,
+            v_commenter || ' mentioned you: “' || v_snippet || '”', NEW.round_id, NEW.id);
+        END LOOP;
+      EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'dogleg_comment_social: mentions for comment % skipped: %', NEW.id, SQLERRM;
+        v_mentioned := ARRAY[]::uuid[];
+      END;
+    END IF;
+
+    -- Earlier commenters: keep the conversation going
+    BEGIN
+      v_reply_msg := v_commenter || CASE
+        WHEN NEW.user_id = v_owner THEN ' replied on their round'
+        WHEN btrim(coalesce(v_owner_name, '')) <> '' THEN ' also commented on ' || v_owner_name || '''s round'
+        ELSE ' also commented on a round you commented on'
+      END;
+
+      FOR v_to IN
+        SELECT c.user_id
+        FROM public.comments c
+        JOIN public.profiles p ON p.id = c.user_id
+        WHERE c.round_id = NEW.round_id
+          AND c.id <> NEW.id
+          AND NOT coalesce(c.is_deleted, false)
+          AND c.created_at > now() - interval '14 days'
+          AND c.user_id <> NEW.user_id
+          AND c.user_id <> v_owner
+          AND NOT (c.user_id = ANY (v_mentioned))
+          AND NOT coalesce(p.is_banned, false)
+          AND NOT EXISTS (SELECT 1 FROM public.notifications n
+                          WHERE n.user_id = c.user_id
+                            AND n.round_id = NEW.round_id
+                            AND n.type = 'reply'
+                            AND n.created_at > now() - interval '6 hours')
+        GROUP BY c.user_id
+        ORDER BY max(c.created_at) DESC, c.user_id
+        LIMIT 20
+      LOOP
+        PERFORM public.dogleg_notify(v_to, 'reply', NEW.user_id, v_reply_msg, NEW.round_id, NEW.id);
+      END LOOP;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'dogleg_comment_social: replies for comment % skipped: %', NEW.id, SQLERRM;
+    END;
+  EXCEPTION WHEN OTHERS THEN
+    -- Notifications must never block posting a comment
+    RAISE WARNING 'dogleg_comment_social: notifications for comment % skipped: %', NEW.id, SQLERRM;
+  END;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_dogleg_comment_social ON public.comments;
+CREATE TRIGGER trg_dogleg_comment_social
+  AFTER INSERT ON public.comments
+  FOR EACH ROW EXECUTE FUNCTION public.dogleg_comment_social();
+
+-- These four kinds are about someone else's round, so they disappear for
+-- their reader as soon as what they point at stops being visible: the round
+-- is hidden or made private, its golfer or the sender is banned, or the
+-- comment is hidden. (The text, "mark posted a round: 84 at ...", would
+-- otherwise keep showing it.) A RESTRICTIVE policy can only hide rows, and
+-- the older kinds (reaction, comment, follow, ...) are not affected. Undo a
+-- hide and they come back.
+DROP POLICY IF EXISTS dogleg_social_notifications_visible ON public.notifications;
+CREATE POLICY dogleg_social_notifications_visible ON public.notifications
+  AS RESTRICTIVE FOR SELECT TO anon, authenticated
+  USING (
+    coalesce(type, '') NOT IN ('friend_round', 'milestone', 'mention', 'reply')
+    OR (
+      NOT public.dogleg_is_banned(actor_id)
+      AND (round_id IS NULL OR EXISTS (
+            SELECT 1 FROM public.rounds r
+            WHERE r.id = notifications.round_id
+              AND NOT coalesce(r.is_deleted, false)
+              AND NOT coalesce(r.is_private, false)
+              AND NOT public.dogleg_is_banned(r.user_id)))
+      AND (comment_id IS NULL OR EXISTS (
+            SELECT 1 FROM public.comments c
+            WHERE c.id = notifications.comment_id
+              AND NOT coalesce(c.is_deleted, false)))
+    ));
+
+INSERT INTO dogleg_growth_report (item, result)
+VALUES ('comment notifications', 'on: @mentions and replies (hidden again if the round or comment is hidden)');
+
+
+-- ============================================================================
 -- PART 9 — Who may call what
 --   The app may call the public functions; the dogleg_* helpers are
 --   internal (triggers and the functions above use them).
@@ -757,6 +1134,10 @@ REVOKE EXECUTE ON FUNCTION public.dogleg_notify(uuid, text, uuid, text, uuid, uu
 REVOKE EXECUTE ON FUNCTION public.dogleg_capture_profile_newsletter() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.dogleg_signup_wanted_newsletter(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.dogleg_uuid_or_null(text) FROM PUBLIC, anon, authenticated;
+-- PART 4 and 5: trigger functions and their helper (the triggers still run)
+REVOKE EXECUTE ON FUNCTION public.dogleg_round_place(text, text) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.dogleg_round_social() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.dogleg_comment_social() FROM PUBLIC, anon, authenticated;
 
 REVOKE EXECUTE ON FUNCTION public.set_newsletter_opt_in(boolean, text) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.claim_signup_newsletter() FROM PUBLIC, anon;

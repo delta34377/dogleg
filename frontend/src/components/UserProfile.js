@@ -320,6 +320,13 @@ function UserProfile() {
     }
   }
 
+  // A photo or caption added from a card (only offered on your own rounds,
+  // so only when this is your profile): merge it into that round so the card
+  // updates in place
+  const updateRound = (roundId, patch) => {
+    setRounds(prev => prev.map(r => (r.id === roundId ? { ...r, ...patch } : r)))
+  }
+
   const addComment = async (roundId, text) => {
     if (!text.trim()) return
 
@@ -557,6 +564,7 @@ function UserProfile() {
               onToggleReaction={toggleReaction}
               onAddComment={addComment}
               onShare={setShareRound}
+              onRoundUpdated={updateRound}
             />
           ))}
         </div>

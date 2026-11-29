@@ -237,6 +237,12 @@ function SingleRound() {
     }
   }
 
+  // A photo or caption added to your own round from the card (RoundCard
+  // saves it): merge the changed fields in so the card updates in place
+  const updateRound = (roundId, patch) => {
+    setRound(current => (current && current.id === roundId ? { ...current, ...patch } : current))
+  }
+
   const addComment = async (roundId, text) => {
     if (!text.trim()) return
 
@@ -398,6 +404,7 @@ function SingleRound() {
         onToggleReaction={toggleReaction}
         onAddComment={addComment}
         onShare={setShareRound}
+        onRoundUpdated={updateRound}
       />
 
       {shareRound && (

@@ -10,6 +10,11 @@ import { partnersService } from '../services/partnersService'
 const R1 = '11111111-1111-4111-8111-111111111111'
 const MIKE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 
+// The weekly card's lines have their own tests
+// (PostRoundModal.weeklyCard.test.js): here the card isn't installed
+jest.mock('../services/cardService', () => ({
+  cardService: { getWeeklyCard: () => Promise.resolve({ data: null, error: { missing: true } }) },
+}))
 jest.mock('../context/AuthContext', () => ({
   useAuth: () => ({
     user: { id: 'me' },

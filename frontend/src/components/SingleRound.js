@@ -3,6 +3,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
 import { partnersService } from '../services/partnersService'
+import { cardService } from '../services/cardService'
 import { supabase } from '../services/supabase'
 import { useAuth } from '../context/AuthContext'
 import FollowButton from './FollowButton'
@@ -531,6 +532,11 @@ function SingleRound() {
     const { data, error } = await roundsService.saveComment(roundId, text)
     // false tells the card the save failed, so it puts the words back
     if (error || !data) return false
+
+    // Did that comment improve a hole on this week's card? Fire and forget:
+    // AppShell shows a small toast if it did. (It never throws, and does
+    // nothing until the Feed's card strip has read the card this session.)
+    cardService.checkProgress()
 
     if (!error && data) {
       setRound({

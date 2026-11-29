@@ -13,6 +13,15 @@ import { markInviteShared } from './GettingStartedCard'
 // tests are in GettingStartedCard.test.js).
 // The Cup card reads its own data; these tests are about the Feed itself
 jest.mock('./WeeklyCupCard', () => () => null)
+// The weekly card strip and its avatar rings have their own tests
+// (Feed.weeklyCard.test.js): here they stay out of the way
+jest.mock('./WeeklyCardStrip', () => () => null)
+jest.mock('../services/cardService', () => ({
+  cardService: {
+    getCardFlair: () => Promise.resolve({ data: {}, error: null }),
+    checkProgress: () => Promise.resolve(null),
+  },
+}))
 jest.mock('./GettingStartedCard', () => ({
   __esModule: true,
   default: ({ refreshKey }) => <section data-testid="getting-started">refresh {refreshKey}</section>,

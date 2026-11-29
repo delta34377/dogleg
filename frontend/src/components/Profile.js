@@ -5,10 +5,14 @@ import AvatarUpload from '../components/AvatarUpload'
 import InviteButton from './InviteButton'
 import NewsletterToggle from './NewsletterToggle'
 import ReferralBadge from './ReferralBadge'
+import CardRing from './CardRing'
+import CardBook, { CardTitle, LastWeekChip } from './CardBook'
 import { recapYearFor } from '../services/recapService'
 import { supabase } from '../services/supabase'
 import { followService } from '../services/followService'
+import { cardService } from '../services/cardService'
 import { formatHandicap, parseHandicapInput } from '../utils/handicap'
+import { lastWeekChipText, titlePillText } from '../utils/weeklyCard'
 
 // Longest allowed text for each editable field (keeps the profile header
 // layout intact and the database tidy)
@@ -41,6 +45,10 @@ function Profile() {
   followers: 0,
   following: 0
 })
+  // Your Card Book from the weekly card (null until read, and whenever the
+  // feature isn't installed, is switched off or the read fails: then the
+  // ring, the chips and the book simply don't show)
+  const [cardBook, setCardBook] = useState(null)
 
   useEffect(() => {
     if (profile) {
@@ -78,6 +86,19 @@ function Profile() {
 
     getRoundsCount()
   }, [user])
+
+  // Your own Card Book (get_card_book with no id). Reading it also settles
+  // any of your finished weeks that haven't been scored yet.
+  const userId = user?.id || null
+  useEffect(() => {
+    setCardBook(null)
+    if (!userId) return undefined
+    let cancelled = false
+    Promise.resolve(cardService.getCardBook()).then((reply) => {
+      if (!cancelled && reply && !reply.error) setCardBook(reply.data || null)
+    }, () => {})
+    return () => { cancelled = true }
+  }, [userId])
 
   // Add null check after useEffect
   if (!user) {
@@ -191,6 +212,8 @@ function Profile() {
 
   const manualHandicap = formatHandicap(profile.handicap)
   const handicapIndex = formatHandicap(profile.handicap_index)
+  // "−4 last week" and "Regular · 2026" under your name, when earned
+  const hasCardBadges = !!(lastWeekChipText(cardBook?.last_week) || titlePillText(cardBook?.title, cardBook?.season))
 
   return (
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
@@ -198,19 +221,29 @@ function Profile() {
         {/* Header with avatar — neutral chrome, dark ink */}
         <div className="px-6 py-6 border-b border-gray-100">
           <div className="flex items-center gap-4">
-            <AvatarUpload
-              size="lg"
-              editable={true}  // Always editable on profile page
-              profile={profile}
-              onUploadComplete={handleAvatarUpload}
-              className=""
-            />
+            {/* The weekly card's ring: red after a week in the red, gold
+                after Lights out (nothing otherwise) */}
+            <CardRing flair={cardBook?.last_week}>
+              <AvatarUpload
+                size="lg"
+                editable={true}  // Always editable on profile page
+                profile={profile}
+                onUploadComplete={handleAvatarUpload}
+                className=""
+              />
+            </CardRing>
             <div className="min-w-0">
               <h1 className="text-2xl font-bold text-gray-900 break-words">
                 {profile.full_name || profile.username || 'Golfer'}
               </h1>
               {profile.username && (
                 <p className="text-gray-600">@{profile.username}</p>
+              )}
+              {hasCardBadges && (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <LastWeekChip book={cardBook} />
+                  <CardTitle book={cardBook} />
+                </div>
               )}
               {profile.location && (
                 <p className="text-gray-500 flex items-center gap-1 mt-1 min-w-0">
@@ -231,6 +264,10 @@ function Profile() {
           <Link to="/recap" className="inline-block mt-2 text-sm font-medium text-green-700 hover:underline">
             🎉 Your {recapYearFor()} on Dogleg
           </Link>
+          {/* Your Card Book: signed weekly cards, bag tags, titles. Not drawn
+              until there's something in it. The Feed strip's "Your Card
+              Book →" lands here (/profile#card-book). */}
+          <CardBook own book={cardBook} />
         </div>
 
         {/* Stats */}

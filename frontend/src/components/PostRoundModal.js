@@ -10,11 +10,13 @@ import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPho
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
 import { roundsService } from '../services/roundsService'
+import { cardService } from '../services/cardService'
 import { getDisplayName } from '../utils/courseNameUtils'
 import { calculateVsPar, getScoreColor } from '../utils/roundHelpers'
 import { formatHandicap } from '../utils/handicap'
 import { suggestCaptions } from '../utils/captionStarters'
 import { trackEvent } from '../utils/track'
+import { POST_ROUND_PARTNER_LINE, postRoundTeeLine } from '../utils/weeklyCard'
 
 // The "you just posted a round" screen (replaces the old alert()).
 //
@@ -37,6 +39,13 @@ import { trackEvent } from '../utils/track'
 // out too. partnersReady is false while CourseSearch is still linking a round
 // logged from a tag (that tags the other golfer back), so the picker reads
 // the round's partners after that.
+//
+// The weekly card (docs/weekly_card.md) gets one line under the badges:
+// "⛳ Tee It Up: par on your weekly card. Add a photo for a birdie." It
+// reads the card once when the screen opens, and again after a photo is
+// added (a photo makes the hole a birdie). Nothing shows while the card's
+// SQL isn't installed, when it's switched off, if the read fails, or when
+// this round can't count (private, backdated, a partial round).
 
 const HEADING_ID = 'post-round-title'
 const ROUNDS_FOR_AN_INDEX = 3 // the World Handicap System minimum
@@ -145,14 +154,35 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
   // PartnerPicker's { needsSave(), save() }
   const partnersRef = useRef(null)
 
+  // This week's card (null until it's read, and whenever it can't be)
+  const [weeklyCard, setWeeklyCard] = useState(null)
+  // Bumped after a photo is saved, to read the card again
+  const [cardReadKey, setCardReadKey] = useState(0)
+
   // Offered only when the round was posted without them
   const [offerPhoto] = useState(() => !!savedRound?.id && !savedRound.photo_url)
   const [offerCaption] = useState(() => !!savedRound?.id && !String(savedRound.caption || '').trim())
   const photoUpload = useRoundPhotoUpload({
     roundId: savedRound?.id,
     source: 'post_round',
-    onSaved: (url) => setRound(prev => (prev ? { ...prev, photo_url: url } : prev)),
+    onSaved: (url) => {
+      setRound(prev => (prev ? { ...prev, photo_url: url } : prev))
+      setCardReadKey(key => key + 1)
+    },
   })
+
+  // The weekly card: once when the screen opens, and again after a photo is
+  // saved. (Not remembered for the Feed's progress toast: this is a one-off
+  // read.) A failed read keeps the card already on screen.
+  useEffect(() => {
+    if (!user?.id || !savedRound?.id) return undefined
+    let cancelled = false
+    Promise.resolve(cardService.getWeeklyCard()).then((reply) => {
+      if (cancelled || !reply || reply.error) return
+      setWeeklyCard(reply.data || null)
+    }, () => {})
+    return () => { cancelled = true }
+  }, [user?.id, savedRound?.id, cardReadKey])
   const [captionDraft, setCaptionDraft] = useState('')
   const [editingCaption, setEditingCaption] = useState(true)
   const [captionSaving, setCaptionSaving] = useState(false)
@@ -368,6 +398,8 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
     : null
   const courseLabel = getDisplayName(round)
   const roundPath = `/rounds/${encodeURIComponent(round.short_code || round.id)}`
+  // "⛳ Tee It Up: par on your weekly card. ..." (null when it can't count)
+  const teeLine = weeklyCard ? postRoundTeeLine(weeklyCard, round) : null
 
   let indexLine = null
   if (isSet(profile?.handicap_index)) {
@@ -421,6 +453,9 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
           </div>
         )}
 
+        {/* The weekly card's Tee It Up hole, once the card has been read */}
+        {teeLine && <p className="mt-3 text-sm font-medium text-green-800">{teeLine}</p>}
+
         {/* Handicap */}
         {!refreshing && (
           <div className={`mt-4 rounded-lg border px-3 py-2 text-sm text-left ${TONE_CLASSES[handicap.tone]}`}>
@@ -431,7 +466,14 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
         )}
 
         {/* Who'd you play with? (nothing shows until the database has it) */}
-        <PartnerPicker ref={partnersRef} round={round} ready={partnersReady} className="mt-5" />
+        <PartnerPicker ref={partnersRef} round={round} ready={partnersReady} className="mt-5 peer" />
+        {/* The weekly card's Playing Partners hole. Only right after the
+            picker: "[.peer~&]:block" shows it only when the picker is on
+            screen (the picker is the "peer"; when it renders nothing, this
+            stays hidden). Not for a private round, which can't count. */}
+        {weeklyCard && round.is_private !== true && (
+          <p className="hidden [.peer~&]:block mt-1 text-xs text-gray-500 text-left">{POST_ROUND_PARTNER_LINE}</p>
+        )}
 
         {/* Make it a post worth stopping for: a photo and a caption */}
         {offerPhoto && <input {...photoUpload.inputProps} />}

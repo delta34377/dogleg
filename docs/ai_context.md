@@ -7,7 +7,8 @@ Related docs: [readme.md](readme.md) (human overview),
 [project_status.md](project_status.md) (what's shipped, gaps, next steps),
 [../database/README.md](../database/README.md) (how to run the SQL, checks,
 rollback), [stats_pivot_plan.md](stats_pivot_plan.md) (stats design and
-history).
+history), [weekly_card.md](weekly_card.md) (the Weekly Card's rules, copy and
+contracts).
 
 ## What Dogleg is
 
@@ -86,8 +87,8 @@ picks the frame:
 | `/add` | `CourseSearch` then `ScoreEntry`, then `PostRoundModal` | Add Round tab |
 | `/stats` | `StatsPage` | `get_user_stats` RPC |
 | `/my-rounds` | `MyRounds` | `get_my_rounds_with_everything` RPC |
-| `/profile` | `Profile` | your own profile: edit details, avatar, manual handicap |
-| `/profile/:username` | `UserProfile` | someone else's profile, follow button |
+| `/profile` | `Profile` | your own profile: edit details, avatar, manual handicap, your Weekly Card Book (`#card-book`) |
+| `/profile/:username` | `UserProfile` | someone else's profile, follow button, their Card Book (totals only) |
 | `/courses/:courseId` | `CoursePage` | leaderboard, `get_course_page` RPC |
 | `/search-users` | `SearchUsers` | find golfers to follow |
 | `/rounds/:roundId` | `SingleRound` | short code or round id. Signed in: inside `AppShell`. Signed out: `PublicShell` with read-only data from `get_public_round` |
@@ -148,7 +149,8 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   functions; see `database/notifications_hardening.sql` and
   `database/social_growth.sql`), and **`app_settings`** (key `'feed'`: the
   global feed mode; key `'onboarding'`: `featuredUserIds`, the admin's
-  "Dogleg picks").
+  "Dogleg picks"; key `'weekly_card'`: `enabled` (the Weekly Card's kill
+  switch), `launch_week`, `backfill_from`).
 - **Notification types:** `reaction`, `comment`, `follow` (the original
   triggers) and, from `social_growth.sql`: `invite_joined`, `milestone` (to all
   followers when a round earns a big badge), `friend_round` (to mutual
@@ -164,6 +166,13 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   `accept_invite`), `round_partners` ("Played with": Dogleg golfers or plain
   names; write only through `set_round_partners` / `link_partner_round`,
   readable where the round is).
+- **Weekly Card tables (`weekly_card.sql`):** `weekly_cards` (one frozen row
+  per golfer per finished week, unsigned weeks included but never shown;
+  `voided` strikes one) and `weekly_card_state` (each golfer's locked time
+  zone and how far their weeks are settled). RLS on with no policies and no
+  grants: the app reads them only through the RPCs below. No triggers, no
+  notifications, no new columns. There is no cron: a finished week is
+  "settled" by the first read after Monday 00:00 in the golfer's zone.
 - **Social RPCs:** `get_starter_follows`, `accept_invite`,
   `get_referral_stats`, `get_round_partners`, `get_recent_partners`,
   `get_weekly_cup` (the Dogleg Cup), `get_year_recap`, and the admin
@@ -174,6 +183,20 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   `growthService`, `partnersService`, `leaderboardService` and
   `recapService`, which treat a missing function (`PGRST202`/`42883`) as
   "feature not installed yet" and hide it.
+- **Weekly Card RPCs** (`weekly_card.sql`, all through
+  `services/cardService.js`, same missing-function rule; pure copy and
+  helpers in `utils/weeklyCard.js`): `get_weekly_card(p_tz)` (this week
+  live, last week's result, friends in the red, the season, hints; settles
+  your ended weeks), `get_card_book(p_user_id)` (no id: your own, with
+  `ace_names`, `next_title`, `this_week`; someone else's: totals only, and
+  it settles only their last week), `get_card_flair(p_user_ids)` (last
+  week's red/gold rings, at most 100 ids; settles at most 10 golfers' last
+  week per call) and the admin `void_weekly_card_admin(p_user_id,
+  p_week_start)`. Any of them answers `{"enabled": false}` (flair: `{}`)
+  when the kill switch is off. The rules (no streaks, a golf score never
+  counts, only established golfers count on the "together" holes, private
+  and hidden content never scores) are in [weekly_card.md](weekly_card.md);
+  every tuning number is in `dogleg_card_rules()`.
 - **Storage:** `round-photos` (public; files at `{userId}/{roundId}.jpg` when
   posted with the round, `{userId}/{roundId}-{tag}.jpg` when added or changed
   later through `roundsService.setRoundPhoto`) and `profile-pictures`.
@@ -271,10 +294,28 @@ the parameter), and the popular threshold isn't saved. A golfer who follows
 fewer than 5 people also gets every public round of the last 30 days
 (reason `'Recent on Dogleg'`), in every mode, so a new account never opens an
 empty feed (`discoveryLabel` in `Feed.js` maps the reasons to chips). The
-Feed's top also holds `GettingStartedCard` (accounts under 30 days),
-`WeeklyCupCard` and, Dec 1 – Jan 15, the year-recap banner. The older scored blends
-in that file (`get_feed_with_discovery`, ...) are legacy and unused. Read the
-file's header before you touch it.
+Feed's top holds, in order: the year-recap banner (Dec 1 – Jan 15),
+`GettingStartedCard` (accounts under 30 days), `WeeklyCardStrip` (the Weekly
+Card: hidden while the Getting started card is showing, and the Monday
+reveal of last week's card Monday to Wednesday) and `WeeklyCupCard`. The
+strip and the Cup are in the non-empty Feed only, and both re-read on the
+Feed's refreshes. Each page of rounds also makes one `get_card_flair` call
+(`cardService.getCardFlair`, every author on the page, you included) and
+puts `card_flair` on each round, which `RoundCard` draws as a red or gold
+ring around the author avatar (`CardRing`; nowhere else on the card). The
+profiles show the same ring, a "−4 last week" chip, the season title and the
+Card Book (`CardBook.js`, `id="card-book"`; `/profile#card-book` scrolls to
+it). After your own comment (Feed or SingleRound),
+`cardService.checkProgress()` re-reads the card and fires the window events
+`dogleg:card-updated` (the strip redraws) and, if a hole's mark went up,
+`dogleg:card-progress` (AppShell's lowest-priority toast, "⛳ Birdie on
+Gallery · Your card: −2 thru 3"). It compares against the card the strip
+last read, which AppShell forgets whenever the signed-in user changes (an
+email sign-out and sign-in doesn't reload the page), so with no strip read
+this session there is no toast. The post-round screen adds a Tee It Up line
+under the badges. The older scored blends in `feed_algorithm.sql`
+(`get_feed_with_discovery`, ...) are legacy and unused. Read the file's
+header before you touch it.
 
 ## Changing SQL
 
@@ -348,8 +389,11 @@ The pure helpers are in `api/_lib/roundPreview.js`. Its course-name rules copy
   events go to Google Analytics through `trackEvent` (`src/utils/track.js`):
   e.g. `welcome_start`, `welcome_follow`, `welcome_done`, `invite_share`,
   `comment_starter`, `partners_saved`, `round_intent_saved`,
-  `round_intent_sent`, `share_group_chat`. Never pass names, emails or other
-  personal details as parameters.
+  `round_intent_sent`, `share_group_chat`, and the Weekly Card's
+  `card_strip_toggle`, `card_hole_cta`, `card_howto_open`,
+  `card_reveal_shown`, `card_reveal_share`, `card_reveal_dismiss`,
+  `card_progress_toast`. Never pass names, emails or other personal details
+  as parameters.
 - **Errors:** `ErrorBoundary` wraps the whole app (`src/index.js`) and each
   page in the shell, and shows Reload / Go home. **Sentry** is optional. It
   loads lazily only when `REACT_APP_SENTRY_DSN` is set
@@ -388,15 +432,23 @@ The service key bypasses RLS. Never use it in the frontend.
   visitor's reaction or comment on a shared round, 2 days, applied once after
   sign-in by `AppShell`, `utils/pendingAction.js`; forgotten on "Not now"
   and on sign-out), `dogleg_welcome_done:<id>`,
-  `dogleg_getting_started:<id>`, `dogleg_invite_shared:<id>`. The saved tap
+  `dogleg_getting_started:<id>`, `dogleg_invite_shared:<id>`, and the
+  Weekly Card's `dogleg_weekly_card_open:<id>` (`'1'` while the strip is
+  expanded), `dogleg_weekly_card_reveal:<id>` (the `week_start` of the
+  Monday reveal you dismissed) and `dogleg_weekly_card_intro:<id>` (`'1'`
+  once the one-time intro has shown). The saved tap
   is sent without asking only when the sign-in started from that round in
   the same tab (`AuthScreen` sets `dogleg_pending_action_armed` in
   sessionStorage); any other sign-in on that browser gets "Send 🔥 to
   @mike?" with Send / Discard first, so nothing is posted in someone's name
   that they didn't type.
 - **Comment starters** (`utils/commentStarters.js`) fill the comment box; they
-  never post by themselves. The @mention pattern there matches the one the
-  database uses for `mention` notifications: change both together.
+  never post by themselves. There is always one question chip ("What was the
+  highlight?"), because an answer is what scores Back and Forth on the
+  Weekly Card. The @mention pattern there matches the one the database uses
+  for `mention` notifications and the one `weekly_card.sql` uses
+  (`dogleg_card_mentions`, `dogleg_card_letters`): change all three
+  together.
 - **Photos** are always re-encoded to JPEG in the browser
   (`src/utils/roundPhoto.js`: at most 1 MB and 2048 px), which strips
   EXIF/GPS data. Never upload the original file.

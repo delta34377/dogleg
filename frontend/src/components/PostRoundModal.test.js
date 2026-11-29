@@ -18,6 +18,11 @@ jest.mock('../services/supabase', () => {
   return { supabase: { from: () => query } }
 })
 
+// The weekly card's lines have their own tests
+// (PostRoundModal.weeklyCard.test.js): here the card isn't installed
+jest.mock('../services/cardService', () => ({
+  cardService: { getWeeklyCard: () => Promise.resolve({ data: null, error: { missing: true } }) },
+}))
 // The real share card draws on a canvas, which jsdom can't do
 jest.mock('./ShareModal', () => ({ round, onClose }) => (
   <div role="dialog">

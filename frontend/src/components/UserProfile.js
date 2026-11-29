@@ -11,6 +11,9 @@ import ShareModal from './ShareModal'
 import RoundCard from './RoundCard'
 import UserListModal from './UserListModal'
 import ProfileStatsCard from './ProfileStatsCard'
+import CardRing from './CardRing'
+import CardBook, { CardTitle, LastWeekChip } from './CardBook'
+import { cardService } from '../services/cardService'
 import { withMyReaction } from '../utils/reactions'
 
 // PostgREST's answer to .single() when no row matched: no such golfer
@@ -31,6 +34,11 @@ function UserProfile() {
   const [loadError, setLoadError] = useState(null)
   const [isFollowing, setIsFollowing] = useState(false)
   const [shareRound, setShareRound] = useState(null)
+  // Their Card Book from the weekly card: { userId, data }, so a book can
+  // never show on the wrong golfer's page. null until read, and whenever
+  // the feature isn't installed, is switched off or the read fails: then
+  // the ring, the chips and the book simply don't show.
+  const [cardBook, setCardBook] = useState(null)
 
   // Profile stats state
   const [profileStats, setProfileStats] = useState({
@@ -66,6 +74,23 @@ function UserProfile() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileUser])
+
+  // Their Card Book, once the profile is known (and again for a different
+  // golfer). Reading it may score their last finished week if nobody has
+  // yet; the database never shows anyone else your hole-by-hole details.
+  const profileUserId = profileUser?.id || null
+  const signedIn = !!currentUser?.id
+  useEffect(() => {
+    setCardBook(null)
+    if (!profileUserId || !signedIn) return undefined
+    let cancelled = false
+    Promise.resolve(cardService.getCardBook(profileUserId)).then((reply) => {
+      if (!cancelled && reply && !reply.error && reply.data) {
+        setCardBook({ userId: profileUserId, data: reply.data })
+      }
+    }, () => {})
+    return () => { cancelled = true }
+  }, [profileUserId, signedIn])
 
   const loadUserProfile = async () => {
     setProfileError(false)
@@ -422,6 +447,7 @@ function UserProfile() {
   }
 
   const isOwnProfile = currentUser?.id === profileUser?.id
+  const book = cardBook && cardBook.userId === profileUser.id ? cardBook.data : null
 
   return (
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
@@ -430,24 +456,34 @@ function UserProfile() {
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-3 sm:mb-4">
         <div className="p-3 sm:p-6">
           <div className="flex flex-row items-center gap-3 sm:gap-4">
-            <div className="w-12 h-12 sm:w-20 sm:h-20 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
-              {profileUser?.avatar_url ? (
-                <img
-                  src={profileUser.avatar_url}
-                  alt={profileUser?.username}
-                  className="w-full h-full rounded-full object-cover"
-                />
-              ) : (
-                <span className="text-green-700 font-semibold text-sm sm:text-2xl">
-                  {getInitials(profileUser) || '?'}
-                </span>
-              )}
-            </div>
+            {/* The weekly card's ring: red after a week in the red, gold
+                after Lights out (nothing otherwise) */}
+            <CardRing flair={book?.last_week}>
+              <div className="w-12 h-12 sm:w-20 sm:h-20 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
+                {profileUser?.avatar_url ? (
+                  <img
+                    src={profileUser.avatar_url}
+                    alt={profileUser?.username}
+                    className="w-full h-full rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="text-green-700 font-semibold text-sm sm:text-2xl">
+                    {getInitials(profileUser) || '?'}
+                  </span>
+                )}
+              </div>
+            </CardRing>
             <div className="flex-1 min-w-0">
-              <h2 className="text-base sm:text-2xl font-bold truncate">{profileUser?.username || 'Golfer'}</h2>
+              {/* The name, with "−4 last week" beside it after a red or gold week */}
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="min-w-0 text-base sm:text-2xl font-bold truncate">{profileUser?.username || 'Golfer'}</h2>
+                <LastWeekChip book={book} className="flex-shrink-0" />
+              </div>
               {profileUser?.full_name && (
                 <p className="text-xs sm:text-base text-gray-600 truncate">{profileUser.full_name}</p>
               )}
+              {/* "Regular · 2026": the season title, once earned */}
+              <CardTitle book={book} className="mt-1" />
 
               {/* Location with icon */}
               {profileUser?.location && (
@@ -523,6 +559,10 @@ function UserProfile() {
           </div>
         </div>
       </div>
+
+      {/* Their Card Book (the weekly card): only positive totals, and not
+          drawn at all until there's something in it */}
+      <CardBook book={book} own={isOwnProfile && book?.is_me === true} variant="card" />
 
       {/* Stats digest — the profile is stat-forward, not just a feed */}
       <ProfileStatsCard userId={profileUser?.id} />

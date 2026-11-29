@@ -70,6 +70,46 @@ describe('suggestStarters', () => {
     expect(starters[0]).toBe('Career day 🐐')
   })
 
+  test('there is always a question chip (answers score Back and Forth on the weekly card)', () => {
+    // Four celebrations and no question: the last one becomes a question
+    const busy = suggestStarters({
+      dogleg_score: 9.6,
+      strokes_vs_usual: 9,
+      photo_url: 'https://x/y.jpg',
+      achievements: [badge('personal_best'), badge('broke_80'), badge('course_pr'), badge('most_birdies')],
+    })
+    expect(busy).toEqual(['Career day 🐐', 'Welcome to the 70s club 🎉', 'Great pic 📸', 'What was the highlight?'])
+
+    // A rough first round with a photo: sympathy first, still a question
+    const rough = suggestStarters({
+      dogleg_score: 2,
+      photo_url: 'https://x/y.jpg',
+      achievements: [badge('first_round'), badge('rounds_milestone')],
+    })
+    expect(rough).toHaveLength(4)
+    expect(rough.slice(0, 3)).toEqual(['Welcome to Dogleg 👋', "That's dedication 💪", 'Great pic 📸'])
+    expect(rough[3]).toBe('What was the highlight?')
+
+    // Already asking something (even the teasing "Who signed your card?"):
+    // nothing changes
+    expect(suggestStarters({ dogleg_score: 8.4 })).toEqual([
+      'Heater 🔥', 'Who signed your card? 😂', 'Nice round 👏', 'What was the highlight?',
+    ])
+    expect(suggestStarters({ dogleg_score: 5.2 })).toEqual(['Nice round 👏', 'What was the highlight?', 'How was the course?'])
+
+    // Every kind of round ends up with a question in its chips
+    const rounds = [
+      {}, { dogleg_score: 9.9 }, { dogleg_score: 0.5, strokes_vs_usual: -12 }, { photo: 'x' },
+      { dogleg_score: 8.1, strokes_vs_usual: 7, photo_url: 'x', achievements: [badge('broke_70'), badge('course_pr')] },
+    ]
+    rounds.forEach((round) => {
+      const starters = suggestStarters(round)
+      expect(starters.some((text) => text.includes('?'))).toBe(true)
+      expect(starters.length).toBeLessThanOrEqual(MAX_STARTERS)
+      expect(new Set(starters).size).toBe(starters.length)
+    })
+  })
+
   test('junk achievements and scores are ignored', () => {
     const starters = suggestStarters({
       dogleg_score: 'not a number',

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import Feed from './Feed'
@@ -12,6 +12,9 @@ import { getInitials } from '../utils/avatarUtils'
 import { pendingActionToastText, pendingActionConfirmText } from '../utils/pendingAction'
 import { isAdmin } from '../utils/admin'
 import { takeRedirectAfterLogin } from '../utils/safeRedirect'
+import { trackEvent } from '../utils/track'
+import { cardService } from '../services/cardService'
+import { CARD_PROGRESS_EVENT, progressToastText } from '../utils/weeklyCard'
 
 // The signed-in app frame: header, tab bars and the current page.
 //
@@ -148,6 +151,50 @@ function AppShell() {
   // so the toast needs no "View" link
   const onActionRound = !!roundAction &&
     (pathname === roundAction.roundPath || pathname === `/rounds/${roundAction.roundId}`)
+
+  // "⛳ Birdie on Gallery · Your card: −2 thru 3": your own comment just
+  // improved a hole on this week's card (cardService.checkProgress announces
+  // 'dogleg:card-progress'; docs/weekly_card.md). The lowest-priority note:
+  // it only shows when no other toast or question is up, and one that
+  // arrives while another is showing is simply dropped (the strip on the
+  // Feed shows the new mark anyway). { delta, seq }: seq gives each new
+  // toast its own timer.
+  const [cardToast, setCardToast] = useState(null)
+  const otherNoteShowing = !!roundAction || !!invitedFollow
+  const otherNoteShowingRef = useRef(otherNoteShowing)
+  const dismissCardToast = useCallback(() => setCardToast(null), [])
+
+  // Another note took the spot: drop the card's, so it can't pop up late
+  useEffect(() => {
+    otherNoteShowingRef.current = otherNoteShowing
+    if (otherNoteShowing) setCardToast(null)
+  }, [otherNoteShowing])
+
+  useEffect(() => {
+    const onProgress = (event) => {
+      const delta = event?.detail
+      if (otherNoteShowingRef.current || !progressToastText(delta)) return
+      setCardToast((prev) => ({ delta, seq: (prev?.seq || 0) + 1 }))
+      // The hole and its new mark only, never who or what was written
+      trackEvent('card_progress_toast', { hole: delta.hole, mark: delta.mark })
+    }
+    window.addEventListener(CARD_PROGRESS_EVENT, onProgress)
+    return () => window.removeEventListener(CARD_PROGRESS_EVENT, onProgress)
+  }, [])
+
+  // A different golfer signed in on this browser: never show the last one's
+  // note, and forget the card the last one's strip read. (cardService keeps
+  // it for the whole page, and signing out and back in by email doesn't
+  // reload the page. Without this, the next golfer's comments would be
+  // measured against the last golfer's card, even while their own strip
+  // isn't showing.) This also runs when the shell first shows after a
+  // sign-in. The Feed strip's own first read has already started by then
+  // (a child's effects run before its parent's), and it lands afterwards, so
+  // the new golfer's card is the one remembered.
+  useEffect(() => {
+    setCardToast(null)
+    cardService.forgetCard?.()
+  }, [user?.id])
 
   // The Feed stays mounted (just hidden) while you visit other pages, so Back
   // returns to the same spot instead of reloading it from the top. It is first
@@ -402,6 +449,13 @@ function AppShell() {
         />
       ) : invitedFollow ? (
         <ShellToast key="invite" message={`You're now following @${invitedFollow}`} onDismiss={dismissInvitedFollow} />
+      ) : cardToast ? (
+        // Last and lowest: the weekly card's progress note
+        <ShellToast
+          key={`card-${cardToast.seq}`}
+          message={progressToastText(cardToast.delta)}
+          onDismiss={dismissCardToast}
+        />
       ) : null}
     </div>
   )

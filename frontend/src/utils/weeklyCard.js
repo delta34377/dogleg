@@ -1,0 +1,688 @@
+// The Weekly Card: a six-hole social scorecard every golfer gets each Monday
+// (docs/weekly_card.md is the spec). It's scored like golf with no bogeys:
+// a hole you do once is par, going further is a birdie (−1), and the three
+// holes you play with someone else go up to an eagle (−2). Your golf score
+// never counts, so a 25-handicap earns exactly what a scratch golfer earns.
+//
+// This file holds the pure parts, so they can be tested on their own:
+//   - the six holes and the names of the marks, tiers and titles
+//   - how a card reads: "−3 thru 4", "Nov 30–Dec 6"
+//   - every line of copy the Feed strip, the Monday reveal, the share text,
+//     the progress toast and the Card Book show
+//   - the few things remembered in this browser (open/closed, the reveal,
+//     the one-time intro), always inside try/catch
+// The database side is database/weekly_card.sql; the calls (and the code that
+// checks the database's answers) are in services/cardService.js.
+//
+// Copy rule: never shame a bad week. A blank hole costs nothing, a missed
+// week is never mentioned, and every line says what's possible next.
+
+// The minus sign the card uses ("−3"), U+2212, like a tour leaderboard
+export const MINUS = '−'
+
+export const HOLES = [
+  { key: 'tee', number: 1, name: 'Tee It Up', together: false },
+  { key: 'gallery', number: 2, name: 'Gallery', together: false },
+  { key: 'answers', number: 3, name: 'Back and Forth', together: true },
+  { key: 'welcome', number: 4, name: 'Welcome Committee', together: false },
+  { key: 'partners', number: 5, name: 'Playing Partners', together: true },
+  { key: 'friend', number: 6, name: 'Bring a Friend', together: true },
+]
+
+export const HOLE_KEYS = HOLES.map((hole) => hole.key)
+
+export const holeByKey = (key) => HOLES.find((hole) => hole.key === key) || null
+export const holeByNumber = (number) => HOLES.find((hole) => hole.number === Number(number)) || null
+
+// ---- Marks, tiers and titles -----------------------------------------
+
+export const MARKS = ['par', 'birdie', 'eagle', 'ace']
+export const MARK_STROKES = { par: 0, birdie: -1, eagle: -2, ace: -2 }
+export const MARK_LABELS = { par: 'Par', birdie: 'Birdie', eagle: 'Eagle', ace: 'Hole-in-one' }
+
+export const TIERS = ['signed', 'red', 'lights_out']
+export const TIER_LABELS = { signed: 'Card signed', red: 'In the red', lights_out: 'Lights out' }
+
+export const TITLES = ['regular', 'club_captain', 'clubhouse_legend']
+export const TITLE_LABELS = { regular: 'Regular', club_captain: 'Club Captain', clubhouse_legend: 'Clubhouse Legend' }
+
+// The share text's squares, in hole order (a blank hole is "none")
+export const SHARE_MARKS = { par: '⚪', birdie: '⭕', eagle: '🎯', ace: '⛳', none: '⬜' }
+export const SHARE_HOLE_NAMES = 'Tee · Gallery · Back & forth · Welcome · Partners · Friend'
+
+// What the database uses when its answer leaves a rule out
+// (dogleg_card_rules() in database/weekly_card.sql is the real source)
+export const DEFAULT_RULES = { sign_needed: 3, sign_needed_winter: 2, red_at: -4, lights_out_at: -6 }
+
+// The window events the card uses to talk across the app (no state library):
+//   'dogleg:card-updated'  detail: the new card (or null: the card switched off)
+//   'dogleg:card-progress' detail: progressDelta(...), for AppShell's toast
+export const CARD_UPDATED_EVENT = 'dogleg:card-updated'
+export const CARD_PROGRESS_EVENT = 'dogleg:card-progress'
+
+export const isMark = (value) => MARKS.includes(value)
+export const isTier = (value) => TIERS.includes(value)
+export const isTitle = (value) => TITLES.includes(value)
+
+// blank < par < birdie < eagle (an ace is the friend hole's eagle)
+export const markRank = (mark) => ({ par: 1, birdie: 2, eagle: 3, ace: 3 }[mark] || 0)
+// unsigned < signed < in the red < Lights out
+export const tierRank = (tier) => ({ signed: 1, red: 2, lights_out: 3 }[tier] || 0)
+
+// The tier of a card (the same rule as dogleg_card_tier): null until it's
+// signed, then Lights out at −6 or better, in the red at −4 or better
+export function tierFor(toPar, signed, rules = DEFAULT_RULES) {
+  if (!signed) return null
+  const n = Number(toPar)
+  if (!Number.isFinite(n)) return 'signed'
+  const lightsOutAt = Number.isFinite(Number(rules?.lights_out_at)) ? Number(rules.lights_out_at) : DEFAULT_RULES.lights_out_at
+  const redAt = Number.isFinite(Number(rules?.red_at)) ? Number(rules.red_at) : DEFAULT_RULES.red_at
+  if (n <= lightsOutAt) return 'lights_out'
+  if (n <= redAt) return 'red'
+  return 'signed'
+}
+
+// ---- Small helpers ----------------------------------------------------
+
+// A whole number of 0 or more (anything else is 0)
+const count = (value) => {
+  const n = Math.trunc(Number(value))
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+// n, but at least min (a mark with a missing count still reads sensibly)
+const atLeast = (value, min) => Math.max(count(value), min)
+
+const plural = (n, one, many = `${one}s`) => (n === 1 ? one : many)
+
+// "a", "a and b", "a, b and c"
+function listJoin(parts) {
+  const list = parts.filter(Boolean)
+  if (list.length <= 1) return list[0] || ''
+  return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
+}
+
+// "@mike", "@mike and @sara", "@mike, @sara and 2 more", or "2 golfers"
+// when the database sent counts but no names
+export function namesText(who, n, noun = 'golfer') {
+  const names = (Array.isArray(who) ? who : [])
+    .filter((name) => typeof name === 'string' && name)
+    .slice(0, 3)
+    .map((name) => `@${name}`)
+  const total = Math.max(count(n), names.length)
+  if (names.length === 0) return `${total || 1} ${plural(total || 1, noun)}`
+  const extra = total - names.length
+  return listJoin(extra > 0 ? [...names, `${extra} more`] : names)
+}
+
+// How many more of something the next mark needs: the database's
+// holes[].next.need, else worked out here
+function needOf(hole, fallback) {
+  const need = count(hole?.next?.need)
+  return need > 0 ? need : Math.max(1, fallback)
+}
+
+const roundPath = (hint) => {
+  const code = hint?.short_code || hint?.round_id
+  return code ? `/rounds/${encodeURIComponent(code)}` : null
+}
+
+// ---- Numbers and dates ------------------------------------------------
+
+// 0 → "E", −3 → "−3" (U+2212), and (never on a card, but just in case) "+1"
+export function formatToPar(n) {
+  const v = Math.trunc(Number(n))
+  if (!Number.isFinite(v) || v === 0) return 'E'
+  return v < 0 ? `${MINUS}${Math.abs(v)}` : `+${v}`
+}
+
+// "−2 thru 3": the score so far and how many holes have a mark
+export function thruText(card) {
+  return `${formatToPar(card?.to_par)} thru ${Math.min(6, count(card?.thru))}`
+}
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
+
+// "2026-11-30" → { y: 2026, m: 11, d: 30 }, or null. Read by hand: new
+// Date('2026-11-30') is UTC midnight, which is the day before west of
+// Greenwich (see utils/dateFormat.js).
+export function parseWeekDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? '').slice(0, 10))
+  if (!match) return null
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  const check = new Date(Date.UTC(y, m - 1, d))
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) return null
+  return { y, m, d }
+}
+
+// The date `days` after a y-m-d date, as { y, m, d } (calendar arithmetic
+// in UTC, so no clock change can move it)
+function addDays(parts, days) {
+  const date = new Date(Date.UTC(parts.y, parts.m - 1, parts.d + days))
+  return { y: date.getUTCFullYear(), m: date.getUTCMonth() + 1, d: date.getUTCDate() }
+}
+
+export const isWinterMonth = (month) => [12, 1, 2].includes(Number(month))
+
+// A week belongs to the season (year) and month of its Thursday, like
+// /recap: the week of Dec 28 2026 – Jan 3 2027 is in 2026
+export function seasonOfWeek(weekStart) {
+  const parts = parseWeekDate(weekStart)
+  return parts ? addDays(parts, 3).y : null
+}
+
+export function monthOfWeek(weekStart) {
+  const parts = parseWeekDate(weekStart)
+  return parts ? addDays(parts, 3).m : null
+}
+
+// Winter rules: any week whose Thursday falls in December, January or February
+export function isWinterWeek(weekStart) {
+  const month = monthOfWeek(weekStart)
+  return month !== null && isWinterMonth(month)
+}
+
+// Monday to Sunday: "Nov 30–Dec 6", "Dec 7–13", "Dec 28–Jan 3"
+export function weekRange(weekStart) {
+  const start = parseWeekDate(weekStart)
+  if (!start) return ''
+  const end = addDays(start, 6)
+  const from = `${MONTH_SHORT[start.m - 1]} ${start.d}`
+  return start.m === end.m ? `${from}–${end.d}` : `${from}–${MONTH_SHORT[end.m - 1]} ${end.d}`
+}
+
+// A bag tag's month: "Nov", or "Dec ❄️" for the winter months
+export function bagTagLabel(month) {
+  const m = Number(month)
+  if (!Number.isInteger(m) || m < 1 || m > 12) return ''
+  return `${MONTH_SHORT[m - 1]}${isWinterMonth(m) ? ' ❄️' : ''}`
+}
+
+// ---- The Feed strip ---------------------------------------------------
+
+const rulesOf = (card) => ({ ...DEFAULT_RULES, ...(card?.rules || {}) })
+const signNeeded = (card) => {
+  const need = count(card?.rules?.sign_needed)
+  if (need > 0) return need
+  return card?.winter ? DEFAULT_RULES.sign_needed_winter : DEFAULT_RULES.sign_needed
+}
+
+// The strip's second line while it's collapsed: where the card stands and
+// what's possible next (never what was missed)
+export function collapsedSummary(card) {
+  if (!card) return ''
+  const thru = count(card.thru)
+  if (thru === 0) {
+    if (card.winter) {
+      const need = signNeeded(card)
+      return `❄️ Winter rules · ${need} ${plural(need, 'hole')} ${need === 1 ? 'signs' : 'sign'} your card`
+    }
+    return 'New card · 6 holes, no bogeys'
+  }
+  const score = thruText(card)
+  if (!card.signed) {
+    const need = Math.max(1, signNeeded(card) - thru)
+    return `${score} · ${need} more ${need === 1 ? 'hole signs' : 'holes sign'} it`
+  }
+  const rules = rulesOf(card)
+  const toPar = Math.trunc(Number(card.to_par)) || 0
+  if (card.tier === 'lights_out') return `Lights out ★ · ${score}`
+  if (card.tier === 'red') {
+    const more = toPar - rules.lights_out_at
+    return more > 0 ? `In the red · ${score} · ${more} more for Lights out` : `In the red · ${score}`
+  }
+  const more = toPar - rules.red_at
+  return more > 0 ? `Signed · ${score} · ${more} more under for a red ring` : `Signed · ${score}`
+}
+
+// The line above the rows the first time the strip ever shows
+export function introLine(card) {
+  const base = 'New: a weekly card for the social side of golf. Six holes, no bogeys.'
+  const signed = count(card?.season?.signed)
+  return signed > 0 ? `${base} We scored your last few weeks: ${signed} ${plural(signed, 'card')} signed.` : base
+}
+
+const cta = (kind, to, label) => ({ kind, to, label })
+
+// One expanded row's words: { text, sub, cta }. cta is null or
+// { kind: 'add_round' | 'find_golfers' | 'round' | 'my_rounds' | 'invite',
+//   to (a path; null for the invite button), label }.
+export function holeStepText(hole, card) {
+  const mark = isMark(hole?.mark) ? hole.mark : null
+  const n = count(hole?.n)
+  const hints = card?.hints || {}
+  const step = (text, action = null, sub = null) => ({ text, sub, cta: action })
+
+  switch (hole?.key) {
+    case 'tee': {
+      const addRound = cta('add_round', '/add', 'Add Round')
+      if (mark === 'birdie') {
+        // Two days of rounds reads better than the photo when both are true
+        const days = hole.days === null || hole.days === undefined ? null : count(hole.days)
+        const twoDays = days !== null ? days >= 2 : (!hole.photo && n >= 2)
+        return step(twoDays ? `Birdie: ${Math.max(n, 2)} rounds this week.` : 'Birdie: 1 round with a photo.')
+      }
+      if (mark === 'par') return step('Posted. A photo, or a round on another day, makes it a birdie.', addRound)
+      return step('Post a round you played this week.', addRound)
+    }
+
+    case 'gallery': {
+      const path = roundPath(hints.friend_round)
+      const comment = path ? cta('round', path, 'Comment') : null
+      if (mark === 'birdie') return step(`Birdie: ${atLeast(n, 3)} friends cheered.`)
+      if (mark === 'par') {
+        const friends = atLeast(n, 1)
+        return step(`${friends} ${plural(friends, 'friend')} cheered. ${needOf(hole, 3 - friends)} more for a birdie.`, comment)
+      }
+      if (hints.follows === 0) {
+        return step('Follow a few golfers to play this hole.', cta('find_golfers', '/search-users', 'Find golfers'))
+      }
+      return step('Comment on a round by a golfer you follow.', comment)
+    }
+
+    case 'answers': {
+      const sub = 'Your answers score on their card.'
+      if (mark === 'eagle') return step(`Eagle: ${namesText(hole.who, atLeast(n, 3))} answered you.`, null, sub)
+      if (mark === 'birdie') {
+        const golfers = atLeast(n, 2)
+        return step(`${namesText(hole.who, golfers)} answered. ${needOf(hole, 3 - golfers)} more for an eagle.`, null, sub)
+      }
+      if (mark === 'par') {
+        const golfers = atLeast(n, 1)
+        const need = needOf(hole, 2 - golfers)
+        return step(`${namesText(hole.who, golfers)} answered you. ${need} more ${plural(need, 'golfer')} for a birdie.`, null, sub)
+      }
+      return step("Scores when someone answers your comment: the round's golfer, or anyone who @mentions you.", null, sub)
+    }
+
+    case 'welcome': {
+      const hint = Array.isArray(hints.new_golfer_rounds) ? hints.new_golfer_rounds[0] : null
+      const path = hint?.username ? roundPath(hint) : null
+      const sayHi = path ? cta('round', path, 'Say hi') : null
+      if (mark === 'birdie') return step(`Birdie: you welcomed ${atLeast(n, 2)} new golfers.`)
+      if (mark === 'par') {
+        const golfers = atLeast(n, 1)
+        return step(`You welcomed ${golfers} new ${plural(golfers, 'golfer')}. ${needOf(hole, 2 - golfers)} more for a birdie.`, sayHi)
+      }
+      if (sayHi) {
+        const others = count(hint.commenters)
+        const said = others === 0 ? "Nobody's said hi yet." : `${others} ${plural(others, 'golfer')} said hi.`
+        return step(`@${hint.username} just posted their first round. ${said}`, sayHi)
+      }
+      return step("Say hi on a new golfer's first rounds.")
+    }
+
+    case 'partners': {
+      if (mark === 'eagle') return step('Eagle: a full foursome on Dogleg.')
+      if (mark === 'birdie') {
+        const partners = atLeast(n, 2)
+        return step(`Played with ${namesText(hole.who, partners, 'Dogleg golfer')}. ${needOf(hole, 3 - partners)} more for a full foursome.`)
+      }
+      if (mark === 'par') {
+        const partners = atLeast(n, 1)
+        const need = needOf(hole, 2 - partners)
+        return step(`Played with ${namesText(hole.who, partners, 'Dogleg golfer')}. ${need} more Dogleg ${plural(need, 'partner')} for a birdie.`)
+      }
+      return step(
+        'Tag who you played with. Scores for both of you when they log their own score.',
+        cta('my_rounds', '/my-rounds', 'My Rounds'),
+      )
+    }
+
+    case 'friend': {
+      const invite = cta('invite', null, 'Invite')
+      if (mark === 'ace') {
+        // (who holds the invitees whose first round made the ace)
+        const names = (Array.isArray(hole.who) ? hole.who : []).filter(Boolean).slice(0, 3).map((name) => `@${name}`)
+        return step(names.length > 0
+          ? `Hole-in-one! ${listJoin(names)} posted their first ${plural(names.length, 'round')}.`
+          : 'Hole-in-one! A friend you invited posted their first round.')
+      }
+      if (mark === 'par') {
+        const friends = atLeast(n, 1)
+        return step(`${friends} ${plural(friends, 'friend')} joined from your invite. Their first round is a hole-in-one.`, invite)
+      }
+      return step('A friend joins from your invite: par. Their first round: hole-in-one.', invite)
+    }
+
+    default:
+      return step('')
+  }
+}
+
+// ---- The Monday reveal and the share text ------------------------------
+
+// Last week's result card (shown Monday to Wednesday):
+// { headline, news, friends } where news is '' or "New card PR · ..." and
+// friends is null or { text, people: [{ username, score, text }], more }
+export function revealLines(card) {
+  const lastWeek = card?.last_week
+  if (!lastWeek || !isTier(lastWeek.tier)) return { headline: '', news: '', friends: null }
+
+  let headline
+  if (lastWeek.tier === 'lights_out') headline = `★ Lights out last week: ${formatToPar(lastWeek.to_par)}. Gold ring all week.`
+  else if (lastWeek.tier === 'red') headline = `🔴 Last week: ${thruText(lastWeek)}, in the red. Your red ring is on all week.`
+  else headline = `✍️ Last week's card is signed: ${thruText(lastWeek)}.`
+
+  // "Raises of the bar": folded in here, never separate notifications
+  const news = []
+  const raised = lastWeek.news || {}
+  if (raised.card_pr) news.push('New card PR')
+  const tagMonth = Number(raised.new_tag)
+  if (Number.isInteger(tagMonth) && tagMonth >= 1 && tagMonth <= 12) {
+    news.push(`New bag tag: ${MONTH_NAMES[tagMonth - 1]}${isWinterMonth(tagMonth) ? ' ❄️' : ''}`)
+  }
+  if (isTitle(raised.new_title)) {
+    // (the season of last week's own Thursday: the week of Dec 28 is the old year's)
+    const season = seasonOfWeek(lastWeek.week_start) || card?.season?.year
+    news.push(`You're a ${TITLE_LABELS[raised.new_title]}${season ? ` for ${season}` : ''}`)
+  }
+  const red = count(card?.season?.red)
+  if (news.length === 0 && red > 0) news.push(`${red} in the red this season`)
+
+  // Friends who were in the red too: positive only, never who missed out
+  let friends = null
+  const list = (Array.isArray(card?.friends_in_red) ? card.friends_in_red : []).filter((f) => f && f.username)
+  if (count(card?.friends_in_red_count) > 0 && list.length > 0) {
+    const people = list.slice(0, 3).map((friend) => {
+      const score = `${formatToPar(friend.to_par)}${friend.tier === 'lights_out' ? ' ★' : ''}`
+      return { username: friend.username, score, text: `@${friend.username} ${score}` }
+    })
+    const more = Math.max(0, count(card.friends_in_red_count) - people.length)
+    friends = {
+      people,
+      more,
+      text: `Also in the red: ${people.map((p) => p.text).join(', ')}${more > 0 ? ` +${more} more` : ''}`,
+    }
+  }
+
+  return { headline, news: news.join(' · '), friends }
+}
+
+// The Wordle-style share text (exact format in the spec's "weekly moment"):
+//   My Dogleg card · Nov 30–Dec 6 · −4 (In the red)
+//   ⭕⚪🎯⬜⚪⛳
+//   Tee · Gallery · Back & forth · Welcome · Partners · Friend
+//   Play along: https://www.dogleg.io/join/mark
+// The last line only when there's an invite link (buildInviteUrl).
+export function shareText({ lastWeek, inviteUrl } = {}) {
+  if (!lastWeek) return ''
+  const holes = Array.isArray(lastWeek.holes) ? lastWeek.holes : []
+  const squares = HOLES.map((hole) => {
+    const mark = holes.find((h) => h && h.key === hole.key)?.mark
+    return SHARE_MARKS[isMark(mark) ? mark : 'none']
+  }).join('')
+  const tier = TIER_LABELS[lastWeek.tier] || TIER_LABELS.signed
+  const head = ['My Dogleg card', weekRange(lastWeek.week_start), `${formatToPar(lastWeek.to_par)} (${tier})`]
+    .filter(Boolean)
+    .join(' · ')
+  const lines = [head, squares, SHARE_HOLE_NAMES]
+  if (typeof inviteUrl === 'string' && inviteUrl) lines.push(`Play along: ${inviteUrl}`)
+  return lines.join('\n')
+}
+
+// Show the reveal? Last week was signed, it hasn't been dismissed for that
+// week, and it's still before Thursday 00:00 (local time) of this week.
+export function shouldShowReveal(card, seenWeekStart, now = new Date()) {
+  const lastWeek = card?.last_week
+  if (!lastWeek || !isTier(lastWeek.tier) || !lastWeek.week_start) return false
+  if (seenWeekStart === lastWeek.week_start) return false
+  const week = parseWeekDate(card.week_start)
+  if (!week) return false
+  const thursday = new Date(week.y, week.m - 1, week.d + 3)
+  const time = now instanceof Date ? now.getTime() : Number(now)
+  return Number.isFinite(time) && time < thursday.getTime()
+}
+
+// ---- The progress toast -----------------------------------------------
+
+// What got better between two reads of the same week's card: the first
+// hole (in hole order) whose mark went up, and the new tier if that went up
+// too. null when nothing improved (or the two cards are different weeks).
+// { hole, name, mark, from, tierChange, to_par, thru, tier, week_start }
+export function progressDelta(prev, next) {
+  if (!prev || !next || typeof prev !== 'object' || typeof next !== 'object') return null
+  if (prev.week_start && next.week_start && prev.week_start !== next.week_start) return null
+  const markOf = (card, key) => {
+    const hole = Array.isArray(card.holes) ? card.holes.find((h) => h && h.key === key) : null
+    return isMark(hole?.mark) ? hole.mark : null
+  }
+  let improved = null
+  for (const hole of HOLES) {
+    const before = markOf(prev, hole.key)
+    const after = markOf(next, hole.key)
+    if (markRank(after) > markRank(before)) {
+      improved = { hole: hole.key, name: hole.name, mark: after, from: before }
+      break
+    }
+  }
+  const tierChange = tierRank(next.tier) > tierRank(prev.tier) ? next.tier : null
+  if (!improved && !tierChange) return null
+  return {
+    hole: improved?.hole ?? null,
+    name: improved?.name ?? null,
+    mark: improved?.mark ?? null,
+    from: improved?.from ?? null,
+    tierChange,
+    to_par: Math.trunc(Number(next.to_par)) || 0,
+    thru: count(next.thru),
+    tier: isTier(next.tier) ? next.tier : null,
+    week_start: next.week_start || null,
+  }
+}
+
+// The toast's words. A tier change replaces the hole's line.
+export function progressToastText(delta) {
+  if (!delta) return ''
+  const score = thruText(delta)
+  if (delta.tierChange === 'lights_out') return `★ Lights out: ${score}`
+  if (delta.tierChange === 'red') return `🔴 You're in the red: ${score}`
+  if (delta.tierChange === 'signed') return `✍️ Card signed · ${score}`
+  const name = delta.name || holeByKey(delta.hole)?.name
+  if (!name || !MARK_LABELS[delta.mark]) return ''
+  return `⛳ ${MARK_LABELS[delta.mark]} on ${name} · Your card: ${score}`
+}
+
+// ---- The post-round screen ----------------------------------------------
+
+export const POST_ROUND_PARTNER_LINE = 'When they log their own score, you both score on your weekly card.'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+// Could this just-posted round count on the card? The same rule as
+// dogleg_card_counted, as far as the browser can see it: not private or
+// hidden, 9 or 18 holes, played no more than 8 days before today (UTC, with
+// a spare day ahead), and not an 18-hole typo the stats engine threw out
+// (a total of 45–160 with no differential). Fields the round doesn't have
+// are given the benefit of the doubt; the database has the final say.
+export function roundMayCount(round, now = new Date()) {
+  if (!round || typeof round !== 'object') return false
+  if (round.is_private === true || round.is_deleted === true) return false
+  const hasHoles = round.holes_played !== null && round.holes_played !== undefined
+  const holes = Number(round.holes_played)
+  if (hasHoles && holes !== 9 && holes !== 18) return false
+  const total = Number(round.total_score)
+  if (holes === 18 && 'differential' in round && round.differential === null && total >= 45 && total <= 160) return false
+  const played = parseWeekDate(String(round.played_at || '').slice(0, 10))
+  if (played) {
+    const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    const days = Math.round((today - Date.UTC(played.y, played.m - 1, played.d)) / DAY_MS)
+    if (days > 8 || days < -1) return false
+  }
+  return true
+}
+
+// The line under the badges after posting, from the card's Tee It Up hole.
+// null when the hole is blank, or (given the round just posted) when that
+// round can't count: a private, backdated or partial round says nothing,
+// even if an earlier round already made the hole par.
+export function postRoundTeeLine(card, round) {
+  if (round !== undefined && !roundMayCount(round)) return null
+  const tee = Array.isArray(card?.holes) ? card.holes.find((h) => h && h.key === 'tee') : null
+  if (tee?.mark === 'birdie') return '⛳ Tee It Up: birdie on your weekly card.'
+  if (tee?.mark === 'par') return '⛳ Tee It Up: par on your weekly card. Add a photo for a birdie.'
+  return null
+}
+
+// ---- Rings and the profile ----------------------------------------------
+
+// The avatar ring for last week's tier (Tailwind classes, written out in
+// full so Tailwind keeps them)
+export function ringClass(tier) {
+  if (tier === 'lights_out') return 'ring-2 ring-offset-2 ring-amber-400'
+  if (tier === 'red') return 'ring-2 ring-offset-2 ring-red-600'
+  return ''
+}
+
+// The ring's title and screen-reader text. "Under par" teaches anyone who
+// doesn't play golf that red is good.
+export function ringLabel(flair) {
+  if (!flair || (flair.tier !== 'red' && flair.tier !== 'lights_out')) return ''
+  const n = Number(flair.to_par)
+  const score = flair.to_par !== null && flair.to_par !== undefined && Number.isFinite(n) ? ` (${formatToPar(n)})` : ''
+  return flair.tier === 'lights_out'
+    ? `Lights out on last week's Dogleg card${score}`
+    : `Under par on last week's Dogleg card${score}`
+}
+
+// The chip next to a name after a red or gold week: "−4 last week",
+// "★ −7 last week"; null otherwise
+export function lastWeekChipText(lastWeek) {
+  if (!lastWeek || (lastWeek.tier !== 'red' && lastWeek.tier !== 'lights_out')) return null
+  const score = `${formatToPar(lastWeek.to_par)} last week`
+  return lastWeek.tier === 'lights_out' ? `★ ${score}` : score
+}
+
+// "Regular · 2026", or null when no title was earned this season
+export function titlePillText(title, season) {
+  if (!isTitle(title)) return null
+  return season ? `${TITLE_LABELS[title]} · ${season}` : TITLE_LABELS[title]
+}
+
+// Is there anything to show in a Card Book? Never an empty "0 cards" box.
+export function bookHasContent(book) {
+  if (!book) return false
+  return count(book.signed) > 0
+    || (Array.isArray(book.past_titles) && book.past_titles.length > 0)
+    || !!book.card_pr
+}
+
+// "9 cards signed · 5 in the red · best −7 (Dec 7–13)"; null with no cards
+export function bookSeasonLine(book) {
+  const signed = count(book?.signed)
+  if (signed === 0) return null
+  const parts = [`${signed} ${plural(signed, 'card')} signed`]
+  const red = count(book.red)
+  if (red > 0) parts.push(`${red} in the red`)
+  if (book.best) {
+    const range = weekRange(book.best.week_start)
+    parts.push(`best ${formatToPar(book.best.to_par)}${range ? ` (${range})` : ''}`)
+  }
+  return parts.join(' · ')
+}
+
+// "Club Captain at 10 in the red: 5 to go" (your own book only)
+export function bookNextTitleLine(nextTitle) {
+  if (!nextTitle || !isTitle(nextTitle.key)) return null
+  const at = count(nextTitle.at)
+  const toGo = count(nextTitle.to_go)
+  if (at === 0 || toGo === 0) return null
+  return `${TITLE_LABELS[nextTitle.key]} at ${at} in the red: ${toGo} to go`
+}
+
+// "⛳ Hole-in-one ×2 · 👋 31 welcomes · 🤝 Full foursome ×1 · ★ Lights out ×3",
+// the non-zero items only; null when there are none
+export function bookCollectiblesLine(book) {
+  if (!book) return null
+  const parts = []
+  const aces = count(book.aces)
+  const welcomes = count(book.welcomes)
+  const foursomes = count(book.foursomes)
+  const lightsOut = count(book.lights_out_total)
+  if (aces > 0) parts.push(`⛳ Hole-in-one ×${aces}`)
+  if (welcomes > 0) parts.push(`👋 ${welcomes} ${plural(welcomes, 'welcome')}`)
+  if (foursomes > 0) parts.push(`🤝 Full foursome ×${foursomes}`)
+  if (lightsOut > 0) parts.push(`★ Lights out ×${lightsOut}`)
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
+// "Card PR: −9 (Aug 10–16)"
+export function bookCardPrLine(cardPr) {
+  if (!cardPr) return null
+  const range = weekRange(cardPr.week_start)
+  return `Card PR: ${formatToPar(cardPr.to_par)}${range ? ` (${range})` : ''}`
+}
+
+// "2025: Regular · 2024: Club Captain" (newest first)
+export function bookPastTitlesLine(pastTitles) {
+  const list = (Array.isArray(pastTitles) ? pastTitles : []).filter((p) => p && isTitle(p.title) && p.season)
+  if (list.length === 0) return null
+  return list.map((p) => `${p.season}: ${TITLE_LABELS[p.title]}`).join(' · ')
+}
+
+// "Hole-in-ones: @jake, @sam" (your own book only; others see the count)
+export function bookAceNamesLine(names) {
+  const list = (Array.isArray(names) ? names : []).filter((name) => typeof name === 'string' && name)
+  return list.length > 0 ? `Hole-in-ones: ${list.map((name) => `@${name}`).join(', ')}` : null
+}
+
+// The own book's link to this week's card: "This week: −2 thru 3"
+export function bookThisWeekText(thisWeek) {
+  if (!thisWeek) return null
+  return count(thisWeek.thru) > 0 ? `This week: ${thruText(thisWeek)}` : 'This week: new card'
+}
+
+// ---- Remembered in this browser (per user) --------------------------
+//   dogleg_weekly_card_open:<userId>    '1' while the strip is expanded
+//   dogleg_weekly_card_reveal:<userId>  the week_start of the reveal dismissed
+//   dogleg_weekly_card_intro:<userId>   '1' once the intro has shown
+// Storage can be blocked (private browsing): a failure just means
+// "nothing saved".
+
+export const cardOpenKey = (userId) => `dogleg_weekly_card_open:${userId}`
+export const cardRevealKey = (userId) => `dogleg_weekly_card_reveal:${userId}`
+export const cardIntroKey = (userId) => `dogleg_weekly_card_intro:${userId}`
+
+function readStorage(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // Storage blocked: it's just forgotten after a reload
+  }
+}
+
+export function readCardOpen(userId) {
+  return !!userId && readStorage(cardOpenKey(userId)) === '1'
+}
+
+export function writeCardOpen(userId, open) {
+  if (userId) writeStorage(cardOpenKey(userId), open ? '1' : null)
+}
+
+export function readRevealSeen(userId) {
+  return userId ? readStorage(cardRevealKey(userId)) : null
+}
+
+export function writeRevealSeen(userId, weekStart) {
+  if (userId && weekStart) writeStorage(cardRevealKey(userId), String(weekStart))
+}
+
+export function readIntroSeen(userId) {
+  return !!userId && readStorage(cardIntroKey(userId)) === '1'
+}
+
+export function markIntroSeen(userId) {
+  if (userId) writeStorage(cardIntroKey(userId), '1')
+}

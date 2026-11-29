@@ -17,6 +17,7 @@ import DoglegScoreChip from './DoglegScoreChip'
 import Scorecard from './Scorecard'
 import ScoreBreakdown from './ScoreBreakdown'
 import AchievementBadges from './AchievementBadges'
+import CardRing from './CardRing'
 import { partnersService } from '../services/partnersService'
 import CaptionEditor from './CaptionEditor'
 import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPhotoPicker'
@@ -722,19 +723,24 @@ function RoundCard({
             disabled={!canOpenProfile}
             className={`flex items-center gap-2.5 min-w-0 text-left ${canOpenProfile ? 'hover:opacity-80' : 'cursor-default'}`}
           >
-            <div className="w-9 h-9 bg-green-100 rounded-full flex items-center justify-center shrink-0">
-              {author?.avatar_url ? (
-                <img
-                  src={author.avatar_url}
-                  alt={author?.username}
-                  className="w-full h-full rounded-full object-cover"
-                />
-              ) : (
-                <span className="text-green-700 font-semibold text-sm">
-                  {getInitials(author) || '?'}
-                </span>
-              )}
-            </div>
+            {/* The weekly card's ring: red after a week in the red, gold
+                after Lights out (round.card_flair, which only the Feed
+                sets). Without one the avatar is exactly as before. */}
+            <CardRing flair={round.card_flair}>
+              <div className="w-9 h-9 bg-green-100 rounded-full flex items-center justify-center shrink-0">
+                {author?.avatar_url ? (
+                  <img
+                    src={author.avatar_url}
+                    alt={author?.username}
+                    className="w-full h-full rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="text-green-700 font-semibold text-sm">
+                    {getInitials(author) || '?'}
+                  </span>
+                )}
+              </div>
+            </CardRing>
             <div className="min-w-0">
               <div className="font-semibold text-sm text-gray-900 truncate">
                 {author?.username || 'Golfer'}

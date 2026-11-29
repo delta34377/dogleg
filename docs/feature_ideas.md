@@ -45,6 +45,19 @@ posts, comments and photos per hour of work.
 - **"Copy for group chat"**: a Wordle-style emoji scorecard.
 - **"Your 2026 on Dogleg"**: a year-in-review story and share image at
   `/recap`, with a Feed banner Dec 1 – Jan 15.
+- **The Weekly Card** (goes live with its own file, `database/weekly_card.sql`,
+  run after `social_growth.sql`; design in [weekly_card.md](weekly_card.md)):
+  a blank six-hole social scorecard every Monday (post a round, cheer
+  friends, get answered, welcome a new golfer, play with a Dogleg friend,
+  bring a friend in), scored like golf with no bogeys and never by golf
+  score. A slim strip above the Cup on the Feed, a Monday reveal with a
+  Wordle-style share ending in your invite link, a red (−4) or gold (−6)
+  ring on your round-card and profile avatar all next week, and a Card Book
+  on profiles (bag tags, card PR, season titles). Eagles need company, so
+  the best cards always need real friends; no streaks and no card
+  leaderboard. It also covers part of "Say hi to new golfers" (#3 below):
+  Welcome Committee points at new golfers' first rounds that few people
+  have commented on.
 
 ### Next, ranked (no new accounts or keys needed unless marked)
 

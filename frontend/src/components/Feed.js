@@ -8,9 +8,11 @@ import InviteButton from './InviteButton'
 import EmptyFeedSuggestions from './EmptyFeedSuggestions'
 import GettingStartedCard, { markInviteShared } from './GettingStartedCard'
 import WeeklyCupCard from './WeeklyCupCard'
+import WeeklyCardStrip from './WeeklyCardStrip'
 import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettingsService'
 import { statsService } from '../services/statsService'
 import { partnersService } from '../services/partnersService'
+import { cardService } from '../services/cardService'
 import RoundCard from './RoundCard'
 import ShareModal from './ShareModal'
 import { withMyReaction } from '../utils/reactions'
@@ -114,13 +116,21 @@ async function fetchSocialData(feedRounds, user) {
 async function formatFeedPage(feedRounds, user) {
   const roundIds = feedRounds.map(r => r.id)
 
+  // The weekly card's avatar rings: one call for every golfer on the page,
+  // you included (docs/weekly_card.md). A golfer whose last week was in
+  // the red gets a thin red ring all week, Lights out a gold one.
+  const authorIds = [...new Set(feedRounds.map(r => r.user_id).filter(Boolean))]
+
   // Stats fields ride a side query too (the feed RPC predates the stats
-  // columns), and so do playing partners ("with @mike and Jake"; {} until
-  // the database has them, which just means no partners line)
-  const [social, statsFieldsData, partnersData] = await Promise.all([
+  // columns), and so do playing partners ("with @mike and Jake") and the
+  // rings. Partners and rings are {} until the database has them (or when
+  // their call fails), which just means no partners line and no ring.
+  const [social, statsFieldsData, partnersData, flairData] = await Promise.all([
     fetchSocialData(feedRounds, user),
     statsService.getRoundStatsFields(roundIds),
-    partnersService.getRoundPartners(roundIds)
+    partnersService.getRoundPartners(roundIds),
+    // (it never throws, but even if it did, a ring isn't worth a page)
+    Promise.resolve().then(() => cardService.getCardFlair(authorIds)).catch(() => null)
   ])
 
   const reactions = social.reactions || []
@@ -128,11 +138,13 @@ async function formatFeedPage(feedRounds, user) {
   const userReactions = social.userReactions || []
   const statsFields = statsFieldsData.data || {}
   const partners = partnersData?.data || {}
+  const flair = flairData?.data || {}
 
   return feedRounds.map(round => ({
     ...round,
     ...(statsFields[round.id] || {}),
     ...(partners[round.id] ? { partners: partners[round.id] } : {}),
+    card_flair: flair[round.user_id] || null,
     reactions: countReactions(reactions, round.id),
     comments: formatComments(comments, round.id),
     userReacted: myReactionTypes(userReactions, round.id),
@@ -555,6 +567,11 @@ const Feed = forwardRef(({ active = true }, ref) => {
     if (error || !data) return false
 
     if (!error && data) {
+      // Did that comment improve a hole on this week's card? Fire and
+      // forget: it re-reads the card, the strip redraws, and AppShell shows
+      // a small toast if a hole's mark went up. (It never throws, and does
+      // nothing until the strip has read the card this session.)
+      cardService.checkProgress()
       // Their first comment on a friend's round ticks a Getting started step
       refreshChecklist()
       setRounds(prevRounds =>
@@ -654,6 +671,14 @@ const Feed = forwardRef(({ active = true }, ref) => {
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
       <YearRecapBanner />
       <GettingStartedCard refreshKey={checklistKey} />
+      {/* This week's social scorecard (docs/weekly_card.md), right above
+          the Cup, so Monday is results day for both. It hides itself while
+          the Getting started card is showing (one card at the top for a new
+          golfer), and re-reads on the same refreshes as the Cup. Not in the
+          empty Feed above either. `active` lets it close its own
+          "How the card works" sheet when you leave the Feed (it sits outside
+          the cards closeOverlays rebuilds). */}
+      <WeeklyCardStrip refreshKey={checklistKey} active={active} />
       {/* This week's Dogleg Cup. It re-reads its board on the same refreshes
           as the checklist (a tab re-tap, coming back to the Feed), and stays
           mounted while the list reloads so it doesn't flicker. Not in the

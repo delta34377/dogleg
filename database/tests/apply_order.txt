@@ -29,3 +29,9 @@ database/security_hardening.sql
 # invite tracking (referrals), and the social notifications.
 # Last: it needs security_hardening.sql (dogleg_is_banned, is_admin()).
 database/social_growth.sql
+
+# The Weekly Card: weekly six-hole social scorecard, Card Book, avatar rings
+# (weekly_cards, weekly_card_state, get_weekly_card, get_card_book,
+# get_card_flair, void_weekly_card_admin). No triggers, no notifications.
+# After social_growth.sql: it reads referrals and round_partners.
+database/weekly_card.sql

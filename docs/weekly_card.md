@@ -757,6 +757,7 @@ NEW: services/cardService.js
   - error.missing sets featureMissing, and from then on it returns { data: null, error: { missing: true } } without calling.
   - An answer with enabled: false gives data null.
   - remember stores lastCard.
+  - lastCard is cleared by forgetCard(), which AppShell calls whenever the signed-in user changes, including when the shell first shows after a sign-in (signing out and in by email doesn't reload the page), so a new golfer's comments are never measured against the last golfer's card.
 - getCardBook(userId = null)
   - Calls get_card_book with { p_user_id } only when userId is given.
   - Returns { data: normalizedBook | null, error }.
@@ -801,7 +802,8 @@ NEW COMPONENTS
   - Otherwise: <span className="inline-flex rounded-full {ringClass}" title={ringLabel}>{children}<span className="sr-only">{ringLabel}</span></span>.
 - components/HoleMark.js: ({ number, mark, size = 'sm' | 'md', name }), drawn as described in surfaces_and_copy, with an aria-label.
 - components/CardHowItWorks.js: ({ onClose }), a ModalShell with the exact copy.
-- components/WeeklyCardStrip.js: ({ refreshKey = 0 })
+- components/WeeklyCardStrip.js: ({ refreshKey = 0, active = true })
+  - active is the Feed's: false while the app shell keeps the Feed mounted but hidden. It closes the How-it-works sheet (a portal into <body>), so leaving the Feed never leaves it over the next page.
   - State: card { userId, data }, open (from cardOpenKey; default collapsed), howto, revealSeen (from cardRevealKey), copied.
   - Loading: loads with remember: true on userId and refreshKey, keeping the last good card on a failed refresh (the Cup's pattern). Listens for 'dogleg:card-updated'.
   - Renders null when: there's no data, the feature is missing or disabled, or GettingStarted is active (isNewAccount(user) && !readGettingStartedState(user.id)).
@@ -821,7 +823,7 @@ NEW COMPONENTS
 
 EDITS
 - components/Feed.js:
-  - Render <WeeklyCardStrip refreshKey={checklistKey} /> directly above <WeeklyCupCard> in the non-empty branch only.
+  - Render <WeeklyCardStrip refreshKey={checklistKey} active={active} /> directly above <WeeklyCupCard> in the non-empty branch only.
   - In formatFeedPage, add cardService.getCardFlair(uniqueAuthorIds) to the Promise.all with partners. The ids are every round.user_id on the page, your own included. Set card_flair: flair[round.user_id] || null on each round.
   - In addComment, after a successful save: cardService.checkProgress() (fire and forget).
   - Test: new components/Feed.weeklyCard.test.js (strip above the Cup, one flair call per page, a missing function means no strip and no rings). Add jest.mock('../services/cardService') to any existing Feed*.test.js that then needs it.

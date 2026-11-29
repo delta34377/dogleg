@@ -19,6 +19,15 @@ jest.mock('./GettingStartedCard', () => ({
   default: () => <section data-testid="getting-started" />,
   markInviteShared: jest.fn(),
 }))
+// The weekly card strip and its avatar rings have their own tests
+// (Feed.weeklyCard.test.js): here they stay out of the way
+jest.mock('./WeeklyCardStrip', () => () => null)
+jest.mock('../services/cardService', () => ({
+  cardService: {
+    getCardFlair: () => Promise.resolve({ data: {}, error: null }),
+    checkProgress: () => Promise.resolve(null),
+  },
+}))
 jest.mock('./EmptyFeedSuggestions', () => () => null)
 jest.mock('./RoundCard', () => ({ round }) => <article><p>{round.course_name}</p></article>)
 jest.mock('./InviteButton', () => () => <button type="button">Invite friends</button>)

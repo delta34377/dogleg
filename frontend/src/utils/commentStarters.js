@@ -51,7 +51,23 @@ const SANDBAGGER_STROKES = 5
 
 const PHOTO_STARTER = 'Great pic 📸'
 const NICE_ROUND = 'Nice round 👏'
-const FRIENDLY_DEFAULTS = ['What was the highlight?', 'How was the course?']
+const HIGHLIGHT_QUESTION = 'What was the highlight?'
+const COURSE_QUESTION = 'How was the course?'
+const FRIENDLY_DEFAULTS = [HIGHLIGHT_QUESTION, COURSE_QUESTION]
+
+// Every set of chips includes a question. Questions get answers, and an
+// answer is what scores Back and Forth on the weekly card
+// (docs/weekly_card.md). If none of the picks asks anything, the last one
+// (or a new 4th one) becomes "What was the highlight?", or "How was the
+// course?" if that one is already there. The chips still only fill the
+// box; nothing is posted until the golfer taps Post.
+function withQuestion(picks) {
+  if (picks.some(text => text.includes('?'))) return picks
+  const question = picks.includes(HIGHLIGHT_QUESTION) ? COURSE_QUESTION : HIGHLIGHT_QUESTION
+  return picks.length < MAX_STARTERS
+    ? [...picks, question]
+    : [...picks.slice(0, MAX_STARTERS - 1), question]
+}
 
 // A number from a database column (numeric can arrive as a string), or null
 function toNumber(value) {
@@ -116,7 +132,7 @@ export function suggestStarters(round, { isOwn = false } = {}) {
   if (!rough) add(NICE_ROUND)
   FRIENDLY_DEFAULTS.forEach(add)
 
-  return picks.slice(0, MAX_STARTERS)
+  return withQuestion(picks.slice(0, MAX_STARTERS))
 }
 
 // The comment box's placeholder. On someone else's round that nobody has

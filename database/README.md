@@ -20,6 +20,7 @@ changes, and you can fix the problem and run it again.
 | `feed_algorithm.sql` | The feed RPCs. The live one is `get_feed_chronological_mixed`. | Run for this release (it now hides private rounds and banned users). Safe to re-run. |
 | `security_hardening.sql` | Closes the "make yourself admin" hole and the other security gaps below. | Run for this release, **after** the two above. Safe to re-run. Re-run it after adding a column (see [The rule for new columns](#the-rule-for-new-columns)). |
 | `social_growth.sql` | Newsletter opt-in, the welcome screen's golfers to follow, invite tracking, friend/milestone/mention/reply notifications, "Played with" partner tags, the weekly Dogleg Cup and the year in review. See [The social growth release](#the-social-growth-release). | Run **after** `security_hardening.sql`, once the new app is live. Safe to re-run. |
+| `weekly_card.sql` | The Weekly Card: a six-hole social scorecard every week, avatar rings, the Card Book on profiles. See [The Weekly Card](#the-weekly-card). | Run **after** `social_growth.sql`, once the new app is live. Safe to re-run. |
 | `repair_nine_hole_totals.sql` | Optional one-time repair: finds nine-hole rounds that were scored as 18 holes and lets you fix them one by one. Changes nothing until you call its fix function. | Optional, after the three above. Read its header. |
 | `stats_backfill.sql` | **Rewrites every user's history**: recomputes every round's stats and badges. | Only deliberately (read its warning). Not part of this release. |
 | `notifications_hardening.sql` | July 2026 fix for forged notifications. | Already applied. Safe to re-run. |
@@ -31,8 +32,8 @@ changes, and you can fix the problem and run it again.
 
 This release adds the newsletter opt-in, the welcome screen for new golfers,
 invite tracking, the new notifications, "Played with" partner tags, the
-weekly Dogleg Cup and the year in review. Two SQL files, and this time the
-**app goes first**:
+weekly Dogleg Cup, the year in review and the Weekly Card. Three SQL files,
+and this time the **app goes first**:
 
 1. **Merge the app** (the branch with these changes) to `master` and wait
    for Vercel to finish deploying. The new app works with the old database:
@@ -46,6 +47,9 @@ weekly Dogleg Cup and the year in review. Two SQL files, and this time the
 4. Paste **`social_growth.sql`** (the whole file) and Run. It's one
    transaction: if anything fails, nothing changes. It ends with a report
    table; every row should say ok, a number, or "on".
+5. Paste **`weekly_card.sql`** (the whole file) and Run, best on the Monday
+   of the week you launch it (see [The Weekly Card](#the-weekly-card)). One
+   transaction again, ending with a report.
 
 Why the app goes first: the database starts writing new kinds of
 notification (milestones, mentions, partner tags...), and only the new app
@@ -175,6 +179,182 @@ drop function if exists public.get_weekly_cup(text), public.get_year_recap(integ
 Keep `email_preferences` (it is the record of who said yes to the newsletter)
 and `referrals`. The previous feed function is in git history
 (`git log -p database/feed_algorithm.sql`).
+
+## The Weekly Card
+
+`weekly_card.sql` adds the Weekly Card (the design is
+[docs/weekly_card.md](../docs/weekly_card.md)): every Monday each golfer
+gets a blank six-hole card for the social side of golf (post a round,
+cheer friends, get answered, welcome a new golfer, play with a Dogleg
+friend, bring a friend in), scored like golf with no bogeys. A card at 4
+under or better puts a red ring on the golfer's avatar all next week (6
+under: gold), and every signed card fills the Card Book on their profile.
+The golf score never counts.
+
+There is no scheduled job: a finished week is scored the first time
+anyone's app reads it after Monday 00:00 in that golfer's time zone, then
+stored for good in `weekly_cards`. Nobody can read that table from the app;
+the app only gets what the functions decide to show (other people see your
+ring and your book's totals, never your hole-by-hole card). It writes no
+notifications and adds no columns to profiles, rounds or comments, so you do
+**not** need to re-run `security_hardening.sql` afterwards. Its only change
+to posting: two tiny triggers make the server's clock, not the phone's, the
+time of every new comment, and stop an edit from the app moving a comment
+(or when a round was posted) in time. The card is scored by when things
+happened, so those times must be real. The triggers only set a time and can
+never stop a post; posting rounds, comments, reactions and follows otherwise
+works exactly as before.
+
+### Running it
+
+1. `social_growth.sql` must be in first (the file stops with "Run
+   social_growth.sql first" and changes nothing if it isn't). The app should
+   be live already: it hides every card surface until this file exists.
+2. Run it **on the Monday you launch it, or later that week**. The first
+   run records that week's Monday (New York) as `launch_week`, and
+   `backfill_from` 4 weeks earlier: those 4 weeks are scored from rounds and
+   comments already in the database the first time each golfer opens the
+   app, so long-time golfers start with a real Card Book. Running it again
+   never moves these dates.
+3. Paste **`weekly_card.sql`** (the whole file) and Run. The first run takes
+   a few seconds, and posting may pause for a moment while it adds 2
+   triggers and 5 indexes (a re-run skips them). It ends with a report:
+   `tables`, `internal functions`, `server clock` and `indexes` (added, or
+   "ok (already there)"; if one says "skipped (table busy...)", just run the
+   file again later), `launch_week`, `backfill_from`, `enabled: on`, `done`.
+
+### How to check it worked (read-only)
+
+```sql
+-- 1. The settings: {"enabled": true, "launch_week": "...", "backfill_from": "..."}
+select value from public.app_settings where key = 'weekly_card';
+
+-- 2. Stored cards: 0 right after the run; it grows as golfers open the app
+select count(*) from public.weekly_cards;
+
+-- 3. The app can't read or write the tables directly (all false)
+select has_table_privilege('authenticated', 'public.weekly_cards', 'SELECT') as cards_read,
+       has_table_privilege('authenticated', 'public.weekly_cards', 'INSERT') as cards_write,
+       has_table_privilege('authenticated', 'public.weekly_card_state', 'SELECT') as state_read;
+
+-- 4. The four app functions exist (4 rows)
+select proname from pg_proc
+where proname in ('get_weekly_card', 'get_card_book', 'get_card_flair', 'void_weekly_card_admin');
+
+-- 5. The two clock triggers are on (2 rows, tgenabled 'O')
+select tgname, tgenabled from pg_trigger
+where tgname in ('trg_dogleg_comment_clock', 'trg_dogleg_round_keep_created');
+```
+
+The functions need a signed-in user, so in the SQL editor they answer "Sign
+in first". Check them in the app: the "Your weekly card" strip above the Cup
+on the Feed, and the Card Book on your profile.
+
+### The kill switch
+
+Hides the strip, the rings and the Card Book everywhere, at once. Nothing is
+deleted, and turning it back on brings everything back:
+
+```sql
+update public.app_settings set value = jsonb_set(value, '{enabled}', 'false') where key = 'weekly_card';
+-- back on
+update public.app_settings set value = jsonb_set(value, '{enabled}', 'true') where key = 'weekly_card';
+```
+
+### Striking a card
+
+If someone clearly farmed a card (sock-puppet accounts answering them, for
+example), an admin can strike that week: it then counts for nothing (no
+ring, no bag tag, no title, not their card PR). In the SQL editor (put in the
+username and the Monday that started the week):
+
+```sql
+update public.weekly_cards set voided = true
+where user_id = (select id from public.profiles where username = 'their_username')
+  and week_start = '2026-12-07';
+```
+
+That works for a week that is already stored (the golfer or one of their
+followers has opened the app since it ended). The app's
+`void_weekly_card_admin(user id, week)` function also strikes a week that
+isn't stored yet, but it only works from a signed-in admin account. Banning a
+golfer removes their ring and book, and stops anything they do counting on
+anyone else's card.
+
+### Tuning the numbers
+
+Every threshold (holes that sign a card, the red and gold bars, the title
+counts, how many friends make a birdie...) is in one function,
+`dogleg_card_rules()`, near the top of `weekly_card.sql`. To change one, copy
+that whole `CREATE OR REPLACE FUNCTION public.dogleg_card_rules() ...`
+statement into the SQL editor, edit the number and Run it. This week's cards
+use it on their next read; finished weeks keep the scores they had.
+
+Before changing anything, look at how cards are doing (read-only; "active"
+means at least one hole played; give it 4 weeks after launch):
+
+```sql
+-- How each week's cards finished (the last 8 weeks)
+select week_start,
+       count(*) filter (where thru > 0)            as active,
+       count(*) filter (where signed)              as signed,
+       count(*) filter (where tier = 'signed')     as card_signed,
+       count(*) filter (where tier = 'red')        as in_the_red,
+       count(*) filter (where tier = 'lights_out') as lights_out
+from public.weekly_cards
+where not voided and week_start >= current_date - 56
+group by week_start
+order by week_start desc;
+
+-- How often each hole reaches each mark, as a % of active cards (the last 8 weeks)
+select h ->> 'key' as hole,
+       round(100.0 * count(*) filter (where h ->> 'mark' is not null) / count(*), 1) as pct_par_or_better,
+       round(100.0 * count(*) filter (where h ->> 'mark' in ('birdie', 'eagle', 'ace')) / count(*), 1)
+         as pct_birdie_or_better,
+       round(100.0 * count(*) filter (where h ->> 'mark' in ('eagle', 'ace')) / count(*), 1) as pct_eagle_or_ace
+from public.weekly_cards c
+cross join lateral jsonb_array_elements(c.holes) with ordinality as e(h, o)
+where not c.voided and c.thru > 0 and c.week_start >= current_date - 56
+group by h ->> 'key', o
+order by o;
+```
+
+How to read it: if most active cards end up in the red, the red ring means
+little (lower `red_at`, for example to -5). If hardly anyone signs a card,
+the bars are too high. If one hole is almost never played, its step text in
+the app may need work before its numbers do.
+
+### How to roll it back
+
+Prefer the kill switch above: it hides everything and keeps every card.
+A full rollback deletes every stored card and Card Book for good:
+
+```sql
+drop function if exists public.get_weekly_card(text), public.get_card_book(uuid),
+  public.get_card_flair(uuid[]), public.void_weekly_card_admin(uuid, date);
+do $$ declare f regprocedure; begin
+  for f in select oid::regprocedure from pg_proc
+           where pronamespace = 'public'::regnamespace and proname like 'dogleg\_card\_%' loop
+    execute format('drop function %s', f);
+  end loop;
+end $$;
+drop table if exists public.weekly_cards, public.weekly_card_state;
+delete from public.app_settings where key = 'weekly_card';
+```
+
+The app hides the card once the functions are gone. The 5 indexes it added
+(`comments_user_created_idx`, `comments_round_created_idx`,
+`rounds_user_created_idx`, `rounds_created_idx`,
+`follows_following_follower_idx`) can stay: they only speed up reads. So
+can the two clock triggers (`trg_dogleg_comment_clock` on comments,
+`trg_dogleg_round_keep_created` on rounds): they keep comment times honest
+for everything else too. To remove them anyway:
+
+```sql
+drop trigger if exists trg_dogleg_comment_clock on public.comments;
+drop trigger if exists trg_dogleg_round_keep_created on public.rounds;
+drop function if exists public.dogleg_comment_clock(), public.dogleg_round_keep_created();
+```
 
 ## Run order for the November 2026 hardening release
 

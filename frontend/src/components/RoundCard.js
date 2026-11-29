@@ -247,7 +247,10 @@ function CommentText({ text }) {
 // comment effortless on someone else's round:
 //  - one-tap starters ("Heater 🔥", "Great pic 📸", picked by
 //    utils/commentStarters.js) show while the box is in use, and on a
-//    friend's round nobody has commented on yet. A tap posts it at once.
+//    friend's round nobody has commented on yet (never once a round has 3+
+//    comments). A tap puts the words in the box, ready to send or tweak: it
+//    never posts by itself, so the feed doesn't fill up with identical,
+//    bot-like comments.
 //  - the empty box asks by name: "Be the first to tell @mike how that 84 went"
 //  - each comment from someone else has Reply, which starts "@name " in the box
 //  - @names in comments link to that golfer's profile
@@ -264,10 +267,6 @@ function CommentsSection({ round, onAddComment, readOnly = false, guest = false,
   // on phones the box loses focus before a tap on a chip lands, which
   // would swallow the tap.
   const [boxUsed, setBoxUsed] = useState(false)
-  // A starter was posted from this card: one tap, one comment
-  const [starterSent, setStarterSent] = useState(false)
-  // Blocks a second chip tap that arrives before the chips are hidden
-  const sendingStarterRef = useRef(false)
   const inputRef = useRef(null)
   // Set by Reply, so the cursor lands after "@name " once the box updates
   const caretToEndRef = useRef(false)
@@ -292,7 +291,7 @@ function CommentsSection({ round, onAddComment, readOnly = false, guest = false,
   if (!hasBox && comments.length === 0) return null
 
   const starters = !hasBox || isOwn ? [] : suggestStarters(round, { isOwn })
-  const showStarters = starters.length > 0 && !starterSent && newComment.trim() === '' &&
+  const showStarters = starters.length > 0 && newComment.trim() === '' && comments.length < 3 &&
     (boxUsed || comments.length === 0)
   const placeholder = commentPlaceholder(round, { isOwn, authorUsername })
 
@@ -315,21 +314,16 @@ function CommentsSection({ round, onAddComment, readOnly = false, guest = false,
     if (saved === false) setNewComment(current => current || text)
   }
 
-  const postStarter = async (text) => {
-    if (sendingStarterRef.current || starterSent) return
-    sendingStarterRef.current = true
-    setStarterSent(true)
+  // A starter goes into the box (ready to send or edit), with the keyboard
+  // up and the cursor at the end. focus() runs inside the tap, which phones
+  // need to open the keyboard.
+  const applyStarter = (text) => {
     // Which starters get used (our own fixed words, nothing personal)
     trackEvent('comment_starter', { starter: text })
-    let saved
-    try {
-      saved = await onAddComment(round.id, text)
-    } catch (error) {
-      console.error('Could not post the comment:', error)
-      saved = false
-    }
-    sendingStarterRef.current = false
-    if (saved === false) setStarterSent(false)
+    caretToEndRef.current = true
+    setNewComment(`${text} `.slice(0, COMMENT_MAX_LENGTH))
+    setBoxUsed(true)
+    inputRef.current?.focus()
   }
 
   // Reply: "@name " in front of whatever is in the box, and the keyboard up.
@@ -407,7 +401,7 @@ function CommentsSection({ round, onAddComment, readOnly = false, guest = false,
               <button
                 key={text}
                 type="button"
-                onClick={() => postStarter(text)}
+                onClick={() => applyStarter(text)}
                 className="inline-flex items-center h-8 px-3 rounded-full text-[13px] bg-white border border-gray-200 text-gray-700 hover:border-green-300 hover:bg-green-50 active:scale-95 transition"
               >
                 {text}
@@ -854,7 +848,7 @@ function RoundCard({
               status={photoUpload.status}
               error={photoUpload.error}
               title="📸 Add a photo from this round"
-              hint="Rounds with a photo get more reactions"
+              hint="Show your friends the course"
             />
             {!photoUpload.busy && (
               <button

@@ -467,7 +467,7 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
                 status={photoUpload.status}
                 error={photoUpload.error}
                 title="📸 Add a photo"
-                hint="Rounds with a photo get more reactions"
+                hint="Show your friends the course"
               />
             ))}
 

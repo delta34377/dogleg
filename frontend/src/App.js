@@ -104,6 +104,9 @@ const AdminStatsEngine = lazyPage(() => import('./components/admin/AdminStatsEng
 const ModerationDashboard = lazyPage(() => import('./components/admin/ModerationDashboard'))
 const AdminGrowth = lazyPage(() => import('./components/admin/AdminGrowth'))
 const AdminPanel = lazyPage(() => import('./components/AdminPanel'))
+// "Your 2026 on Dogleg", the year in review: only people who open it
+// download its code (the story and the share-image drawing)
+const YearRecap = lazyPage(() => import('./components/YearRecap'))
 
 // Pages that need an account. A signed-out visitor on one of these goes to
 // /login and is brought back afterwards. (Signed-out visitors may see "/",
@@ -117,6 +120,7 @@ const SIGNED_IN_ONLY_PATHS = [
   '/profile/:username',
   '/courses/:courseId',
   '/search-users',
+  '/recap',
 ]
 
 // Decides what wraps the in-app pages: the landing page, the public frame for
@@ -235,6 +239,8 @@ function App() {
               <Route path="courses/:courseId" element={<RemountOnPathChange><CoursePage /></RemountOnPathChange>} />
               <Route path="rounds/:roundId" element={<RemountOnPathChange><SingleRound /></RemountOnPathChange>} />
               <Route path="search-users" element={<SearchUsers />} />
+              {/* The year in review: a full-screen story drawn over the shell */}
+              <Route path="recap" element={<YearRecap />} />
               {/* Invite link: a page for signed-out visitors, the inviter's profile otherwise */}
               <Route path="join/:username" element={<InvitePage />} />
               <Route path="*" element={<NotFound />} />

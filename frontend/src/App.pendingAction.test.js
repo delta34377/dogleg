@@ -201,7 +201,7 @@ test('shared round -> 🔥 -> Log in -> back on the round with the 🔥 sent onc
   expect(within(sheet).getByRole('heading', { name: 'Join Dogleg to send your 🔥 to @alex_fairway' })).toBeInTheDocument()
   fireEvent.click(within(sheet).getByRole('button', { name: 'Log in' }))
 
-  expect(await screen.findByText('Sign in to react and comment on this round.')).toBeInTheDocument()
+  expect(await screen.findByText('Sign in to send your 🔥 to @alex_fairway.')).toBeInTheDocument()
   signInWithEmail()
 
   expect(await screen.findByText('Sent your 🔥 to @alex_fairway')).toBeInTheDocument()

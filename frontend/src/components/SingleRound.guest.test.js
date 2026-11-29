@@ -120,18 +120,19 @@ test('a typed comment is remembered, quoted in the sheet, and stays in the box',
   expect(readPendingAction()?.text).toBe('What happened on 18?')
 })
 
-test('a one-tap starter becomes the saved comment', async () => {
+test('a one-tap starter fills the box; sending it becomes the saved comment', async () => {
   renderAt()
   await screen.findByText('Pebble Creek')
 
   // A Dogleg Score of 8.4 on a round nobody has commented on yet
   fireEvent.click(within(screen.getByRole('group', { name: 'Quick comments' })).getByRole('button', { name: 'Heater 🔥' }))
+  const box = screen.getByRole('textbox', { name: 'Add a comment' })
+  expect(box).toHaveValue('Heater 🔥 ')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
+  fireEvent.submit(box)
   expect(within(sheet()).getByText('“Heater 🔥”')).toBeInTheDocument()
   expect(readPendingAction()).toMatchObject({ kind: 'comment', text: 'Heater 🔥' })
-  // The chips come back (nothing was posted)
-  fireEvent.click(within(sheet()).getByRole('button', { name: 'Not now' }))
-  expect(await screen.findByRole('group', { name: 'Quick comments' })).toBeInTheDocument()
 })
 
 test('Log in goes to the sign-in form and back to this round', async () => {

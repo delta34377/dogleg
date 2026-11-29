@@ -11,12 +11,13 @@ import { getDisplayName } from '../utils/courseNameUtils'
 //   (e.g. a FollowButton).
 
 const REASON_STYLES = {
+  circle: 'bg-sky-50 text-sky-800',
   featured: 'bg-amber-50 text-amber-800',
   near: 'bg-green-50 text-green-800',
   popular: 'bg-rose-50 text-rose-700',
   active: 'bg-gray-100 text-gray-700',
 }
-const REASON_ICONS = { featured: '⭐', near: '📍', popular: '🔥', active: '⛳' }
+const REASON_ICONS = { circle: '🤝', featured: '⭐', near: '📍', popular: '🔥', active: '⛳' }
 
 // "84 at Torrey Pines · 7.2/10" for a golfer's latest round, or null
 export function lastRoundLine(lastRound) {

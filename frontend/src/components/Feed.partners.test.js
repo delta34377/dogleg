@@ -13,6 +13,8 @@ import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettin
 const R1 = '11111111-1111-4111-8111-111111111111'
 const R2 = '22222222-2222-4222-8222-222222222222'
 
+// The Cup card reads its own data; these tests are about the Feed itself
+jest.mock('./WeeklyCupCard', () => () => null)
 jest.mock('../services/roundsService', () => ({
   roundsService: {
     getFeedWithDiscovery: jest.fn(),

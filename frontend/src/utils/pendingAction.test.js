@@ -78,7 +78,7 @@ describe('storing and reading', () => {
 })
 
 describe('expiry and junk', () => {
-  test('kept for 7 days, then forgotten', () => {
+  test('kept for 2 days, then forgotten', () => {
     storePendingAction({ kind: 'reaction', roundId: ROUND_ID, reaction: 'fire' }, NOW)
     expect(readPendingAction(NOW + PENDING_ACTION_MAX_AGE_MS)).not.toBeNull()
     expect(readPendingAction(NOW + PENDING_ACTION_MAX_AGE_MS + 1)).toBeNull()

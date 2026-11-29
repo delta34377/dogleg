@@ -378,11 +378,30 @@ $$;
 -- PART 2 — Starter follows (the welcome screen) and the "Dogleg picks"
 -- ============================================================================
 
+-- Who brought whom to Dogleg (written by accept_invite in PART 3; read here
+-- to put a new golfer's inviter's circle first)
+CREATE TABLE IF NOT EXISTS public.referrals (
+  invitee_id uuid PRIMARY KEY REFERENCES public.profiles (id) ON DELETE CASCADE,
+  inviter_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT referrals_not_self CHECK (invitee_id <> inviter_id)
+);
+CREATE INDEX IF NOT EXISTS referrals_inviter_idx ON public.referrals (inviter_id, created_at DESC);
+
+ALTER TABLE public.referrals ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.referrals FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.referrals TO authenticated;
+DROP POLICY IF EXISTS referrals_select_own ON public.referrals;
+CREATE POLICY referrals_select_own ON public.referrals
+  FOR SELECT TO authenticated USING (inviter_id = auth.uid() OR invitee_id = auth.uid());
+
 -- Golfers worth following for the signed-in user, best first, as a jsonb
 -- array of { id, username, full_name, avatar_url, reason, reason_type,
 -- rounds_30d, followers, miles, last_round: {...} }.
---   reason_type: featured (your picks) | near (posted at a course within 30
---   miles of p_lat/p_lng) | popular | active
+--   reason_type: circle (a golfer someone you follow plays with: they follow
+--   each other; your inviter's circle comes first of all) | featured (your
+--   picks) | near (posted at a course within 30 miles of p_lat/p_lng) |
+--   popular | active
 -- Never the user, people they already follow, banned users or accounts
 -- without a username. Runs with the caller's rights, so the usual privacy
 -- rules apply too (other people's private rounds are never read).
@@ -461,6 +480,31 @@ activity AS (
   FROM recent
   GROUP BY user_id
 ),
+-- The circle of the people you follow: golfers who follow one of them AND
+-- are followed back by them. A new golfer usually follows just their
+-- inviter, so this is the inviter's own golf group.
+my_follows AS (
+  SELECT fo.following_id AS id
+  FROM public.follows fo
+  JOIN public.profiles pf ON pf.id = fo.following_id AND NOT coalesce(pf.is_banned, false)
+  WHERE fo.follower_id = (SELECT id FROM me)
+  LIMIT 200
+),
+my_inviter AS (
+  SELECT inviter_id AS id FROM public.referrals WHERE invitee_id = (SELECT id FROM me)
+),
+circle AS (
+  SELECT out_f.following_id AS user_id,
+         count(DISTINCT mf.id) AS links,
+         bool_or(mf.id IN (SELECT id FROM my_inviter)) AS via_inviter,
+         (array_agg(pv.username ORDER BY (mf.id IN (SELECT id FROM my_inviter)) DESC, pv.username))[1] AS via
+  FROM my_follows mf
+  JOIN public.follows out_f ON out_f.follower_id = mf.id
+  JOIN public.follows back_f ON back_f.follower_id = out_f.following_id AND back_f.following_id = mf.id
+  JOIN public.profiles pv ON pv.id = mf.id
+  WHERE out_f.following_id <> (SELECT id FROM me)
+  GROUP BY out_f.following_id
+),
 buzz AS (
   SELECT rc.user_id, count(*) AS interactions
   FROM recent rc
@@ -478,9 +522,13 @@ cand AS (
          coalesce(a.rounds_90d, 0) AS rounds_90d,
          coalesce(a.photo_rounds, 0) AS photo_rounds,
          a.last_posted_at,
-         coalesce(b.interactions, 0) AS interactions
+         coalesce(b.interactions, 0) AS interactions,
+         coalesce(ci.links, 0) AS circle_links,
+         coalesce(ci.via_inviter, false) AS via_inviter,
+         ci.via AS circle_via
   FROM public.profiles p
   LEFT JOIN featured f ON f.id = p.id
+  LEFT JOIN circle ci ON ci.user_id = p.id
   LEFT JOIN near n ON n.user_id = p.id
   LEFT JOIN activity a ON a.user_id = p.id
   LEFT JOIN buzz b ON b.user_id = p.id
@@ -489,12 +537,14 @@ cand AS (
                     WHERE fo.follower_id = (SELECT id FROM me) AND fo.following_id = p.id)
     AND p.username IS NOT NULL AND btrim(p.username) <> ''
     AND NOT coalesce(p.is_banned, false)
-    AND (f.id IS NOT NULL OR n.user_id IS NOT NULL OR a.user_id IS NOT NULL)
+    AND (f.id IS NOT NULL OR n.user_id IS NOT NULL OR a.user_id IS NOT NULL OR ci.user_id IS NOT NULL)
 ),
 scored AS (
   SELECT c.*,
          (SELECT count(*) FROM public.follows fo WHERE fo.following_id = c.id) AS followers,
-         CASE WHEN c.featured_ord IS NOT NULL THEN 1000 - least(c.featured_ord, 100) ELSE 0 END
+         CASE WHEN c.via_inviter THEN 1500 ELSE 0 END
+         + CASE WHEN c.circle_links > 0 THEN 400 + 40 * least(c.circle_links - 1, 5) ELSE 0 END
+         + CASE WHEN c.featured_ord IS NOT NULL THEN 1000 - least(c.featured_ord, 100) ELSE 0 END
          + CASE WHEN c.miles IS NOT NULL THEN 300 + greatest(0, 30 - c.miles) * 2 ELSE 0 END
          + least(c.interactions, 50) * 3
          + least(c.rounds_30d, 10) * 8
@@ -505,7 +555,9 @@ scored AS (
 ranked AS (
   SELECT s.*,
          CASE
+           WHEN s.via_inviter THEN 'circle'
            WHEN s.miles IS NOT NULL THEN 'near'
+           WHEN s.circle_links > 0 THEN 'circle'
            WHEN s.featured_ord IS NOT NULL THEN 'featured'
            WHEN s.interactions >= 5 THEN 'popular'
            ELSE 'active'
@@ -522,6 +574,7 @@ SELECT coalesce(jsonb_agg(
     'avatar_url', r.avatar_url,
     'reason_type', r.reason_type,
     'reason', CASE r.reason_type
+                WHEN 'circle' THEN coalesce('Friends with @' || r.circle_via, 'Friends with people you follow')
                 WHEN 'near' THEN coalesce('Plays near you · ' || r.place, 'Plays near you')
                 WHEN 'featured' THEN 'Dogleg pick'
                 WHEN 'popular' THEN 'Popular on Dogleg'
@@ -627,20 +680,7 @@ $$;
 -- PART 3 — Invite tracking
 -- ============================================================================
 
-CREATE TABLE IF NOT EXISTS public.referrals (
-  invitee_id uuid PRIMARY KEY REFERENCES public.profiles (id) ON DELETE CASCADE,
-  inviter_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE CASCADE,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT referrals_not_self CHECK (invitee_id <> inviter_id)
-);
-CREATE INDEX IF NOT EXISTS referrals_inviter_idx ON public.referrals (inviter_id, created_at DESC);
-
-ALTER TABLE public.referrals ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.referrals FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON public.referrals TO authenticated;
-DROP POLICY IF EXISTS referrals_select_own ON public.referrals;
-CREATE POLICY referrals_select_own ON public.referrals
-  FOR SELECT TO authenticated USING (inviter_id = auth.uid() OR invitee_id = auth.uid());
+-- (public.referrals itself is created at the start of PART 2, which reads it)
 
 -- A new account that opened @p_inviter_username's invite link. Records the
 -- referral (once per account, and only for accounts under 30 days old, the

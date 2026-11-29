@@ -106,7 +106,7 @@ describe('the dashed photo tile', () => {
   test('shows on your own recent round without a photo', () => {
     renderCard()
     expect(tile()).toBeInTheDocument()
-    expect(screen.getByText('Rounds with a photo get more reactions')).toBeInTheDocument()
+    expect(screen.getByText('Show your friends the course')).toBeInTheDocument()
   })
 
   test("never on someone else's round, the signed-out view, an old round, or one with a photo", () => {

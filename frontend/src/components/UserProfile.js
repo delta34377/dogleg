@@ -334,9 +334,11 @@ function UserProfile() {
   }
 
   const addComment = async (roundId, text) => {
-    if (!text.trim()) return
+    if (!text.trim()) return false
 
     const { data, error } = await roundsService.saveComment(roundId, text)
+    // false tells the card the save failed, so it puts the words back
+    if (error || !data) return false
 
     if (!error && data) {
       setRounds(prevRounds =>
@@ -566,6 +568,7 @@ function UserProfile() {
             <RoundCard
               key={round.id}
               round={round}
+              author={profileUser}
               currentUserId={currentUser?.id}
               onToggleReaction={toggleReaction}
               onAddComment={addComment}

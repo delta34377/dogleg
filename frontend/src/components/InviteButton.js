@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { buildInviteUrl, isValidInviteUsername } from '../utils/invite'
+import { buildInviteUrl, isValidInviteUsername, markInviteShared } from '../utils/invite'
 
 // "Invite friends": shares the signed-in golfer's invite link
 // (www.dogleg.io/join/<username>, see utils/invite.js).
@@ -54,6 +54,7 @@ function InviteButton({ variant = 'primary', className = '', label = 'Invite fri
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({ title: INVITE_SHARE_TITLE, text: INVITE_SHARE_TEXT, url })
+        markInviteShared(profile?.id)
         onShared?.('share')
         return
       } catch (error) {
@@ -68,6 +69,7 @@ function InviteButton({ variant = 'primary', className = '', label = 'Invite fri
         throw new Error('Clipboard unavailable')
       }
       await navigator.clipboard.writeText(url)
+      markInviteShared(profile?.id)
       onShared?.('copy')
       if (mountedRef.current) showCopied()
     } catch {

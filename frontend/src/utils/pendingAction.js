@@ -10,7 +10,7 @@
 //
 // Rules:
 //  - one intent at a time: a newer tap replaces the older one
-//  - forgotten after 7 days
+//  - forgotten after 2 days
 //  - forgotten the moment it is picked up, whatever happens next, so it is
 //    never applied twice
 //
@@ -25,9 +25,11 @@ export const PENDING_ACTION_KEY = 'dogleg_pending_action'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-// An intent that hasn't been used within 7 days is forgotten: by then the
-// moment has passed, and a 🔥 turning up a week late would just be odd
-export const PENDING_ACTION_MAX_AGE_MS = 7 * DAY_MS
+// An intent that hasn't been used within 2 days is forgotten. Long enough to
+// confirm an email address; short enough that a 🔥 never turns up days late,
+// and that on a shared computer it is unlikely to go out from the next
+// person who signs in there.
+export const PENDING_ACTION_MAX_AGE_MS = 2 * DAY_MS
 
 // A saved time this far in the future (a phone clock that was wrong) still
 // counts; anything later is junk
@@ -98,7 +100,7 @@ export function storePendingAction(action, now = Date.now()) {
   }
 }
 
-// The saved intent, or null when there is none, it is older than 7 days, or
+// The saved intent, or null when there is none, it is older than 2 days, or
 // what is saved isn't one (an old format, a hand-edited value). Expired and
 // junk entries are deleted on the way.
 export function readPendingAction(now = Date.now()) {

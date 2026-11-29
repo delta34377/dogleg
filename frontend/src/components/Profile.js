@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import AvatarUpload from '../components/AvatarUpload'
 import InviteButton from './InviteButton'
 import NewsletterToggle from './NewsletterToggle'
 import ReferralBadge from './ReferralBadge'
+import { recapYearFor } from '../services/recapService'
 import { supabase } from '../services/supabase'
 import { followService } from '../services/followService'
 import { formatHandicap, parseHandicapInput } from '../utils/handicap'
@@ -226,6 +227,10 @@ function Profile() {
           {/* Share your invite link (www.dogleg.io/join/<username>) */}
           <InviteButton className="mt-4 sm:max-w-xs" />
           <ReferralBadge own className="mt-2" />
+          {/* The year-in-review story; the Feed only has a banner for it in Dec-Jan */}
+          <Link to="/recap" className="inline-block mt-2 text-sm font-medium text-green-700 hover:underline">
+            🎉 Your {recapYearFor()} on Dogleg
+          </Link>
         </div>
 
         {/* Stats */}

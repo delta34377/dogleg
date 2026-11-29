@@ -8,6 +8,7 @@ import {
   clearRedirectAfterLogin,
 } from '../../utils/safeRedirect'
 import { readPendingInvite } from '../../utils/invite'
+import { readPendingAction, pendingActionAuthLine } from '../../utils/pendingAction'
 import { NEWSLETTER_LABEL } from '../../utils/constants'
 
 // Google's multi-colour "G" (inline so we don't need an icon library)
@@ -37,6 +38,9 @@ function AuthScreen({ onSuccess }) {
 
   // The invite this browser opened, if any (see utils/invite.js)
   const [pendingInvite] = useState(() => readPendingInvite())
+  // A reaction or comment a signed-out visitor tapped on that round, waiting
+  // to be sent once they're in (see utils/pendingAction.js)
+  const [pendingAction] = useState(() => (cameForRound ? readPendingAction() : null))
 
   // From an invite link (/join/:username) that this browser remembered:
   // continue to the Feed, where the app shell follows the inviter. (Signed
@@ -310,9 +314,11 @@ function AuthScreen({ onSuccess }) {
       </p>
       {cameForRound && (
         <p className="text-sm font-medium text-gray-700 mb-3">
-          {authMode === 'signup'
-            ? 'Create a free account to react and comment on this round.'
-            : 'Sign in to react and comment on this round.'}
+          {pendingAction
+            ? pendingActionAuthLine(pendingAction, authMode === 'signup' ? 'signup' : 'signin')
+            : authMode === 'signup'
+              ? 'Create a free account to react and comment on this round.'
+              : 'Sign in to react and comment on this round.'}
         </p>
       )}
       {pendingInvite && (

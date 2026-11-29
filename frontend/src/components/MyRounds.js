@@ -285,9 +285,11 @@ const MyRounds = forwardRef((props, ref) => {
   }
 
   const addComment = async (roundId, text) => {
-    if (!text.trim()) return
+    if (!text.trim()) return false
 
     const { data, error } = await roundsService.saveComment(roundId, text)
+    // false tells the card the save failed, so it puts the words back
+    if (error || !data) return false
 
     if (!error && data) {
       // Update local state with user info from database

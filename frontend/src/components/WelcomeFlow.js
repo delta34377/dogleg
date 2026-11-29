@@ -78,6 +78,9 @@ function FollowStep({ invitedBy, onFollowed, onSkip }) {
     return list
   }, [user?.id])
 
+  // Loads again once a friend's invite has been applied (it runs at the same
+  // time): then the inviter is followed and their golf circle ("Friends
+  // with @alex") comes first, ticked.
   useEffect(() => {
     let cancelled = false
     load(null).then((list) => {
@@ -87,7 +90,7 @@ function FollowStep({ invitedBy, onFollowed, onSkip }) {
       setLoading(false)
     })
     return () => { cancelled = true }
-  }, [load])
+  }, [load, invitedBy])
 
   const findNearMe = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation?.getCurrentPosition) {

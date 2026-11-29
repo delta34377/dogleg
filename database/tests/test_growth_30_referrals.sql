@@ -70,6 +70,34 @@ SELECT tests.assert_eq((SELECT inviter_id FROM public.referrals WHERE invitee_id
 
 
 -- ----------------------------------------------------------------------------
+-- 2b. The welcome screen offers the inviter's golf circle first
+--     (get_starter_follows: golfers the inviter follows who follow them back)
+-- ----------------------------------------------------------------------------
+SELECT tests.create_user('buddy@ref.test')   AS buddy   \gset
+SELECT tests.create_user('oneway@ref.test')  AS oneway  \gset
+INSERT INTO public.follows (follower_id, following_id) VALUES
+  (:'inviter', :'buddy'), (:'buddy', :'inviter'),   -- mutual: the circle
+  (:'oneway', :'inviter');                          -- follows the inviter, not followed back
+SELECT tests.login_as(:'newbie');
+SET ROLE authenticated;
+SELECT public.get_starter_follows() AS offer \gset
+RESET ROLE;
+SELECT tests.assert_eq(:'offer'::jsonb -> 0 ->> 'username', 'buddy', 'the inviter''s friend comes first');
+SELECT tests.assert_eq(:'offer'::jsonb -> 0 ->> 'reason', 'Friends with @inviter', 'named after the inviter');
+SELECT tests.assert_eq(:'offer'::jsonb -> 0 ->> 'reason_type', 'circle', 'reason_type circle');
+SELECT tests.assert_false(:'offer'::jsonb @> '[{"username": "oneway"}]'::jsonb,
+  'someone the inviter doesn''t follow back is not in the circle');
+SELECT tests.assert_false(:'offer'::jsonb @> '[{"username": "inviter"}]'::jsonb,
+  'the inviter is already followed, so not offered');
+UPDATE public.profiles SET is_banned = true WHERE id = :'buddy';
+SELECT tests.login_as(:'newbie');
+SET ROLE authenticated;
+SELECT tests.assert_false(public.get_starter_follows() @> '[{"username": "buddy"}]'::jsonb, 'banned friends are not offered');
+RESET ROLE;
+UPDATE public.profiles SET is_banned = false WHERE id = :'buddy';
+
+
+-- ----------------------------------------------------------------------------
 -- 3. The cases that record nothing
 -- ----------------------------------------------------------------------------
 SELECT tests.login_as(:'oldie');

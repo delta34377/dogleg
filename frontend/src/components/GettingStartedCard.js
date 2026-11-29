@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { inviteSharedKey, markInviteShared } from '../utils/invite'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
@@ -33,7 +34,6 @@ const REFRESH_DEBOUNCE_MS = 500
 const COMMENTS_TO_CHECK = 50
 
 export const gettingStartedKey = (userId) => `dogleg_getting_started:${userId}`
-export const inviteSharedKey = (userId) => `dogleg_invite_shared:${userId}`
 
 function readStorage(key) {
   try {
@@ -58,10 +58,9 @@ export function readGettingStartedState(userId) {
   return value === 'dismissed' || value === 'done' ? value : null
 }
 
-// Call from any InviteButton's onShared: counts as "Invite a friend"
-export function markInviteShared(userId) {
-  if (userId) writeStorage(inviteSharedKey(userId), '1')
-}
+// Every InviteButton calls markInviteShared after a share (utils/invite.js);
+// re-exported here for the callers and tests that import it from this card
+export { inviteSharedKey, markInviteShared }
 
 export function hasSharedInvite(userId) {
   return !!userId && readStorage(inviteSharedKey(userId)) === '1'

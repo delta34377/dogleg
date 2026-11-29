@@ -9,6 +9,8 @@ import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettin
 
 // Infinite-scroll guard tests. The services are fakes; each test controls
 // exactly when a page request finishes.
+// The Cup card reads its own data; these tests are about the Feed itself
+jest.mock('./WeeklyCupCard', () => () => null)
 jest.mock('../services/roundsService', () => ({
   roundsService: {
     getFeedWithDiscovery: jest.fn(),

@@ -2,7 +2,7 @@ import { Fragment, useState, useEffect, useLayoutEffect, useCallback, useRef, fo
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
 import { useAuth } from '../context/AuthContext'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import FollowButton from './FollowButton'
 import InviteButton from './InviteButton'
 import EmptyFeedSuggestions from './EmptyFeedSuggestions'
@@ -14,6 +14,8 @@ import { partnersService } from '../services/partnersService'
 import RoundCard from './RoundCard'
 import ShareModal from './ShareModal'
 import { withMyReaction } from '../utils/reactions'
+import { trackEvent } from '../utils/track'
+import { isRecapSeason, recapYearFor, isRecapBannerHidden, hideRecapBanner } from '../services/recapService'
 
 // Skeleton card shown during the initial load
 function SkeletonCard() {
@@ -162,6 +164,38 @@ function withFreshSocialData(round, social, touched) {
     next = { ...next, isFollowing: !!social.followStatuses[round.user_id] }
   }
   return next
+}
+
+// "🎉 Your 2026 on Dogleg is ready": from 1 December to 15 January, a slim
+// link at the very top of the Feed to the year-in-review story (/recap,
+// components/YearRecap.js). The × hides it for that year, in this browser.
+function YearRecapBanner() {
+  const [year] = useState(() => recapYearFor(new Date()))
+  const [hidden, setHidden] = useState(() => !isRecapSeason(new Date()) || isRecapBannerHidden(year))
+  if (hidden) return null
+
+  return (
+    <div className="mb-3 flex items-center rounded-xl bg-green-700 text-white shadow-sm">
+      <Link
+        to="/recap"
+        onClick={() => trackEvent('recap_banner_open', { year })}
+        className="flex-1 min-w-0 pl-4 pr-2 py-2.5 text-sm font-semibold hover:underline"
+      >
+        🎉 Your {year} on Dogleg is ready <span aria-hidden="true">→</span>
+      </Link>
+      <button
+        type="button"
+        onClick={() => {
+          hideRecapBanner(year)
+          setHidden(true)
+        }}
+        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-xl leading-none text-green-100 hover:text-white"
+        aria-label={`Hide the ${year} year in review banner`}
+      >
+        ×
+      </button>
+    </div>
+  )
 }
 
 // `active` is false while the app shell keeps the Feed mounted but hidden
@@ -498,10 +532,12 @@ const Feed = forwardRef(({ active = true }, ref) => {
   }
 
   const addComment = async (roundId, text) => {
-    if (!text.trim()) return
+    if (!text.trim()) return false
     touchedRef.current?.rounds.add(roundId)
 
     const { data, error } = await roundsService.saveComment(roundId, text)
+    // false tells the card the save failed, so it puts the words back
+    if (error || !data) return false
 
     if (!error && data) {
       // Their first comment on a friend's round ticks a Getting started step
@@ -569,6 +605,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
   if (rounds.length === 0 && !isLoading) {
     return (
       <div className="max-w-4xl mx-auto p-2 sm:p-4">
+        <YearRecapBanner />
         <GettingStartedCard refreshKey={checklistKey} />
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-12 text-center">
           <div className="text-6xl mb-4">🏌️</div>
@@ -600,6 +637,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
 
   return (
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
+      <YearRecapBanner />
       <GettingStartedCard refreshKey={checklistKey} />
       {/* This week's Dogleg Cup. It re-reads its board on the same refreshes
           as the checklist (a tab re-tap, coming back to the Feed), and stays

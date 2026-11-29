@@ -901,7 +901,7 @@ function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = nul
               ) : (
                 <>
                   <span className="text-base font-semibold text-green-800">📷 Add a photo from today</span>
-                  <span className="text-xs text-gray-500">Optional, but rounds with photos get more love</span>
+                  <span className="text-xs text-gray-500">Optional: the view, the card, the crew</span>
                 </>
               )}
             </label>

@@ -11,6 +11,8 @@ import { markInviteShared } from './GettingStartedCard'
 // Where the Feed puts the Getting started card, and when it tells the card
 // to re-read its progress. The card itself is a stand-in here (its own
 // tests are in GettingStartedCard.test.js).
+// The Cup card reads its own data; these tests are about the Feed itself
+jest.mock('./WeeklyCupCard', () => () => null)
 jest.mock('./GettingStartedCard', () => ({
   __esModule: true,
   default: ({ refreshKey }) => <section data-testid="getting-started">refresh {refreshKey}</section>,

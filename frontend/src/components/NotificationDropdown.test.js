@@ -157,6 +157,7 @@ describe('where each kind goes', () => {
     ['mention', '/rounds/ABC12', { round_id: 'r1', round }],
     ['reply', '/rounds/ABC12', { round_id: 'r1', round }],
     ['partner_tag', '/add?with=r1', { round_id: 'r1', round }],
+    ['partner_tag', '/rounds/ABC12', { round_id: 'r1', round, message: 'mark logged their score from your round: 88' }],
     ['leaderboard', '/rounds/ABC12', { round_id: 'r1', round }],
     ['welcome', '/profile/alex', {}],
     ['welcome', null, { actor: null, actor_id: null }],
@@ -227,6 +228,14 @@ describe('the menu', () => {
     await openWith([notif('partner_tag', { actor: actor('mark'), round_id: 'r5', round, message: 'mark played Torrey Pines with you' })])
     fireEvent.click(screen.getByText('played Torrey Pines with you'))
     expect(path()).toBe('/add?with=r5')
+  })
+
+  test('"logged their score from your round": no Add your score button, opens their round', async () => {
+    const round = { id: 'r6', short_code: 'LG666', course_name: 'Torrey Pines', total_score: 88 }
+    await openWith([notif('partner_tag', { actor: actor('mark'), round_id: 'r6', round, message: 'mark logged their score from your round: 88' })])
+    expect(screen.queryByRole('button', { name: 'Add your score' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('logged their score from your round: 88'))
+    expect(path()).toBe('/rounds/LG666')
   })
 
   test('an unknown kind shows its message and opens its round', async () => {

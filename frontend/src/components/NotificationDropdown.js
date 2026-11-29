@@ -103,6 +103,12 @@ const roundPath = (n) =>
 const profilePath = (n) =>
   n?.actor?.username ? `/profile/${n.actor.username}` : null;
 
+// partner_tag covers two messages (database/social_growth.sql PART 6):
+// "<x> played with you at ... Log your score" and "<x> logged their score
+// from your round: 88". Only the first asks you to add a score.
+export const isPartnerLoggedNote = (n) =>
+  n?.type === 'partner_tag' && / logged their score from your round/.test(String(n?.message || ''));
+
 // Where tapping a notification goes, or null for nowhere
 export function notificationTarget(n) {
   switch (n?.type) {
@@ -111,8 +117,10 @@ export function notificationTarget(n) {
       // The golfer who followed you / just joined from your invite
       return profilePath(n);
     case 'partner_tag':
-      // A friend played with you: add your own score from their round
-      // (the Add Round page reads ?with=)
+      // "x logged their score from your round": their round. Otherwise a
+      // friend played with you: add your own score from their round (the
+      // Add Round page reads ?with=)
+      if (isPartnerLoggedNote(n)) return roundPath(n);
       return n.round_id ? `/add?with=${encodeURIComponent(n.round_id)}` : null;
     case 'welcome':
       return roundPath(n) || profilePath(n);
@@ -426,7 +434,7 @@ const NotificationDropdown = () => {
                     )}
 
                     {/* Played together: add your score, or just look at theirs */}
-                    {notification.type === 'partner_tag' && notification.round_id && (
+                    {notification.type === 'partner_tag' && notification.round_id && !isPartnerLoggedNote(notification) && (
                       <div className="mt-1 flex items-center gap-3">
                         <button
                           type="button"

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import RoundCard from './RoundCard'
 
@@ -72,44 +72,37 @@ describe('one-tap starters', () => {
     expect(within(quickComments()).getByRole('button', { name: '🚨 Sandbagger alert' })).toBeInTheDocument()
   })
 
-  test('tapping a chip posts it straight away, once, and the chips go', async () => {
-    renderCard()
-    const chip = within(quickComments()).getByRole('button', { name: 'Heater 🔥' })
-    fireEvent.click(chip)
-    fireEvent.click(chip)
-    expect(quickComments()).not.toBeInTheDocument()
-    await waitFor(() => expect(onAddComment).toHaveBeenCalledTimes(1))
-    expect(onAddComment).toHaveBeenCalledWith('r1', 'Heater 🔥')
-  })
-
-  test('a second tap while the first is still saving posts nothing more', async () => {
-    let finish
-    onAddComment.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+  test('tapping a chip puts it in the box, ready to send or edit; it never posts by itself', () => {
     renderCard()
     fireEvent.click(within(quickComments()).getByRole('button', { name: 'Heater 🔥' }))
+    expect(commentBox()).toHaveValue('Heater 🔥 ')
+    expect(commentBox()).toHaveFocus()
     expect(quickComments()).not.toBeInTheDocument()
-    // Focusing the box again doesn't bring them back for another go
-    fireEvent.focus(commentBox())
-    expect(quickComments()).not.toBeInTheDocument()
-    await act(async () => finish(undefined))
-    expect(onAddComment).toHaveBeenCalledTimes(1)
+    expect(onAddComment).not.toHaveBeenCalled()
   })
 
-  test('if the parent says the post failed, the chips come back', async () => {
-    onAddComment.mockResolvedValue(false)
-    renderCard()
-    fireEvent.click(within(quickComments()).getByRole('button', { name: 'Heater 🔥' }))
-    expect(quickComments()).not.toBeInTheDocument()
-    expect(await screen.findByRole('group', { name: 'Quick comments' })).toBeInTheDocument()
-  })
-
-  test('with a parent that adds the comment, the new comment shows and the chips stay gone', async () => {
+  test('the golfer can tweak it, then Post sends their version once', async () => {
     const save = jest.fn().mockResolvedValue(true)
     render(<StatefulCard initialRound={baseRound} save={save} />)
     fireEvent.click(within(quickComments()).getByRole('button', { name: 'Heater 🔥' }))
-    expect(await screen.findByText('Heater 🔥')).toBeInTheDocument()
-    expect(quickComments()).not.toBeInTheDocument()
+    fireEvent.change(commentBox(), { target: { value: 'Heater 🔥 what happened on 18?' } })
+    fireEvent.submit(commentBox())
+    expect(await screen.findByText('Heater 🔥 what happened on 18?')).toBeInTheDocument()
     expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith('r1', 'Heater 🔥 what happened on 18?')
+  })
+
+  test('clearing the box brings the chips back', () => {
+    renderCard()
+    fireEvent.click(within(quickComments()).getByRole('button', { name: 'Heater 🔥' }))
+    fireEvent.change(commentBox(), { target: { value: '' } })
+    expect(quickComments()).toBeInTheDocument()
+  })
+
+  test('no chips once a round has 3 or more comments, even with the box focused', () => {
+    renderCard({ round: { comments: [comment({ id: 'a' }), comment({ id: 'b' }), comment({ id: 'c' })] } })
+    fireEvent.focus(commentBox())
+    expect(quickComments()).not.toBeInTheDocument()
   })
 
   test('on a round that already has comments they wait until the box is focused, and hide while typing', () => {
@@ -254,7 +247,7 @@ test('the starters are counted (no personal details sent)', async () => {
   try {
     renderCard()
     fireEvent.click(within(quickComments()).getByRole('button', { name: 'Heater 🔥' }))
-    await waitFor(() => expect(window.gtag).toHaveBeenCalledWith('event', 'comment_starter', { starter: 'Heater 🔥' }))
+    expect(window.gtag).toHaveBeenCalledWith('event', 'comment_starter', { starter: 'Heater 🔥' })
   } finally {
     delete window.gtag
   }

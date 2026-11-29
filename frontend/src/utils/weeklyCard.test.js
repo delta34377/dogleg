@@ -1,7 +1,7 @@
 import {
   HOLES, MINUS, formatToPar, thruText, weekRange, seasonOfWeek, monthOfWeek, isWinterWeek, bagTagLabel,
   collapsedSummary, holeStepText, introLine, revealLines, shareText, shouldShowReveal, progressDelta,
-  progressToastText, postRoundTeeLine, ringClass, ringLabel, lastWeekChipText, titlePillText, tierFor,
+  progressToastText, postRoundTeeLine, roundMayCount, ringClass, ringLabel, lastWeekChipText, titlePillText, tierFor,
   namesText, rulesOf, DEFAULT_RULES, bookHasContent, bookSeasonLine, bookNextTitleLine, bookCollectiblesLine, bookCardPrLine,
   bookPastTitlesLine, bookAceNamesLine, bookThisWeekText, cardOpenKey, cardRevealKey, cardIntroKey,
   readCardOpen, writeCardOpen, readRevealSeen, writeRevealSeen, readIntroSeen, markIntroSeen,
@@ -458,6 +458,24 @@ describe('progress', () => {
     // An 18 the stats engine threw out as a typo
     expect(postRoundTeeLine(par, round({ total_score: 72, differential: null }))).toBeNull()
     expect(postRoundTeeLine(par, null)).toBeNull()
+  })
+
+  test('a tuned posting window (posted_within_days) moves "can this round count?"', () => {
+    const today = new Date()
+    const iso = (days) => new Date(today.getTime() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    const round = (days) => ({ holes_played: 18, total_score: 88, differential: 14.2, played_at: iso(days) })
+    // The default is 8 days
+    expect(roundMayCount(round(10), today)).toBe(false)
+    expect(roundMayCount(round(10), today, 14)).toBe(true)
+    expect(roundMayCount(round(15), today, 14)).toBe(false)
+    expect(roundMayCount(round(5), today, 3)).toBe(false)
+    // 0 or nonsense: the default
+    expect(roundMayCount(round(8), today, 0)).toBe(true)
+    expect(roundMayCount(round(9), today, 'x')).toBe(false)
+    // The post-round line reads the card's own window
+    const tuned = card({ marks: { tee: 'par' }, rules: { posted_within_days: 14 } })
+    expect(postRoundTeeLine(tuned, round(10))).toMatch(/^⛳ Tee It Up: par/)
+    expect(postRoundTeeLine(card({ marks: { tee: 'par' } }), round(10))).toBeNull()
   })
 })
 

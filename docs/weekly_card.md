@@ -17,7 +17,7 @@ THE WEEK
   - a comment: its created_at.
   - an answer: the answer's created_at.
   - a referral: referrals.created_at.
-  - a partner link: the later of the two rounds' created_at, or the moment the rounds were linked (round_partners.linked_at, the server's time) if that is later and no more than 8 days after both were posted. Links made before linked_at existed have no time and count at the later round.
+  - a partner link: the later of the two rounds' created_at, or the moment the rounds were linked (round_partners.linked_at, the server's time) if that is later and no more than 8 days (link_days) after both were posted. Links made before linked_at existed have no time and count at the later round.
   - a hole-in-one: the created_at of the invitee's first counting round.
 - Everyone gets a blank card every Monday. Nothing carries over and there are no streaks.
 
@@ -26,7 +26,7 @@ DEFINITIONS (one SQL helper each; every hole uses them)
   - not private and not hidden (is_private and is_deleted are false or null);
   - the author isn't banned;
   - holes_played is 9 or 18;
-  - played_at is set, and played_at::date is between (created_at AT TIME ZONE 'UTC')::date - 8 and that date + 1. In words: posted no more than about a week after it was played, with one spare day so no time zone loses out.
+  - played_at is set, and played_at::date is between (created_at AT TIME ZONE 'UTC')::date - 8 (posted_within_days) and that date + 1. In words: posted no more than about a week after it was played, with one spare day so no time zone loses out.
   - it is NOT an 18-hole round the stats engine threw out as a typo. That case is: holes_played = 18, total_score between 45 and 160, and differential IS NULL. The engine only nulls a differential like that when it is below -10.
   - Custom courses count. Nine-hole rounds waiting to be paired count. A 165 counts.
   - Private rounds never count, including your own, so a card can never reveal one.
@@ -34,6 +34,7 @@ DEFINITIONS (one SQL helper each; every hole uses them)
   - the comment isn't hidden;
   - it has at least 6 letters ([[:alpha:]]) once @mentions are removed. Emoji, digits and punctuation are not letters. @mentions are matched with the same pattern as dogleg_comment_social and commentStarters.js.
   - "Nice shot" and "Heater 🔥" score. "gg", "Wow" and "🔥🔥🔥" don't. A comment that doesn't score still posts and notifies exactly as today.
+  - Only a comment's first 300 characters are read, for the letters and for an @mention. The app keeps comments to 280, so no comment it posts changes; the database has no limit, and without this a few megabyte comments sent straight to the API would make every card that reads them too slow to load.
 - ESTABLISHED GOLFER (helper: dogleg_card_established(golfer, viewer, at)). This is the other person on Back and Forth and Playing Partners. They must:
   - not be banned, and have a username;
   - have an account at least 7 days old at the time of the event. Account age is coalesce(auth.users.created_at, profiles.created_at).
@@ -90,7 +91,7 @@ HOLE 5 · PLAYING PARTNERS (together)
   - a row on your round with partner_id = P and partner_round_id = P's round; or
   - a row on P's round with partner_id = you and partner_round_id = your round.
 - Both rounds must be counting rounds.
-- Both golfers are credited, in the same week, once: the week the later of the two rounds was posted, or the week they were linked if that was later (within 8 days). So a partner who links on Monday, after your finished week was already stored, still gives you both the stroke, on this week's card. Each side's partner must be established from that side's point of view.
+- Both golfers are credited, in the same week, once: the week the later of the two rounds was posted, or the week they were linked if that was later (within 8 days, link_days). So a partner who links on Monday, after your finished week was already stored, still gives you both the stroke, on this week's card. Each side's partner must be established from that side's point of view.
 - Name-only tags, and golfers who never log their own score, don't count.
 - Par: 1 partner. Birdie: 2. Eagle: 3 ("Full foursome").
 
@@ -123,7 +124,7 @@ SEASON
   - Regular at 3
   - Club Captain at 10
   - Clubhouse Legend at 20
-  - Titles reset each season. Each past season keeps its title forever.
+  - Titles reset each season. Each past season keeps its title forever: when a season ends, the first read of the next one stores the numbers it was graded with (titles, tag_cards, tag_cards_winter, in weekly_card_seasons), so a later tune of those bars never re-grades it. A tune during a season re-grades that season, since titles and tags are counted from the stored cards. A struck card still drops out of its season's counts.
 - Bag tags: one per month (the month of the week's Thursday).
   - Earned with 2 signed cards in that month (1 in December, January and February).
   - The tag takes the colour of the month's best tier.
@@ -141,8 +142,10 @@ NO STREAKS, NO CARD LEADERBOARD
 - Cards are only measured against par. The Dogleg Cup stays the only ranking in the app.
 
 ALL TUNING NUMBERS IN ONE PLACE
-- dogleg_card_rules() returns every threshold above. The founder can edit one function and every card recomputes lazily.
-- The app writes no threshold into its copy: the strip, the rows and the How-it-works sheet take every number from get_weekly_card (rules, and each hole's n and next.need), with the defaults above only as a fallback. The sheet's per-hole bars (gallery_birdie, answers_birdie, answers_eagle, welcome_birdie, partners_birdie, partners_eagle) follow a tune once get_weekly_card's rules include them.
+- dogleg_card_rules() returns every threshold above. The founder can edit one function and every card recomputes lazily. Finished weeks keep their scores, and ended seasons their titles and bag tags.
+- posted_within_days (how many days after a game its round may be posted) and link_days (how long after both rounds a partner link still counts in its own week) are separate numbers, 8 each. Playing Partners works out how far back to read a golfer's rounds from both, so no tune credits only one golfer of a pair. get_weekly_card sends posted_within_days, for the post-round screen.
+- The app writes no threshold into its copy: the strip, the rows and the How-it-works sheet take every number from get_weekly_card (rules, and each hole's n and next.need). get_weekly_card's rules carry sign_needed, red_at, lights_out_at and every hole's bars (gallery_birdie, answers_birdie, answers_eagle, welcome_birdie, partners_birdie, partners_eagle), so a tune shows up in the app's text too. The defaults above only fill gaps for an older weekly_card.sql.
+- "Full foursome" means partners_eagle partners (you and 3 friends at the default). It is the Playing Partners eagle and the Card Book's "Full foursome ×N". With partners_eagle tuned away from 3 the rows say "1 more for an eagle" and "Eagle: played with ..." instead, but the Card Book still calls the collectible a foursome, so leave partners_eagle at 3 unless that is what you want.
 
 LAUNCH
 - The first run writes app_settings key 'weekly_card' = {"enabled": true, "launch_week": <Monday of the run week, New York>, "backfill_from": launch_week - 28 days}.
@@ -223,6 +226,7 @@ PLACEMENT AND STYLE
 - In Feed.js's non-empty branch only, between GettingStartedCard and WeeklyCupCard.
 - Same card style as the Cup: mb-2 bg-white rounded-xl shadow-sm border border-gray-100 p-3.
 - Hidden while GettingStartedCard is active: isNewAccount(user) && !readGettingStartedState(user.id), both already exported from GettingStartedCard.js. A new golfer sees one card at the top. Their card is still scored.
+  - Hiding the checklist (×) or finishing it shows the strip straight away: GettingStartedCard announces the window event 'dogleg:getting-started' (detail: { userId, state }) when it stores 'dismissed' or 'done', and the strip looks again. (A write to localStorage in the same tab fires no event of its own, and the Feed doesn't re-render for it.) After "done" the strip shows under "You're all set".
 - It re-reads on the Feed's refreshKey, like the Cup.
 
 COLLAPSED (the default; about 70–85px: one or two summary lines)
@@ -234,7 +238,7 @@ COLLAPSED (the default; about 70–85px: one or two summary lines)
   - tier signed: "Signed · −2 thru 4 · 2 more under for a red ring" (the number is to_par − red_at)
   - tier red: "In the red · −4 thru 5 · 2 more for Lights out" (the number is to_par − lights_out_at)
   - tier lights_out: "Lights out ★ · −7 thru 6"
-- Right side: six HoleMarks at 18px, then the chevron button. Its aria-label is "Show your weekly card" or "Hide your weekly card".
+- Layout: the top row is the title, with the chevron button on the right. Its aria-label is "Show your weekly card" or "Hide your weekly card". The second row is the summary, with the six HoleMarks at 18px on its right. (Marks beside both lines left a 375px phone about 150px per line.)
 - HoleMark shows the hole number (1–6):
   - blank: text-gray-300
   - par: text-gray-800 font-semibold
@@ -282,6 +286,7 @@ PARTNERS
 - par: "Played with @mike. 1 more Dogleg partner for a birdie."
 - birdie: "Played with @mike and @sara. 1 more for a full foursome."
 - eagle: "Eagle: a full foursome on Dogleg."
+- "Full foursome" only while partners_eagle is 3 (you and 3 friends). Tuned to anything else: birdie "Played with @mike. 1 more for an eagle.", eagle "Eagle: played with @mike and @sara."
 
 FRIEND
 - none: "A friend joins from your invite: par. Their first round: hole-in-one." [the existing InviteButton, variant="secondary", small]
@@ -310,9 +315,10 @@ Finish −4 or better and you're in the red: a red ring on your avatar all next 
 Comments need a few words to count: "Nice shot" counts, "Nice!" on its own doesn't.
 Your golf score never touches your card: a 112 counts as much as a 72.
 New card every Monday. Missing a week costs nothing."
-- In a winter week the third line is "Play 2 holes to sign this week's card (winter rules, Dec–Feb)." (The card only says how many holes sign this week's card, so the sheet never states the other season's number.)
+- In a winter week the third line is "Play 2 holes to sign this week's card (winter rules, Dec–Feb)."
+- Outside winter, "fewer under winter rules" is a promise, so it shows only when get_weekly_card's rules say winter needs fewer holes (rules.sign_needed_winter below sign_needed). When the founder has set the winter number to the same, the line is just "Play 3 holes to sign this week's card." When the database doesn't send the winter number (an older weekly_card.sql), it says "(winter rules, Dec–Feb, may differ)". The sheet never states the other season's number.
 - The comments line is there because the 6-letter rule is otherwise invisible: "Great!" posts fine and scores nothing.
-Then six one-line rules (the bars are rules.gallery_birdie and so on, when get_weekly_card sends them):
+Then six one-line rules. The counts are rules.gallery_birdie and so on, and each line is built from them so a tune still reads as English. A mark the tune makes impossible is left out: a birdie bar of 1 means no par ("comment on 1 friend's round (birdie)."), and an eagle bar no higher than the birdie bar means no birdie. With the default rules:
 - "1 Tee It Up: post a round (par); a photo or a second day (birdie)."
 - "2 Gallery: comment on 1 friend's round (par), 3 friends (birdie)."
 - "3 Back and Forth: 1, 2 or 3 golfers answer your comments (par, birdie, eagle)."
@@ -394,7 +400,7 @@ THE MONDAY REVEAL (first Feed visit of the week, when last week's card is signed
     - Sharing does not dismiss the reveal.
   - [×], aria-label "Dismiss last week's card": stores dogleg_weekly_card_reveal:<userId> = last_week.week_start.
 - The reveal shows until it's dismissed or until Wednesday 23:59 local time (before Thursday 00:00 of the current card week). Then the strip goes back to this week's card.
-- An unsigned or empty week gets no reveal and no message. The strip just shows "New card · 6 holes, no bogeys".
+- An unsigned or empty week gets no reveal and no message. The strip just shows the new-card line: "New card · 6 holes, no bogeys", or the winter line in Dec–Feb ("❄️ Winter rules · 2 holes sign your card").
 
 THE SHARE CARD (utils/weeklyCard.js shareText; exact format)
 My Dogleg card · Nov 30–Dec 6 · −4 (In the red)
@@ -469,7 +475,7 @@ PRINCIPLE: the cheapest path to the reward is real engagement, for three reasons
 - Only the first 5 commenters score.
 - Each new golfer counts for you once, ever: any earlier scoring comment of yours on their rounds disqualifies them.
 - Reactions never count.
-- The hint list only shows rounds with fewer than 3 commenters that you haven't commented on, by new golfers who would still count for you, one round each.
+- The hint list only shows rounds with fewer than 3 commenters (fewer than first_commenters, if that is tuned below 3) that you haven't commented on, by new golfers who would still count for you, one round each.
 - Welcome Committee tops out at birdie, which would take 2 fresh puppet accounts with rounds every week for a single stroke.
 
 7. Invite spam
@@ -479,7 +485,7 @@ PRINCIPLE: the cheapest path to the reward is real engagement, for three reasons
 
 8. Reply pacts ("thanks!" between buddies)
 - Two friends answering each other score par each; three score a birdie each. An eagle takes four people who all answer each other.
-- That is three people actually talking every week, which is the behaviour the founder wants.
+- So a birdie takes three people actually talking every week, and an eagle four, which is the behaviour the founder wants.
 - Both comments must still have 6 or more letters.
 
 9. Delete after credit
@@ -511,6 +517,7 @@ FILE AND RUN ORDER
 - Add it to /home/user/dogleg/database/tests/apply_order.txt after database/social_growth.sql, with a comment.
 - It adds no columns to profiles, rounds or comments, so security_hardening.sql doesn't need a re-run. It adds two server-clock triggers (PART 8, added after review): trg_dogleg_comment_clock (comments inserted from the app get now(); app edits can't move created_at or round_id) and trg_dogleg_round_keep_created (app edits can't move rounds.created_at). The card scores by time, so client-set times would let anyone fake an answer or fill in a backfilled week.
 - It adds one column to round_partners, linked_at (when the row linked its round to the partner's), and a third trigger, trg_dogleg_partner_linked_at (BEFORE INSERT OR UPDATE OF partner_round_id, for every writer: now() when a row starts pointing at a round, kept when it is saved pointing at the same round, NULL when unlinked). If round_partners is busy for 3 seconds the whole file stops, changing nothing, because the card reads that column.
+- Only the card reads linked_at. Signed-in golfers can read round_partners where they can see the round (social_growth.sql), and a link time could date a partner's round that is private or hidden by now, so the file narrows their read right to the columns the table had before: REVOKE SELECT ON round_partners, then GRANT SELECT (id, round_id, tagger_id, partner_id, partner_name, partner_round_id, created_at) TO authenticated. social_growth.sql grants the same list, so re-running it doesn't give the column back.
 - It writes NO notifications, so social_growth.sql and its known_types list are NOT changed.
 - Header comment: what it adds, how to run it, the kill switch, and where the tuning numbers live.
 - Prerequisite DO block: RAISE 'weekly_card.sql: nothing was changed. Run social_growth.sql first' unless all of these exist:
@@ -531,7 +538,8 @@ PART 1 — SETTINGS AND RULES
    "answers_birdie":2,"answers_eagle":3,"answer_hours":72,
    "welcome_birdie":2,"welcome_days":7,"new_golfer_days":30,"new_golfer_rounds":3,"first_commenters":5,
    "partners_birdie":2,"partners_eagle":3,"ace_days":30,"established_days":7,
-   "posted_within_days":8,"max_settle_weeks":26,"flair_settle_per_call":10,"flair_settle_ms":1000}
+   "posted_within_days":8,"link_days":8,"max_settle_weeks":26,"flair_settle_per_call":10,"flair_settle_ms":1000}
+  - link_days was split from posted_within_days, which used to be the link window too; a saved copy of the statement without it gets 8.
 - dogleg_card_enabled() RETURNS boolean STABLE: coalesce((SELECT (value->>'enabled')::boolean FROM app_settings WHERE key = 'weekly_card'), true).
 
 PART 2 — TABLES (RLS on; REVOKE ALL FROM PUBLIC, anon, authenticated; NO policies and NO grants, so every read goes through the RPCs)
@@ -561,7 +569,11 @@ PART 2 — TABLES (RLS on; REVOKE ALL FROM PUBLIC, anon, authenticated; NO polic
    - tz_week date (the week the zone is locked for)
    - settled_through date (the newest week_start whose card is settled)
    - updated_at timestamptz NOT NULL DEFAULT now()
-3. Indexes (IF NOT EXISTS):
+3. public.weekly_card_seasons: the numbers each ended season is graded with, so a later tune never re-grades it.
+   - season smallint PRIMARY KEY
+   - rules jsonb NOT NULL: {titles, tag_cards, tag_cards_winter} from dogleg_card_rules() when the season was stored
+   - frozen_at timestamptz NOT NULL DEFAULT now()
+4. Indexes (IF NOT EXISTS):
    - comments_user_created_idx ON comments (user_id, created_at DESC)
    - comments_round_created_idx ON comments (round_id, created_at)
    - rounds_user_created_idx ON rounds (user_id, created_at DESC)
@@ -575,16 +587,18 @@ All have a pinned search_path (SET search_path = public), none is SECURITY DEFIN
 - dogleg_card_week_of(p_at timestamptz, p_tz text) RETURNS date STABLE: date_trunc('week', p_at AT TIME ZONE p_tz)::date.
 - dogleg_card_winter(p_week date) RETURNS boolean IMMUTABLE: extract(month FROM p_week + 3) IN (12,1,2).
 - dogleg_card_letters(p_text text) RETURNS integer IMMUTABLE:
-  length(regexp_replace(regexp_replace(coalesce(p_text,''), '(^|[^A-Za-z0-9_])@[A-Za-z0-9_]{3,20}(?![A-Za-z0-9_])', '\1', 'g'), '[^[:alpha:]]', '', 'g')).
+  length(regexp_replace(regexp_replace(left(coalesce(p_text,''), 300), '(^|[^A-Za-z0-9_])@[A-Za-z0-9_]{3,20}(?![A-Za-z0-9_])', '\1', 'g'), '[^[:alpha:]]', '', 'g')).
 - dogleg_card_mentions(p_text text, p_username text) RETURNS boolean IMMUTABLE:
   - false unless p_username ~ '^[A-Za-z0-9_]{3,20}$';
-  - otherwise p_text ~* ('(^|[^A-Za-z0-9_])@' || p_username || '(?![A-Za-z0-9_])').
+  - otherwise left(coalesce(p_text,''), 300) ~* ('(^|[^A-Za-z0-9_])@' || p_username || '(?![A-Za-z0-9_])').
+  - Both read only the first 300 characters, so a comment costs the same to check whatever its size (Back and Forth reads other golfers' comments, and the database doesn't limit their length; the app keeps them to 280).
 - dogleg_card_counted(r public.rounds) RETURNS boolean STABLE: the counting-round rule from the rules section, including NOT dogleg_is_banned(r.user_id).
 - dogleg_card_joined_at(p_user uuid) RETURNS timestamptz STABLE: coalesce(auth.users.created_at, profiles.created_at).
 - dogleg_card_established(p_golfer uuid, p_viewer uuid, p_at timestamptz) RETURNS boolean STABLE: the established-golfer rule.
 - dogleg_card_strokes(p_mark text) RETURNS int IMMUTABLE: par 0, birdie -1, eagle -2, ace -2, NULL 0.
 - dogleg_card_tier(p_to_par int, p_signed boolean) RETURNS text IMMUTABLE: NULL if unsigned, otherwise 'lights_out' at -6 or better, 'red' at -4 or better, else 'signed'.
-- dogleg_card_title(p_red int) RETURNS text IMMUTABLE: 'clubhouse_legend' at 20 or more, 'club_captain' at 10 or more, 'regular' at 3 or more, else NULL.
+- dogleg_card_season_rules(p_season int) RETURNS jsonb STABLE: dogleg_card_rules() || the season's weekly_card_seasons.rules when it has a row (an ended season), else today's rules. NULL: today's.
+- dogleg_card_title(p_red int, p_season int DEFAULT NULL) RETURNS text STABLE, by dogleg_card_season_rules(p_season): 'clubhouse_legend' at 20 or more, 'club_captain' at 10 or more, 'regular' at 3 or more, else NULL. (It replaces dogleg_card_title(int), which the file drops.)
 
 PART 4 — dogleg_card_compute(p_user uuid, p_week date, p_tz text) RETURNS jsonb STABLE
 BOUNDS AND EARLY EXITS
@@ -615,12 +629,12 @@ SIX INDEXED QUERIES, one per hole, exactly as in the rules
   - NOT EXISTS a scoring comment of mine on any of N's rounds with created_at < v_from.
   - Collect array_agg(DISTINCT N).
 - PARTNERS:
-  - My counting rounds created in [v_from - 20 days, v_to).
+  - My counting rounds created in [v_from - (posted_within_days + link_days + 4) days, v_to): 20 days with the defaults. Two counting rounds of the same game are posted less than posted_within_days + 3 days apart, and a link counts up to link_days after the later one, so with any tune both golfers' rounds are read; one day spare.
   - UNION of the two link directions through round_partners:
     - rp.round_id = mine AND rp.partner_id = t.user_id AND rp.partner_round_id = t.id;
     - rp.round_id = t.id AND rp.partner_id = me AND rp.partner_round_id = mine.
   - t is counted; t.user_id ≠ me; played within a day of mine.
-  - Each pair of rounds counts at greatest(mine.created_at, t.created_at, rp.linked_at when it is no more than 8 days after both), the earliest of its rows; that time must be in [v_from, v_to).
+  - Each pair of rounds counts at greatest(mine.created_at, t.created_at, rp.linked_at when it is no more than link_days (8) after both), the earliest of its rows; that time must be in [v_from, v_to).
   - dogleg_card_established(t.user_id, me, that time).
   - Collect array_agg(DISTINCT t.user_id).
 - FRIEND:
@@ -649,14 +663,15 @@ PART 5 — SETTLING AND SEASONS
   1. Return 0 for NULL, banned, or a disabled feature.
   2. PERFORM pg_advisory_xact_lock(hashtext('dogleg_card:' || p_user)).
   3. tz = stored tz or 'America/New_York'. cur = week_of(p_now, tz). last = cur - 7.
+     - The season before cur's has ended: if weekly_card_seasons has no row for it, store {titles, tag_cards, tag_cards_winter} from dogleg_card_rules() for it (ON CONFLICT DO NOTHING), under pg_try_advisory_xact_lock(hashtext('dogleg_card_seasons')), so a read never waits for another one doing it. Every read does this, the first one of a new season stores it.
   4. floor = greatest(backfill_from, week_of(dogleg_card_joined_at(p_user), tz), cur - 7*26, settled_through + 7). In p_last_only mode floor = greatest(last, backfill_from, account week).
-  5. For each week w from floor to last, stepping 7 days, with no existing row: INSERT the compute result, with ids stripped from holes, welcomes = welcome n, ace_ids = friend ids, foursome = partners n >= 3, plus season, month and winter from w + 3. ON CONFLICT DO NOTHING.
+  5. For each week w from floor to last, stepping 7 days, with no existing row: INSERT the compute result, with ids stripped from holes, welcomes = welcome n, ace_ids = friend ids, foursome = partners n >= partners_eagle (3), plus season, month and winter from w + 3. ON CONFLICT DO NOTHING.
   6. Unless p_last_only: upsert weekly_card_state.settled_through = greatest(existing, last).
   7. p_now exists so the tests can time-travel.
-- dogleg_card_season(p_user uuid, p_season int) RETURNS jsonb STABLE. Built from weekly_cards with that season and NOT voided:
+- dogleg_card_season(p_user uuid, p_season int) RETURNS jsonb STABLE. Built from weekly_cards with that season and NOT voided, graded with dogleg_card_season_rules(p_season) (today's numbers while the season is under way, the stored ones once it has ended):
   {"year","signed","red" (tier red or lights_out),"lights_out","best":{"to_par","week_start"}|null,"title","next_title":{"key","at","to_go"}|null,
    "tags":[{"month","tier" (best tier that month),"winter"}]}
-  A tag is earned when the month's signed count >= 2 (1 for months 12, 1 and 2).
+  A tag is earned when the month's signed count >= 2 (1 for months 12, 1 and 2), tag_cards and tag_cards_winter.
 
 PART 6 — APP RPCs (all SECURITY DEFINER, SET search_path = public)
 1. get_weekly_card(p_tz text DEFAULT 'America/New_York') RETURNS jsonb VOLATILE
@@ -664,11 +679,14 @@ PART 6 — APP RPCs (all SECURITY DEFINER, SET search_path = public)
    - Steps:
      1. Lock the caller's state row FOR UPDATE. With no row: insert (uid, zone(p_tz), week_of(now(), zone)).
      2. Settle with the stored zone.
-     3. If zone(p_tz) differs from the stored zone and week_of(now(), stored zone) > tz_week, adopt the new zone and lock it with tz_week = week_of(now(), new zone). Otherwise just advance tz_week.
+     3. The zone lock. If zone(p_tz) differs from the stored zone, a new week has started in the stored zone (tz_week is NULL or week_of(now(), stored zone) > tz_week), and week_of(now(), new zone) > settled_through (never back into a week that is already settled), adopt the new zone with tz_week = week_of(now(), new zone) and settle again. Otherwise advance tz_week only when the browser's zone is the stored zone and a new week has started. A different zone held back (west of here on Sunday evening, when its own week hasn't ended yet) leaves the lock alone, so the first read after its own Monday adopts it. (Locking the old zone at that Sunday-evening read would keep it all week, and again every week the golfer first opens the app on a Sunday evening.)
      4. Compute this week live.
    - Returns:
      {"enabled":true,"week_start":"2026-11-30","ends_at":"<next Monday 00:00 in tz, timestamptz>","tz":"America/Chicago","winter":true,
-      "rules":{"sign_needed":2,"red_at":-4,"lights_out_at":-6},
+      "rules":{"sign_needed":2,"sign_needed_winter":2,"red_at":-4,"lights_out_at":-6,
+               "gallery_birdie":3,"answers_birdie":2,"answers_eagle":3,"welcome_birdie":2,"partners_birdie":2,"partners_eagle":3,
+               "posted_within_days":8}
+              (sign_needed is this week's: the winter number in a winter week; sign_needed_winter is always the winter number (sign_holes_winter), so the How-it-works sheet can say winter needs fewer holes only when it does; every other number is dogleg_card_rules()'s, so the app's copy follows a tune; posted_within_days is for the post-round screen's "can this round count?"),
       "holes":[{"key","mark","n","days"?,"photo"?,"who":[≤3 usernames for answers/partners/friend, else []],
                 "next":{"mark","need"}|null}] × 6 in order tee, gallery, answers, welcome, partners, friend,
       "thru","to_par","signed","tier",
@@ -689,15 +707,17 @@ PART 6 — APP RPCs (all SECURITY DEFINER, SET search_path = public)
    - last_week is null when last week is unsigned or voided. Its news:
      - new_title: the title counting red cards through last week differs from the title before it;
      - new_tag: last week's month reached its tag threshold exactly with that card;
+     - both by the numbers of last week's season (dogleg_card_season_rules), since a season's last week is revealed in the next season;
      - card_pr: to_par is below every earlier signed card's, and at least one earlier signed card exists.
    - friends_in_red reads stored rows only, for golfers the caller follows, not banned, with week_start = cur - 7, tier red or lights_out, and NOT voided. It doesn't settle anyone.
    - Hints, public non-hidden rounds of non-banned golfers only:
      - Only rounds where a comment from the caller would still raise the hole, so a button never leads to a comment that can't score.
      - friend_round: the newest round by someone the caller follows, played within 10 days (30 under winter rules), not commented on by the caller, by a friend not already counted on this week's Gallery; null when every such friend already counts;
-     - new_golfer_rounds: new golfers' rounds created within 7 days (30 under winter rules) that have fewer than 3 commenters and that the caller hasn't commented on, by new golfers who would still count for the caller (not welcomed this week, not in any stored card's welcome_ids, no scoring comment from the caller on their rounds before this week), one round per new golfer (fewest commenters, then newest), ordered by commenters ascending, then created_at descending. The round can be any of the golfer's first 3, up to 30 days old under winter rules.
+     - new_golfer_rounds: new golfers' rounds created within 7 days (30 under winter rules) that have fewer than 3 commenters (fewer than first_commenters, if that is tuned below 3) and that the caller hasn't commented on, by new golfers who would still count for the caller (not welcomed this week, not in any stored card's welcome_ids, no scoring comment from the caller on their rounds before this week), one round per new golfer (fewest commenters, then newest), ordered by commenters ascending, then created_at descending. The round can be any of the golfer's first 3, up to 30 days old under winter rules.
 2. get_card_book(p_user_id uuid DEFAULT NULL) RETURNS jsonb VOLATILE
    - target = coalesce(p_user_id, uid). Signed out → 42501. Disabled → {"enabled": false}.
    - Settling: a full settle when target = uid; otherwise the target's last week only.
+   - past_titles: each earlier season's title by that season's numbers (dogleg_card_title(red, season)), so a tune never takes one away.
    - Returns:
      {"enabled":true,"is_me":bool,"season":2026,"signed","red","lights_out","best","title",
       "past_titles":[{"season","title"}] (newest first, only non-null),"tags":[..],"full_bag":bool,
@@ -716,14 +736,14 @@ PART 6 — APP RPCs (all SECURITY DEFINER, SET search_path = public)
 PART 7 — GRANTS
 - REVOKE EXECUTE on every dogleg_card_* function FROM PUBLIC, anon, authenticated.
 - For the 4 RPCs: REVOKE FROM PUBLIC, anon, then GRANT EXECUTE TO authenticated.
-- Report rows: tables, launch_week and backfill_from, enabled, done.
+- Report rows: tables (weekly_cards, weekly_card_state, weekly_card_seasons), launch_week and backfill_from, enabled, done.
 
 DOCS
 - /home/user/dogleg/database/README.md gets a weekly_card.sql section:
   - run after social_growth.sql;
   - checks: SELECT value FROM app_settings WHERE key = 'weekly_card'; SELECT count(*) FROM weekly_cards;
   - the kill switch: UPDATE app_settings SET value = jsonb_set(value,'{enabled}','false') WHERE key = 'weekly_card';
-  - rollback: drop the 4 RPCs and the dogleg_card_* helpers, drop both tables, delete the app_settings key;
+  - rollback: drop the 4 RPCs and the dogleg_card_* helpers, drop the three tables, delete the app_settings key;
   - the read-only tuning query.
 
 TESTS (/home/user/dogleg/database/tests)
@@ -738,9 +758,9 @@ TESTS (/home/user/dogleg/database/tests)
   - Count: an owner reply; an @mention reply on your own round.
   - Give 0: a later comment with no mention on your own round; an answer after 72 hours; an answer before your comment; an answerer whose account is 3 days old, who has no counting round, who is followed only by you, or who is banned; a private round.
   - 3 golfers = eagle; an answer that lands the next Monday counts in the next week.
-- test_card_30_welcome.sql: a 4th round = 0; an account 31 days old at the time of the round = 0; the 6th commenter = 0; a golfer you already commented on last week = 0; reactions = 0; winter look-back; 2 = birdie. The "Say hi" hint never offers a new golfer you said hi to before this week, welcomed this week, or welcomed on a stored card; one round per new golfer; a comment this week that didn't count doesn't rule a golfer out; following the hint scores.
+- test_card_30_welcome.sql: a 4th round = 0; an account 31 days old at the time of the round = 0; the 6th commenter = 0; a golfer you already commented on last week = 0; reactions = 0; winter look-back; 2 = birdie. The "Say hi" hint never offers a new golfer you said hi to before this week, welcomed this week, or welcomed on a stored card; one round per new golfer; a comment this week that didn't count doesn't rule a golfer out; following the hint scores; with first_commenters tuned to 2, a round with 2 commenters isn't offered.
 - test_card_40_partners_friend.sql:
-  - Partners: links in both directions count once; a name-only tag = 0; an unlinked golfer = 0; a non-established partner = 0; credit goes to the later round's week; a link made later counts in its own week for both golfers, once (within 8 days of both rounds; later than that, the rounds' week); the link time is the server's, set and cleared by trg_dogleg_partner_linked_at; a partner who links after your week was stored (set_round_partners, then link_partner_round) still scores for both, this week; a private partner round = 0; 3 = eagle and foursome.
+  - Partners: links in both directions count once; a name-only tag = 0; an unlinked golfer = 0; a non-established partner = 0; credit goes to the later round's week; a link made later counts in its own week for both golfers, once (within 8 days of both rounds; later than that, the rounds' week); the link time is the server's, set and cleared by trg_dogleg_partner_linked_at; a partner who links after your week was stored (set_round_partners, then link_partner_round) still scores for both, this week; a private partner round = 0; 3 = eagle and foursome; with posted_within_days and link_days both tuned to 10, a pair posted 10 days apart and linked 10 days later credits both golfers; posted_within_days tuned to 3 leaves the link window at 8; a rules statement without link_days gets 8.
   - Friend: a join = par; a first counting round within 30 days = ace; 31 days = 0; a private first round then a public one = ace on the public one; an invitee whose ace was already counted never aces again; a banned invitee = 0.
 - test_card_50_settle.sql:
   - Tier boundaries: -3 is signed, -4 red, -6 Lights out. Signing at 3 in season and 2 in winter.
@@ -750,9 +770,11 @@ TESTS (/home/user/dogleg/database/tests)
   - p_last_only leaves weekly_card_state untouched; voided rows are excluded.
   - The zone lock: a new zone mid-week is ignored and adopted the next week; moving west, a first read on Sunday evening in the new zone doesn't lock the old one, and the new zone is adopted at the first read after its own Monday.
   - News: title, tag and PR.
+  - Seasons: a tune re-grades the season under way; the first read of the next season stores the ended season's numbers, so raising the title and tag bars later keeps its title, tags and last reveal as they were; struck cards still drop out.
   - Applying the file twice keeps the launch settings; the kill switch works.
 - test_card_60_privacy.sql:
-  - authenticated and anon can't SELECT, INSERT, UPDATE or DELETE either table (0 rows or 42501).
+  - authenticated and anon can't SELECT, INSERT, UPDATE or DELETE the three tables (0 rows or 42501).
+  - Signed-in golfers can't read round_partners.linked_at (also after social_growth.sql runs again), only the other columns.
   - Internal functions give 42501 for authenticated; anon can't call the RPCs.
   - Someone else's book has no ace_names, next_title or this_week; a banned target gives zeros.
   - Private rounds never score, the owner's own included; hints never include private, hidden or banned rounds.
@@ -760,7 +782,7 @@ TESTS (/home/user/dogleg/database/tests)
 - test_card_90_perf.sql (same timing pattern as test_stats_90_perf.sql):
   - Seed 300 golfers, 3,000 rounds and 10,000 comments over 8 weeks.
   - Limits: first get_weekly_card with 5 weeks to settle under 400 ms, then under 100 ms; get_card_flair with 100 ids (10 settles) under 500 ms, then under 60 ms.
-- test_card_92_busy_threads.sql: Back and Forth on a 5 × 400-comment thread and on a round spammed with 10,000 comments: a week under 300 ms, the ring call that settles all five under a second, the same answers as the pair-by-pair rule on a mixed thread, and the ring call's time budget.
+- test_card_92_busy_threads.sql: Back and Forth on a 5 × 400-comment thread, on a round spammed with 10,000 comments, and on one with 20 comments of a megabyte each @mentioning the golfer: a week under 300 ms, the ring calls that settle them under a second, the same answers as the pair-by-pair rule on a mixed thread, and the ring call's time budget.
 - Run the column-type variants from the tests README.
 
 ## App plan
@@ -785,13 +807,14 @@ NEW: services/cardService.js
   - Returns { data: { [userId]: { tier, to_par } }, error }. data is {} on any error or when missing.
 - checkProgress()
   - Returns without doing anything if featureMissing, if there is no lastCard, or within 3 seconds of the previous check.
-  - Otherwise it re-reads the card, sets lastCard, and dispatches window CustomEvent 'dogleg:card-updated' (detail: card).
-  - If progressDelta(prev, next) is set, it also dispatches 'dogleg:card-progress' (detail: delta).
+  - Otherwise it re-reads the card, sets lastCard (unless a newer read already did), and dispatches window CustomEvent 'dogleg:card-updated' (detail: the newest card read so far, never an older one).
+  - If progressDelta(prev, next) is set, it also dispatches 'dogleg:card-progress' (detail: delta). prev is the card from before the comment, so the toast still shows when the strip's own re-read came back first.
+  - Checks can overlap (a slow reply, then a comment 3 seconds later). A check that comes back after a newer check says nothing at all: the newer one has already redrawn the strip and shown any toast, and the older card would put a hole just earned back to blank.
 - Normalizers (exported): normalizeWeeklyCard, normalizeCardBook, normalizeFlair.
   - Six holes always, in HOLES order. Marks only par, birdie, eagle, ace or null. n is an int of 0 or more. who is an array of strings. next is {mark, need} or null.
-  - rules defaults to {sign_needed: winter ? 2 : 3, red_at: -4, lights_out_at: -6, gallery_birdie: 3, answers_birdie: 2, answers_eagle: 3, welcome_birdie: 2, partners_birdie: 2, partners_eagle: 3}; each one the answer sends replaces its default.
+  - rules defaults to {sign_needed: winter ? 2 : 3, red_at: -4, lights_out_at: -6, gallery_birdie: 3, answers_birdie: 2, answers_eagle: 3, welcome_birdie: 2, partners_birdie: 2, partners_eagle: 3, posted_within_days: 8}; each one the answer sends replaces its default. The post-round screen's "can this round count?" (roundMayCount, for the Tee It Up line and the Playing Partners line) uses the card's posted_within_days, so a tuned window shows up there too. sign_needed_winter is kept only when the answer sends it (no default), so the How-it-works sheet promises fewer holes in winter only when the database says so.
   - last_week, friends_in_red, season and hints are checked field by field.
-- Test: services/cardService.test.js. Covers normalization, missing → hidden and remembered, disabled → null, flair chunking and {} on error, and checkProgress dispatching only on improvement and only with a remembered card.
+- Test: services/cardService.test.js. Covers normalization, missing → hidden and remembered, disabled → null, flair chunking and {} on error, and checkProgress dispatching only on improvement and only with a remembered card, and an older check that lands after a newer one saying nothing.
 
 NEW: utils/weeklyCard.js (pure functions)
 - HOLES: [{key:'tee',number:1,name:'Tee It Up',together:false},{key:'gallery',2,'Gallery',false},{key:'answers',3,'Back and Forth',true},{key:'welcome',4,'Welcome Committee',false},{key:'partners',5,'Playing Partners',true},{key:'friend',6,'Bring a Friend',true}]
@@ -820,12 +843,12 @@ NEW COMPONENTS
   - Without a red or lights_out tier it returns children untouched, with no wrapper.
   - Otherwise: <span className="inline-flex rounded-full {ringClass}" title={ringLabel}>{children}<span className="sr-only">{ringLabel}</span></span>.
 - components/HoleMark.js: ({ number, mark, size = 'sm' | 'md', name }), drawn as described in surfaces_and_copy, with an aria-label.
-- components/CardHowItWorks.js: ({ card, onClose }), a ModalShell with the exact copy, its numbers from card.rules (howtoParagraphs(card), howtoRules(card)). The strip passes its card.
+- components/CardHowItWorks.js: ({ card, onClose }), a ModalShell with the exact copy, its numbers from card.rules (howtoParagraphs(card), howtoRules(card)). The strip passes its card. Test: components/CardHowItWorks.test.js (the default copy, tuned bars, and the winter line).
 - components/WeeklyCardStrip.js: ({ refreshKey = 0, active = true })
   - active is the Feed's: false while the app shell keeps the Feed mounted but hidden. It closes the How-it-works sheet (a portal into <body>), so leaving the Feed never leaves it over the next page.
   - State: card { userId, data }, open (from cardOpenKey; default collapsed), howto, revealSeen (from cardRevealKey), copied.
   - Loading: loads with remember: true on userId and refreshKey, keeping the last good card on a failed refresh (the Cup's pattern). Listens for 'dogleg:card-updated'.
-  - Renders null when: there's no data, the feature is missing or disabled, or GettingStarted is active (isNewAccount(user) && !readGettingStartedState(user.id)).
+  - Renders null when: there's no data, the feature is missing or disabled, or GettingStarted is active (isNewAccount(user) && !readGettingStartedState(user.id)). It listens for 'dogleg:getting-started', so hiding or finishing the checklist shows it at once.
   - Display states:
     - Reveal: when shouldShowReveal holds.
     - Intro: when cardIntroKey isn't set; set it on first render, and render expanded that once.
@@ -907,7 +930,7 @@ Its golf-native frame ("−3 thru 4", no bogeys, a blank hole costs nothing) can
 
 FATAL FLAWS FIXED
 1. Ring inflation from solo play (judges 1, 2, 3)
-   - Solo holes now cap at birdie, so they total at most −3, and the red ring starts at −4. Red always needs a stroke from a together hole (someone answering you, a linked round, or an invitee's first round), and Lights out (−6) needs three.
+   - Solo holes now cap at birdie, so they total at most −3, and the red ring starts at −4. Red always needs a stroke from a together hole (two golfers answering you, two linked partners, or an invitee's first round), and Lights out (−6) needs three.
    - The Welcome par is a scoring comment, not a reaction tap.
 2. Weak sock-puppet gate. Grafted from Pins and Clubhouse: the established-golfer gate on every together-hole counterparty:
    - account at least 7 days old;
@@ -951,4 +974,4 @@ KNOWN TRADE-OFFS
 - Rings can lag until someone's Feed shows that golfer's round, or the golfer opens Dogleg.
 - Golfers with few friends rely on Tee It Up, Welcome Committee and answers on discovery rounds.
 - Winter cards are mostly social. That's intended, with 2-hole signing and 1-card bag tags.
-- The thresholds (−4 red, titles at 3/10/20) are guesses. Tune them after 4 weeks with the README query.
+- The thresholds (−4 red, titles at 3/10/20) are guesses. Tune them after 4 weeks with the README query. Raising a title or bag-tag bar re-grades the season under way, so it takes that title or tag away from golfers who have it this season; ended seasons keep theirs.

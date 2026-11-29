@@ -424,3 +424,31 @@ SELECT tests.assert_eq(pg_temp.hint(:'ivy', '2026-11-04 12:00-05'), '- 0 / PIP03
   'a comment this week that didn''t count doesn''t rule the new golfer out');
 SELECT pg_temp.comment(:'ivy', :'pip3', '2026-11-04 12:30-05', 'Welcome to Dogleg!');
 SELECT tests.assert_eq(pg_temp.hint(:'ivy', '2026-11-04 13:00-05'), 'par 1 / -', '...and saying hi there scores');
+
+-- f. The hint's "fewer than 3 commenters" never offers a round where a
+-- comment can't score: with first_commenters tuned down to 2, a round 2
+-- golfers already said hi on isn't offered (a 3rd comment there scores
+-- nothing), one with a single comment is
+SELECT public.dogleg_card_rules()::text AS rules_before \gset
+CREATE FUNCTION pg_temp.set_rules(p jsonb) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  EXECUTE format($q$CREATE OR REPLACE FUNCTION public.dogleg_card_rules() RETURNS jsonb
+                    LANGUAGE sql IMMUTABLE SET search_path = public AS %L$q$, format('SELECT %L::jsonb', p));
+END $f$;
+SELECT pg_temp.golfer('quin@welcome.test', '2026-11-14') AS quin \gset
+SELECT pg_temp.golfer('rae@welcome.test', '2026-11-14') AS rae \gset
+SELECT pg_temp.coded(:'quin', '2026-11-16 10:00-05', 'QUIN01') AS quin1 \gset
+SELECT pg_temp.coded(:'rae', '2026-11-16 11:00-05', 'RAE01') AS rae1 \gset
+SELECT pg_temp.comment(c, :'quin1', '2026-11-16 12:00-05', 'Welcome to Dogleg!') FROM unnest(ARRAY[:'o1', :'o2']::uuid[]) c;
+SELECT pg_temp.comment(:'o1', :'rae1', '2026-11-16 12:00-05', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.hint(:'zed', '2026-11-18 12:00-05'), '- 0 / RAE01 QUIN01',
+  '(with the first 5 commenters scoring, both are offered)');
+SELECT pg_temp.set_rules(:'rules_before'::jsonb || '{"first_commenters": 2}');
+SELECT tests.assert_eq(pg_temp.hint(:'zed', '2026-11-18 12:00-05'), '- 0 / RAE01',
+  'only the first 2 score: a round 2 golfers said hi on isn''t offered');
+SELECT pg_temp.comment(:'zed', :'quin1', '2026-11-18 12:30-05', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.hint(:'zed', '2026-11-18 13:00-05'), '- 0 / RAE01', '(...because saying hi there scores nothing)');
+SELECT pg_temp.comment(:'zed', :'rae1', '2026-11-18 13:30-05', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.hint(:'zed', '2026-11-18 14:00-05'), 'par 1 / -', 'the one offered scores');
+SELECT pg_temp.set_rules(:'rules_before'::jsonb);
+SELECT tests.assert_eq(public.dogleg_card_rules(), :'rules_before'::jsonb, '(the rules are back)');

@@ -1310,7 +1310,12 @@ CREATE INDEX IF NOT EXISTS round_partners_partner_round_idx
 
 ALTER TABLE public.round_partners ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.round_partners FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON public.round_partners TO authenticated;
+-- Named columns, not the whole table: a column added later (weekly_card.sql
+-- adds linked_at, when two partners' rounds were linked) stays out of the
+-- app's reach unless it is listed here. The REVOKE above also clears these,
+-- so a re-run never grants more.
+GRANT SELECT (id, round_id, tagger_id, partner_id, partner_name, partner_round_id, created_at)
+  ON public.round_partners TO authenticated;
 -- Readable exactly where the round is: the EXISTS reads public.rounds as the
 -- signed-in user, so the rounds privacy policy (other people's private
 -- rounds, banned golfers' rounds) applies. Hidden rounds and banned partners

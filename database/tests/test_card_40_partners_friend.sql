@@ -7,9 +7,11 @@
 --   on either round). Both are counting rounds of the same game (played
 --   within a day of each other), and both golfers are credited in the week
 --   the LATER of the two was posted, or the week they were linked if that
---   was later (within 8 days: round_partners.linked_at, the server's time),
---   each only if the other is established from their side. Name-only tags and tags that were never linked don't
---   count. Par 1, birdie 2, eagle 3 (a "full foursome", stored on the card).
+--   was later (within 8 days, link_days: round_partners.linked_at, the
+--   server's time), each only if the other is established from their side.
+--   Name-only tags and tags that were never linked don't count. Par 1,
+--   birdie 2, eagle 3 (a "full foursome", stored on the card). A tune of
+--   posted_within_days or link_days still credits both golfers.
 -- * Bring a Friend: par when a golfer joins from your invite this week (a
 --   referral); a hole-in-one when an invitee posts their first counting
 --   round this week, after joining and within 30 days of it. Each invitee
@@ -291,6 +293,56 @@ SELECT tests.assert_eq(pg_temp.who(:'late_b', :'this_week', 'partners'), ARRAY['
 SELECT tests.assert_eq(
   (SELECT holes -> 4 ->> 'n' FROM public.weekly_cards WHERE user_id = :'late_b' AND week_start = :'this_week'::date - 7),
   '0', '...and B only there: one game counts once');
+
+-- ----------------------------------------------------------------------------
+-- The two windows follow the rules, separately: posted_within_days (how
+-- long after a game its round may be posted) and link_days (how long after
+-- both rounds a link still counts in its own week). How far back the hole
+-- reads my rounds is worked out from both, so a tune never credits only one
+-- golfer of a pair.
+-- ----------------------------------------------------------------------------
+SELECT tests.assert_eq(public.dogleg_card_rules() ->> 'link_days', '8', 'the link window is its own number: 8 days');
+SELECT public.dogleg_card_rules()::text AS rules_before \gset
+CREATE FUNCTION pg_temp.set_rules(p jsonb) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  EXECUTE format($q$CREATE OR REPLACE FUNCTION public.dogleg_card_rules() RETURNS jsonb
+                    LANGUAGE sql IMMUTABLE SET search_path = public AS %L$q$, format('SELECT %L::jsonb', p));
+END $f$;
+
+-- Both raised to 10. I posted the evening before we played (Aug 2, for
+-- Aug 3), p2 posted 10 days after playing (Aug 14, for Aug 4), and we
+-- linked 10 days after that: my round is 22 days old by then
+SELECT pg_temp.set_rules(:'rules_before'::jsonb || '{"posted_within_days": 10, "link_days": 10}');
+SELECT pg_temp.round(:'mark', '2026-08-02 21:00-04', '2026-08-03') AS mt \gset
+SELECT pg_temp.round(:'p2', '2026-08-14 10:00-04', '2026-08-04') AS tt \gset
+SELECT pg_temp.link(:'mt', :'tt');
+SELECT pg_temp.linked(:'mt', :'tt', '2026-08-24 09:00-04', '2026-08-24 09:00-04');
+SELECT tests.assert_eq(pg_temp.who(:'p2', '2026-08-24', 'partners'), ARRAY['mark'],
+  'both windows at 10 days: p2 gets me in the week of the link...');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-08-24', 'partners'), ARRAY['p2'],
+  '...and I get p2 the same week, though my round is 22 days old');
+
+-- The posting window lowered to 3 days leaves the link window at 8: a link
+-- 5 days after both rounds still counts in its own week
+SELECT pg_temp.set_rules(:'rules_before'::jsonb || '{"posted_within_days": 3}');
+SELECT pg_temp.round(:'mark', '2026-09-01 10:00-04', '2026-09-01') AS mu \gset
+SELECT pg_temp.round(:'p3', '2026-09-02 10:00-04', '2026-09-01') AS tu \gset
+SELECT pg_temp.link(:'mu', :'tu');
+SELECT pg_temp.linked(:'mu', :'tu', '2026-09-07 10:00-04', '2026-09-07 10:00-04');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-09-07', 'partners'), ARRAY['p3'],
+  'a shorter posting window doesn''t shorten the link window: the week of the link');
+SELECT tests.assert_eq(pg_temp.who(:'p3', '2026-09-07', 'partners'), ARRAY['mark'], '...for both');
+SELECT tests.assert_eq(pg_temp.mark(:'mark', '2026-08-31', 'partners'), '-', '(not the week the rounds were posted)');
+
+-- A rules statement saved before link_days existed (the README says to
+-- keep one and run it again after a re-run of the file): 8 days, as before
+SELECT pg_temp.set_rules(:'rules_before'::jsonb - 'link_days');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-09-07', 'partners'), ARRAY['p3'],
+  'rules without link_days: a link 5 days later still counts in its own week');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-08-17', 'partners'), ARRAY['p1'],
+  '...and the 16-day look-back still works');
+SELECT pg_temp.set_rules(:'rules_before'::jsonb);
+SELECT tests.assert_eq(public.dogleg_card_rules(), :'rules_before'::jsonb, '(the rules are back)');
 
 -- ============================================================================
 -- BRING A FRIEND (each inviter has one case)

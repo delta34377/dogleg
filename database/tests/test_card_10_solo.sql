@@ -335,12 +335,14 @@ SELECT tests.assert_eq(pg_temp.gallery_hint(:'eve', '2026-09-07 12:00-04'), 'mik
 -- ----------------------------------------------------------------------------
 -- The card sends the app every number its copy uses (sign, red and gold bars,
 -- and each hole's birdie/eagle counts), so a tune of dogleg_card_rules()
--- shows up in the app's text too. Winter weeks send the winter sign count.
+-- shows up in the app's text too, and how many days after a game its round
+-- may be posted (the post-round screen's "can this round count?"). Winter
+-- weeks send the winter sign count.
 -- ----------------------------------------------------------------------------
 SELECT tests.assert_eq(
   public.dogleg_card_weekly(:'eve', 'America/New_York', '2026-09-02 12:00-04') -> 'rules',
-  '{"sign_needed":3,"red_at":-4,"lights_out_at":-6,"gallery_birdie":3,"answers_birdie":2,"answers_eagle":3,
-    "welcome_birdie":2,"partners_birdie":2,"partners_eagle":3}'::jsonb,
+  '{"sign_needed":3,"sign_needed_winter":2,"red_at":-4,"lights_out_at":-6,"gallery_birdie":3,"answers_birdie":2,
+    "answers_eagle":3,"welcome_birdie":2,"partners_birdie":2,"partners_eagle":3,"posted_within_days":8}'::jsonb,
   'rules: every bar the app shows');
 SELECT tests.assert_eq(
   (public.dogleg_card_weekly(:'eve', 'America/New_York', '2026-12-09 12:00-05') -> 'rules' ->> 'sign_needed')::int, 2,

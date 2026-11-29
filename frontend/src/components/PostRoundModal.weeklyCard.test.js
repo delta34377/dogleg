@@ -64,11 +64,12 @@ const savedRow = (extra = {}) => ({
 })
 
 // get_weekly_card's answer with this Tee It Up mark
-const cardWithTee = (mark) => ({
+const cardWithTee = (mark, rules = undefined) => ({
   data: normalizeWeeklyCard({
     enabled: true,
     week_start: '2026-11-30',
     winter: true,
+    ...(rules ? { rules } : {}),
     holes: HOLE_KEYS.map((key) => ({ key, mark: key === 'tee' ? mark : null, n: key === 'tee' && mark ? 1 : 0 })),
   }),
   error: null,
@@ -158,6 +159,20 @@ it('a round that cannot count says nothing about the card: private, backdated, p
   expect(screen.queryByText(PARTNER_LINE)).not.toBeInTheDocument()
   // The rest of the payoff is all there
   expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
+})
+
+it('a tuned posting window moves "can this round count?" too', async () => {
+  // Played 10 days ago: past the default 8 days, so nothing...
+  const { unmount } = await renderModal(savedRow({ played_at: playedDaysAgo(10) }))
+  expect(screen.queryByText(PAR_LINE)).not.toBeInTheDocument()
+  expect(screen.queryByText(PARTNER_LINE)).not.toBeInTheDocument()
+  unmount()
+
+  // ...but with posted_within_days tuned to 14, both lines show
+  cardService.getWeeklyCard.mockResolvedValue(cardWithTee('par', { posted_within_days: 14 }))
+  await renderModal(savedRow({ played_at: playedDaysAgo(10) }))
+  expect(screen.getByText(PAR_LINE)).toBeInTheDocument()
+  expect(screen.getByText(PARTNER_LINE)).toBeInTheDocument()
 })
 
 it('a blank Tee It Up (the database did not count it) says nothing', async () => {

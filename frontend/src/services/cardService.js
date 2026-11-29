@@ -185,6 +185,10 @@ function normalizeRules(raw, winter) {
     const n = int(rules[key], 0)
     out[key] = n > 0 ? n : DEFAULT_RULES[key]
   }
+  // How many days after a game its round may be posted and still count
+  // (the post-round screen's "can this round count?")
+  const postedWithin = int(rules.posted_within_days, 0)
+  out.posted_within_days = postedWithin > 0 ? postedWithin : DEFAULT_RULES.posted_within_days
   // How many holes sign a card under winter rules, only when the answer
   // has it (no default: the How-it-works sheet promises fewer holes in
   // winter only when the database says so)

@@ -98,6 +98,7 @@ describe('normalizeWeeklyCard', () => {
     expect(card.rules).toEqual({
       sign_needed: 3, red_at: -4, lights_out_at: -6,
       gallery_birdie: 3, answers_birdie: 2, answers_eagle: 3, welcome_birdie: 2, partners_birdie: 2, partners_eagle: 3,
+      posted_within_days: 8,
     })
     expect(card.signed).toBe(false)
     expect(card.tier).toBeNull()
@@ -119,6 +120,12 @@ describe('normalizeWeeklyCard', () => {
     expect(rules).toMatchObject({ sign_needed: 2, red_at: -5, lights_out_at: -7, gallery_birdie: 2, answers_eagle: 4 })
     // (0 or nonsense: the default)
     expect(rules).toMatchObject({ partners_birdie: 2, welcome_birdie: 2, answers_birdie: 2, partners_eagle: 3 })
+  })
+
+  test('a tuned posting window comes through (0 or nonsense: 8)', () => {
+    expect(normalizeWeeklyCard(rawCard({ rules: { posted_within_days: '14' } })).rules.posted_within_days).toBe(14)
+    expect(normalizeWeeklyCard(rawCard({ rules: { posted_within_days: 0 } })).rules.posted_within_days).toBe(8)
+    expect(normalizeWeeklyCard(rawCard({ rules: { posted_within_days: 'x' } })).rules.posted_within_days).toBe(8)
   })
 
   test("the winter number comes through only when it's sent (no default)", () => {

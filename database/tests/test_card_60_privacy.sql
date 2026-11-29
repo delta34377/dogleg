@@ -2,8 +2,10 @@
 -- test_card_60_privacy.sql — who can see and do what with the Weekly Card
 -- (weekly_card.sql parts 2, 6 and 7)
 -- ============================================================================
--- * Nobody reads or writes weekly_cards / weekly_card_state directly (anon
---   or signed in): every read goes through the functions.
+-- * Nobody reads or writes weekly_cards / weekly_card_state /
+--   weekly_card_seasons directly (anon or signed in): every read goes
+--   through the functions. Nor reads round_partners.linked_at (when two
+--   partners' rounds were linked), also after social_growth.sql runs again.
 -- * The internal dogleg_card_* helpers can't be called from the app (also
 --   after security_hardening.sql is run again); signed-out visitors can't
 --   call the app functions; signed-in ones can.
@@ -74,6 +76,8 @@ SELECT tests.login_as(:'pal');
 SET ROLE authenticated;
 SELECT tests.expect_error('SELECT * FROM public.weekly_cards', '42501');
 SELECT tests.expect_error('SELECT * FROM public.weekly_card_state', '42501');
+SELECT tests.expect_error('SELECT * FROM public.weekly_card_seasons', '42501');
+SELECT tests.expect_error($q$INSERT INTO public.weekly_card_seasons (season, rules) VALUES (2030, '{}')$q$, '42501');
 SELECT tests.expect_error(format($q$INSERT INTO public.weekly_cards (user_id, week_start, tz, season, month, winter,
   holes, thru, to_par, signed, tier) VALUES (%L, '2026-06-01', 'UTC', 2026, 6, false, '[]', 6, -9, true, 'lights_out')$q$,
   :'pal'), '42501');
@@ -97,7 +101,10 @@ SELECT tests.assert_true((SELECT relrowsecurity FROM pg_class WHERE oid = 'publi
   'row level security is on (weekly_cards)');
 SELECT tests.assert_true((SELECT relrowsecurity FROM pg_class WHERE oid = 'public.weekly_card_state'::regclass),
   'row level security is on (weekly_card_state)');
-SELECT tests.assert_eq((SELECT count(*) FROM pg_policies WHERE tablename IN ('weekly_cards', 'weekly_card_state')), 0,
+SELECT tests.assert_true((SELECT relrowsecurity FROM pg_class WHERE oid = 'public.weekly_card_seasons'::regclass),
+  'row level security is on (weekly_card_seasons)');
+SELECT tests.assert_eq((SELECT count(*) FROM pg_policies
+                        WHERE tablename IN ('weekly_cards', 'weekly_card_state', 'weekly_card_seasons')), 0::bigint,
   'and there are no policies: nothing gets through');
 
 
@@ -346,3 +353,47 @@ SELECT tests.assert_eq(public.get_card_flair(ARRAY[:'pal']::uuid[]), '{}'::jsonb
 SELECT tests.assert_eq(public.get_card_book(:'pal') -> 'last_week', 'null'::jsonb, '...and the chip');
 RESET ROLE;
 SELECT tests.logout();
+
+
+-- ----------------------------------------------------------------------------
+-- 7. When two partners' rounds were linked (round_partners.linked_at) is
+--    for the card only. Signed-in golfers may read round_partners where
+--    they can see the round (social_growth.sql), but not that column: it
+--    would tell them when the partner's round, maybe private or hidden by
+--    now, was linked. Also after social_growth.sql runs again.
+-- ----------------------------------------------------------------------------
+SELECT pg_temp.golfer('fan@priv.test', now() - interval '200 days') AS fan \gset
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'fan', :'me');
+SELECT pg_temp.round(:'me', now() - interval '2 hours', current_date) AS my_game \gset
+SELECT pg_temp.round(:'pal', now() - interval '1 hour', current_date, p_private => true) AS pal_game \gset
+INSERT INTO public.round_partners (round_id, tagger_id, partner_id, partner_round_id)
+VALUES (:'my_game', :'me', :'pal', :'pal_game');
+SELECT tests.assert_true((SELECT linked_at IS NOT NULL FROM public.round_partners WHERE round_id = :'my_game'),
+  '(the link has a time)');
+
+CREATE FUNCTION pg_temp.link_time_hidden(p_label text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM tests.assert_false(has_column_privilege('authenticated', 'public.round_partners', 'linked_at', 'SELECT'),
+    p_label || ': signed-in golfers can''t read linked_at');
+  PERFORM tests.assert_true(has_column_privilege('authenticated', 'public.round_partners', 'partner_round_id', 'SELECT'),
+    p_label || ': ...but can still read the columns social_growth.sql gives them');
+  PERFORM tests.assert_false(has_column_privilege('anon', 'public.round_partners', 'linked_at', 'SELECT')
+                             OR has_column_privilege('authenticated', 'public.round_partners', 'linked_at', 'UPDATE')
+                             OR has_column_privilege('authenticated', 'public.round_partners', 'linked_at', 'INSERT'),
+    p_label || ': nobody in the app writes it, and signed-out visitors read nothing');
+END $f$;
+SELECT pg_temp.link_time_hidden('after weekly_card.sql');
+
+SELECT tests.login_as(:'fan');
+SET ROLE authenticated;
+SELECT tests.assert_eq((SELECT count(*) FROM public.round_partners WHERE round_id = :'my_game'), 1::bigint,
+  'a follower sees my round''s partner row');
+SELECT tests.expect_error(format('SELECT linked_at FROM public.round_partners WHERE round_id = %L', :'my_game'), '42501');
+SELECT tests.expect_error('SELECT * FROM public.round_partners', '42501');
+SELECT tests.assert_eq((SELECT count(*) FROM public.rounds WHERE id = :'pal_game'), 0::bigint,
+  '(pal''s round of the game is private: the follower can''t see it)');
+RESET ROLE;
+SELECT tests.logout();
+
+\ir ../social_growth.sql
+SELECT pg_temp.link_time_hidden('after social_growth.sql runs again');

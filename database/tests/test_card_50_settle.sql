@@ -21,6 +21,9 @@
 --   lost).
 -- * Last week's news: a title, a bag tag (the card that reached the
 --   month's count), a card PR. Friends in the red.
+-- * A tune of the title or bag-tag numbers re-grades the season under way;
+--   a season that has ended keeps the numbers it ended with (stored by the
+--   first read of the next season), so its titles, tags and reveal stay.
 -- * Re-running the file keeps the launch settings; the kill switch turns
 --   every read off.
 -- The internal functions take the time as a parameter (p_now), so the test
@@ -350,6 +353,75 @@ SELECT tests.logout();
 SELECT public.dogleg_card_settle(:'later', '2026-06-10 12:00-04');
 SELECT tests.assert_true((SELECT voided FROM public.weekly_cards WHERE user_id = :'later' AND week_start = '2026-06-01'),
   '...stays struck after settling');
+
+
+-- ----------------------------------------------------------------------------
+-- 5b. A season that has ended keeps its titles and bag tags: the first read
+--     in the next season stores the numbers it was graded with
+--     (weekly_card_seasons), so a later tune of dogleg_card_rules() never
+--     re-grades it. The season under way follows a tune.
+-- ----------------------------------------------------------------------------
+SELECT public.dogleg_card_rules()::text AS rules_before \gset
+CREATE FUNCTION pg_temp.set_rules(p jsonb) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  EXECUTE format($q$CREATE OR REPLACE FUNCTION public.dogleg_card_rules() RETURNS jsonb
+                    LANGUAGE sql IMMUTABLE SET search_path = public AS %L$q$, format('SELECT %L::jsonb', p));
+END $f$;
+-- (earlier sections already travelled to 2027: start this one clean)
+DELETE FROM public.weekly_card_seasons;
+
+-- 2026: three cards in the red (Regular), November's and December's bag tags
+SELECT pg_temp.golfer('keeper@settle.test', '2025-01-01') AS keeper \gset
+SELECT pg_temp.card(:'keeper', w, -4) FROM unnest(ARRAY['2026-11-02', '2026-11-09', '2026-12-07']::date[]) w;
+SELECT pg_temp.card(:'keeper', '2026-12-14', -1);
+SELECT public.dogleg_card_book(:'keeper', :'keeper', '2026-12-30 12:00-05') AS kbook \gset
+SELECT tests.assert_eq(
+  jsonb_build_object('title', :'kbook'::jsonb -> 'title', 'months', jsonb_path_query_array(:'kbook'::jsonb, '$.tags[*].month')),
+  '{"title": "regular", "months": [11, 12]}'::jsonb, '(December 2026: Regular, two bag tags)');
+SELECT tests.assert_eq((SELECT count(*) FROM public.weekly_card_seasons WHERE season = 2026), 0::bigint,
+  '(2026 is still under way: nothing stored for it)');
+
+-- During the season a tune re-grades it (a raised bar takes the title away)
+SELECT pg_temp.set_rules(:'rules_before'::jsonb || '{"titles": {"regular": 4, "club_captain": 10, "clubhouse_legend": 20}}');
+SELECT tests.assert_eq(
+  public.dogleg_card_book(:'keeper', :'keeper', '2026-12-30 12:00-05') - 'tags' - 'best' - 'card_pr' - 'last_week'
+    - 'this_week' - 'ace_names' - 'past_titles',
+  '{"enabled": true, "is_me": true, "season": 2026, "signed": 4, "red": 3, "lights_out": 0, "title": null,
+    "full_bag": false, "aces": 0, "welcomes": 0, "foursomes": 0, "lights_out_total": 0,
+    "next_title": {"key": "regular", "at": 4, "to_go": 1}}'::jsonb,
+  'the season under way follows a tune');
+SELECT pg_temp.set_rules(:'rules_before'::jsonb);
+
+-- January 2027: someone's read settles keeper's last week, and stores how
+-- 2026 was graded
+SELECT public.dogleg_card_book(:'keeper', :'fol', '2027-01-20 12:00-05') -> 'past_titles' AS kpast \gset
+SELECT tests.assert_eq(:'kpast'::jsonb, '[{"season": 2026, "title": "regular"}]'::jsonb, '2026: Regular');
+SELECT tests.assert_eq((SELECT rules FROM public.weekly_card_seasons WHERE season = 2026),
+  '{"titles": {"regular": 3, "club_captain": 10, "clubhouse_legend": 20}, "tag_cards": 2, "tag_cards_winter": 1}'::jsonb,
+  'the first read in 2027 stored the numbers 2026 was graded with');
+
+-- Then the bars go up: 2026 keeps its title and its tags
+SELECT pg_temp.set_rules(:'rules_before'::jsonb
+  || '{"titles": {"regular": 4, "club_captain": 10, "clubhouse_legend": 20}, "tag_cards": 3, "tag_cards_winter": 2}');
+SELECT tests.assert_eq(public.dogleg_card_book(:'keeper', :'fol', '2027-01-20 12:00-05') -> 'past_titles',
+  '[{"season": 2026, "title": "regular"}]'::jsonb, 'a later tune never takes a past season''s title away');
+SELECT tests.assert_eq(
+  (SELECT jsonb_build_object('title', s -> 'title', 'months', jsonb_path_query_array(s, '$.tags[*].month'))
+   FROM (SELECT public.dogleg_card_season(:'keeper', 2026) AS s) x),
+  '{"title": "regular", "months": [11, 12]}'::jsonb, '...nor its bag tags');
+-- Last week's reveal, for the last week of 2026, uses 2026's numbers: a
+-- 4th card in the red brings no "new title" (Regular came with the 3rd)
+SELECT pg_temp.card(:'keeper', '2026-12-28', -4);
+SELECT tests.assert_eq(
+  public.dogleg_card_weekly(:'keeper', 'America/New_York', '2027-01-06 12:00-05') -> 'last_week' -> 'news',
+  '{"card_pr": false, "new_tag": null, "new_title": null}'::jsonb, 'the reveal of 2026''s last week: 2026''s numbers');
+-- A struck card still counts for nothing (the numbers are kept, not the
+-- titles): two of 2026's four red cards struck, no title
+UPDATE public.weekly_cards SET voided = true WHERE user_id = :'keeper' AND week_start IN ('2026-11-02', '2026-11-09');
+SELECT tests.assert_eq(public.dogleg_card_book(:'keeper', :'keeper', '2027-01-20 12:00-05') -> 'past_titles',
+  '[]'::jsonb, 'striking past cards still takes their title away');
+SELECT pg_temp.set_rules(:'rules_before'::jsonb);
+SELECT tests.assert_eq(public.dogleg_card_rules(), :'rules_before'::jsonb, '(the rules are back)');
 
 
 -- ----------------------------------------------------------------------------

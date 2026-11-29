@@ -165,12 +165,16 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   empty by a trigger), `referrals` (who invited whom, written by
   `accept_invite`), `round_partners` ("Played with": Dogleg golfers or plain
   names; write only through `set_round_partners` / `link_partner_round`,
-  readable where the round is).
+  readable where the round is, by named columns only: `linked_at` isn't
+  one of them).
 - **Weekly Card tables (`weekly_card.sql`):** `weekly_cards` (one frozen row
   per golfer per finished week, unsigned weeks included but never shown;
-  `voided` strikes one) and `weekly_card_state` (each golfer's locked time
-  zone and how far their weeks are settled). RLS on with no policies and no
-  grants: the app reads them only through the RPCs below. No notifications
+  `voided` strikes one), `weekly_card_state` (each golfer's locked time
+  zone and how far their weeks are settled) and `weekly_card_seasons` (the
+  title and bag-tag numbers each ended season was graded with, stored by
+  the first read of the next season, so a later tune never re-grades it).
+  RLS on with no policies and no grants: the app reads them only through
+  the RPCs below. No notifications
   and no new columns on profiles, rounds or comments. Two server-clock
   triggers: `trg_dogleg_comment_clock` (a comment inserted from the app gets
   the server's `now()`; an app edit can't change its `created_at` or
@@ -178,8 +182,10 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   `rounds.created_at`). One new column, `round_partners.linked_at` (when a
   row linked two rounds as the same game), kept by a third trigger,
   `trg_dogleg_partner_linked_at`: a link counts in the week it was made if
-  that is later than both rounds (within 8 days), so a partner linking
-  after your week was stored still scores for you both.
+  that is later than both rounds (within `link_days`, 8), so a partner
+  linking after your week was stored still scores for you both. Only the
+  card reads it: the app's read right on `round_partners` is by named
+  columns, without it (a link time could date a partner's private round).
   `weekly_cards.welcome_ids` (never returned) keeps
   "welcome a new golfer once ever" true after a comment is deleted. There is
   no cron: a finished week is "settled" by the first read after Monday 00:00
@@ -207,7 +213,9 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   when the kill switch is off. The rules (no streaks, a golf score never
   counts, only established golfers count on the "together" holes, private
   and hidden content never scores) are in [weekly_card.md](weekly_card.md);
-  every tuning number is in `dogleg_card_rules()`.
+  every tuning number is in `dogleg_card_rules()`. The card reads only a
+  comment's first 300 characters (the app sends at most 280; the database
+  has no limit), so an oversized comment can't slow every card that reads it.
 - **Storage:** `round-photos` (public; files at `{userId}/{roundId}.jpg` when
   posted with the round, `{userId}/{roundId}-{tag}.jpg` when added or changed
   later through `roundsService.setRoundPhoto`) and `profile-pictures`.
@@ -307,37 +315,43 @@ fewer than 5 people also gets every public round of the last 30 days
 empty feed (`discoveryLabel` in `Feed.js` maps the reasons to chips). The
 Feed's top holds, in order: the year-recap banner (Dec 1 – Jan 15),
 `GettingStartedCard` (accounts under 30 days), `WeeklyCardStrip` (the Weekly
-Card: hidden while the Getting started card is showing, and the Monday
-reveal of last week's card Monday to Wednesday) and `WeeklyCupCard`. The
-strip and the Cup are in the non-empty Feed only, and both re-read on the
-Feed's refreshes. Each page of rounds also makes one `get_card_flair` call
-(`cardService.getCardFlair`, every author on the page, you included) and
-puts `card_flair` on each round, which `RoundCard` draws as a red or gold
-ring around the author avatar (`CardRing`; nowhere else on the card). The
+Card: hidden while the Getting started card is showing, shown at once when
+that card is hidden or finished, which it announces as
+`dogleg:getting-started`; and the Monday reveal of last week's card Monday
+to Wednesday) and `WeeklyCupCard`. The strip and the Cup are in the
+non-empty Feed only, and both re-read on the Feed's refreshes. Each page
+of rounds also makes one `get_card_flair` call (`cardService.getCardFlair`,
+every author on the page, you included) and puts `card_flair` on each
+round, which `RoundCard` draws as a red or gold ring around the author
+avatar (`CardRing`; nowhere else on the card). The
 profiles show the same ring, a "−4 last week" chip and the season title on
 one row under the name, and the Card Book (`CardBook.js`, `id="card-book"`;
 `/profile#card-book` scrolls to it; the strip's "Your Card Book →" shows
 only once the golfer has a signed card, since the profile doesn't draw an
 empty book). After your own comment (Feed or SingleRound),
 `cardService.checkProgress()` re-reads the card and fires the window events
-`dogleg:card-updated` (the strip redraws) and, if a hole's mark went up,
-`dogleg:card-progress` (AppShell's lowest-priority toast, "⛳ Birdie on
-Gallery · Your card: −2 thru 3"). It compares against the newest card read
-this session: the strip's read starts it, and every later read replaces it
-(the post-round screen's too, so a comment after posting a round never
-re-announces the round's Tee It Up mark). AppShell forgets it whenever the
-signed-in user changes (an email sign-out and sign-in doesn't reload the
-page), so with no strip read this session there is no toast. The post-round
+`dogleg:card-updated` (the strip redraws, always with the newest card read;
+a slow check that comes back after a newer one says nothing) and, if a
+hole's mark went up, `dogleg:card-progress` (AppShell's lowest-priority
+toast, "⛳ Birdie on Gallery · Your card: −2 thru 3"). It compares against
+the newest card read this session: the strip's read starts it, and every
+later read replaces it (the post-round screen's too, so a comment after
+posting a round never re-announces the round's Tee It Up mark). AppShell
+forgets it whenever the signed-in user changes (an email sign-out and
+sign-in doesn't reload the page), so with no strip read this session there is no toast. The post-round
 screen adds a Tee It Up line under the badges and a Playing Partners line
 under "Who'd you play with?", both only for a round that can count
 (`roundMayCount`). Every number in the card's copy (the strip, its rows, the
 How-it-works sheet) comes from `get_weekly_card` (`rules`, each hole's `n`
-and `next.need`; defaults in `DEFAULT_RULES` only fill gaps), so tuning
-`dogleg_card_rules()` shows up in the app. The sheet's per-hole bars
-(`gallery_birdie` ... `partners_eagle`) follow a tune once `rules` includes
-them. The older scored blends in `feed_algorithm.sql`
-(`get_feed_with_discovery`, ...) are legacy and unused. Read the file's
-header before you touch it.
+and `next.need`), so tuning `dogleg_card_rules()` shows up in the app.
+`rules` carries `sign_needed`, `red_at`, `lights_out_at` and every hole's
+bars (`gallery_birdie` ... `partners_eagle`); `DEFAULT_RULES` only fills
+gaps for an older `weekly_card.sql`. The sheet builds each hole's line from
+the bars (a mark a tune makes impossible is left out), says "fewer under
+winter rules" only when `rules.sign_needed_winter` is sent and is smaller,
+and "full foursome" only while `partners_eagle` is 3. The older scored
+blends in `feed_algorithm.sql` (`get_feed_with_discovery`, ...) are legacy
+and unused. Read the file's header before you touch it.
 
 ## Changing SQL
 

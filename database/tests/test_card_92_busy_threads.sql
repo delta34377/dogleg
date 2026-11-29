@@ -12,7 +12,11 @@
 --   * one participant's week, worked out (dogleg_card_compute);
 --   * the ring call that settles all five participants' week;
 --   * the week of a golfer whose round thread was spammed with 10,000
---     comments.
+--     comments;
+--   * the week of a golfer who got 20 comments of a megabyte each, every
+--     one @mentioning them (the app keeps comments to 280 characters, the
+--     database doesn't: each comment's check must cost the same whatever
+--     its size), and the ring call that settles it.
 -- And the answers it finds are exactly the ones the pair-by-pair rule
 -- finds, on a mixed thread with hidden comments, "gg"s, the round's
 -- golfer, @mentions, the 72-hour edge and the week boundary.
@@ -33,11 +37,11 @@ END $$;
 -- follower who is nobody's viewer here
 SELECT pg_temp.golfer(g || '@threads.test')
 FROM unnest(ARRAY['bt1', 'bt2', 'bt3', 'bt4', 'bt5', 'host', 'victim', 'spammer', 'fan',
-                  'mx1', 'mx2', 'mx3', 'mx4', 'mx5', 'mx6', 'ed1', 'ed2', 'edo', 'outsider']) g;
+                  'mx1', 'mx2', 'mx3', 'mx4', 'mx5', 'mx6', 'ed1', 'ed2', 'edo', 'quiet', 'outsider']) g;
 CREATE TEMP TABLE gs AS
 SELECT g AS name, tests.user_id(g || '@threads.test') AS id
 FROM unnest(ARRAY['bt1', 'bt2', 'bt3', 'bt4', 'bt5', 'host', 'victim', 'spammer', 'fan',
-                  'mx1', 'mx2', 'mx3', 'mx4', 'mx5', 'mx6', 'ed1', 'ed2', 'edo', 'outsider']) g;
+                  'mx1', 'mx2', 'mx3', 'mx4', 'mx5', 'mx6', 'ed1', 'ed2', 'edo', 'quiet', 'outsider']) g;
 CREATE FUNCTION pg_temp.u(p text) RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM gs WHERE name = p $$;
 
 SET session_replication_role = replica;
@@ -82,6 +86,27 @@ FROM generate_series(1, 10000) k;
 -- host answers the victim once
 INSERT INTO public.comments (user_id, round_id, content, created_at)
 VALUES (pg_temp.u('host'), '00000000-0000-0000-0000-0000000000b1', 'Thanks so much', '2026-06-04 12:00-04');
+
+-- ----------------------------------------------------------------------------
+-- The oversized comments: quiet commented on another round of host's, and
+-- host said thanks; then a brand new account (not established, so it can
+-- never score, but its comments are still read) posted 20 comments of
+-- about a megabyte each there: "@quiet great shot" and then 200,000 more
+-- @mentions. (Sent straight to the API: the app would cut each to 280
+-- characters.)
+-- ----------------------------------------------------------------------------
+INSERT INTO public.rounds (id, user_id, course_name, club_name, played_at, total_score, holes_played,
+                           differential, created_at)
+VALUES ('00000000-0000-0000-0000-0000000000b2', pg_temp.u('host'), 'Course', 'Club', '2026-06-02', 88, 18, 14.2,
+        '2026-06-02 21:00-04');
+INSERT INTO public.comments (user_id, round_id, content, created_at)
+VALUES (pg_temp.u('quiet'), '00000000-0000-0000-0000-0000000000b2', 'Lovely round, well played', '2026-06-03 07:00-04'),
+       (pg_temp.u('host'), '00000000-0000-0000-0000-0000000000b2', '@quiet thanks a lot', '2026-06-03 08:00-04');
+SELECT tests.create_user('bigmouth@threads.test') AS bigmouth \gset
+INSERT INTO public.comments (user_id, round_id, content, created_at)
+SELECT :'bigmouth', '00000000-0000-0000-0000-0000000000b2', '@quiet great shot ' || repeat('@abc ', 200000) || k,
+       '2026-06-03 10:00-04'::timestamptz + k * interval '1 minute'
+FROM generate_series(1, 20) k;
 
 -- ----------------------------------------------------------------------------
 -- The mixed thread (for the same-answers check): mx1..mx6 and the fan on 3
@@ -140,7 +165,9 @@ VALUES (pg_temp.u('ed1'), '00000000-0000-0000-0000-0000000000d2', 'Lovely swing 
 RESET session_replication_role;
 ANALYZE;
 
-SELECT tests.assert_eq((SELECT count(*) FROM public.comments), 2000 + 10061 + 200 + 4 + 5, '(setup) the comments');
+SELECT tests.assert_eq((SELECT count(*) FROM public.comments), 2000 + 10061 + 22 + 200 + 4 + 5, '(setup) the comments');
+SELECT tests.assert_true((SELECT sum(length(content)) FROM public.comments WHERE user_id = :'bigmouth') > 20000000,
+  '(setup) 20 MB of comments');
 
 
 -- ----------------------------------------------------------------------------
@@ -210,6 +237,11 @@ SELECT tests.assert_eq(
   'the busy thread: each golfer is answered by the round''s golfer and whoever @mentions them');
 SELECT tests.assert_eq(pg_temp.answers(pg_temp.u('victim'), '2026-06-01'), ARRAY[pg_temp.u('host')],
   'the spammed thread: the victim is answered by the round''s golfer; the spam answers nobody');
+SELECT tests.assert_eq(pg_temp.answers(pg_temp.u('quiet'), '2026-06-01'), ARRAY[pg_temp.u('host')],
+  'the oversized comments: quiet is answered by the round''s golfer, not by the new account');
+SELECT tests.assert_true(public.dogleg_card_mentions('@quiet great shot ' || repeat('@abc ', 200000), 'quiet')
+                         AND public.dogleg_card_letters('@quiet great shot ' || repeat('@abc ', 200000)) >= 6,
+  '(each of them would score, if its writer were established)');
 
 
 -- ----------------------------------------------------------------------------
@@ -258,6 +290,11 @@ SELECT pg_temp.timed('the spammed golfer''s week',
 SELECT pg_temp.timed('ring call settling all five participants',
   format($q$SELECT public.dogleg_card_flair(%L::uuid[], '2026-06-08 12:00-04')$q$,
          (SELECT array_agg(id ORDER BY name)::text FROM gs WHERE name IN ('bt1', 'bt2', 'bt3', 'bt4', 'bt5'))));
+SELECT pg_temp.timed('the week of a golfer with 20 MB of comments',
+  format($q$SELECT public.dogleg_card_compute(%L, '2026-06-01', 'America/New_York')$q$, pg_temp.u('quiet')));
+SELECT pg_temp.timed('ring call settling the golfer with 20 MB of comments',
+  format($q$SELECT public.dogleg_card_flair(ARRAY[%L, %L]::uuid[], '2026-06-08 12:00-04')$q$,
+         pg_temp.u('bt1'), pg_temp.u('quiet')));
 RESET statement_timeout;
 
 SELECT tests.assert_eq(
@@ -268,5 +305,12 @@ SELECT tests.assert_true((SELECT ms FROM timings WHERE what LIKE 'one participan
   'one participant''s week on a 2,000-comment thread: under 300 ms');
 SELECT tests.assert_true((SELECT ms FROM timings WHERE what LIKE 'the spammed%') < 300,
   'a golfer whose thread got 10,000 spam comments: under 300 ms');
-SELECT tests.assert_true((SELECT ms FROM timings WHERE what LIKE 'ring call%') < 1000,
+SELECT tests.assert_true((SELECT ms FROM timings WHERE what LIKE 'ring call settling all%') < 1000,
   'the ring call that settles all five: under a second');
+SELECT tests.assert_true((SELECT ms FROM timings WHERE what LIKE 'the week of a golfer with 20 MB%') < 300,
+  'a golfer who got 20 comments of a megabyte each: under 300 ms');
+SELECT tests.assert_true((SELECT ms FROM timings WHERE what LIKE 'ring call settling the golfer with 20 MB%') < 1000,
+  '...and the ring call that settles their week: under a second');
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.weekly_cards WHERE user_id = pg_temp.u('quiet') AND week_start = '2026-06-01'), 1::bigint,
+  '...which stored it');

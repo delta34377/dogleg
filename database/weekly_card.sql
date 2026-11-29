@@ -17,6 +17,8 @@
 --   * public.weekly_cards: one frozen row per golfer per finished week.
 --   * public.weekly_card_state: each golfer's locked time zone and how far
 --     their weeks are settled.
+--   * public.weekly_card_seasons: the numbers each ended season was graded
+--     with, so a later tune never changes its titles or bag tags.
 --   * get_weekly_card(time zone): this week's card, live, plus last week's
 --     result, friends in the red, the season so far and hints (the Feed).
 --   * get_card_book(user): the Card Book on a profile (season, bag tags,
@@ -40,7 +42,9 @@
 --   tiny triggers (PART 8): two make the server's clock, not the phone's,
 --   the time of a comment, and stop an edit moving a comment or a round in
 --   time; a third notes when two playing partners' rounds were linked (a
---   new column, round_partners.linked_at). The card is scored by when
+--   new column, round_partners.linked_at, which only the card reads: the
+--   app's read right on that table is narrowed to the columns it had
+--   before). The card is scored by when
 --   things happened, so those times must be real. They only set a time and
 --   can never stop a post or a link; posting rounds, comments, reactions,
 --   follows and partner tags otherwise works exactly as before.
@@ -56,8 +60,12 @@
 --   ONE function: public.dogleg_card_rules() in PART 1. Change a number
 --   there and re-run that one CREATE OR REPLACE FUNCTION statement: this
 --   week's cards use it on their next read. Finished weeks stay as they were
---   scored. database/README.md has a read-only query to see how cards are
---   doing before you change anything. Re-running this whole file puts every
+--   scored. Titles and bag tags are counted from the stored cards, so a
+--   change to titles, tag_cards or tag_cards_winter re-grades the season
+--   under way (raising one takes it away from golfers who have it this
+--   season); a season that has ended keeps the numbers it ended with.
+--   database/README.md has a read-only query to see how cards are doing
+--   before you change anything. Re-running this whole file puts every
 --   number back to these defaults, so keep a copy of your edited statement
 --   and run it again afterwards.
 -- ============================================================================
@@ -115,6 +123,11 @@ ON CONFLICT (key) DO NOTHING;
 --   ace_days                         an invitee's first round within this many days of joining
 --   established_days                 account age for an "established golfer"
 --   posted_within_days               a round counts if posted within this many days of play
+--                                    (get_weekly_card sends it to the app too, for the
+--                                    post-round screen)
+--   link_days                        a partner link made after both rounds were posted
+--                                    counts in its own week up to this many days later
+--                                    (8 if a saved copy of this statement doesn't have it)
 --   max_settle_weeks                 ended weeks scored on one read, at most
 --   flair_settle_per_call            other golfers settled by one Feed ring call, at most
 --   flair_settle_ms                  ...and it starts no new one after this many milliseconds
@@ -130,7 +143,7 @@ AS $$
            "answers_birdie":2,"answers_eagle":3,"answer_hours":72,
            "welcome_birdie":2,"welcome_days":7,"new_golfer_days":30,"new_golfer_rounds":3,"first_commenters":5,
            "partners_birdie":2,"partners_eagle":3,"ace_days":30,"established_days":7,
-           "posted_within_days":8,"max_settle_weeks":26,"flair_settle_per_call":10,
+           "posted_within_days":8,"link_days":8,"max_settle_weeks":26,"flair_settle_per_call":10,
            "flair_settle_ms":1000}'::jsonb
 $$;
 
@@ -161,7 +174,7 @@ $$;
 -- ============================================================================
 -- PART 2 — Tables
 --   Row Level Security is on and there are NO policies and NO grants: the
---   app can't read or write either table directly. Every read goes through
+--   app can't read or write any of these tables directly. Every read goes through
 --   the functions in PART 6, which decide what each golfer may see (other
 --   people never see your hole-by-hole card, only your ring and your book's
 --   totals). Deleting an account deletes its rows.
@@ -204,15 +217,30 @@ CREATE TABLE IF NOT EXISTS public.weekly_card_state (
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
 
+-- One row per season that has ended: the numbers it was graded with
+-- (titles, tag_cards, tag_cards_winter from dogleg_card_rules), stored by
+-- the first read after it ended. Titles and bag tags are counted from the
+-- stored cards each time, so without this a later tune would re-grade
+-- every past season, taking away titles golfers had earned. (A struck card
+-- still drops out of its season: the numbers are kept, not the titles.)
+CREATE TABLE IF NOT EXISTS public.weekly_card_seasons (
+  season    smallint PRIMARY KEY,           -- the year of the weeks' Thursdays
+  rules     jsonb NOT NULL,                 -- {titles, tag_cards, tag_cards_winter}
+  frozen_at timestamptz NOT NULL DEFAULT now()
+);
+
 ALTER TABLE public.weekly_cards ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.weekly_card_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.weekly_card_seasons ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.weekly_cards FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.weekly_card_state FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.weekly_card_seasons FROM PUBLIC, anon, authenticated;
 
 INSERT INTO dogleg_card_report (item, result)
-SELECT 'tables', format('weekly_cards: %s cards, weekly_card_state: %s golfers',
+SELECT 'tables', format('weekly_cards: %s cards, weekly_card_state: %s golfers, weekly_card_seasons: %s ended seasons',
                         (SELECT count(*) FROM public.weekly_cards),
-                        (SELECT count(*) FROM public.weekly_card_state));
+                        (SELECT count(*) FROM public.weekly_card_state),
+                        (SELECT count(*) FROM public.weekly_card_seasons));
 
 -- (The indexes the card reads need are added at the end of this file, so
 -- the tables they are on are locked for as short a time as possible.)
@@ -286,26 +314,34 @@ $$;
 -- punctuation are not letters. "Nice shot" has 8; "gg", "Wow" and "🔥🔥🔥"
 -- have too few to score. @mentions use the same pattern as the mention
 -- notifications (dogleg_comment_social) and the app's commentStarters.js.
+-- Only a comment's first 300 characters are read, here and in
+-- dogleg_card_mentions: the app keeps comments to 280, and the database
+-- doesn't limit them, so a megabyte comment sent straight to the API would
+-- otherwise cost every card that reads it (Back and Forth reads other
+-- golfers' comments) about half a second, and twenty of them would stop
+-- that golfer's card, Card Book and Feed rings loading at all.
 CREATE OR REPLACE FUNCTION public.dogleg_card_letters(p_text text)
 RETURNS integer
 LANGUAGE sql IMMUTABLE
 SET search_path = public
 AS $$
   SELECT length(regexp_replace(
-           regexp_replace(coalesce(p_text, ''), '(^|[^A-Za-z0-9_])@[A-Za-z0-9_]{3,20}(?![A-Za-z0-9_])', '\1', 'g'),
+           regexp_replace(left(coalesce(p_text, ''), 300),
+                          '(^|[^A-Za-z0-9_])@[A-Za-z0-9_]{3,20}(?![A-Za-z0-9_])', '\1', 'g'),
            '[^[:alpha:]]', '', 'g'))
 $$;
 
 -- Does p_text @mention p_username (whatever the case)? Only for usernames
 -- that can be mentioned at all (3-20 letters, digits or underscores), which
--- also means the name can't change the meaning of the pattern.
+-- also means the name can't change the meaning of the pattern. (The first
+-- 300 characters only, as in dogleg_card_letters.)
 CREATE OR REPLACE FUNCTION public.dogleg_card_mentions(p_text text, p_username text)
 RETURNS boolean
 LANGUAGE sql IMMUTABLE
 SET search_path = public
 AS $$
   SELECT CASE WHEN coalesce(p_username, '') ~ '^[A-Za-z0-9_]{3,20}$'
-              THEN coalesce(p_text, '') ~* ('(^|[^A-Za-z0-9_])@' || p_username || '(?![A-Za-z0-9_])')
+              THEN left(coalesce(p_text, ''), 300) ~* ('(^|[^A-Za-z0-9_])@' || p_username || '(?![A-Za-z0-9_])')
               ELSE false END
 $$;
 
@@ -314,9 +350,9 @@ $$;
 --     not even your own), by a golfer who isn't banned;
 --   * 9 or 18 holes (the stats engine's holes_played: partial rounds don't
 --     count; custom courses and nines still waiting to be paired do);
---   * played no more than 8 days before it was posted (and at most a day
---     after, so no time zone loses out): typing in last summer's rounds
---     earns nothing;
+--   * played no more than 8 days (posted_within_days) before it was posted
+--     (and at most a day after, so no time zone loses out): typing in last
+--     summer's rounds earns nothing;
 --   * not an 18-hole total the stats engine threw out as a typo (it only
 --     leaves the differential empty for a 45-160 total when it works out
 --     below -10). A 165 counts.
@@ -434,16 +470,31 @@ AS $$
               ELSE 'signed' END
 $$;
 
--- The season title for a number of cards in the red (Lights out included)
-CREATE OR REPLACE FUNCTION public.dogleg_card_title(p_red integer)
+-- The rules a season is graded with: today's, except that a season that
+-- has ended keeps the titles and bag-tag counts it ended with
+-- (weekly_card_seasons). NULL: today's.
+CREATE OR REPLACE FUNCTION public.dogleg_card_season_rules(p_season integer)
+RETURNS jsonb
+LANGUAGE sql STABLE
+SET search_path = public
+AS $$
+  SELECT public.dogleg_card_rules()
+         || coalesce((SELECT s.rules FROM public.weekly_card_seasons s WHERE s.season = p_season), '{}'::jsonb)
+$$;
+
+-- The season title for a number of cards in the red (Lights out included),
+-- by season p_season's numbers (today's when it is NULL). (It took only the
+-- count before seasons kept their numbers; that version goes.)
+DROP FUNCTION IF EXISTS public.dogleg_card_title(integer);
+CREATE OR REPLACE FUNCTION public.dogleg_card_title(p_red integer, p_season integer DEFAULT NULL)
 RETURNS text
-LANGUAGE sql IMMUTABLE
+LANGUAGE sql STABLE
 SET search_path = public
 AS $$
   SELECT CASE WHEN p_red >= (t ->> 'clubhouse_legend')::int THEN 'clubhouse_legend'
               WHEN p_red >= (t ->> 'club_captain')::int THEN 'club_captain'
               WHEN p_red >= (t ->> 'regular')::int THEN 'regular' END
-  FROM (SELECT public.dogleg_card_rules() -> 'titles' AS t) x
+  FROM (SELECT public.dogleg_card_season_rules(p_season) -> 'titles' AS t) x
 $$;
 
 -- What the next mark on a hole needs: { mark, need } or NULL at the top.
@@ -476,7 +527,8 @@ $$;
 --   Each action counts in the week its own timestamp falls in (a round: when
 --   it was POSTED, not played; a comment or answer: when it was written; a
 --   join: the referral; a partner link: the later of the two rounds, or of
---   the link, within 8 days; an ace: the invitee's first counting round).
+--   the link, within 8 days (link_days); an ace: the invitee's first
+--   counting round).
 --   If the week before was scored in a
 --   different zone (the golfer moved), this week starts exactly where that
 --   one ended; if the week after is already stored in a different zone
@@ -513,7 +565,12 @@ DECLARE
   v_welcome_days int;
   v_first_commenters int := (v_rules ->> 'first_commenters')::int;
   v_ace_days interval := make_interval(days => (v_rules ->> 'ace_days')::int);
-  v_link_days interval := make_interval(days => (v_rules ->> 'posted_within_days')::int);
+  -- (a rules statement saved before link_days existed gets the 8 days it
+  -- always had)
+  v_link_days interval := make_interval(days => coalesce((v_rules ->> 'link_days')::int, 8));
+  -- How far back Playing Partners reads my rounds (see hole 5)
+  v_partner_days interval := make_interval(
+    days => (v_rules ->> 'posted_within_days')::int + coalesce((v_rules ->> 'link_days')::int, 8) + 4);
   -- what each hole found
   v_tee_n int := 0;
   v_tee_days int := 0;
@@ -716,15 +773,18 @@ BEGIN
     -- each other (the same game: an old tag can't be re-linked to this
     -- week's round over and over). A link counts in the week the later of
     -- the two rounds was posted, or the week the rounds were linked, if
-    -- that was later (but no more than 8 days after both were posted, so a
-    -- game long past can't be linked into a new week). So when your partner
-    -- links after your week was already stored, you both still score, in
-    -- the same week, once. (Links made before link times were kept have
-    -- none, and count in the rounds' week, as they always did.) Name-only
-    -- tags never count.
-    -- (Your rounds from 20 days back are enough: two counting rounds of the
-    -- same game are always posted within 11 days of each other, and a link
-    -- counts up to 8 days after that.)
+    -- that was later (but no more than 8 days, link_days, after both were
+    -- posted, so a game long past can't be linked into a new week). So when
+    -- your partner links after your week was already stored, you both still
+    -- score, in the same week, once. (Links made before link times were
+    -- kept have none, and count in the rounds' week, as they always did.)
+    -- Name-only tags never count.
+    -- (How far back your rounds are read follows the rules, so a tune never
+    -- credits only one golfer of a pair: two counting rounds of the same
+    -- game are always posted less than posted_within_days + 3 days apart
+    -- (each from the day before its game to posted_within_days after, the
+    -- games a day apart at most), and a link counts up to link_days after
+    -- the later one; a day spare. 20 days with the defaults.)
     SELECT coalesce(array_agg(x.uid ORDER BY x.first_at, x.uid), '{}') INTO v_partners
     FROM (
       SELECT g.their_user AS uid, min(g.at) AS first_at, max(g.at) AS last_at
@@ -744,7 +804,7 @@ BEGIN
           JOIN public.round_partners rp ON rp.round_id = m.id
           JOIN public.rounds t ON t.id = rp.partner_round_id AND t.user_id = rp.partner_id
           WHERE m.user_id = p_user
-            AND m.created_at >= v_from - interval '20 days' AND m.created_at < v_to
+            AND m.created_at >= v_from - v_partner_days AND m.created_at < v_to
             AND public.dogleg_card_counted(m)
             AND public.dogleg_card_counted(t)
           UNION ALL
@@ -755,7 +815,7 @@ BEGIN
           JOIN public.round_partners rp ON rp.partner_round_id = m.id AND rp.partner_id = p_user
           JOIN public.rounds t ON t.id = rp.round_id
           WHERE m.user_id = p_user
-            AND m.created_at >= v_from - interval '20 days' AND m.created_at < v_to
+            AND m.created_at >= v_from - v_partner_days AND m.created_at < v_to
             AND public.dogleg_card_counted(m)
             AND public.dogleg_card_counted(t)
         ) l
@@ -862,6 +922,9 @@ $$;
 --     waiting if their card is being settled right now.
 --   Two reads at once can't settle a week twice: an advisory lock per
 --   golfer, plus ON CONFLICT DO NOTHING. Returns the number of weeks written.
+--   * The first read (anyone's) in a new season also stores the numbers the
+--     season before was graded with (weekly_card_seasons), so its titles and
+--     bag tags stay as they were whatever is tuned later.
 --   p_now exists so the tests can travel in time.
 -- ============================================================================
 
@@ -883,6 +946,7 @@ DECLARE
   v_card jsonb;
   v_written int := 0;
   v_k int;
+  v_ended int;
 BEGIN
   IF p_user IS NULL OR p_now IS NULL OR NOT public.dogleg_card_enabled() OR public.dogleg_is_banned(p_user)
      OR NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_user) THEN
@@ -905,6 +969,19 @@ BEGIN
   v_cur := public.dogleg_card_week_of(p_now, v_tz);
   v_last := v_cur - 7;
   v_joined := public.dogleg_card_week_of(public.dogleg_card_joined_at(p_user), v_tz);
+
+  -- The season before this one has ended: keep the numbers it is graded
+  -- with, once (one index look-up on every read after that). A read that
+  -- would have to wait for another one doing it right now skips it.
+  v_ended := extract(year FROM v_cur + 3)::int - 1;
+  IF NOT EXISTS (SELECT 1 FROM public.weekly_card_seasons s WHERE s.season = v_ended)
+     AND pg_try_advisory_xact_lock(hashtext('dogleg_card_seasons')) THEN
+    INSERT INTO public.weekly_card_seasons (season, rules)
+    VALUES (v_ended, jsonb_strip_nulls(jsonb_build_object('titles', v_rules -> 'titles',
+                                                          'tag_cards', v_rules -> 'tag_cards',
+                                                          'tag_cards_winter', v_rules -> 'tag_cards_winter')))
+    ON CONFLICT (season) DO NOTHING;
+  END IF;
 
   -- greatest() skips NULLs: a missing setting or date just doesn't limit
   IF p_last_only THEN
@@ -970,13 +1047,15 @@ $$;
 --   tags: [{month, tier (the month's best), winter}] in month order: a
 --   month's bag tag needs 2 signed cards (1 in December, January and
 --   February) }
+-- Graded with the season's numbers (dogleg_card_season_rules): today's
+-- while it is under way, the ones it ended with once it has ended.
 CREATE OR REPLACE FUNCTION public.dogleg_card_season(p_user uuid, p_season integer)
 RETURNS jsonb
 LANGUAGE sql STABLE
 SET search_path = public
 AS $$
   WITH rules AS (
-    SELECT public.dogleg_card_rules() AS j
+    SELECT public.dogleg_card_season_rules(p_season) AS j
   ),
   cards AS (
     SELECT c.week_start, c.month, c.to_par, c.tier
@@ -1014,7 +1093,7 @@ AS $$
     'lights_out', t.lights_out,
     'best', (SELECT jsonb_build_object('to_par', c.to_par, 'week_start', c.week_start)
              FROM cards c ORDER BY c.to_par, c.week_start LIMIT 1),
-    'title', public.dogleg_card_title(t.red),
+    'title', public.dogleg_card_title(t.red, p_season),
     'next_title', (SELECT jsonb_build_object('key', l.key, 'at', l.at, 'to_go', l.at - t.red) FROM ladder l),
     'tags', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
@@ -1047,7 +1126,9 @@ $$;
 --      by the time difference, and nothing counts in two weeks or in none;
 --   4. score this week live.
 -- Returns { enabled: true, week_start, ends_at (next Monday 00:00 there),
---   tz, winter, rules: {sign_needed, red_at, lights_out_at},
+--   tz, winter, rules: {sign_needed (this week's), sign_needed_winter,
+--     red_at, lights_out_at, each hole's birdie/eagle bars
+--     (gallery_birdie ... partners_eagle), posted_within_days},
 --   holes: [{key, mark, n, days?, photo?, who: [<= 3 usernames for
 --     answers, partners and friend], next: {mark, need} | null}] x 6,
 --   thru, to_par, signed, tier,
@@ -1081,6 +1162,7 @@ DECLARE
   v_red_before int;
   v_month_signed int;
   v_prev_best int;
+  v_last_rules jsonb;
   v_friends jsonb;
   v_friends_n int;
   v_today date;
@@ -1165,7 +1247,8 @@ BEGIN
   -- Last week's result (the Monday reveal): only a signed card that wasn't
   -- struck. Its news: a new card PR (lower than every earlier signed card,
   -- when there is one), the bag tag its month earned with exactly this
-  -- card, a title earned with this card.
+  -- card, a title earned with this card (by its season's numbers: the
+  -- last week of a season is revealed in the next one).
   v_last_json := NULL;
   SELECT * INTO v_last
   FROM public.weekly_cards c
@@ -1186,6 +1269,8 @@ BEGIN
     FROM public.weekly_cards c
     WHERE c.user_id = p_user AND c.signed AND NOT c.voided AND c.week_start < v_last.week_start;
 
+    v_last_rules := public.dogleg_card_season_rules(v_last.season);
+
     v_last_json := jsonb_build_object(
       'week_start', v_last.week_start,
       'thru', v_last.thru,
@@ -1196,12 +1281,12 @@ BEGIN
       'news', jsonb_build_object(
         'card_pr', v_prev_best IS NOT NULL AND v_last.to_par < v_prev_best,
         'new_tag', CASE WHEN v_month_signed = CASE WHEN v_last.month IN (12, 1, 2)
-                                                   THEN (v_rules ->> 'tag_cards_winter')::int
-                                                   ELSE (v_rules ->> 'tag_cards')::int END
+                                                   THEN (v_last_rules ->> 'tag_cards_winter')::int
+                                                   ELSE (v_last_rules ->> 'tag_cards')::int END
                         THEN v_last.month END,
-        'new_title', CASE WHEN public.dogleg_card_title(v_red_through)
-                               IS DISTINCT FROM public.dogleg_card_title(v_red_before)
-                          THEN public.dogleg_card_title(v_red_through) END));
+        'new_title', CASE WHEN public.dogleg_card_title(v_red_through, v_last.season)
+                               IS DISTINCT FROM public.dogleg_card_title(v_red_before, v_last.season)
+                          THEN public.dogleg_card_title(v_red_through, v_last.season) END));
   END IF;
 
   -- Golfers you follow who were in the red last week. Positive only: never
@@ -1279,7 +1364,9 @@ BEGIN
   ) x;
 
   -- new golfers' rounds from the last 7 days (30 under winter rules) with
-  -- fewer than 3 commenters, that you haven't commented on, by new golfers
+  -- fewer than 3 commenters (and fewer than first_commenters, if that is
+  -- tuned below 3, so a comment there still scores), that you haven't
+  -- commented on, by new golfers
   -- who would still count for you: not one you already welcomed (this week
   -- or on a stored card), nor one you left a scoring comment for before
   -- this week (the same "once, ever" rule as the hole). One round per new
@@ -1360,7 +1447,7 @@ BEGIN
           AND c.created_at <= c.joined_at + make_interval(days => (v_rules ->> 'new_golfer_days')::int)
           AND NOT EXISTS (SELECT 1 FROM public.comments mc WHERE mc.round_id = c.id AND mc.user_id = p_user)
       ) z
-      WHERE z.commenters < 3
+      WHERE z.commenters < least(3, (v_rules ->> 'first_commenters')::int)
       ORDER BY z.user_id, z.commenters, z.created_at DESC, z.id
     ) w
     ORDER BY w.commenters, w.created_at DESC, w.id
@@ -1376,6 +1463,9 @@ BEGIN
     'rules', jsonb_build_object(
       'sign_needed', CASE WHEN v_winter THEN (v_rules ->> 'sign_holes_winter')::int
                           ELSE (v_rules ->> 'sign_holes')::int END,
+      -- The winter number too, so "How the card works" can say winter
+      -- needs fewer holes only when it really does
+      'sign_needed_winter', (v_rules ->> 'sign_holes_winter')::int,
       'red_at', (v_rules ->> 'red_at')::int,
       'lights_out_at', (v_rules ->> 'lights_out_at')::int,
       -- Each hole's bars, so the app's copy and "How the card works" follow
@@ -1385,7 +1475,10 @@ BEGIN
       'answers_eagle', (v_rules ->> 'answers_eagle')::int,
       'welcome_birdie', (v_rules ->> 'welcome_birdie')::int,
       'partners_birdie', (v_rules ->> 'partners_birdie')::int,
-      'partners_eagle', (v_rules ->> 'partners_eagle')::int),
+      'partners_eagle', (v_rules ->> 'partners_eagle')::int,
+      -- ...and how many days after a game its round may be posted, for the
+      -- post-round screen's "can this round count?"
+      'posted_within_days', (v_rules ->> 'posted_within_days')::int),
     'holes', v_holes,
     'thru', v_card -> 'thru',
     'to_par', v_card -> 'to_par',
@@ -1469,12 +1562,15 @@ BEGIN
   IF v_live THEN
     v_s := public.dogleg_card_season(p_target, v_season);
 
+    -- (each by the numbers its season ended with: a later tune never takes
+    -- a past title away)
     SELECT coalesce(jsonb_agg(jsonb_build_object('season', t.season, 'title', t.title) ORDER BY t.season DESC),
                     '[]'::jsonb)
       INTO v_past
     FROM (
       SELECT c.season,
-             public.dogleg_card_title((count(*) FILTER (WHERE c.tier IN ('red', 'lights_out')))::int) AS title
+             public.dogleg_card_title((count(*) FILTER (WHERE c.tier IN ('red', 'lights_out')))::int,
+                                      c.season) AS title
       FROM public.weekly_cards c
       WHERE c.user_id = p_target AND NOT c.voided AND c.season < v_season
       GROUP BY c.season
@@ -1782,6 +1878,10 @@ GRANT EXECUTE ON FUNCTION public.void_weekly_card_admin(uuid, date) TO authentic
 --   made, so both golfers still get the stroke. It runs for every writer
 --   (the app links rounds only through set_round_partners and
 --   link_partner_round), only sets the time, and can never stop a link.
+--   Only the card reads the column: signed-in golfers can read
+--   round_partners where they can see the round, but only the columns it
+--   had before (a link time could date a partner's round that is private
+--   or hidden by now).
 --   Adding a trigger briefly holds up new comments (or round edits, or
 --   partner tags), and only on the first run: a re-run finds them and skips
 --   them. If a table is busy for more than 3 seconds, that trigger is
@@ -1811,6 +1911,16 @@ BEGIN
     INSERT INTO dogleg_card_report (item, result) VALUES ('partner link times', 'added round_partners.linked_at');
   END IF;
 END $linked$;
+
+-- Signed-in golfers may read round_partners where they can see the round
+-- (social_growth.sql), but never linked_at: it would tell them when a
+-- partner's round, which may be private or hidden by now, was linked (and
+-- so about when it was posted). Only the card reads it, as the owner. So
+-- the app's read right is on the columns it had before, not the whole table
+-- (social_growth.sql grants the same list, so re-running it keeps this).
+REVOKE SELECT ON public.round_partners FROM PUBLIC, anon, authenticated;
+GRANT SELECT (id, round_id, tagger_id, partner_id, partner_name, partner_round_id, created_at)
+  ON public.round_partners TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.dogleg_comment_clock()
 RETURNS trigger

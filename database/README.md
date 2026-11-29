@@ -204,7 +204,10 @@ time of every new comment, and stop an edit from the app moving a comment
 partners' rounds were linked as the same game, in a new column,
 `round_partners.linked_at`: a link made after one golfer's finished week
 was already stored then counts in the week it was made, so both golfers
-still score. The card is scored by when things happened, so those times
+still score. Only the card reads that column: the app can still read
+`round_partners` (where it can see the round), but only the columns it
+had before, since a link time could date a partner's round that is private
+by now. The card is scored by when things happened, so those times
 must be real. The triggers only set a time and can never stop a post or a
 link; posting rounds, comments, reactions, follows and partner tags
 otherwise works exactly as before.
@@ -239,10 +242,13 @@ select value from public.app_settings where key = 'weekly_card';
 -- 2. Stored cards: 0 right after the run; it grows as golfers open the app
 select count(*) from public.weekly_cards;
 
--- 3. The app can't read or write the tables directly (all false)
+-- 3. The app can't read or write the tables directly, nor read when
+--    partners linked their rounds (all false)
 select has_table_privilege('authenticated', 'public.weekly_cards', 'SELECT') as cards_read,
        has_table_privilege('authenticated', 'public.weekly_cards', 'INSERT') as cards_write,
-       has_table_privilege('authenticated', 'public.weekly_card_state', 'SELECT') as state_read;
+       has_table_privilege('authenticated', 'public.weekly_card_state', 'SELECT') as state_read,
+       has_table_privilege('authenticated', 'public.weekly_card_seasons', 'SELECT') as seasons_read,
+       has_column_privilege('authenticated', 'public.round_partners', 'linked_at', 'SELECT') as link_time_read;
 
 -- 4. The four app functions exist (4 rows)
 select proname from pg_proc
@@ -312,10 +318,33 @@ statement into the SQL editor, edit the number and Run it. This week's cards
 use it on their next read; finished weeks keep the scores they had. The app
 shows the numbers it gets from the database (the sign, red and gold bars and
 every hole's birdie and eagle counts), so a tune shows up in its text too.
+`partners_eagle` is also what the Card Book counts as a "Full foursome" (you
+and 3 friends), so leave it at 3 unless you want that collectible to mean
+something else; the card's own rows stop saying "foursome" when it isn't 3.
+
+Titles and bag tags are counted from the stored cards with these numbers,
+each time a book or card is read. So changing `titles`, `tag_cards` or
+`tag_cards_winter` re-grades the season under way: raising one takes that
+title or bag tag away from golfers who have it this season, and lowering
+one hands it out. A season that has ended keeps the numbers it ended with
+(the first read of the new season stores them, in `weekly_card_seasons`),
+so a past season's titles never change. If you want to raise one of those
+bars, the start of a season (early January) is the kindest time.
+
+Two numbers are about time, and they are separate: `posted_within_days`
+(8) is how many days after a game its round may be posted and still count
+(so last summer's rounds typed in today earn nothing), and `link_days` (8)
+is how long after both partners' rounds were posted a link between them
+still counts in the week it was made. Playing Partners works out how far
+back to look from both, so any values credit both partners. The app gets
+`posted_within_days` from the card too, for the post-round screen.
 
 **Keep a copy of your edited statement.** Running the whole `weekly_card.sql`
 again (for a later update, say) puts every number back to the file's
-defaults; run your saved statement again afterwards.
+defaults; run your saved statement again afterwards. If the file's
+statement has a number your saved copy doesn't (a later update can add
+one), copy it in; a copy saved before `link_days` existed works as it is
+(8 days).
 
 Before changing anything, look at how cards are doing (read-only; "active"
 means at least one hole played; give it 4 weeks after launch):
@@ -365,7 +394,7 @@ do $$ declare f regprocedure; begin
     execute format('drop function %s', f);
   end loop;
 end $$;
-drop table if exists public.weekly_cards, public.weekly_card_state;
+drop table if exists public.weekly_cards, public.weekly_card_state, public.weekly_card_seasons;
 delete from public.app_settings where key = 'weekly_card';
 ```
 

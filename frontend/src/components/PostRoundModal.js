@@ -16,7 +16,7 @@ import { calculateVsPar, getScoreColor } from '../utils/roundHelpers'
 import { formatHandicap } from '../utils/handicap'
 import { suggestCaptions } from '../utils/captionStarters'
 import { trackEvent } from '../utils/track'
-import { POST_ROUND_PARTNER_LINE, postRoundTeeLine, roundMayCount } from '../utils/weeklyCard'
+import { POST_ROUND_PARTNER_LINE, postRoundTeeLine, roundMayCount, rulesOf } from '../utils/weeklyCard'
 
 // The "you just posted a round" screen (replaces the old alert()).
 //
@@ -403,7 +403,9 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
   // The Playing Partners line, only for a round that can count: a link
   // needs both rounds to count, so a backdated or partial round can't score
   // it for anyone
-  const partnerNote = weeklyCard && roundMayCount(round) ? POST_ROUND_PARTNER_LINE : null
+  const partnerNote = weeklyCard && roundMayCount(round, new Date(), rulesOf(weeklyCard).posted_within_days)
+    ? POST_ROUND_PARTNER_LINE
+    : null
 
   let indexLine = null
   if (isSet(profile?.handicap_index)) {

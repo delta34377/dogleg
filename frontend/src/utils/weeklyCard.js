@@ -55,8 +55,8 @@ export const SHARE_HOLE_NAMES = 'Tee · Gallery · Back & forth · Welcome · Pa
 // the founder can tune it). The copy reads every number it shows from the
 // card's rules and holes, so a tuned rule shows up in the app too; these
 // are only the fallback. get_weekly_card sends sign_needed (this week's),
-// red_at, lights_out_at and every hole's bars (gallery_birdie ...
-// partners_eagle); these defaults only fill gaps for an older
+// red_at, lights_out_at, every hole's bars (gallery_birdie ...
+// partners_eagle) and posted_within_days; these defaults only fill gaps for an older
 // weekly_card.sql. (sign_needed_winter here only picks this week's number
 // when sign_needed is missing; the How-it-works sheet reads the database's
 // own winter number, never this one.)
@@ -71,6 +71,9 @@ export const DEFAULT_RULES = {
   welcome_birdie: 2,
   partners_birdie: 2,
   partners_eagle: 3,
+  // How many days after a game its round may still be posted and count
+  // (the post-round screen's "can this round count?")
+  posted_within_days: 8,
 }
 
 // The per-hole bars the copy uses (names as in dogleg_card_rules())
@@ -559,11 +562,12 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 // Could this just-posted round count on the card? The same rule as
 // dogleg_card_counted, as far as the browser can see it: not private or
-// hidden, 9 or 18 holes, played no more than 8 days before today (UTC, with
-// a spare day ahead), and not an 18-hole typo the stats engine threw out
-// (a total of 45–160 with no differential). Fields the round doesn't have
-// are given the benefit of the doubt; the database has the final say.
-export function roundMayCount(round, now = new Date()) {
+// hidden, 9 or 18 holes, played no more than posted_within_days (8 unless
+// the founder tuned it; pass the card's) before today (UTC, with a spare
+// day ahead), and not an 18-hole typo the stats engine threw out (a total
+// of 45–160 with no differential). Fields the round doesn't have are given
+// the benefit of the doubt; the database has the final say.
+export function roundMayCount(round, now = new Date(), postedWithinDays = DEFAULT_RULES.posted_within_days) {
   if (!round || typeof round !== 'object') return false
   if (round.is_private === true || round.is_deleted === true) return false
   const hasHoles = round.holes_played !== null && round.holes_played !== undefined
@@ -575,7 +579,10 @@ export function roundMayCount(round, now = new Date()) {
   if (played) {
     const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
     const days = Math.round((today - Date.UTC(played.y, played.m - 1, played.d)) / DAY_MS)
-    if (days > 8 || days < -1) return false
+    const limit = Number.isFinite(Number(postedWithinDays)) && Number(postedWithinDays) >= 1
+      ? Math.trunc(Number(postedWithinDays))
+      : DEFAULT_RULES.posted_within_days
+    if (days > limit || days < -1) return false
   }
   return true
 }
@@ -585,7 +592,7 @@ export function roundMayCount(round, now = new Date()) {
 // round can't count: a private, backdated or partial round says nothing,
 // even if an earlier round already made the hole par.
 export function postRoundTeeLine(card, round) {
-  if (round !== undefined && !roundMayCount(round)) return null
+  if (round !== undefined && !roundMayCount(round, new Date(), rulesOf(card).posted_within_days)) return null
   const tee = Array.isArray(card?.holes) ? card.holes.find((h) => h && h.key === 'tee') : null
   if (tee?.mark === 'birdie') return '⛳ Tee It Up: birdie on your weekly card.'
   if (tee?.mark === 'par') return '⛳ Tee It Up: par on your weekly card. Add a photo for a birdie.'

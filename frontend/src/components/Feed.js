@@ -34,6 +34,14 @@ function SkeletonCard() {
   )
 }
 
+// The chip on a discovery round, from the feed RPC's reason
+// (database/feed_algorithm.sql)
+export function discoveryLabel(reason) {
+  if (reason === 'Near courses you\'ve played') return '📍 Near courses you\'ve played'
+  if (reason === 'Recent on Dogleg') return '🆕 Recent on Dogleg'
+  return '🔥 Popular round'
+}
+
 // Defaults used if the feed settings can't be read at all
 const FALLBACK_SETTINGS = { mode: 'following', discoveryRatio: 0, feedLimit: 10 }
 
@@ -597,10 +605,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
                   topBadge={
                     round.source === 'discover' && round.reason ? (
                       <span className="inline-block text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-600">
-                        {round.reason === 'Near courses you\'ve played'
-                          ? '📍 Near courses you\'ve played'
-                          : '🔥 Popular round'
-                        }
+                        {discoveryLabel(round.reason)}
                       </span>
                     ) : null
                   }

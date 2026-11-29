@@ -39,6 +39,11 @@
 -- stat-aware discovery ranking (heaters/milestones from nearby courses).
 --
 -- CHANGES SINCE THE EXPORT
+--   2026-11-29 (social growth): get_feed_chronological_mixed backfills a new
+--   golfer's feed. Someone who follows fewer than 5 golfers also gets every
+--   public round posted in the last 30 days by people they don't follow
+--   (reason 'Recent on Dogleg'), in every mode, so a brand-new account never
+--   opens an empty feed. Same parameters, same result shape.
 --   2026-11 (SOCIAL-4, ADMIN-3): get_feed_chronological_mixed no longer
 --   shows other people's private rounds (is_private) or rounds by banned
 --   users. Your own rounds are unaffected. Same parameters, same result
@@ -79,6 +84,13 @@ my_courses AS (
     AND (is_deleted IS NULL OR is_deleted = FALSE)  -- ADDED SOFT DELETE FILTER
 ),
 
+-- NEW GOLFER BACKFILL (2026-11): someone who follows fewer than 5 golfers
+-- also gets the community's recent rounds (last 30 days), whatever the
+-- admin's mode, so a brand-new account never opens an empty feed.
+thin AS (
+  SELECT (SELECT COUNT(*) FROM my_following) < 5 AS yes
+),
+
 -- Get ALL rounds in chronological order with source
 all_rounds_with_source AS (
   SELECT
@@ -93,6 +105,7 @@ all_rounds_with_source AS (
            OR r.club_name IN (SELECT club_name FROM my_courses) THEN 'Near courses you''ve played'
       WHEN (SELECT COUNT(*) FROM reactions WHERE round_id = r.id) >= 3
            OR (SELECT COUNT(*) FROM comments WHERE round_id = r.id AND is_deleted = FALSE) >= 2 THEN 'Popular round'
+      WHEN (SELECT yes FROM thin) THEN 'Recent on Dogleg'
       ELSE NULL
     END AS reason
   FROM rounds r
@@ -120,6 +133,12 @@ all_rounds_with_source AS (
          ((SELECT COUNT(*) FROM reactions WHERE round_id = r.id) >= 3
           OR (SELECT COUNT(*) FROM comments WHERE round_id = r.id AND is_deleted = FALSE) >= 2)
        ))
+      OR
+      -- New golfer backfill (see "thin" above), in every mode
+      ((SELECT yes FROM thin)
+       AND r.user_id <> (SELECT id FROM me)
+       AND r.user_id NOT IN (SELECT following_id FROM my_following)
+       AND r.created_at > now() - interval '30 days')
     )
   ORDER BY r.played_at DESC, r.created_at DESC, r.id DESC
 ),

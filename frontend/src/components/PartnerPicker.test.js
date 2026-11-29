@@ -127,12 +127,13 @@ it('recent chips tag golfers with one tap, and Save sends them', async () => {
   expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
 })
 
-it('searches the people you follow and who follow you (never yourself)', async () => {
+it('searches the golfers who follow you (never yourself, never people who only you follow)', async () => {
   await renderPicker()
-  const search = screen.getByRole('searchbox', { name: 'Search people you follow' })
+  const search = screen.getByRole('searchbox', { name: 'Search golfers who follow you' })
   fireEvent.focus(search)
   await waitFor(() => expect(followService.getFollowers).toHaveBeenCalledWith('me'))
-  expect(followService.getFollowing).toHaveBeenCalledWith('me')
+  // Tagging someone who doesn't follow you is refused, so they aren't offered
+  expect(followService.getFollowing).not.toHaveBeenCalled()
 
   fireEvent.change(search, { target: { value: 'snead' } })
   const results = await screen.findByRole('list', { name: 'Golfers you know' })
@@ -144,7 +145,7 @@ it('searches the people you follow and who follow you (never yourself)', async (
   expect(screen.getByRole('button', { name: 'Remove @sam' })).toBeInTheDocument()
 
   fireEvent.change(search, { target: { value: 'tig' } })
-  expect(await screen.findByText(/No one you follow matches that/)).toBeInTheDocument()
+  expect(await screen.findByText(/None of your followers match that/)).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: 'Tag @sam' }))
   await screen.findByText(/✓ Saved/)

@@ -13,8 +13,9 @@ import { trackEvent } from '../utils/track'
 // round (PostRoundModal). Golf is a group game, so this is where one posted
 // round can bring in the rest of the group:
 //  - chips for the golfers you played with lately (one tap each)
-//  - a search over the people you follow and who follow you (the database
-//    only lets you tag people you know on Dogleg, so nobody gets spammed)
+//  - a search over the golfers who follow you (the database only lets you
+//    tag someone who follows you, or who tagged you before, so nobody can
+//    be tagged by a stranger; anyone else can be added by name)
 //  - "+ Add a friend who's not on Dogleg": just a name
 // Save sends the list to set_round_partners, which tells newly tagged
 // golfers "<you> played with you at <course>. Log your score from the round".
@@ -304,12 +305,11 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
   const loadPeople = async () => {
     if (peopleRequestedRef.current || !user?.id) return
     peopleRequestedRef.current = true
-    const [following, followers] = await Promise.all([
-      followService.getFollowing(user.id).catch(() => ({ data: [] })),
-      followService.getFollowers(user.id).catch(() => ({ data: [] })),
-    ])
+    // Only your followers: tagging someone who doesn't follow you is refused
+    // (set_round_partners), so offering them would just end in an error
+    const followers = await followService.getFollowers(user.id).catch(() => ({ data: [] }))
     const byId = new Map()
-    for (const golfer of [...(following?.data || []), ...(followers?.data || [])]) {
+    for (const golfer of followers?.data || []) {
       if (golfer?.id && golfer.username && golfer.id !== user.id && !byId.has(golfer.id)) byId.set(golfer.id, golfer)
     }
     setPeople([...byId.values()].sort((a, b) => a.username.localeCompare(b.username)))
@@ -396,7 +396,7 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
       {/* Search the people you know on Dogleg */}
       {!isPrivate && !full && (
         <div className="mt-2">
-          <label htmlFor={searchId} className="sr-only">Search people you follow</label>
+          <label htmlFor={searchId} className="sr-only">Search golfers who follow you</label>
           <input
             id={searchId}
             type="search"
@@ -404,7 +404,7 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
             onChange={(e) => setQuery(e.target.value)}
             onFocus={loadPeople}
             disabled={saving}
-            placeholder="Search people you follow"
+            placeholder="Search golfers who follow you"
             autoComplete="off"
             className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
           />
@@ -425,7 +425,7 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
               ))}
               {results.length === 0 && (
                 <li className="px-3 py-2 text-sm text-gray-500">
-                  No one you follow matches that.{' '}
+                  None of your followers match that.{' '}
                   {cleanPartnerName(query) && (
                     <button
                       type="button"

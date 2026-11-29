@@ -235,7 +235,8 @@ const NotificationDropdown = () => {
     }
 
     // Get follow statuses for follow notifications
-    const followNotifs = usable.filter(n => n.type === 'follow');
+    // (invite_joined too: "joined from your invite. Follow them back?")
+    const followNotifs = usable.filter(n => n.type === 'follow' || n.type === 'invite_joined');
     if (followNotifs.length > 0) {
       const actorIds = followNotifs.map(n => n.actor_id);
       const statuses = await followService.getFollowStatuses(actorIds);
@@ -424,7 +425,7 @@ const NotificationDropdown = () => {
                     )}
 
                     {/* Follow back button */}
-                    {notification.type === 'follow' && !followStatuses[notification.actor_id] && notification.actor_id !== user?.id && (
+                    {(notification.type === 'follow' || notification.type === 'invite_joined') && notification.actor_id && !followStatuses[notification.actor_id] && notification.actor_id !== user?.id && (
                       <button
                         onClick={(e) => handleFollowBack(notification.actor_id, e)}
                         className="mt-1 text-xs bg-green-600 text-white px-3 py-1.5 rounded-full hover:bg-green-700"

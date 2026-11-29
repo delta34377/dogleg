@@ -276,8 +276,9 @@ function InviteStep({ onNext }) {
       <div className="text-5xl mb-3" aria-hidden="true">🏌️‍♂️🏌️‍♀️</div>
       <h1 className="text-2xl font-bold text-gray-900">Golf's better with your group</h1>
       <p className="text-gray-600 mt-2">
-        Send your invite link to the people you play with. When they join, you'll follow each other
-        automatically, and you'll see each other's rounds, scores and handicaps.
+        Send your invite link to the people you play with. When they join, they follow you
+        straight away, and you'll get a note to follow them back. Then you'll see each other's
+        rounds, scores and handicaps.
       </p>
       <ul className="mt-4 text-sm text-gray-600 space-y-1">
         <li>💬 Trash-talk each other's rounds</li>

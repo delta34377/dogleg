@@ -1,6 +1,11 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import RoundCard from './RoundCard'
+import { partnersService } from '../services/partnersService'
+
+jest.mock('../services/partnersService', () => ({
+  partnersService: { removeMeFromRound: jest.fn() },
+}))
 
 // The partners line on a round card ("👥 with @mike 88, @jen and Jake") and
 // "Log your score from this round" for a golfer tagged on it (RoundCard.js).
@@ -110,4 +115,27 @@ it('no "Log your score" once yours is linked, on your own round, or in the publi
   expect(line()).toHaveTextContent('👥 with @mike88 and Jake')
   expect(screen.queryByRole('link', { name: /mike/ })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Log your score/ })).not.toBeInTheDocument()
+})
+
+it('"Remove me": a tagged golfer takes themselves off the round', async () => {
+  partnersService.removeMeFromRound.mockResolvedValue({ data: { status: 'removed' }, error: null })
+  renderCard({ round: { partners: [golfer('me', 'tiger'), golfer('mike-id', 'mike')] } })
+  fireEvent.click(screen.getByRole('button', { name: 'Remove me' }))
+  await waitFor(() => expect(partnersService.removeMeFromRound).toHaveBeenCalledWith(R1))
+  expect(await screen.findByText('@mike')).toBeInTheDocument()
+  expect(screen.queryByText('you')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Remove me' })).not.toBeInTheDocument()
+})
+
+it('"Remove me" failing says so and keeps you on the line', async () => {
+  partnersService.removeMeFromRound.mockResolvedValue({ data: null, error: { message: 'offline' } })
+  renderCard({ round: { partners: [golfer('me', 'tiger')] } })
+  fireEvent.click(screen.getByRole('button', { name: 'Remove me' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove you")
+  expect(screen.getByText('you')).toBeInTheDocument()
+})
+
+it('no "Remove me" when you are not tagged', () => {
+  renderCard({ round: { partners: [golfer('mike-id', 'mike')] } })
+  expect(screen.queryByRole('button', { name: 'Remove me' })).not.toBeInTheDocument()
 })

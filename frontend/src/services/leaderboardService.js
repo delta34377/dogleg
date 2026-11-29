@@ -76,6 +76,9 @@ export function normalizeWeeklyCup(data) {
     field_size: Math.max(0, numberOr(data.field_size, 0)),
     players: Math.max(0, numberOr(data.players, leaders.length)),
     last_week: normalizeCupRow(data.last_week),
+    // Your rounds this week with no Dogleg Score yet (a golfer's first
+    // round only sets their baseline); 0 on an older database
+    my_unscored: Math.max(0, numberOr(data.my_unscored, 0)),
   }
 }
 

@@ -66,7 +66,7 @@ export async function applyPendingInvite({ userId, username }) {
     const shownName = isValidInviteUsername(accepted?.inviter?.username) ? accepted.inviter.username : inviterUsername
     if (status === 'followed' || status === 'too_old') {
       if (accepted?.inviter?.id) announceFollowChange(accepted.inviter.id, true)
-      return { status: 'followed', username: shownName, mutual: status === 'followed' }
+      return { status: 'followed', username: shownName }
     }
     if (status === 'already_recorded') return { status: 'already_following', username: shownName }
     if (status === 'self') return { status: 'self', username: inviterUsername }

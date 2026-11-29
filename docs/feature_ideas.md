@@ -18,7 +18,8 @@ posts, comments and photos per hour of work.
   golfers, the best 8 already ticked; then Invite; then "Post my first
   round". New golfers' feeds are backfilled with community rounds until they
   follow 5 people, and an empty feed shows golfers to follow inline.
-- **Invite loop closed**: joining from your link makes you follow each other,
+- **Invite loop closed**: joining from your link follows you (with a "follow
+  them back?" note to you),
   the inviter is told ("@jake joined Dogleg from your invite"), and profiles
   show "brought 3 golfers to Dogleg".
 - **Friends hear about rounds**: milestones go to all followers ("mark broke

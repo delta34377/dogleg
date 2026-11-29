@@ -70,9 +70,10 @@ functions.
   who switched the newsletter off on their Profile page is simply missing
   from the new file, and the tool keeps sending to them. So before **each**
   send:
-  1. Get the people to remove. Until the Growth page has a button for it,
-     run this in the SQL editor (it lists everyone who switched it off in
-     the app, plus banned golfers, who are left out of the subscriber list):
+  1. Get the people to remove: Admin → Growth → **Download opt-outs CSV**
+     (everyone who switched it off in the app, plus banned golfers, who are
+     left out of the subscriber list). Without the app, the same list in the
+     SQL editor:
 
      ```sql
      select u.email, p.username, e.newsletter_opted_out_at,
@@ -84,9 +85,6 @@ functions.
         or (e.newsletter and coalesce(p.is_banned, false))
      order by e.newsletter_opted_out_at desc nulls last;
      ```
-
-     (The app can call the same list as `get_newsletter_optouts_admin()`,
-     admins only.)
   2. Unsubscribe those emails in the email tool (most tools have a "bulk
      unsubscribe" or "import as unsubscribed" option).
   3. Then download a fresh subscriber list and import it.

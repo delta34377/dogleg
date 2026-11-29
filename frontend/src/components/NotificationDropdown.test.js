@@ -196,6 +196,19 @@ describe('the menu', () => {
     expect(screen.queryByText('Last 30 days')).not.toBeInTheDocument()
   })
 
+  test('"joined from your invite": Follow back follows them, unless you already do', async () => {
+    const joined = notif('invite_joined', { actor: actor('nina'), actor_id: 'nina-id', message: 'nina joined Dogleg from your invite. Follow them back?' })
+    await openWith([joined])
+    fireEvent.click(within(rowWith('joined Dogleg from your invite. Follow them back?')).getByRole('button', { name: 'Follow back' }))
+    await waitFor(() => expect(followService.followUser).toHaveBeenCalledWith('nina-id'))
+  })
+
+  test('"joined from your invite" from someone you already follow: no Follow back', async () => {
+    followService.getFollowStatuses.mockResolvedValue({ 'nina-id': true })
+    await openWith([notif('invite_joined', { actor: actor('nina'), actor_id: 'nina-id', message: 'nina joined Dogleg from your invite' })])
+    expect(within(rowWith('joined Dogleg from your invite')).queryByRole('button', { name: 'Follow back' })).not.toBeInTheDocument()
+  })
+
   test('a milestone opens its round', async () => {
     const round = { id: 'r1', short_code: 'ABC12', course_name: 'Torrey Pines', total_score: 84 }
     await openWith([notif('milestone', { actor: actor('mark'), round_id: 'r1', round, message: 'mark shot a personal best: 84 at Torrey Pines' })])

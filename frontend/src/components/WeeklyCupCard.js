@@ -105,12 +105,16 @@ export function lastWeekLine(row) {
   return `Last week: ${who} won with ${Number(row.best_score).toFixed(1)} 🏆`
 }
 
+// A golfer's first rounds set their baseline (no Dogleg Score yet), so they
+// can't place on the board: say so instead of "post a round"
+export const FIRST_ROUND_LINE = 'Your first round sets your baseline. Your next one counts for the Cup.'
+
 // One line on where you stand this week, or null
 export function standingLine(cup) {
   if (!cup || cup.players === 0) return null
   const leader = cup.leaders?.[0]
   const me = cup.me
-  if (!me) return 'Post a round this week to get on the board.'
+  if (!me) return cup.my_unscored > 0 ? FIRST_ROUND_LINE : 'Post a round this week to get on the board.'
   if (me.rank === 1) {
     return cup.players > 1 ? "You're leading the Cup. Hold on to it." : "You're the only one on the board so far."
   }
@@ -319,7 +323,9 @@ function WeeklyCupCard({ refreshKey = 0 }) {
 
           {noRounds && (
             <div className="mt-3 flex items-center justify-between gap-3">
-              <p className="text-sm text-gray-700">No rounds yet this week. Post one and take the lead.</p>
+              <p className="text-sm text-gray-700">
+                {data.my_unscored > 0 ? FIRST_ROUND_LINE : 'No rounds yet this week. Post one and take the lead.'}
+              </p>
               <Link
                 to="/add"
                 onClick={() => trackEvent('weekly_cup_cta', { action: 'add_round', from: 'empty' })}

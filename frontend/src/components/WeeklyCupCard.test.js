@@ -301,6 +301,12 @@ describe('the small helpers', () => {
     expect(lastWeekLine(row(1, { is_me: true, best_score: 7 }))).toBe('Last week: you won with 7.0 🏆')
   })
 
+  test('a first round (no Dogleg Score yet) is explained, not "post a round"', () => {
+    const notOnBoard = cup({ players: 3, myRank: null })
+    expect(standingLine({ ...notOnBoard, my_unscored: 1 })).toBe('Your first round sets your baseline. Your next one counts for the Cup.')
+    expect(standingLine({ ...notOnBoard, my_unscored: 0 })).toBe('Post a round this week to get on the board.')
+  })
+
   test('standingLine and collapsedSummary', () => {
     expect(standingLine(cup({ players: 0 }))).toBeNull()
     expect(standingLine(cup({ players: 1, myRank: 1 }))).toBe("You're the only one on the board so far.")

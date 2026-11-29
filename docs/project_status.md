@@ -34,7 +34,7 @@ The new app hides every new section until its SQL exists.
   first round". Feeds of golfers following fewer than 5 people are
   backfilled with recent community rounds; the empty feed shows golfers to
   follow.
-- **Invites:** joining from a link makes you follow each other, the inviter
+- **Invites:** joining from a link follows the inviter, the inviter
   gets "joined from your invite", profiles show how many golfers someone
   brought in.
 - **Notifications:** milestones to followers, rounds to mutual follows,

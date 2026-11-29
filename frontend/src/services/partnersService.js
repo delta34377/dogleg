@@ -289,6 +289,13 @@ export const partnersService = {
 
   // Who you played with lately, newest game first, for the picker's chips:
   // [{ id, username, full_name, avatar_url }]
+  // A tagged golfer takes themselves off someone's round ("Remove me").
+  // { data: { status: 'removed' | 'not_tagged' }, error }
+  async removeMeFromRound(roundId) {
+    if (!isUuid(roundId)) return { data: null, error: { message: 'Not a round id', missing: false } }
+    return callRpc('remove_me_from_round', { p_round_id: roundId })
+  },
+
   async getRecentPartners(limit = 8) {
     const { data, error } = await callRpc('get_recent_partners', { p_limit: limit })
     const list = Array.isArray(data)

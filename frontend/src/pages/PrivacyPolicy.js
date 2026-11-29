@@ -177,7 +177,10 @@ function PrivacyPolicy() {
               If your account has a phone number, it is kept with your sign-in details, not in your profile, and is not shown to other users. Your newsletter choice is not shown to other users in the app.
             </p>
             <p className="text-gray-700 mb-4">
-              If you join from a friend's invite link, that friend is told you joined, and the two of you follow each other (either of you can unfollow at any time). Other users can see how many golfers someone has brought to Dogleg, but not who.
+              If you join from a friend's invite link, you follow that friend, and they are told you joined so they can follow you back (either of you can unfollow at any time). Other users can see how many golfers someone has brought to Dogleg, but not who.
+            </p>
+            <p className="text-gray-700 mb-4">
+              When you post a round, you can say who you played with: golfers who follow you on Dogleg, or just a friend's name. A golfer you tag is told and can log their own score from your round, and the tag shows on your round wherever the round can be seen. A tagged golfer can remove themselves from your round at any time. Your followers are told about your big moments (for example breaking 90 for the first time), and golfers you follow each other with are told when you post a round; private rounds are never announced.
             </p>
 
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">3.2 Anyone With a Round's Link</h3>

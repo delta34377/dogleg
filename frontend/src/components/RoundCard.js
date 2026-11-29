@@ -17,6 +17,7 @@ import DoglegScoreChip from './DoglegScoreChip'
 import Scorecard from './Scorecard'
 import ScoreBreakdown from './ScoreBreakdown'
 import AchievementBadges from './AchievementBadges'
+import { partnersService } from '../services/partnersService'
 import CaptionEditor from './CaptionEditor'
 import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPhotoPicker'
 
@@ -450,11 +451,28 @@ function CommentsSection({ round, onAddComment, readOnly = false, guest = false,
 // see) links to that round. Friends who aren't on Dogleg are plain names.
 // The public view (readOnly) has no links, since profiles need an account.
 // Exported for the tests.
-export function PartnersLine({ partners, currentUserId = null, readOnly = false }) {
+export function PartnersLine({ partners, currentUserId = null, readOnly = false, roundId = null }) {
+  // Tagged on someone else's round? "Remove me" takes you off it for good
+  // (remove_me_from_round); the line then just leaves you out.
+  const [removedMe, setRemovedMe] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [removeError, setRemoveError] = useState(false)
   const list = Array.isArray(partners)
     ? partners.filter(p => p && (p.partner_id ? p.username : p.partner_name))
+      .filter(p => !(removedMe && p.partner_id && p.partner_id === currentUserId))
     : []
   if (list.length === 0) return null
+  const tagged = !readOnly && !!roundId && !!currentUserId && list.some(p => p.partner_id === currentUserId)
+
+  const removeMe = async () => {
+    if (removing) return
+    setRemoving(true)
+    setRemoveError(false)
+    const { error } = await partnersService.removeMeFromRound(roundId)
+    setRemoving(false)
+    if (error) setRemoveError(true)
+    else setRemovedMe(true)
+  }
 
   const nameClass = 'font-medium text-gray-800'
   return (
@@ -502,6 +520,17 @@ export function PartnersLine({ partners, currentUserId = null, readOnly = false 
           </Fragment>
         )
       })}
+      {tagged && (
+        <button
+          type="button"
+          onClick={removeMe}
+          disabled={removing}
+          className="ml-2 text-gray-400 hover:text-gray-700 underline disabled:opacity-60"
+        >
+          {removing ? 'Removing...' : 'Remove me'}
+        </button>
+      )}
+      {removeError && <span className="ml-1 text-red-600" role="alert">Couldn't remove you. Try again.</span>}
     </p>
   )
 }
@@ -739,7 +768,7 @@ function RoundCard({
                 {metaParts.join(' • ')}
               </div>
             )}
-            <PartnersLine partners={round.partners} currentUserId={currentUserId} readOnly={readOnly} />
+            <PartnersLine partners={round.partners} currentUserId={currentUserId} readOnly={readOnly} roundId={round.id} />
             {canLogFromTag && (
               <button
                 type="button"

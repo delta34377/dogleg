@@ -3,6 +3,7 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import CourseSearch from './CourseSearch'
 import { partnersService } from '../services/partnersService'
 import { roundsService, createRoundId } from '../services/roundsService'
+import { formatDate } from '../utils/dateFormat'
 
 // Logging your score from a round you were tagged on: /add?with=<round id>
 // opens the score form filled in from it (course, tees, date, 9 or 18), with
@@ -170,4 +171,53 @@ it('a database without playing partners yet: just the normal page', async () => 
 it('no ?with=: nothing is looked up', async () => {
   await renderAt('/add')
   expect(partnersService.loadTaggedRound).not.toHaveBeenCalled()
+})
+
+describe('tagged on a game you had already posted yourself', () => {
+  const OWN_ROUND = '22222222-2222-4222-8222-222222222222'
+  const hasOwnRound = () => {
+    const { data } = tagged()
+    return { data: { ...data, candidates: [{ id: OWN_ROUND, total_score: 91, date: '2026-06-14' }] }, reason: 'has_own_round' }
+  }
+  const choice = () => screen.getByRole('region', { name: 'Already posted this round?' })
+
+  beforeEach(() => {
+    partnersService.loadTaggedRound.mockResolvedValue(hasOwnRound())
+    partnersService.linkPartnerRound.mockResolvedValue({ data: { status: 'linked', taggedBack: true, partners: {} }, error: null })
+  })
+
+  it('offers to link that round instead of opening a second score form, and links it', async () => {
+    await renderAt(`/add?with=${R1}`)
+    // No score form yet: logging it again would count the same holes twice
+    expect(screen.queryByRole('heading', { name: 'Enter Score' })).not.toBeInTheDocument()
+    expect(choice()).toHaveTextContent('You already posted a round at Torrey Pines around then')
+    expect(choice()).toHaveTextContent("If it's the one you played with @mike")
+
+    fireEvent.click(screen.getByRole('button', { name: `Link my 91 (${formatDate('2026-06-14')})` }))
+    await waitFor(() => expect(partnersService.linkPartnerRound).toHaveBeenCalledWith(R1, OWN_ROUND))
+    // mike's round, now with both scores, and nothing new saved
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/rounds/K7FX9M'))
+    expect(roundsService.saveRound).not.toHaveBeenCalled()
+  })
+
+  it("\"It's a different round\" opens the prefilled form as before", async () => {
+    await renderAt(`/add?with=${R1}`)
+    fireEvent.click(screen.getByRole('button', { name: "It's a different round: log my score" }))
+    expect(screen.getByRole('heading', { name: 'Enter Score' })).toBeInTheDocument()
+    expect(screen.getByText("Logging your score from @mike's round at Torrey Pines")).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Already posted this round?' })).not.toBeInTheDocument()
+    expect(partnersService.linkPartnerRound).not.toHaveBeenCalled()
+  })
+
+  it("a round that can't be linked (private) says why and stays on the choice", async () => {
+    partnersService.linkPartnerRound.mockResolvedValue({
+      data: null,
+      error: { code: '22023', message: "This round is private, so it can't be linked to your playing partners' rounds", missing: false },
+    })
+    await renderAt(`/add?with=${R1}`)
+    fireEvent.click(screen.getByRole('button', { name: `Link my 91 (${formatDate('2026-06-14')})` }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("This round is private, so it can't be linked")
+    expect(screen.getByTestId('where')).toHaveTextContent(`/add?with=${R1}`)
+    expect(choice()).toBeInTheDocument()
+  })
 })

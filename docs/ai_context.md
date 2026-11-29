@@ -94,10 +94,10 @@ picks the frame:
 | `/login` | `AuthScreen` | returns you to the page you came from |
 | `/reset-password` | `ResetPassword` | |
 | `/terms`, `/privacy` | legal pages | the Privacy page has the analytics on/off switch |
-| `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds |
-| `/recap` (`?year=YYYY`) | `YearRecap` | "Your 2026 on Dogleg": tap-through story and share image, `get_year_recap`; Feed banner Dec 1 – Jan 15, link on Profile |
+| `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds. If you already posted a round at that course within a day of that date, it first offers "Link my 88" (links that round instead) or "It's a different round", so the same game isn't logged twice |
+| `/recap` (`?year=YYYY`) | `YearRecap` | "Your 2026 on Dogleg": tap-through story and share image, `get_year_recap`; Feed banner Dec 1 – Jan 15 once `get_year_recap` answers with at least one round (`checkRecapReady`), link on Profile |
 | `/join/:username` | `InvitePage` | invite link: signed out, "x invited you" and the invite is remembered; signed in, the inviter's profile |
-| `/admin/*` | `AdminHub`: overview, `analytics`, `stats-engine`, `feed-algorithm`, `moderation`, `growth` | outside the shell; `ProtectedRoute` + `AdminGate`. `growth`: newsletter CSV and the "Dogleg picks" |
+| `/admin/*` | `AdminHub`: overview, `analytics`, `stats-engine`, `feed-algorithm`, `moderation`, `growth` | outside the shell; `ProtectedRoute` + `AdminGate`. `growth`: newsletter CSV, the opt-outs CSV (upload it to the email tool as unsubscribes before each send: a fresh import never removes anyone) and the "Dogleg picks" |
 
 - The four tabs (Feed, Add Round, Stats, My Rounds) are URLs, defined in
   `AppShell.js`. Re-tapping Feed refreshes it, and re-tapping My Rounds
@@ -108,7 +108,8 @@ picks the frame:
 - `ProtectedRoute` is the only place that redirects to `/login`. It also shows
   `UsernameSetup` to signed-in users without a username (new Google users),
   then `WelcomeFlow` once to brand-new accounts (`utils/welcome.js`: created
-  within 7 days and not done yet; "done" is `user_metadata.welcome_completed_at`
+  within 7 days, on or after the release date `WELCOME_RELEASED_AT`
+  (2026-11-29), and not done yet; "done" is `user_metadata.welcome_completed_at`
   plus a localStorage flag). The welcome screen applies a pending invite,
   offers `get_starter_follows` with the best 8 ticked, then Invite and "Post
   your first round". The page underneath (e.g. a shared round) shows after it.
@@ -166,7 +167,9 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
 - **Social RPCs:** `get_starter_follows`, `accept_invite`,
   `get_referral_stats`, `get_round_partners`, `get_recent_partners`,
   `get_weekly_cup` (the Dogleg Cup), `get_year_recap`, and the admin
-  `get_newsletter_subscribers_admin`, `get_onboarding_settings_admin`,
+  `get_newsletter_subscribers_admin`, `get_newsletter_optouts_admin`
+  (golfers who switched it off in the app, and banned golfers),
+  `get_onboarding_settings_admin`,
   `set_featured_golfers_admin`. The frontend calls them through
   `growthService`, `partnersService`, `leaderboardService` and
   `recapService`, which treat a missing function (`PGRST202`/`42883`) as
@@ -383,8 +386,14 @@ The service key bypasses RLS. Never use it in the frontend.
   just means "nothing saved"): `dogleg_pending_invite` (invite link,
   30 days, `utils/invite.js`), `dogleg_pending_action` (a signed-out
   visitor's reaction or comment on a shared round, 2 days, applied once after
-  sign-in by `AppShell`, `utils/pendingAction.js`), `dogleg_welcome_done:<id>`,
-  `dogleg_getting_started:<id>`, `dogleg_invite_shared:<id>`.
+  sign-in by `AppShell`, `utils/pendingAction.js`; forgotten on "Not now"
+  and on sign-out), `dogleg_welcome_done:<id>`,
+  `dogleg_getting_started:<id>`, `dogleg_invite_shared:<id>`. The saved tap
+  is sent without asking only when the sign-in started from that round in
+  the same tab (`AuthScreen` sets `dogleg_pending_action_armed` in
+  sessionStorage); any other sign-in on that browser gets "Send 🔥 to
+  @mike?" with Send / Discard first, so nothing is posted in someone's name
+  that they didn't type.
 - **Comment starters** (`utils/commentStarters.js`) fill the comment box; they
   never post by themselves. The @mention pattern there matches the one the
   database uses for `mention` notifications: change both together.

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import Feed from './Feed'
 import { roundsService } from '../services/roundsService'
@@ -6,17 +6,19 @@ import { statsService } from '../services/statsService'
 import { followService } from '../services/followService'
 import { partnersService } from '../services/partnersService'
 import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettingsService'
-import { isRecapSeason, recapYearFor, RECAP_BANNER_KEY } from '../services/recapService'
+import { isRecapSeason, recapYearFor, checkRecapReady, RECAP_BANNER_KEY } from '../services/recapService'
 import { trackEvent } from '../utils/track'
 
 // The "🎉 Your 2026 on Dogleg is ready" banner at the top of the Feed: on
 // from 1 December to 15 January (the dates themselves are tested in
-// recapService.test.js; here the calendar is faked), and hidden for the
-// year with its ×. The cards around it are stand-ins.
+// recapService.test.js; here the calendar is faked), only once the story
+// can really be built (checkRecapReady, tested in recapService.test.js),
+// and hidden for the year with its ×. The cards around it are stand-ins.
 jest.mock('../services/recapService', () => ({
   ...jest.requireActual('../services/recapService'),
   isRecapSeason: jest.fn(),
   recapYearFor: jest.fn(),
+  checkRecapReady: jest.fn(),
 }))
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 jest.mock('./WeeklyCupCard', () => () => null)
@@ -76,11 +78,13 @@ function renderFeed() {
 }
 
 const banner = () => screen.queryByRole('link', { name: /Your \d{4} on Dogleg is ready/ })
+const findBanner = () => screen.findByRole('link', { name: /Your \d{4} on Dogleg is ready/ })
 
 beforeEach(() => {
   localStorage.clear()
   isRecapSeason.mockReturnValue(true)
   recapYearFor.mockReturnValue(2026)
+  checkRecapReady.mockResolvedValue(true)
   roundsService.getFeedWithDiscovery.mockResolvedValue({ data: { rounds: [round(1), round(2)] }, error: null })
   roundsService.getReactions.mockResolvedValue({ data: [] })
   roundsService.getComments.mockResolvedValue({ data: [] })
@@ -97,7 +101,8 @@ test('in season: a slim link at the very top of the Feed, to the story', async (
   renderFeed()
   expect(await screen.findByText('Course 1')).toBeInTheDocument()
 
-  const link = banner()
+  const link = await findBanner()
+  expect(checkRecapReady).toHaveBeenCalledWith('me', 2026)
   expect(link).toHaveAccessibleName('🎉 Your 2026 on Dogleg is ready')
   expect(link).toHaveAttribute('href', '/recap')
   // above the Getting started card and the rounds
@@ -113,12 +118,13 @@ test('the empty Feed has it too', async () => {
   roundsService.getFeedWithDiscovery.mockResolvedValue({ data: { rounds: [] }, error: null })
   renderFeed()
   expect(await screen.findByText('No rounds in your feed yet')).toBeInTheDocument()
-  expect(banner()).toBeInTheDocument()
+  expect(await findBanner()).toBeInTheDocument()
 })
 
 test('× hides it for the year, and next year it is back', async () => {
   const { unmount } = renderFeed()
   await screen.findByText('Course 1')
+  await findBanner()
   fireEvent.click(screen.getByRole('button', { name: 'Hide the 2026 year in review banner' }))
   expect(banner()).not.toBeInTheDocument()
   expect(localStorage.getItem(RECAP_BANNER_KEY)).toBe('2026')
@@ -132,12 +138,23 @@ test('× hides it for the year, and next year it is back', async () => {
   recapYearFor.mockReturnValue(2027)
   renderFeed()
   await screen.findByText('Course 1')
-  expect(banner()).toHaveAccessibleName('🎉 Your 2027 on Dogleg is ready')
+  expect(await findBanner()).toHaveAccessibleName('🎉 Your 2027 on Dogleg is ready')
 })
 
-test('out of season: no banner', async () => {
+test('out of season: no banner, and nothing asked', async () => {
   isRecapSeason.mockReturnValue(false)
   renderFeed()
   await screen.findByText('Course 1')
+  expect(banner()).not.toBeInTheDocument()
+  expect(checkRecapReady).not.toHaveBeenCalled()
+})
+
+test('in season, but the story can\'t be built yet (SQL not pasted, or no rounds): no "is ready" banner', async () => {
+  checkRecapReady.mockResolvedValue(false)
+  renderFeed()
+  await screen.findByText('Course 1')
+  await waitFor(() => expect(checkRecapReady).toHaveBeenCalledWith('me', 2026))
+  // (give the answer a moment to land)
+  await act(() => Promise.resolve())
   expect(banner()).not.toBeInTheDocument()
 })

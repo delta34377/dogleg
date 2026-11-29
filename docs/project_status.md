@@ -25,7 +25,9 @@ The new app hides every new section until its SQL exists.
 - **Newsletter opt-in:** the unticked box at email sign-up and now at Google
   sign-up (username screen), a switch on Profile, the choice stored privately
   in `email_preferences` with consent time and source, and Admin → Growth →
-  Download CSV for an email tool.
+  Download CSV for an email tool, plus a Download opt-outs CSV to upload
+  there as unsubscribes before each send (a fresh import never removes
+  anyone who switched it off in the app).
 - **Welcome screen for new accounts:** follow suggestions (the inviter's
   circle, the admin's "Dogleg picks", golfers near me, popular and active
   golfers; the best 8 ticked), search for friends, Invite, then "Post my
@@ -43,11 +45,13 @@ The new app hides every new section until its SQL exists.
 - **Comments:** starter chips that fill the box, Reply, @mention links,
   "Be the first to tell @mike...".
 - **"Who'd you play with?"** partner tags, with a prefilled "Log your
-  score" for the partner and linked rounds.
+  score" for the partner and linked rounds (or "Link my 88" when they
+  already posted that game).
 - **The Dogleg Cup** (weekly friends board by Dogleg Score), a **Getting
   started** checklist, **shared-round intents** (react or comment signed
-  out, sent after sign-up), **Copy for group chat**, and **Your 2026 on
-  Dogleg** at `/recap`.
+  out, sent after sign-up; any sign-in that didn't start from that round is
+  asked first), **Copy for group chat**, and **Your 2026 on Dogleg** at
+  `/recap`.
 - **Privacy Policy** updated (newsletter switch and email service, invites,
   location for nearby golfers).
 

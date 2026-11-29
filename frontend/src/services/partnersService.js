@@ -305,6 +305,10 @@ export const partnersService = {
   // The round behind a "played with you" notification (/add?with=<id>),
   // for logging your own score from it. Resolves to { data, reason }:
   //   reason null: data is { round, tagger, place, prefill }
+  //   'has_own_round': you already posted a round at that course around that
+  //     date (before you were tagged); data is { round, tagger, place,
+  //     prefill, candidates: [{ id, total_score, date }] } so the page can
+  //     offer to link it instead of logging the same game twice
   //   'already_linked': you already logged yours; data is { round,
   //     myRoundId }
   //   'not_tagged': you aren't on it (any more); data is { round }
@@ -337,11 +341,54 @@ export const partnersService = {
 
     const prefill = prefillFromRound(round)
     if (!prefill) return { data: null, reason: 'no_course' }
-    return {
-      data: { round, tagger: round.profiles || null, place: roundPlace(round), prefill },
-      reason: null,
-    }
+    const data = { round, tagger: round.profiles || null, place: roundPlace(round), prefill }
+
+    // Posted your own round of that game before they tagged you? Logging it
+    // again would count the same holes twice (handicap, stats, the Dogleg
+    // Cup, the year in review, the feed)
+    const candidates = await findOwnRoundsOfGame(userId, round.course_id, prefill.date)
+    if (candidates.length > 0) return { data: { ...data, candidates }, reason: 'has_own_round' }
+    return { data, reason: null }
   },
+}
+
+// One day either side of the tagged round's date (a round saved on another
+// time zone's date still matches). The golfer chooses on the page, so a
+// different round at the same course the next day is never linked by itself.
+const shiftDate = (isoDate, days) => {
+  const day = new Date(`${isoDate}T00:00:00Z`)
+  day.setUTCDate(day.getUTCDate() + days)
+  return day.toISOString().slice(0, 10)
+}
+
+// Your own rounds at that course around that date, newest first:
+// [{ id, total_score, date }]. Your own rows only (Row Level Security lets
+// you read them anyway). A failed look-up is just "none found": the page
+// then opens the score form as before.
+async function findOwnRoundsOfGame(userId, courseId, isoDate) {
+  if (!userId || !courseId || !isoDate) return []
+  try {
+    const { data, error } = await supabase
+      .from('rounds')
+      .select('id, total_score, played_at')
+      .eq('user_id', userId)
+      .eq('course_id', courseId)
+      .gte('played_at', shiftDate(isoDate, -1))
+      .lt('played_at', shiftDate(isoDate, 2))
+      .or('is_deleted.is.null,is_deleted.eq.false')
+      .order('played_at', { ascending: false })
+      .limit(3)
+    if (error) {
+      console.error('Could not look for your own round of that game:', error)
+      return []
+    }
+    return (Array.isArray(data) ? data : [])
+      .filter((r) => r && isUuid(r.id))
+      .map((r) => ({ id: r.id, total_score: numberOrNull(r.total_score), date: dateOnly(r.played_at) }))
+  } catch (error) {
+    console.error('Could not look for your own round of that game:', error)
+    return []
+  }
 }
 
 export default partnersService

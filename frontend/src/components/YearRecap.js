@@ -236,7 +236,14 @@ export function buildStoryCards(recap) {
       lines.push(`and ${plural(recap.comments_received, 'comment')}, from ${plural(recap.fans, 'golfer')}`)
     }
     if (recap.biggest_fan) {
-      lines.push(`Biggest fan: @${recap.biggest_fan.username} (${plural(recap.biggest_fan.reactions, 'reaction')})`)
+      // Fans include golfers who only commented, so a year without any
+      // reactions names the top commenter: count what they actually did
+      const fan = recap.biggest_fan
+      const fanReactions = Number(fan.reactions) || 0
+      const fanComments = Number(fan.comments) || 0
+      const what = fanReactions > 0 ? plural(fanReactions, 'reaction')
+        : fanComments > 0 ? plural(fanComments, 'comment') : null
+      lines.push(`Biggest fan: @${fan.username}${what ? ` (${what})` : ''}`)
     }
     if (partner && used !== 'partner') lines.push(`Most rounds with ${partnerLabel(partner)} (${partner.rounds})`)
     if (cheered > 0 && used !== 'cheered') lines.push(`You cheered on friends ${plural(cheered, 'time')}`)
@@ -684,7 +691,11 @@ function YearRecap() {
         <div className="text-5xl mb-4" aria-hidden="true">🏌️</div>
         <p className="text-xs font-semibold uppercase tracking-widest text-green-200">Your {year} on Dogleg</p>
         <h2 className="mt-3 text-3xl font-bold">No rounds in {year}{recap?.complete ? '' : ' yet'}</h2>
-        <p className="mt-3 text-lg text-green-50">Post a round and your {year + 1} story starts now.</p>
+        {/* While the year is still going, a round posted now counts towards
+            this year's story, not next year's */}
+        <p className="mt-3 text-lg text-green-50">
+          {recap?.complete ? `Post a round and your ${year + 1} story starts now.` : 'Post a round and it shows up here.'}
+        </p>
         <Link to="/add" className="mt-8 block w-full py-3 rounded-xl bg-white text-green-800 font-semibold hover:bg-green-50">
           Post a round
         </Link>

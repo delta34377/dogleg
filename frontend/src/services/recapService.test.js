@@ -7,6 +7,8 @@ import {
   hideRecapBanner,
   normalizeRecap,
   buildRecapShareText,
+  checkRecapReady,
+  resetRecapReadyChecks,
   RECAP_BANNER_KEY,
 } from './recapService'
 import { supabase } from './supabase'
@@ -17,6 +19,7 @@ const MISSING = { code: 'PGRST202', message: 'Could not find the function public
 
 beforeEach(() => {
   localStorage.clear()
+  resetRecapReadyChecks()
   jest.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -136,6 +139,32 @@ describe('getYearRecap', () => {
 
     supabase.rpc.mockResolvedValue({ data: null, error: null })
     expect((await recapService.getYearRecap(2026)).error.missing).toBe(false)
+  })
+})
+
+describe('checkRecapReady (the Feed banner)', () => {
+  test('ready only when the database answers with rounds in the year, and asked once', async () => {
+    supabase.rpc.mockResolvedValue({ data: { year: 2026, rounds: 3 }, error: null })
+    expect(await checkRecapReady('me', 2026)).toBe(true)
+    expect(await checkRecapReady('me', 2026)).toBe(true)
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    expect(supabase.rpc).toHaveBeenCalledWith('get_year_recap', { p_year: 2026 })
+  })
+
+  test('the SQL not pasted yet, or a year with no rounds: not ready', async () => {
+    supabase.rpc.mockResolvedValueOnce({ data: null, error: MISSING })
+    expect(await checkRecapReady('me', 2026)).toBe(false)
+    supabase.rpc.mockResolvedValueOnce({ data: { year: 2026, rounds: 0 }, error: null })
+    expect(await checkRecapReady('someone-else', 2026)).toBe(false)
+  })
+
+  test('a failed request is not remembered: the next Feed asks again', async () => {
+    supabase.rpc
+      .mockResolvedValueOnce({ data: null, error: { code: '500', message: 'boom' } })
+      .mockResolvedValueOnce({ data: { year: 2026, rounds: 3 }, error: null })
+    expect(await checkRecapReady('me', 2026)).toBe(false)
+    expect(await checkRecapReady('me', 2026)).toBe(true)
+    expect(supabase.rpc).toHaveBeenCalledTimes(2)
   })
 })
 

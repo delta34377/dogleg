@@ -5,7 +5,7 @@ import {
 import { supabase } from './supabase'
 import { roundsService } from './roundsService'
 
-jest.mock('./supabase', () => ({ supabase: { rpc: jest.fn() } }))
+jest.mock('./supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }))
 jest.mock('./roundsService', () => ({ roundsService: { getRound: jest.fn() } }))
 
 const R1 = '11111111-1111-4111-8111-111111111111'
@@ -20,8 +20,27 @@ const mikeRow = (extra = {}) => ({
 })
 const jakeRow = { partner_id: null, username: null, full_name: null, avatar_url: null, partner_name: 'Jake', partner_round_id: null, partner_score: null }
 
+// Your own rounds (loadTaggedRound looks for one of the same game): the
+// rows the next look-up finds, and the filters it used
+let ownRounds
+let ownRoundsQuery
+
 beforeEach(() => {
   resetPartnersAvailability()
+  ownRounds = { data: [], error: null }
+  ownRoundsQuery = []
+  // (CRA resets mock implementations before every test)
+  supabase.from.mockImplementation((table) => {
+    const builder = {}
+    ;['select', 'eq', 'gte', 'lt', 'or', 'order', 'limit'].forEach((name) => {
+      builder[name] = (...args) => {
+        ownRoundsQuery.push([name, ...args])
+        return builder
+      }
+    })
+    builder.then = (resolve, reject) => Promise.resolve(table === 'rounds' ? ownRounds : { data: [], error: null }).then(resolve, reject)
+    return builder
+  })
   jest.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -146,6 +165,36 @@ describe('loadTaggedRound (/add?with=...)', () => {
       course: { course_id: 'c1', course_name: 'South', club_name: 'Torrey Pines', city: 'La Jolla', state: 'CA' },
       teeId: 't-blue', date: '2026-11-27', holes: 18, nineSide: 'front',
     })
+  })
+
+  test('you already posted that game yourself (before being tagged): offered to link it, not to log it twice', async () => {
+    roundsService.getRound.mockResolvedValue({ data: mikesRound, error: null })
+    supabase.rpc.mockResolvedValue({ data: { [R1]: [{ ...mikeRow(), partner_id: ME, username: 'tiger' }] }, error: null })
+    ownRounds = { data: [{ id: R2, total_score: 91, played_at: '2026-11-27T00:00:00+00:00' }, { id: 'junk' }], error: null }
+
+    const { data, reason } = await partnersService.loadTaggedRound(R1, ME)
+    expect(reason).toBe('has_own_round')
+    expect(data.candidates).toEqual([{ id: R2, total_score: 91, date: '2026-11-27' }])
+    // still everything needed for "it's a different round"
+    expect(data.prefill.date).toBe('2026-11-27')
+    expect(data.tagger.username).toBe('mike')
+
+    // Only your own rounds, at that course, a day either side, not hidden
+    expect(supabase.from).toHaveBeenCalledWith('rounds')
+    expect(ownRoundsQuery).toEqual(expect.arrayContaining([
+      ['eq', 'user_id', ME],
+      ['eq', 'course_id', 'c1'],
+      ['gte', 'played_at', '2026-11-26'],
+      ['lt', 'played_at', '2026-11-29'],
+      ['or', 'is_deleted.is.null,is_deleted.eq.false'],
+    ]))
+  })
+
+  test('the look-up for your own round failing just opens the score form as before', async () => {
+    roundsService.getRound.mockResolvedValue({ data: mikesRound, error: null })
+    supabase.rpc.mockResolvedValue({ data: { [R1]: [{ ...mikeRow(), partner_id: ME, username: 'tiger' }] }, error: null })
+    ownRounds = { data: null, error: { code: '500', message: 'boom' } }
+    expect((await partnersService.loadTaggedRound(R1, ME)).reason).toBeNull()
   })
 
   test('already logged, not tagged, your own round, gone, or not set up', async () => {

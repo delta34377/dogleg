@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, act } from '@testing-library/react'
 import { AuthProvider, useAuth } from './AuthContext'
 import { supabase } from '../services/supabase'
+import { storePendingAction, armPendingAction, readPendingAction, takePendingActionArmed } from '../utils/pendingAction'
 
 // The real Supabase client needs environment settings. This stand-in covers
 // what AuthProvider calls when a new user signs in for the first time: the
@@ -11,6 +12,7 @@ jest.mock('../services/supabase', () => ({
       onAuthStateChange: jest.fn(),
       getSession: jest.fn(),
       getUser: jest.fn(),
+      signOut: jest.fn(),
     },
     from: jest.fn(),
   },
@@ -71,4 +73,22 @@ it('creates the profile without copying the phone number into it (DEPLOY-1)', as
     full_name: 'Alex',
     wants_newsletter: true,
   })
+})
+
+it('signing out forgets a tap saved on a shared round, so it never goes out from the next sign-in', async () => {
+  supabase.auth.signOut.mockResolvedValue({ error: null })
+  let auth
+  function Grab() {
+    auth = useAuth()
+    return null
+  }
+  render(<AuthProvider><Grab /><ShowProfile /></AuthProvider>)
+  expect(await screen.findByText('profile for alex_fairway')).toBeInTheDocument()
+
+  storePendingAction({ kind: 'comment', roundId: '6f1c1a52-6a0e-4c43-9d4e-2b4f8f0a9c11', text: 'lol', author: 'mike' })
+  armPendingAction(readPendingAction())
+  await act(() => auth.signOut())
+
+  expect(readPendingAction()).toBeNull()
+  expect(takePendingActionArmed()).toBeNull()
 })

@@ -357,13 +357,22 @@ describe('other answers', () => {
     supabase.rpc.mockResolvedValue({ data: EMPTY, error: null })
     renderRecap()
     expect(await screen.findByRole('heading', { name: 'No rounds in 2026 yet' })).toBeInTheDocument()
-    expect(screen.getByText('Post a round and your 2027 story starts now.')).toBeInTheDocument()
+    // The year isn't over: a round posted now is part of 2026, not 2027
+    expect(screen.getByText('Post a round and it shows up here.')).toBeInTheDocument()
+    expect(screen.queryByText(/2027 story/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Next ›' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Invite your golf buddies' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('link', { name: 'Post a round' }))
     expect(await screen.findByText('Add a round')).toBeInTheDocument()
+  })
+
+  test('no rounds in a year that is over: the next year starts now', async () => {
+    supabase.rpc.mockResolvedValue({ data: { ...EMPTY, through: '2026-12-31', complete: true }, error: null })
+    renderRecap()
+    expect(await screen.findByRole('heading', { name: 'No rounds in 2026' })).toBeInTheDocument()
+    expect(screen.getByText('Post a round and your 2027 story starts now.')).toBeInTheDocument()
   })
 
   test('a database without the year in review yet: "almost ready", nothing logged', async () => {
@@ -427,6 +436,17 @@ describe('buildStoryCards', () => {
     }))
     expect(cards.find((c) => c.key === 'social')).toMatchObject({
       big: '5', unit: 'times you cheered on friends', lines: ['Most rounds with Dad (2)'], footnote: null })
+  })
+
+  test('a biggest fan who only commented is named with their comments, not "0 reactions"', () => {
+    const cards = buildStoryCards(normalizeRecap({
+      year: 2026, rounds: 3, courses: 1, reactions_received: 0, comments_received: 4, fans: 1,
+      biggest_fan: { id: 'u-bob', username: 'bob', reactions: 0, comments: 4 },
+    }))
+    const social = cards.find((c) => c.key === 'social')
+    expect(social).toMatchObject({ big: '4', unit: 'comments on your rounds' })
+    expect(social.lines).toContain('Biggest fan: @bob (4 comments)')
+    expect(social.lines.join(' ')).not.toMatch(/0 reactions/)
   })
 
   test('no rounds: no story cards', () => {

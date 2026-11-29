@@ -9,6 +9,10 @@
 -- * Each golfer's best Dogleg Score of the week; ties go to more strokes
 --   better than usual, then to whoever posted first (also for picking a
 --   golfer's best round). "rounds" counts the week's rounds that count.
+--   strokes_vs_usual is the stats engine's "usual minus this round", so a
+--   BIGGER number is a better round (Dogleg Score ~ 6 + 0.4 x it, capped at
+--   10.0): the seeds below use that sign. my_unscored: your public rounds
+--   this week without a Dogleg Score (a first round only sets the baseline).
 -- * Only you and who you follow; never private rounds (your own included),
 --   hidden rounds, rounds without a Dogleg Score, or banned golfers.
 -- * Top 10, plus you at the end if you're further down; "me", field_size,
@@ -35,11 +39,15 @@ SELECT tests.create_user('f12@cup.test')    AS f12    \gset
 SELECT tests.create_user('nf@cup.test')     AS nf     \gset
 SELECT tests.create_user('lonely@cup.test') AS lonely \gset
 SELECT tests.create_user('empty@cup.test')  AS empty  \gset
+SELECT tests.create_user('cap1@cup.test')   AS cap1   \gset
+SELECT tests.create_user('cap2@cup.test')   AS cap2   \gset
+SELECT tests.create_user('capfan@cup.test') AS capfan \gset
 
 -- me follows f1..f12 (and, by accident, themselves); lonely follows f1
 INSERT INTO public.follows (follower_id, following_id)
 SELECT :'me', tests.user_id('f' || g || '@cup.test') FROM generate_series(1, 12) g;
-INSERT INTO public.follows (follower_id, following_id) VALUES (:'me', :'me'), (:'lonely', :'f1');
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'me', :'me'), (:'lonely', :'f1'),
+  (:'capfan', :'cap1'), (:'capfan', :'cap2');
 UPDATE public.profiles SET is_banned = true WHERE id = :'f8';
 
 -- This Monday in New York
@@ -53,34 +61,47 @@ INSERT INTO public.rounds (user_id, short_code, course_name, club_name, played_a
 SELECT tests.user_id(v.who || '@cup.test'), v.tag, 'Course ' || v.tag, 'Club ' || v.tag,
        :'ws'::date + v.day, v.total, 18, v.score, v.svu, v.priv, v.del, now() - make_interval(mins => v.age)
 FROM (VALUES
-  ('me',  'ME1',  3, 95, 4.0,  1.0, false, false, 10),
-  ('me',  'MEP',  1, 80, 9.8, -5.0, true,  false, 10),   -- private: not even on my own board
-  ('me',  'MEL', -3, 80, 9.8, -5.0, true,  false, 10),
+  ('me',  'ME1',  3, 95, 4.0, -5.0, false, false, 10),
+  ('me',  'MEP',  1, 80, 9.8,  9.5, true,  false, 10),   -- private: not even on my own board
+  ('me',  'MEL', -3, 80, 9.8,  9.5, true,  false, 10),
   ('f1',  'F1A',  0, 84, 6.0,  0.0, false, false, 10),
-  ('f1',  'F1B',  2, 80, 8.5, -3.0, false, false, 10),   -- f1's best
-  ('f1',  'F1C',  4, 83, 7.0, -1.0, false, false, 10),
-  ('f1',  'F1L', -1, 78, 9.7, -4.0, false, false, 10),   -- last Sunday: last week's winner
-  ('f2',  'F2A',  1, 82, 7.5, -2.0, false, false, 10),
-  ('f2',  'F2L', -7, 79, 9.6, -4.0, false, false, 10),   -- last Monday
-  ('f3',  'F3A',  1, 81, 7.5, -3.0, false, false, 10),   -- same score as f2, more under usual
-  ('f4',  'F4A',  2, 85, 7.0, -1.0, false, false, 300),  -- same as f5, posted earlier
-  ('f5',  'F5A',  2, 85, 7.0, -1.0, false, false, 200),
-  ('f5',  'F5X', -8, 70, 9.9, -9.0, false, false, 10),   -- two weeks ago: neither board
-  ('f6',  'F6A',  3, 88, 6.5, -1.0, false, false, 10),
-  ('f6',  'F6B',  3, 87, 6.5, -2.0, false, false, 10),   -- f6's best (same score, more under usual)
-  ('f7',  'F7P',  1, 70, 9.9, -9.0, true,  false, 10),   -- private
-  ('f7',  'F7A',  1, 99, 5.0,  2.0, false, false, 10),
-  ('f8',  'F8A',  1, 70, 9.9, -9.0, false, false, 10),   -- f8 is banned
-  ('f8',  'F8L', -2, 70, 9.9, -9.0, false, false, 10),
-  ('f9',  'F9A',  1, 79, 9.0, -4.0, false, false, 10),
-  ('f9',  'F9H',  1, 70, 9.9, -9.0, false, true,  10),   -- hidden by a moderator
-  ('f10', 'F10A', 2, 79, 8.9, -4.0, false, false, 10),
-  ('f10', 'F10N', 7, 70, 9.9, -9.0, false, false, 10),   -- next Monday
-  ('f11', 'F11A', 6, 79, 8.8, -4.0, false, false, 10),   -- this Sunday
-  ('f12', 'F12A', 0, 79, 8.7, -4.0, false, false, 10),   -- this Monday
+  ('f1',  'F1B',  2, 80, 8.5,  6.2, false, false, 10),   -- f1's best
+  ('f1',  'F1C',  4, 83, 7.0,  2.5, false, false, 10),
+  ('f1',  'F1L', -1, 78, 9.7,  9.2, false, false, 10),   -- last Sunday: last week's winner
+  ('f2',  'F2A',  1, 82, 7.5,  3.7, false, false, 10),
+  ('f2',  'F2L', -7, 79, 9.6,  9.0, false, false, 10),   -- last Monday
+  ('f3',  'F3A',  1, 81, 7.5,  3.8, false, false, 5),    -- same score as f2, more strokes better than usual
+                                                         -- (posted later, so only that puts f3 first)
+  ('f4',  'F4A',  2, 85, 7.0,  2.5, false, false, 300),  -- same as f5, posted earlier
+  ('f5',  'F5A',  2, 85, 7.0,  2.5, false, false, 200),
+  ('f5',  'F5X', -8, 70, 9.9,  9.8, false, false, 10),   -- two weeks ago: neither board
+  ('f6',  'F6A',  3, 88, 6.5,  1.2, false, false, 20),
+  ('f6',  'F6B',  3, 87, 6.5,  1.3, false, false, 10),   -- f6's best (same score, more strokes better than
+                                                         -- usual; posted after F6A)
+  ('f7',  'F7P',  1, 70, 9.9,  9.8, true,  false, 10),   -- private
+  ('f7',  'F7A',  1, 99, 5.0, -2.5, false, false, 10),
+  ('f8',  'F8A',  1, 70, 9.9,  9.8, false, false, 10),   -- f8 is banned
+  ('f8',  'F8L', -2, 70, 9.9,  9.8, false, false, 10),
+  ('f9',  'F9A',  1, 79, 9.0,  7.5, false, false, 10),
+  ('f9',  'F9H',  1, 70, 9.9,  9.8, false, true,  10),   -- hidden by a moderator
+  ('f10', 'F10A', 2, 79, 8.9,  7.2, false, false, 10),
+  ('f10', 'F10N', 7, 70, 9.9,  9.8, false, false, 10),   -- next Monday
+  ('f11', 'F11A', 6, 79, 8.8,  7.0, false, false, 10),   -- this Sunday
+  ('f12', 'F12A', 0, 79, 8.7,  6.7, false, false, 10),   -- this Monday
   ('f12', 'F12U', 1, 70, NULL, NULL, false, false, 10),  -- no Dogleg Score
-  ('nf',  'NFA',  1, 70, 9.9, -9.0, false, false, 10),   -- not followed
-  ('nf',  'NFL', -1, 70, 9.9, -9.0, false, false, 10)
+  ('nf',  'NFA',  1, 70, 9.9,  9.8, false, false, 10),   -- not followed
+  ('nf',  'NFL', -1, 70, 9.9,  9.8, false, false, 10),
+  -- lonely's first rated round: no Dogleg Score yet (it sets the baseline);
+  -- a private one and last week's don't count as "this week, not scored"
+  ('lonely', 'LNU',  1, 90, NULL, NULL, false, false, 10),
+  ('lonely', 'LNP',  1, 91, NULL, NULL, true,  false, 10),
+  ('lonely', 'LNL', -2, 92, NULL, NULL, false, false, 10),
+  -- A tie at the 10.0 cap (every round 10+ strokes better than usual scores
+  -- 10.0): cap1 was 12.0 better, cap2 10.1 and 11.0 better. cap2 posted
+  -- first, so only strokes_vs_usual can put cap1 ahead.
+  ('cap1', 'C1A', 1, 70, 10.0, 12.0, false, false, 10),
+  ('cap2', 'C2A', 1, 74, 10.0, 10.1, false, false, 300),
+  ('cap2', 'C2B', 2, 72, 10.0, 11.0, false, false, 200)   -- cap2's best
 ) AS v(who, tag, day, total, score, svu, priv, del, age);
 RESET session_replication_role;
 
@@ -119,7 +140,8 @@ SELECT tests.assert_eq(
 SELECT tests.assert_eq(
   (SELECT (e ->> 'round_id') || ' ' || (e ->> 'rounds') FROM jsonb_array_elements(:'cup'::jsonb -> 'leaders') e
    WHERE e ->> 'username' = 'f6'),
-  :'f6b' || ' 2', 'a golfer''s tie: the round further under their usual is the best');
+  :'f6b' || ' 2', 'a golfer''s tie: the round more strokes better than their usual is the best');
+SELECT tests.assert_eq((:'cup'::jsonb ->> 'my_unscored')::int, 0, 'my rounds this week all have a Dogleg Score');
 SELECT tests.assert_eq(
   (SELECT array_agg((e ->> 'username') || ' ' || (e ->> 'rounds') ORDER BY e ->> 'username')
    FROM jsonb_array_elements(:'cup'::jsonb -> 'leaders') e WHERE e ->> 'username' IN ('f9', 'f10', 'f12')),
@@ -217,16 +239,27 @@ SELECT public.get_weekly_cup() AS cup \gset
 SELECT tests.assert_eq(
   (SELECT array_agg((e ->> 'rank') || ' ' || (e ->> 'username') || ' ' || (e ->> 'is_me'))
    FROM jsonb_array_elements(:'cup'::jsonb -> 'leaders') e),
-  ARRAY['1 f1 false'], 'lonely only sees f1 (and has no round yet)');
-SELECT tests.assert_eq(:'cup'::jsonb -> 'me', 'null'::jsonb, 'me is null without a round this week');
+  ARRAY['1 f1 false'], 'lonely only sees f1 (lonely has no scored round yet)');
+SELECT tests.assert_eq(:'cup'::jsonb -> 'me', 'null'::jsonb, 'me is null without a scored round this week');
+SELECT tests.assert_eq((:'cup'::jsonb ->> 'my_unscored')::int, 1,
+  '...but my_unscored says lonely did post one (not the private one or last week''s)');
 SELECT tests.assert_eq((:'cup'::jsonb ->> 'field_size')::int, 1, 'field of one');
 SELECT tests.assert_eq(:'cup'::jsonb -> 'last_week' ->> 'username', 'f1', 'f1 also won lonely''s last week');
+
+-- A tie at the 10.0 cap goes to more strokes better than usual
+SELECT tests.login_as(:'capfan');
+SELECT public.get_weekly_cup() AS cup \gset
+SELECT tests.assert_eq(
+  (SELECT array_agg((e ->> 'rank') || ' ' || (e ->> 'username') || ' ' || (e ->> 'short_code') ORDER BY o)
+   FROM jsonb_array_elements(:'cup'::jsonb -> 'leaders') WITH ORDINALITY AS x(e, o)),
+  ARRAY['1 cap1 C1A', '2 cap2 C2B'],
+  'both 10.0: cap1 (12.0 better than usual) wins; cap2''s best is the 11.0-better round, not the 10.1');
 
 SELECT tests.login_as(:'empty');
 SELECT public.get_weekly_cup() AS cup \gset
 SELECT tests.assert_eq(
   :'cup'::jsonb - 'week_start' - 'week_end' - 'ends_at' - 'tz',
-  '{"leaders": [], "me": null, "field_size": 0, "players": 0, "last_week": null}'::jsonb,
+  '{"leaders": [], "me": null, "field_size": 0, "players": 0, "last_week": null, "my_unscored": 0}'::jsonb,
   'following nobody and no rounds: an empty board');
 RESET ROLE;
 
@@ -242,7 +275,7 @@ SELECT tests.assert_eq(jsonb_array_length(:'cup'::jsonb -> 'leaders'), 10, '...j
 SELECT tests.assert_eq((:'cup'::jsonb ->> 'players')::int, 11, '...of 11');
 
 -- In the top 10: not listed twice
-UPDATE public.rounds SET dogleg_score = 9.5 WHERE id = :'me1';
+UPDATE public.rounds SET dogleg_score = 9.5, strokes_vs_usual = 8.8 WHERE id = :'me1';
 SELECT tests.login_as(:'me');
 SET ROLE authenticated;
 SELECT public.get_weekly_cup() AS cup \gset

@@ -1,4 +1,4 @@
-import { growthService, isMissingFunction, subscribersToCsv } from './growthService'
+import { growthService, isMissingFunction, subscribersToCsv, unsubscribesToCsv } from './growthService'
 import { supabase } from './supabase'
 
 jest.mock('./supabase', () => {
@@ -130,17 +130,52 @@ describe('admin', () => {
 })
 
 describe('subscribersToCsv', () => {
-  test('email first, quoted where needed, and formulas defused', () => {
+  test('email first, quoted where needed, formulas defused, and no full names', () => {
     const csv = subscribersToCsv([
-      { email: 'a@x.test', username: 'al', full_name: 'Al, "The Ace"', subscribed_at: '2026-11-01T00:00:00Z', source: 'signup', email_confirmed: true },
-      { email: 'b@x.test', username: 'bo', full_name: '=HYPERLINK("evil")', subscribed_at: null, source: 'settings', email_confirmed: false },
+      { email: 'a@x.test', username: 'al', full_name: 'Al Ace', subscribed_at: '2026-11-01T00:00:00Z', source: 'sign,up "x"', email_confirmed: true },
+      { email: 'b@x.test', username: 'bo', full_name: 'Bo', subscribed_at: null, source: '=HYPERLINK("evil")', email_confirmed: false },
       { username: 'no_email' },
     ])
     expect(csv.split('\r\n')).toEqual([
-      'email,username,full_name,subscribed_at,source,email_confirmed',
-      'a@x.test,al,"Al, ""The Ace""",2026-11-01T00:00:00Z,signup,true',
-      `b@x.test,bo,"'=HYPERLINK(""evil"")",,settings,false`,
+      'email,username,subscribed_at,source,email_confirmed',
+      'a@x.test,al,2026-11-01T00:00:00Z,"sign,up ""x""",true',
+      `b@x.test,bo,,"'=HYPERLINK(""evil"")",false`,
       '',
     ])
+    // The Privacy Policy says the email service gets emails and usernames
+    expect(csv).not.toMatch(/Al Ace|full_name/)
+  })
+})
+
+describe('newsletter opt-outs (to upload as unsubscribes)', () => {
+  test('getNewsletterUnsubscribes: just the email and when they switched it off', async () => {
+    supabase.rpc.mockResolvedValue({
+      data: [
+        { email: 'a@x.test', username: 'al', opted_out_at: '2026-12-01T00:00:00Z' },
+        { email: 'b@x.test', newsletter_opted_out_at: '2026-12-02T00:00:00Z' },
+        { username: 'no_email' },
+      ],
+      error: null,
+    })
+    const { data, error } = await growthService.getNewsletterUnsubscribes()
+    expect(supabase.rpc).toHaveBeenCalledWith('get_newsletter_optouts_admin', undefined)
+    expect(error).toBeNull()
+    expect(data).toEqual([
+      { email: 'a@x.test', opted_out_at: '2026-12-01T00:00:00Z' },
+      { email: 'b@x.test', opted_out_at: '2026-12-02T00:00:00Z' },
+    ])
+    expect(unsubscribesToCsv(data).split('\r\n')).toEqual([
+      'email,opted_out_at',
+      'a@x.test,2026-12-01T00:00:00Z',
+      'b@x.test,2026-12-02T00:00:00Z',
+      '',
+    ])
+  })
+
+  test('an older database: an empty list and error.missing', async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })
+    const { data, error } = await growthService.getNewsletterUnsubscribes()
+    expect(data).toEqual([])
+    expect(error.missing).toBe(true)
   })
 })

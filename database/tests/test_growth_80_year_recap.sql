@@ -22,6 +22,9 @@
 --   2000..this year; 42501 signed out; anon can't call it; SECURITY DEFINER
 --   with a pinned search_path; still works after security_hardening.sql is
 --   re-run (which locks every dogleg_* helper it uses).
+-- strokes_vs_usual is the stats engine's "usual minus this round" (bigger =
+-- better; Dogleg Score ~ 6 + 0.4 x it, capped at 10.0), and the seeds use
+-- that sign. A Dogleg Score tie goes to more strokes better than usual.
 -- The recap year is LAST year, so every date is in the past whenever this
 -- runs. Rows are written with triggers off (session_replication_role =
 -- replica) so the test controls every computed value.
@@ -72,26 +75,26 @@ FROM (VALUES
   ('me', 'PY3', 'rc-b', make_date(:py, 9, 1),   97, 72, 18, 24.0, 6.0, 0.0, false, false, '[]', NULL, 480),
   ('me', 'PY4', 'rc-b', make_date(:py, 12, 31), 98, 72, 18, 26.0, 6.0, 0.0, false, false, '[]', NULL, 470),
   -- the recap year
-  ('me', 'RC1', 'rc-a', make_date(:ry, 3, 10),  90, 72, 18, 18.0, 6.4,  0.0, false, false,
+  ('me', 'RC1', 'rc-a', make_date(:ry, 3, 10),  90, 72, 18, 18.0, 6.4,  1.0, false, false,
    '[{"type": "rounds_milestone", "label": "📅 Round #10"}]', NULL, 400),
-  ('me', 'RC2', 'rc-a', make_date(:ry, 5, 1),   85, 72, 18, 13.0, 8.1, -3.0, false, false,
+  ('me', 'RC2', 'rc-a', make_date(:ry, 5, 1),   85, 72, 18, 13.0, 8.1,  5.2, false, false,
    '[{"type": "personal_best", "label": "🏆 New personal best"}, {"type": "broke_90", "label": "💯 First time breaking 90"}]',
    '[3,5,4,3,5,5,2,6,6,5,5,4,6,5,5,5,6,5]', 390),
-  ('me', 'RC8', 'rc-c', make_date(:ry, 5, 8),   88, 72, 18, 16.0, 7.0, -1.0, false, false, '[]', NULL, 385),
-  ('me', 'RC3', 'rc-b', make_date(:ry, 5, 15),  44, 36,  9, 19.0, 5.0,  1.0, false, false, '[]',
+  ('me', 'RC8', 'rc-c', make_date(:ry, 5, 8),   88, 72, 18, 16.0, 7.0,  2.5, false, false, '[]', NULL, 385),
+  ('me', 'RC3', 'rc-b', make_date(:ry, 5, 15),  44, 36,  9, 19.0, 5.0, -2.5, false, false, '[]',
    '[3,5,4,6,5,5,4,6,6,null,null,null,null,null,null,null,null,null]', 380),
-  ('me', 'RC4', 'rc-a', make_date(:ry, 7, 4),   85, 72, 18, 14.0, 9.0, -5.0, false, false,
+  ('me', 'RC4', 'rc-a', make_date(:ry, 7, 4),   85, 72, 18, 14.0, 9.0,  7.5, false, false,
    '[{"type": "course_pr", "label": "⛳ Course PR"}]',
    '[4,4,2,6,5,5,4,6,5,5,5,4,6,5,5,4,6,4]', 370),
-  ('me', 'RC5', 'rc-c', make_date(:ry, 8, 1),   80, 72, 18, 10.0, 8.5, -4.0, true,  false,
+  ('me', 'RC5', 'rc-c', make_date(:ry, 8, 1),   80, 72, 18, 10.0, 8.5,  6.2, true,  false,
    '[{"type": "personal_best", "label": "🏆 New personal best"}]', NULL, 360),
-  ('me', 'RC6', 'rc-a', make_date(:ry, 9, 1),   54, 72, 18,  5.0, 10.0, -9.0, false, true,
+  ('me', 'RC6', 'rc-a', make_date(:ry, 9, 1),   54, 72, 18,  5.0, 10.0, 12.0, false, true,
    '[{"type": "broke_70", "label": "💯 First time breaking 70"}]',
    '[3,3,2,4,3,3,2,4,3,3,3,2,4,3,3,2,4,3]', 350),
-  ('me', 'RC7', 'rc-b', make_date(:ry, 12, 31), 95, 72, 18, 22.0, 3.0,  6.0, false, false, '[]',
+  ('me', 'RC7', 'rc-b', make_date(:ry, 12, 31), 95, 72, 18, 22.0, 3.0, -7.5, false, false, '[]',
    '[6,6,1,7,6,6,4,7,6,6,5,4,6,5,5,4,6,5]', 340),
   -- this year: never in last year's story
-  ('me', 'CY1', 'rc-a', make_date(:cy, 1, 1),  100, 72, 18, 30.0, 2.0, 8.0, false, false, '[]', NULL, 300),
+  ('me', 'CY1', 'rc-a', make_date(:cy, 1, 1),  100, 72, 18, 30.0, 2.0, -10.0, false, false, '[]', NULL, 300),
   -- other golfers' rounds
   ('fan1',    'F1R',  'rc-a', make_date(:ry, 6, 1),  88, 72, 18, 15.0, 6.0, 0.0, false, false, '[]', NULL, 200),
   ('fan1',    'F1P',  'rc-a', make_date(:py, 6, 1),  88, 72, 18, 15.0, 6.0, 0.0, false, false, '[]', NULL, 200),
@@ -219,7 +222,7 @@ SELECT tests.assert_eq(:'r'::jsonb -> 'best_round',
   'the best 18: my private 80 (flagged), not the hidden 54');
 SELECT tests.assert_eq(:'r'::jsonb -> 'best_dogleg_round' ->> 'short_code', 'RC4', 'the best Dogleg Score round');
 SELECT tests.assert_eq((:'r'::jsonb -> 'best_dogleg_round' ->> 'dogleg_score')::numeric, 9.0, '...its score');
-SELECT tests.assert_eq((:'r'::jsonb -> 'best_dogleg_round' ->> 'strokes_vs_usual')::numeric, -5.0, '...and strokes vs usual');
+SELECT tests.assert_eq((:'r'::jsonb -> 'best_dogleg_round' ->> 'strokes_vs_usual')::numeric, 7.5, '...and strokes vs usual');
 
 -- 1 January: 20, 22, 24, 26 -> 20 - 1.0. End of the year: those plus the
 -- seven (not the hidden 5.0, not this year's 30.0) -> best 3 of 11
@@ -338,6 +341,21 @@ SELECT tests.login_as(:'custom');
 SET ROLE authenticated;
 SELECT tests.assert_true((public.get_year_recap(:ry) -> 'most_played_course' ->> 'private_only')::boolean,
   'a course played only in private rounds says so');
+RESET ROLE;
+
+-- Two 10.0 rounds (the cap): the best is the one further better than usual,
+-- even though the other was played later
+SELECT tests.create_user('capped@recap.test') AS capped \gset
+SET session_replication_role = replica;
+INSERT INTO public.rounds (user_id, short_code, course_name, played_at, total_score, holes_played,
+                           dogleg_score, strokes_vs_usual)
+VALUES (:'capped', 'CAP12', 'Cap Course', make_date(:ry, 5, 1), 70, 18, 10.0, 12.0),
+       (:'capped', 'CAP10', 'Cap Course', make_date(:ry, 6, 1), 74, 18, 10.0, 10.1);
+RESET session_replication_role;
+SELECT tests.login_as(:'capped');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.get_year_recap(:ry) -> 'best_dogleg_round' ->> 'short_code', 'CAP12',
+  'a 10.0 tie: the round 12.0 strokes better than usual beats the later 10.1');
 RESET ROLE;
 
 -- Someone with nothing that year gets an empty story, never anyone else's

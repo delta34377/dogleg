@@ -11,6 +11,9 @@
 --   email_preferences and never left readable in profiles.
 -- * get_newsletter_subscribers_admin: admins only, subscribed users only,
 --   no banned users, with their email.
+-- * get_newsletter_optouts_admin: admins only; everyone who switched it off
+--   in the app (and banned golfers who still said yes), so they can be
+--   unsubscribed in the email tool: re-importing a list never removes them.
 -- ============================================================================
 
 -- Alice ticked the box at sign-up (it is in her account details)
@@ -177,5 +180,48 @@ SELECT tests.assert_eq(
 SELECT tests.assert_eq(
   (SELECT username FROM public.get_newsletter_subscribers_admin() WHERE email = 'bob@news.test'), 'bob',
   'with the username');
+RESET ROLE;
+
+
+-- ----------------------------------------------------------------------------
+-- 6. Who to unsubscribe in the email tool (admins only)
+-- ----------------------------------------------------------------------------
+SELECT tests.login_as(:'bob');
+SET ROLE authenticated;
+SELECT tests.expect_error('SELECT * FROM public.get_newsletter_optouts_admin()', 'P0001', '%Admin access required%');
+RESET ROLE;
+SELECT tests.login_anon();
+SET ROLE anon;
+SELECT tests.expect_error('SELECT * FROM public.get_newsletter_optouts_admin()', '42501');
+RESET ROLE;
+
+-- Carol and Dave switched it off; Alice still said yes but is banned (so she
+-- is missing from the subscriber list and must be removed from the tool too)
+SELECT tests.login_as(:'admin');
+SET ROLE authenticated;
+SELECT tests.assert_eq(
+  (SELECT array_agg(email || ' ' || reason ORDER BY email) FROM public.get_newsletter_optouts_admin()),
+  ARRAY['alice@news.test banned', 'carol@news.test opted_out', 'dave@news.test opted_out'],
+  'everyone to unsubscribe in the email tool; not Bob or Erin (subscribed), not the admin (never said yes)');
+SELECT tests.assert_eq(
+  (SELECT username FROM public.get_newsletter_optouts_admin() WHERE email = 'carol@news.test'), 'carol',
+  'with the username');
+SELECT tests.assert_not_null(
+  (SELECT opted_out_at FROM public.get_newsletter_optouts_admin() WHERE email = 'dave@news.test'),
+  '...and when they opted out');
+SELECT tests.assert_eq(
+  (SELECT array_agg(email ORDER BY email) FROM public.get_newsletter_optouts_admin(now() + interval '1 minute')),
+  ARRAY['alice@news.test'], 'p_since keeps only newer opt-outs (banned subscribers are always listed)');
+RESET ROLE;
+
+-- Bob switches it off: he leaves the subscriber list and joins this one
+SELECT tests.login_as(:'bob');
+SET ROLE authenticated;
+SELECT public.set_newsletter_opt_in(false);
+SELECT tests.login_as(:'admin');
+SELECT tests.assert_false(EXISTS (SELECT 1 FROM public.get_newsletter_subscribers_admin() WHERE email = 'bob@news.test'),
+  'Bob is off the subscriber list');
+SELECT tests.assert_true(EXISTS (SELECT 1 FROM public.get_newsletter_optouts_admin() WHERE email = 'bob@news.test'),
+  '...and on the unsubscribe list');
 RESET ROLE;
 SELECT tests.logout();

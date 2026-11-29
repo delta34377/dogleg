@@ -1,10 +1,11 @@
 -- ============================================================================
 -- test_growth_30_referrals.sql — invite tracking (social_growth.sql part 3)
 -- ============================================================================
--- * accept_invite: the new golfer and the inviter follow each other, the
---   referral is recorded once, and the inviter gets ONE "joined from your
---   invite" notification (not also "started following you"). The new golfer
---   gets the inviter's "started following you".
+-- * accept_invite: the new golfer follows the inviter, the referral is
+--   recorded once, and the inviter gets ONE "joined from your invite. Follow
+--   them back?" notification (not also "started following you"). The
+--   inviter is never made to follow anyone: an invite link is just a
+--   username, so any new account could name any golfer (section 2c).
 -- * Only accounts under 30 days old are recorded as referrals (an old
 --   account opening a link just follows). Not yourself, not banned, not an
 --   unknown username; a banned new account can't use it.
@@ -43,7 +44,7 @@ SELECT tests.assert_eq(:'result'::jsonb -> 'inviter' ->> 'username', 'inviter', 
 SELECT tests.assert_eq((SELECT count(*) FROM public.follows WHERE follower_id = :'newbie' AND following_id = :'inviter'),
   1::bigint, 'the new golfer follows the inviter');
 SELECT tests.assert_eq((SELECT count(*) FROM public.follows WHERE follower_id = :'inviter' AND following_id = :'newbie'),
-  1::bigint, 'the inviter follows them back');
+  0::bigint, 'the inviter is not made to follow them back (that is their own choice)');
 SELECT tests.assert_eq((SELECT inviter_id FROM public.referrals WHERE invitee_id = :'newbie'), :'inviter'::uuid,
   'the referral is recorded');
 SELECT tests.assert_eq(
@@ -51,10 +52,10 @@ SELECT tests.assert_eq(
   ARRAY['invite_joined'], 'the inviter gets one "joined from your invite" notification');
 SELECT tests.assert_eq(
   (SELECT message FROM public.notifications WHERE user_id = :'inviter' AND type = 'invite_joined'),
-  'newbie joined Dogleg from your invite', 'with a readable message');
+  'newbie joined Dogleg from your invite. Follow them back?', 'with a readable message that offers the follow-back');
 SELECT tests.assert_eq(
-  (SELECT array_agg(type) FROM public.notifications WHERE user_id = :'newbie' AND actor_id = :'inviter'),
-  ARRAY['follow'], 'the new golfer is told the inviter follows them');
+  (SELECT count(*) FROM public.notifications WHERE user_id = :'newbie' AND actor_id = :'inviter'),
+  0::bigint, 'the new golfer gets no "started following you" (nobody followed them)');
 
 -- Again (another device, a retry): nothing new
 SELECT tests.login_as(:'newbie');
@@ -98,6 +99,30 @@ UPDATE public.profiles SET is_banned = false WHERE id = :'buddy';
 
 
 -- ----------------------------------------------------------------------------
+-- 2c. Naming a golfer who never sent you anything gets you nothing from them
+--     (an invite link is just /join/<username>, so this is what a throwaway
+--     account would do to make a well-known golfer follow it)
+-- ----------------------------------------------------------------------------
+SELECT tests.create_user('spammer@ref.test')  AS spammer  \gset
+SELECT tests.create_user('famous@ref.test')   AS famous   \gset
+SELECT tests.create_user('realnew@ref.test')  AS realnew  \gset
+SELECT tests.login_as(:'spammer');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.accept_invite('famous') ->> 'status', 'followed', 'the spammer can still follow famous');
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.follows WHERE follower_id = :'famous' AND following_id = :'spammer'),
+  0::bigint, 'famous is not made to follow the spammer');
+-- A real friend of famous joins from famous's link: the spammer is not
+-- offered as "Friends with @famous"
+SELECT tests.login_as(:'realnew');
+SET ROLE authenticated;
+SELECT public.accept_invite('famous');
+SELECT tests.assert_false(public.get_starter_follows() @> '[{"username": "spammer"}]'::jsonb,
+  'the spammer is not in famous''s circle on the next golfer''s welcome screen');
+RESET ROLE;
+
+
+-- ----------------------------------------------------------------------------
 -- 3. The cases that record nothing
 -- ----------------------------------------------------------------------------
 SELECT tests.login_as(:'oldie');
@@ -135,12 +160,17 @@ RESET ROLE;
 -- ----------------------------------------------------------------------------
 -- 4. The count
 -- ----------------------------------------------------------------------------
+-- The inviter already follows this one: no "Follow them back?"
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'inviter', :'second');
 SELECT tests.login_as(:'second');
 SET ROLE authenticated;
 SELECT public.accept_invite('inviter');
 SELECT tests.assert_eq(public.get_referral_stats(:'inviter') , '{"count": 2}'::jsonb,
   'anyone sees the count, not the names');
 RESET ROLE;
+SELECT tests.assert_eq(
+  (SELECT message FROM public.notifications WHERE user_id = :'inviter' AND actor_id = :'second' AND type = 'invite_joined'),
+  'second joined Dogleg from your invite', 'already followed: no "Follow them back?"');
 
 SELECT tests.login_as(:'inviter');
 SET ROLE authenticated;

@@ -11,6 +11,12 @@
 // Rules:
 //  - one intent at a time: a newer tap replaces the older one
 //  - forgotten after 2 days
+//  - forgotten when the visitor closes the sheet with "Not now"
+//  - sent without asking only when the sign-in started from that round in
+//    this tab (the sign-in screen marks it: armPendingAction). Any other
+//    sign-in on this browser (the landing page, an email link opened in a
+//    new tab, someone else on a shared computer) is asked first: "Send 🔥
+//    to @mike?", Send or Discard. Signing out forgets it.
 //  - forgotten the moment it is picked up, whatever happens next, so it is
 //    never applied twice
 //
@@ -26,9 +32,9 @@ export const PENDING_ACTION_KEY = 'dogleg_pending_action'
 const DAY_MS = 24 * 60 * 60 * 1000
 
 // An intent that hasn't been used within 2 days is forgotten. Long enough to
-// confirm an email address; short enough that a 🔥 never turns up days late,
-// and that on a shared computer it is unlikely to go out from the next
-// person who signs in there.
+// confirm an email address; short enough that a 🔥 never turns up days late.
+// (On a shared computer, the next person who signs in there is asked before
+// anything is sent: see armPendingAction below.)
 export const PENDING_ACTION_MAX_AGE_MS = 2 * DAY_MS
 
 // A saved time this far in the future (a phone clock that was wrong) still
@@ -65,6 +71,45 @@ function cleanCommentText(text) {
 // missing or odd one is stored as null; the follow itself uses the round's
 // real author, looked up again after sign-in.
 const cleanAuthor = (author) => (isValidUsername(author) ? author : null)
+
+// ---- "This sign-in started from that round" ----
+// Set by the sign-in screen (components/auth/AuthScreen.js) when the visitor
+// signs in or up from the round their tap was saved on; read once by
+// applyPendingAction. sessionStorage belongs to this tab and survives the
+// Google sign-in round trip, but not a new tab or another person's later
+// visit, who are asked before anything is posted in their name.
+export const PENDING_ACTION_ARMED_KEY = 'dogleg_pending_action_armed'
+
+export function armPendingAction(action) {
+  if (!action || typeof action.savedAt !== 'number') return
+  try {
+    sessionStorage.setItem(PENDING_ACTION_ARMED_KEY, String(action.savedAt))
+  } catch {
+    // storage unavailable: they'll simply be asked first
+  }
+}
+
+export function disarmPendingAction() {
+  try {
+    sessionStorage.removeItem(PENDING_ACTION_ARMED_KEY)
+  } catch {
+    // nothing to forget
+  }
+}
+
+// The savedAt of the tap this sign-in was for (or null), forgotten on the
+// way: it only counts for one sign-in
+export function takePendingActionArmed() {
+  let saved = null
+  try {
+    saved = sessionStorage.getItem(PENDING_ACTION_ARMED_KEY)
+  } catch {
+    return null
+  }
+  disarmPendingAction()
+  const savedAt = Number(saved)
+  return saved && Number.isFinite(savedAt) ? savedAt : null
+}
 
 // Forget the saved intent
 export function clearPendingAction() {
@@ -178,6 +223,21 @@ export function joinSheetTitle(action) {
 export function pendingActionAuthLine(action, mode) {
   const what = `send ${yourThing(action)}${toAuthor(action)}`
   return mode === 'signup' ? `Create a free account to ${what}.` : `Sign in to ${what}.`
+}
+
+// The app shell's question when the sign-in didn't start from that round
+// in this tab (result from applyPendingAction with status 'confirm'):
+// "Send 🔥 to @mike?" / "Post this comment on @mike's round?"
+export function pendingActionConfirmText(result) {
+  if (!result) return ''
+  const author = isValidUsername(result.author) ? result.author : null
+  if (result.kind === 'reaction') {
+    const emoji = pendingActionEmoji(result)
+    if (result.isOwn) return `Add ${emoji} to your round?`
+    return author ? `Send ${emoji} to @${author}?` : `Send ${emoji} to this round?`
+  }
+  if (result.isOwn) return 'Post this comment on your round?'
+  return author ? `Post this comment on @${author}'s round?` : 'Post this comment on the round?'
 }
 
 // The toast once the shell has applied it (result from applyPendingAction):

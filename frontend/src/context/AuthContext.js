@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { supabase } from '../services/supabase'
 import { setMonitoringUser } from '../utils/monitoring'
 import { getSafeRedirectPath, clearRedirectAfterLogin } from '../utils/safeRedirect'
+import { clearPendingAction, disarmPendingAction } from '../utils/pendingAction'
 import { trackSignUpIfNew } from '../utils/adsConversion'
 import { growthService } from '../services/growthService'
 
@@ -371,6 +372,10 @@ export const AuthProvider = ({ children }) => {
         setProfileLoading(false)
         // Don't let a page saved for an earlier sign-in hijack the next one
         clearRedirectAfterLogin()
+        // ...nor a tap saved on a shared round before it (still waiting to
+        // be answered): it isn't for whoever signs in on this browser next
+        clearPendingAction()
+        disarmPendingAction()
       }
       return { error }
     } catch (error) {

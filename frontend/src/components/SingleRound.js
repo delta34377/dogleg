@@ -16,6 +16,7 @@ import {
   storePendingAction,
   readPendingAction,
   clearPendingAction,
+  takePendingActionArmed,
   joinSheetTitle,
   pendingActionEmoji,
   PENDING_ACTION_APPLIED_EVENT,
@@ -97,36 +98,53 @@ export function normalizePublicRound(payload) {
 // it. The intent is forgotten as soon as it is picked up, whatever happens
 // next (round gone, a database error), so it is never applied twice.
 //
+// It is sent straight away only when this sign-in started from that round
+// in this tab (the sign-in screen marked it: armPendingAction), or when the
+// user has just said yes to it (confirmedSavedAt, the savedAt of the tap
+// they were shown). Any other sign-in on this browser, such as the landing
+// page, an email link opened in a new tab, or someone else on a shared
+// computer, gets 'confirm' first, so words a different person typed are
+// never posted in their name without asking.
+//
 // Resolves to { status } where status is:
 //  - 'waiting': no username yet (UsernameSetup comes first); kept for later
 //  - 'none': nothing saved (or it had expired, or was junk)
 //  - 'gone': the round can't be seen any more. Row Level Security hides other
 //    people's private rounds and rounds by banned golfers from this account,
 //    and getRound skips hidden ones, so nothing is sent and nothing is said.
+//  - 'confirm': ask first; kept until they answer. With { kind, reaction,
+//    text, author, roundId, roundPath, isOwn, savedAt } for the question.
 //  - 'sent' or 'error' (the save failed), with { kind, reaction, author,
 //    roundId, roundPath, followed, isOwn } for the toast.
-export async function applyPendingAction({ userId, username }) {
+export async function applyPendingAction({ userId, username, confirmedSavedAt = null }) {
   if (!userId || !username) return { status: 'waiting' }
 
+  // (read for every sign-in, so a mark never carries over to a later one)
+  const armedAt = takePendingActionArmed()
   const action = readPendingAction()
   if (!action) return { status: 'none' }
-  clearPendingAction()
+  const confirmed = armedAt === action.savedAt || confirmedSavedAt === action.savedAt
+  if (confirmed) clearPendingAction()
 
   let round = null
   try {
     const { data, error } = await roundsService.getRound(action.roundId)
     if (error && error.code !== 'PGRST116') {
-      // Not "no such round" but a failed request: say it didn't go out
+      // Not "no such round" but a failed request: say it didn't go out (or,
+      // before asking, just ask again on the next visit)
       console.error('Could not look up the round for the saved tap:', error)
+      if (!confirmed) return { status: 'none' }
       return { status: 'error', kind: action.kind, reaction: action.reaction, author: action.author }
     }
     if (data && data.id === action.roundId) round = data
   } catch (error) {
     console.error('Could not look up the round for the saved tap:', error)
+    if (!confirmed) return { status: 'none' }
     return { status: 'error', kind: action.kind, reaction: action.reaction, author: action.author }
   }
   // (RLS already hides these; checked again so a looser policy can't leak them)
   if (!round || round.is_deleted || (round.is_private && round.user_id !== userId)) {
+    clearPendingAction()
     return { status: 'gone' }
   }
 
@@ -139,6 +157,10 @@ export async function applyPendingAction({ userId, username }) {
     roundPath: `/rounds/${encodeURIComponent(round.short_code || round.id)}`,
     isOwn,
     followed: false,
+  }
+
+  if (!confirmed) {
+    return { ...result, status: 'confirm', text: action.kind === 'comment' ? action.text : undefined, savedAt: action.savedAt }
   }
 
   let saved = false
@@ -184,8 +206,10 @@ export async function applyPendingAction({ userId, username }) {
 }
 
 // For the app shell: applies a saved tap once per signed-in user, in the
-// background. Returns [result for the toast or null, dismiss] (dismiss keeps
-// the same identity across renders). Safe under StrictMode's doubled
+// background. Returns [result for the toast or the question, or null,
+// dismiss, { send, discard }]. While result.status is 'confirm' the shell
+// asks first: send posts it, discard forgets it. dismiss and discard keep
+// the same identity across renders. Safe under StrictMode's doubled
 // effects, like usePendingInviteFollow in InvitePage.js: the ref keeps the
 // second run from starting again.
 export function usePendingRoundAction(userId, username) {
@@ -198,24 +222,47 @@ export function usePendingRoundAction(userId, username) {
     return () => { mountedRef.current = false }
   }, [])
 
+  const report = useCallback((outcome) => {
+    if (outcome.status === 'confirm') {
+      if (mountedRef.current) setResult(outcome)
+      return
+    }
+    if (outcome.status !== 'sent' && outcome.status !== 'error') return
+    // How many shared-link taps turn into real ones (no personal data)
+    trackEvent('round_intent_sent', { kind: outcome.kind, ok: outcome.status === 'sent' })
+    if (mountedRef.current) setResult(outcome)
+  }, [])
+
   useEffect(() => {
     if (!userId || !username) return
     if (startedForRef.current === userId) return
     startedForRef.current = userId
 
     applyPendingAction({ userId, username }).then(
-      (outcome) => {
-        if (outcome.status !== 'sent' && outcome.status !== 'error') return
-        // How many shared-link taps turn into real ones (no personal data)
-        trackEvent('round_intent_sent', { kind: outcome.kind, ok: outcome.status === 'sent' })
-        if (mountedRef.current) setResult(outcome)
-      },
+      report,
       (error) => console.error('Could not send the saved tap:', error)
     )
-  }, [userId, username])
+  }, [userId, username, report])
 
   const dismiss = useCallback(() => setResult(null), [])
-  return [result, dismiss]
+
+  // The answers to "Send 🔥 to @mike?". Only the tap they were shown is
+  // sent: a newer one saved meanwhile is asked about again.
+  const asked = result?.status === 'confirm' ? result : null
+  const send = useCallback(() => {
+    if (!asked) return
+    setResult(null)
+    applyPendingAction({ userId, username, confirmedSavedAt: asked.savedAt }).then(
+      report,
+      (error) => console.error('Could not send the saved tap:', error)
+    )
+  }, [asked, userId, username, report])
+  const discard = useCallback(() => {
+    clearPendingAction()
+    setResult(null)
+  }, [])
+
+  return [result, dismiss, { send, discard }]
 }
 
 // The sheet a signed-out visitor gets after tapping a reaction or posting a
@@ -302,6 +349,9 @@ function SingleRound() {
   const [shareRound, setShareRound] = useState(null)
   // Signed out: the "Join Dogleg to send your 🔥" sheet ({ action, saved })
   const [joinSheet, setJoinSheet] = useState(null)
+  // The visitor's latest tap on this page. "Not now" forgets the saved copy;
+  // this one is saved again if they then choose to join or log in from here.
+  const lastIntentRef = useRef(null)
 
   // Bumped on every load, so a slow reply for an earlier load is ignored
   const loadIdRef = useRef(0)
@@ -502,9 +552,19 @@ function SingleRound() {
     setRound({ ...round, isFollowing: isNowFollowing })
   }
 
-  // AuthScreen opens on the right form and brings the visitor back here
+  // AuthScreen opens on the right form and brings the visitor back here.
+  // A tap from this visit is (saved again and) sent once they're in.
   const goToLogin = (mode) => {
+    if (lastIntentRef.current) storePendingAction(lastIntentRef.current)
     navigate('/login', { state: { mode, from: location.pathname } })
+  }
+
+  // "Not now" (or closing the sheet): they don't want it sent, so it isn't
+  // kept for whoever signs in on this browser next. Their words stay in the
+  // comment box.
+  const closeJoinSheet = () => {
+    clearPendingAction()
+    setJoinSheet(null)
   }
 
   // Signed out: a tap on a reaction, or a comment posted, from the card.
@@ -518,6 +578,7 @@ function SingleRound() {
       roundId: round.id,
       author: round.profiles?.username || null,
     }
+    lastIntentRef.current = action
     const saved = storePendingAction(action)
     // Which taps bring people in: the kind and the emoji, never the words
     trackEvent('round_intent_saved', action.kind === 'reaction'
@@ -640,7 +701,7 @@ function SingleRound() {
             saved={joinSheet.saved}
             onJoin={() => goToLogin('signup')}
             onLogIn={() => goToLogin('signin')}
-            onClose={() => setJoinSheet(null)}
+            onClose={closeJoinSheet}
           />
         )}
       </div>

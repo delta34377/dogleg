@@ -15,7 +15,7 @@ import RoundCard from './RoundCard'
 import ShareModal from './ShareModal'
 import { withMyReaction } from '../utils/reactions'
 import { trackEvent } from '../utils/track'
-import { isRecapSeason, recapYearFor, isRecapBannerHidden, hideRecapBanner } from '../services/recapService'
+import { isRecapSeason, recapYearFor, isRecapBannerHidden, hideRecapBanner, checkRecapReady } from '../services/recapService'
 
 // Skeleton card shown during the initial load
 function SkeletonCard() {
@@ -169,10 +169,25 @@ function withFreshSocialData(round, social, touched) {
 // "🎉 Your 2026 on Dogleg is ready": from 1 December to 15 January, a slim
 // link at the very top of the Feed to the year-in-review story (/recap,
 // components/YearRecap.js). The × hides it for that year, in this browser.
+// It waits until the story can really be built (checkRecapReady): before
+// get_year_recap is pasted into the database, or for a year with no
+// rounds, "is ready" would lead to "almost ready" or an empty page.
 function YearRecapBanner() {
+  const { user } = useAuth()
   const [year] = useState(() => recapYearFor(new Date()))
   const [hidden, setHidden] = useState(() => !isRecapSeason(new Date()) || isRecapBannerHidden(year))
-  if (hidden) return null
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    if (hidden || !user?.id) return
+    let cancelled = false
+    checkRecapReady(user.id, year).then((isReady) => {
+      if (!cancelled) setReady(isReady)
+    })
+    return () => { cancelled = true }
+  }, [hidden, user?.id, year])
+
+  if (hidden || !ready) return null
 
   return (
     <div className="mb-3 flex items-center rounded-xl bg-green-700 text-white shadow-sm">

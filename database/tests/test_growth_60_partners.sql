@@ -5,7 +5,8 @@
 -- * Nobody writes round_partners directly, and signed-out visitors can't
 --   read it or call the functions.
 -- * set_round_partners: only on your own (visible) round, not when banned;
---   golfers must follow you or be followed by you (anti-spam), not banned,
+--   a newly tagged golfer must follow you or have tagged you before (YOU
+--   following THEM is not enough: anyone can follow anyone), not banned,
 --   with a username; names are tidied, each once, 1-40 characters; at most 7
 --   partners; no Dogleg golfers on a private round. Re-saving the same list
 --   changes nothing (same rows, no new notifications); a partner taken off
@@ -18,6 +19,10 @@
 --   day links them too (with the "logged their score" message).
 -- * Privacy: rows, partner scores and notifications disappear while a round
 --   is private or hidden, or a golfer is banned.
+-- * remove_me_from_round: a tagged golfer takes themselves off (only
+--   themselves), loses the notification, their own round is unlinked, and
+--   they can't be put back on that round (set_round_partners quietly leaves
+--   them off; link_partner_round doesn't tag them back on it).
 -- * get_recent_partners; deleting rounds (cascade / unlink) still works for
 --   the app; the file and security_hardening.sql re-run without losing tags.
 -- ============================================================================
@@ -32,18 +37,21 @@ SELECT tests.create_user('nameless@partner.test') AS nameless \gset
 SELECT tests.create_user('oldpal@partner.test')   AS oldpal   \gset
 SELECT tests.create_user('chatty@partner.test')   AS chatty   \gset
 SELECT tests.create_user('quiet@partner.test')    AS quiet    \gset
+SELECT tests.create_user('celeb@partner.test')    AS celeb    \gset
 SELECT tests.create_course('torrey') AS course \gset
 
--- mark <-> sam, fan -> mark, mark -> idol, banned <-> mark (banned),
--- nameless -> mark (no username), mark -> oldpal, chatty -> quiet
+-- mark <-> sam, fan -> mark, idol -> mark, banned <-> mark (banned),
+-- nameless -> mark (no username), oldpal -> mark, quiet -> chatty, and
+-- mark -> celeb (mark follows celeb; celeb doesn't follow mark)
 INSERT INTO public.follows (follower_id, following_id) VALUES
   (:'mark', :'sam'), (:'sam', :'mark'),
   (:'fan', :'mark'),
-  (:'mark', :'idol'),
+  (:'idol', :'mark'),
   (:'banned', :'mark'), (:'mark', :'banned'),
   (:'nameless', :'mark'),
-  (:'mark', :'oldpal'),
-  (:'chatty', :'quiet');
+  (:'oldpal', :'mark'),
+  (:'quiet', :'chatty'),
+  (:'mark', :'celeb');
 UPDATE public.profiles SET is_banned = true WHERE id = :'banned';
 UPDATE public.profiles SET username = NULL WHERE id = :'nameless';
 
@@ -162,7 +170,10 @@ SELECT array_agg(id ORDER BY id)::text AS ids_before FROM public.round_partners 
 SELECT tests.login_as(:'mark');
 SET ROLE authenticated;
 SELECT tests.expect_error(format('SELECT public.set_round_partners(%L, ARRAY[%L, %L]::uuid[], NULL)', :'r', :'sam', :'stranger'),
-  '22023', 'You can tag golfers you follow or who follow you. Follow stranger to tag them.');
+  '22023', 'stranger doesn''t follow you yet, so you can''t tag them. Add them by name instead.');
+-- Following someone yourself is not enough (anyone can follow anyone)
+SELECT tests.expect_error(format('SELECT public.set_round_partners(%L, ARRAY[%L]::uuid[], NULL)', :'r', :'celeb'),
+  '22023', 'celeb doesn''t follow you yet%');
 SELECT tests.expect_error(format('SELECT public.set_round_partners(%L, ARRAY[%L]::uuid[], NULL)', :'r', :'banned'),
   '22023', '%can''t be tagged%');
 SELECT tests.expect_error(format('SELECT public.set_round_partners(%L, ARRAY[%L]::uuid[], NULL)', :'r', :'nameless'),
@@ -243,7 +254,7 @@ SET ROLE authenticated;
 SELECT tests.assert_eq(jsonb_array_length(public.set_round_partners(:'r', ARRAY[:'sam', :'idol']::uuid[],
   ARRAY['UNCLE bob']) -> :'r'), 3, 'sam stays tagged after they stopped following each other');
 SELECT tests.expect_error(format('SELECT public.set_round_partners(%L, ARRAY[%L, %L, %L]::uuid[], NULL)',
-  :'r', :'sam', :'idol', :'fan'), '22023', '%Follow fan to tag them%');
+  :'r', :'sam', :'idol', :'fan'), '22023', 'fan doesn''t follow you yet%');
 RESET ROLE;
 INSERT INTO public.follows (follower_id, following_id) VALUES
   (:'sam', :'mark'), (:'mark', :'sam'), (:'fan', :'mark');
@@ -489,7 +500,8 @@ UPDATE public.rounds SET is_deleted = false WHERE id = :'rs2';
 -- ----------------------------------------------------------------------------
 -- 8. Tagging each other on rounds played the same day links them
 -- ----------------------------------------------------------------------------
--- idol posts the same game and tags mark (mark follows idol)
+-- idol posts the same game and tags mark. mark doesn't follow idol, but
+-- he tagged idol on his own round, so idol may tag him back.
 SELECT tests.login_as(:'idol');
 SET ROLE authenticated;
 SELECT tests.api_insert('public.rounds', :'base_row'::jsonb
@@ -557,6 +569,74 @@ SELECT tests.assert_eq((SELECT count(*) FROM public.notifications WHERE user_id 
 
 
 -- ----------------------------------------------------------------------------
+-- 9b. A tagged golfer takes themselves off a round
+-- ----------------------------------------------------------------------------
+SELECT id AS rc1 FROM public.rounds WHERE user_id = :'chatty' AND total_score = 91 \gset
+SELECT id AS rc2 FROM public.rounds WHERE user_id = :'chatty' AND total_score = 92 \gset
+
+-- quiet logged his own score from rc2 first (so the two rounds are linked)
+SELECT tests.login_as(:'quiet');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', jsonb_build_object('user_id', :'quiet', 'total_score', 100,
+  'played_at', '2026-08-02T00:00:00')) ->> 'id' AS rq \gset
+SELECT public.link_partner_round(:'rc2', :'rq');
+RESET ROLE;
+SELECT tests.assert_eq((SELECT partner_round_id FROM public.round_partners WHERE round_id = :'rq' AND partner_id = :'chatty'),
+  :'rc2'::uuid, '(quiet''s round tags chatty back, pointing at rc2)');
+
+SELECT tests.login_as(:'stranger');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.remove_me_from_round(:'rc1') ->> 'status', 'not_tagged',
+  'someone who isn''t on the round removes nothing');
+SELECT tests.login_as(:'quiet');
+SELECT tests.assert_eq(public.remove_me_from_round(:'rc1') ->> 'status', 'removed', 'quiet takes himself off rc1');
+SELECT tests.assert_eq(public.remove_me_from_round(:'rc1') ->> 'status', 'not_tagged', '...once');
+SELECT tests.assert_eq(public.remove_me_from_round(:'rc2') ->> 'status', 'removed', '...and off rc2');
+SELECT tests.assert_eq(public.remove_me_from_round(gen_random_uuid()) ->> 'status', 'not_tagged', 'an unknown round');
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.round_partners WHERE partner_id = :'quiet' AND round_id IN (:'rc1', :'rc2')),
+  0::bigint, 'quiet is off both rounds');
+SELECT tests.assert_eq((SELECT count(*) FROM public.round_partners WHERE partner_id = :'quiet'), 2::bigint,
+  '...and still on chatty''s other two (only the rounds he asked about)');
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications WHERE user_id = :'quiet' AND type = 'partner_tag' AND round_id IN (:'rc1', :'rc2')),
+  0::bigint, 'his "played with you" notifications about them are gone');
+SELECT tests.assert_null((SELECT partner_round_id FROM public.round_partners WHERE round_id = :'rq' AND partner_id = :'chatty'),
+  'his own round no longer claims to be the same game as rc2 (chatty is still tagged on it: quiet''s to edit)');
+
+-- chatty can't put him back on those rounds (an old list is still saved, quietly)
+SELECT tests.login_as(:'chatty');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.set_round_partners(:'rc1', ARRAY[:'quiet']::uuid[], ARRAY['Dave']) -> :'rc1',
+  jsonb_build_array(jsonb_build_object('partner_id', NULL, 'username', NULL, 'full_name', NULL, 'avatar_url', NULL,
+    'partner_name', 'Dave', 'partner_round_id', NULL, 'partner_score', NULL)),
+  'tagging quiet on rc1 again leaves him off; the rest of the list is saved');
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.round_partners WHERE partner_id = :'quiet' AND round_id = :'rc1'),
+  0::bigint, 'quiet stays off rc1');
+
+-- Nor does linking a round tag him back on a round he left
+SELECT tests.login_as(:'chatty');
+SET ROLE authenticated;
+SELECT public.remove_me_from_round(:'rq');             -- chatty leaves quiet's round
+SELECT tests.api_insert('public.rounds', jsonb_build_object('user_id', :'chatty', 'total_score', 95,
+  'played_at', '2026-08-02T00:00:00')) ->> 'id' AS rc5 \gset
+SELECT public.set_round_partners(:'rc5', ARRAY[:'quiet']::uuid[], NULL);
+SELECT tests.login_as(:'quiet');
+SELECT tests.assert_false((public.link_partner_round(:'rc5', :'rq') ->> 'tagged_back')::boolean,
+  'quiet links rq to rc5: chatty, who left rq, is not tagged back on it');
+SELECT tests.expect_error(format('SELECT public.link_partner_round(%L, %L)', :'rc1', :'rq'), '42501', '%weren''t tagged%');
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.round_partners WHERE round_id = :'rq' AND partner_id = :'chatty'),
+  0::bigint, '(no row for chatty on rq)');
+
+SELECT tests.logout();
+SET ROLE authenticated;
+SELECT tests.expect_error(format('SELECT public.remove_me_from_round(%L)', :'rc1'), '42501', 'Sign in first');
+RESET ROLE;
+
+
+-- ----------------------------------------------------------------------------
 -- 10. get_recent_partners
 -- ----------------------------------------------------------------------------
 SELECT tests.login_as(:'mark');
@@ -614,6 +694,16 @@ SELECT tests.assert_false(
   OR has_table_privilege('authenticated', 'public.round_partners', 'DELETE')
   OR has_table_privilege('anon', 'public.round_partners', 'SELECT'),
   'the table is read-only for the app');
+SELECT tests.assert_true(has_function_privilege('authenticated', 'public.remove_me_from_round(uuid)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.remove_me_from_round(uuid)', 'EXECUTE'),
+  'signed-in golfers (only) can take themselves off a round');
+SELECT tests.assert_false(
+  has_table_privilege('authenticated', 'public.round_partner_removals', 'SELECT')
+  OR has_table_privilege('authenticated', 'public.round_partner_removals', 'INSERT')
+  OR has_table_privilege('anon', 'public.round_partner_removals', 'SELECT'),
+  'the app can''t read or write who left which round');
+SELECT tests.assert_eq((SELECT count(*) FROM public.round_partner_removals WHERE partner_id = :'quiet'), 2::bigint,
+  'removals survive the re-runs');
 SELECT tests.assert_eq(
   (SELECT array_agg(proname::text ORDER BY proname) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace AND prosecdef
@@ -643,4 +733,13 @@ SELECT tests.assert_null((SELECT partner_round_id FROM public.round_partners WHE
   'idol''s round still tags mark, unlinked');
 SELECT tests.assert_eq((SELECT count(*) FROM public.notifications WHERE round_id = :'r'), 0,
   'and its notifications go');
+
+-- A round someone took themselves off (it has a removal row)
+SELECT tests.login_as(:'chatty');
+SET ROLE authenticated;
+SELECT tests.assert_eq(tests.exec_count(format('DELETE FROM public.rounds WHERE id = %L', :'rc1')), 1,
+  'chatty deletes rc1, which quiet left');
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.round_partner_removals WHERE round_id = :'rc1'), 0::bigint,
+  'its removal record goes with it');
 SELECT tests.logout();

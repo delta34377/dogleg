@@ -1,8 +1,8 @@
 import { StrictMode } from 'react'
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react'
 import App from './App'
 import { roundsService } from './services/roundsService'
-import { PENDING_ACTION_KEY, readPendingAction } from './utils/pendingAction'
+import { PENDING_ACTION_KEY, readPendingAction, armPendingAction } from './utils/pendingAction'
 
 // "Intent first" through the real app, in StrictMode like src/index.js: a
 // visitor opens a shared round signed out, taps 🔥 (or writes a comment),
@@ -228,9 +228,12 @@ test('a comment waits for the username of a brand-new account, then posts once',
   fireEvent.click(screen.getByRole('button', { name: 'Post' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Join free' }))
   expect(await screen.findByRole('button', { name: 'Create Account' })).toBeInTheDocument()
+  // They join with Google, which brings them back to this tab
+  fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }))
+  await waitFor(() => expect(mockAuthStore.state.signInWithGoogle).toHaveBeenCalled())
 
-  // The new account comes back (the email link or Google) without a
-  // username yet: nothing is posted until they pick one
+  // The new account comes back without a username yet: nothing is posted
+  // until they pick one
   unmount()
   mockDb.profiles = mockDb.profiles.map((p) => (p.id === NEW_USER.id ? { ...p, username: null } : p))
   signInAs(NEW_USER)
@@ -252,15 +255,80 @@ test('a comment waits for the username of a brand-new account, then posts once',
   expect(await screen.findByText('What happened on 18?')).toBeInTheDocument()
 })
 
+const saveTap = (tap) => localStorage.setItem(PENDING_ACTION_KEY, JSON.stringify({
+  roundId: ROUND_ID, author: 'alex_fairway', savedAt: Date.now(), ...tap,
+}))
+
 test('landing somewhere else: the toast links to the round', async () => {
-  localStorage.setItem(PENDING_ACTION_KEY, JSON.stringify({
-    kind: 'reaction', roundId: ROUND_ID, reaction: 'clap', author: 'alex_fairway', savedAt: Date.now(),
-  }))
+  saveTap({ kind: 'reaction', reaction: 'clap' })
+  // (signed in from that round in this tab, which the sign-in screen marks)
+  armPendingAction(readPendingAction())
   signInAs(NEW_USER)
   renderApp('/')
 
   expect(await screen.findByText('Sent your 👏 to @alex_fairway')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute('href', '/rounds/ABC123')
+})
+
+describe('signed in some other way: asked first', () => {
+  // The landing page, an email link opened in a new tab, or someone else on
+  // a shared computer: what was typed here signed out is not posted in this
+  // account's name without asking
+  const question = () => screen.findByRole('region', { name: 'Saved before signing in' })
+
+  test('nothing is posted until they tap Send', async () => {
+    saveTap({ kind: 'reaction', reaction: 'fire' })
+    signInAs(NEW_USER)
+    renderApp('/')
+
+    const asked = await question()
+    expect(asked).toHaveTextContent('Send 🔥 to @alex_fairway?')
+    expect(asked).toHaveTextContent("Tapped on this device before signing in. You'll also follow @alex_fairway.")
+    expect(mine('reactions')).toEqual([])
+    expect(mine('follows')).toEqual([])
+
+    fireEvent.click(within(asked).getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Sent your 🔥 to @alex_fairway')).toBeInTheDocument()
+    expect(mine('reactions')).toEqual([expect.objectContaining({ round_id: ROUND_ID, reaction_type: 'fire' })])
+    expect(mine('follows')).toHaveLength(1)
+    expect(readPendingAction()).toBeNull()
+  })
+
+  test('Discard: nothing posted, nobody followed, and forgotten', async () => {
+    saveTap({ kind: 'comment', text: 'lol what a choke on 18' })
+    signInAs(NEW_USER)
+    renderApp('/')
+
+    const asked = await question()
+    expect(asked).toHaveTextContent("Post this comment on @alex_fairway's round?")
+    expect(asked).toHaveTextContent('“lol what a choke on 18”')
+    fireEvent.click(within(asked).getByRole('button', { name: 'Discard' }))
+
+    expect(screen.queryByRole('region', { name: 'Saved before signing in' })).not.toBeInTheDocument()
+    expect(readPendingAction()).toBeNull()
+    expect(mine('comments')).toEqual([])
+    expect(mine('follows')).toEqual([])
+  })
+})
+
+test('"Not now" on a shared round, then someone signs in from the landing page: nothing goes out', async () => {
+  const { unmount } = renderApp('/rounds/ABC123')
+  await screen.findByText('Pebble Creek')
+  fireEvent.change(screen.getByRole('textbox', { name: 'Add a comment' }), { target: { value: 'lol what a choke on 18' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Not now' }))
+  unmount()
+
+  signInAs(NEW_USER)
+  renderApp('/')
+  expect(await screen.findByText('The Feed')).toBeInTheDocument()
+  // (give the shell's look for a saved tap time to finish)
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  expect(readPendingAction()).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Saved before signing in' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/Sent your/)).not.toBeInTheDocument()
+  expect(mine('comments')).toEqual([])
+  expect(mine('follows')).toEqual([])
 })
 
 test('a tap saved more than a week ago is ignored after sign-in', async () => {

@@ -6,6 +6,9 @@
 --   letters/digits/underscores, any case, each person once, at most 5. Never
 --   the commenter, the round's owner (they get 'comment'), banned golfers,
 --   an email address (me@gmail.com) or a name cut short (@ + 21 letters).
+--   Limits (anyone can be named): one mention from the same golfer every 6
+--   hours, whatever the round, and at most 20 a day from one golfer; someone
+--   left out by a limit doesn't get a 'reply' instead.
 -- * 'reply': earlier commenters (last 14 days) hear about a new comment; not
 --   the commenter, the owner, anyone mentioned in it, banned golfers or
 --   hidden comments' authors; one per person per round per 6 hours; at most
@@ -87,7 +90,10 @@ SELECT tests.assert_eq(
   'only (@max_2): not an email address, the owner, yourself, a banned golfer, unknown or too-short names, '
   || 'x@max_2, or a 21-letter name cut down to a real 20-letter one');
 
--- The start of a line, a line break, repeats: one notification
+-- The start of a line, a line break, repeats: one notification. (carl
+-- mentioned mia in c1 just now: move that 7 hours back so the 6-hour limit
+-- doesn't hide this one; section 1b tests the limit itself.)
+UPDATE public.notifications SET created_at = created_at - interval '7 hours' WHERE type = 'mention';
 SELECT tests.login_as(:'carl');
 SET ROLE authenticated;
 SELECT tests.api_insert('public.comments', jsonb_build_object('user_id', :'carl', 'round_id', :'r',
@@ -110,6 +116,7 @@ SELECT tests.assert_eq(
   ARRAY['pal1', 'pal2', 'pal3', 'pal4', 'pal7'], 'the first five people named');
 
 -- Long comments are cut at 80 characters
+UPDATE public.notifications SET created_at = created_at - interval '7 hours' WHERE type = 'mention';
 SELECT tests.login_as(:'carl');
 SET ROLE authenticated;
 SELECT tests.api_insert('public.comments', jsonb_build_object('user_id', :'carl', 'round_id', :'r',
@@ -135,6 +142,80 @@ SELECT tests.assert_eq(
 SELECT tests.assert_eq(
   (SELECT count(*) FROM public.notifications WHERE type = 'reply' AND round_id = :'r'), 0,
   'carl is the only commenter on this round, so no replies');
+
+
+-- ----------------------------------------------------------------------------
+-- 1b. Limits: a stranger can't flood anyone's tray with mentions
+-- ----------------------------------------------------------------------------
+-- spammer knows nobody and comments on their own public round. victim once
+-- commented there too (so would normally hear 'reply' about new comments).
+SELECT tests.create_user('spammer@mention.test') AS spammer \gset
+SELECT tests.create_user('victim@mention.test')  AS victim  \gset
+SELECT tests.create_user('target' || g || '@mention.test') FROM generate_series(1, 25) g;
+SELECT tests.login_as(:'spammer');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', jsonb_build_object('user_id', :'spammer', 'total_score', 99,
+  'played_at', '2026-08-01T00:00:00')) ->> 'id' AS r_spam \gset
+RESET ROLE;
+SELECT tests.login_as(:'victim');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.comments', jsonb_build_object('user_id', :'victim', 'round_id', :'r_spam',
+  'content', 'nice round'));
+RESET ROLE;
+
+-- 50 comments naming victim: one notification
+DO $$
+BEGIN
+  PERFORM tests.login_as(tests.user_id('spammer@mention.test'));
+  SET LOCAL ROLE authenticated;
+  FOR i IN 1..50 LOOP
+    PERFORM tests.api_insert('public.comments', jsonb_build_object(
+      'user_id', tests.user_id('spammer@mention.test'),
+      'round_id', (SELECT id FROM public.rounds WHERE user_id = tests.user_id('spammer@mention.test')),
+      'content', 'visit scam.example @victim ' || i));
+  END LOOP;
+  RESET ROLE;
+END $$;
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications WHERE user_id = :'victim' AND actor_id = :'spammer' AND type = 'mention'),
+  1::bigint, '50 comments naming victim: one mention notification');
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications WHERE user_id = :'victim' AND actor_id = :'spammer' AND type = 'reply'),
+  0::bigint, '...and no replies instead (victim was named in every one)');
+
+-- 25 more golfers, five per comment: 19 more, then the daily limit of 20
+DO $$
+BEGIN
+  PERFORM tests.login_as(tests.user_id('spammer@mention.test'));
+  SET LOCAL ROLE authenticated;
+  FOR i IN 0..4 LOOP
+    PERFORM tests.api_insert('public.comments', jsonb_build_object(
+      'user_id', tests.user_id('spammer@mention.test'),
+      'round_id', (SELECT id FROM public.rounds WHERE user_id = tests.user_id('spammer@mention.test')),
+      'content', (SELECT string_agg('@target' || (i * 5 + g), ' ') FROM generate_series(1, 5) g)));
+  END LOOP;
+  RESET ROLE;
+END $$;
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications WHERE actor_id = :'spammer' AND type = 'mention'), 20::bigint,
+  'at most 20 mention notifications a day from one golfer');
+SELECT tests.assert_eq(
+  (SELECT array_agg(p.username ORDER BY p.username) FROM public.notifications n JOIN public.profiles p ON p.id = n.user_id
+   WHERE n.actor_id = :'spammer' AND n.type = 'mention' AND p.username IN ('target19', 'target20', 'target25')),
+  ARRAY['target19'], 'the first 19 golfers named are told, the rest are not');
+
+-- A day later the limit starts again; the same golfer after 6 hours too
+UPDATE public.notifications SET created_at = created_at - interval '25 hours' WHERE actor_id = :'spammer';
+SELECT tests.login_as(:'spammer');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.comments', jsonb_build_object('user_id', :'spammer', 'round_id', :'r_spam',
+  'content', '@target20 @victim hi again'));
+RESET ROLE;
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications
+   WHERE actor_id = :'spammer' AND type = 'mention' AND created_at > now() - interval '1 hour'), 2::bigint,
+  'next day: target20 and victim can be told again');
+DELETE FROM public.notifications WHERE actor_id = :'spammer' OR user_id = :'spammer';
 
 
 -- ----------------------------------------------------------------------------
@@ -247,7 +328,9 @@ SELECT tests.api_insert('public.rounds', jsonb_build_object('user_id', :'banned_
 RESET ROLE;
 INSERT INTO public.comments (round_id, user_id, content) VALUES (:'r_banned_owner', :'early1', 'first');
 UPDATE public.profiles SET is_banned = true WHERE id = :'banned_owner';
-UPDATE public.notifications SET created_at = created_at - interval '7 hours' WHERE type = 'reply';
+-- (mentions too: otherwise the 6-hour limit alone would keep carl's
+-- mentions of mia below at zero, and this section would prove nothing)
+UPDATE public.notifications SET created_at = created_at - interval '7 hours' WHERE type IN ('reply', 'mention');
 
 SELECT tests.login_as(:'carl');
 SET ROLE authenticated;
@@ -328,7 +411,7 @@ BEGIN
 END $$;
 CREATE TRIGGER test_break_comment_notifications BEFORE INSERT ON public.notifications
   FOR EACH ROW EXECUTE FUNCTION public.test_break_comment_notifications();
-UPDATE public.notifications SET created_at = created_at - interval '7 hours' WHERE type = 'reply';
+UPDATE public.notifications SET created_at = created_at - interval '7 hours' WHERE type IN ('reply', 'mention');
 
 SELECT tests.login_as(:'early1');
 SET ROLE authenticated;

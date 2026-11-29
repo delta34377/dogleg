@@ -9,7 +9,7 @@ import { PageSpinner } from './FullPageSpinner'
 import { usePendingInviteFollow } from './InvitePage'
 import { usePendingRoundAction } from './SingleRound'
 import { getInitials } from '../utils/avatarUtils'
-import { pendingActionToastText } from '../utils/pendingAction'
+import { pendingActionToastText, pendingActionConfirmText } from '../utils/pendingAction'
 import { isAdmin } from '../utils/admin'
 import { takeRedirectAfterLogin } from '../utils/safeRedirect'
 
@@ -86,6 +86,46 @@ function ShellToast({ message, detail = null, link = null, onDismiss }) {
   )
 }
 
+// A tap saved on a shared round before signing in, when this sign-in didn't
+// start from that round (the landing page, an email link in a new tab,
+// another person on a shared computer): "Send 🔥 to @mike?" with Send and
+// Discard, so nothing is posted in someone's name without asking. Stays
+// until answered, in the same spot as the toast.
+function SavedTapQuestion({ action, onSend, onDiscard }) {
+  const quote = action.kind === 'comment' && action.text ? action.text : null
+  const follow = !action.isOwn && action.author ? ` You'll also follow @${action.author}.` : ''
+  return (
+    <div className="fixed left-4 right-4 top-16 md:top-auto md:bottom-6 z-50 flex justify-center pointer-events-none">
+      <section
+        aria-label="Saved before signing in"
+        className="pointer-events-auto w-full max-w-sm bg-gray-900 text-white rounded-xl shadow-xl px-4 py-3 animate-fade-up"
+      >
+        <p className="text-sm font-medium break-words">{pendingActionConfirmText(action)}</p>
+        {quote && <p className="mt-1 text-sm text-gray-200 break-words">“{quote}”</p>}
+        <p className="mt-1 text-xs text-gray-300">
+          {action.kind === 'comment' ? 'Written' : 'Tapped'} on this device before signing in.{follow}
+        </p>
+        <div className="mt-2 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onDiscard}
+            className="px-3 min-h-[44px] text-sm font-medium text-gray-300 hover:text-white"
+          >
+            Discard
+          </button>
+          <button
+            type="button"
+            onClick={onSend}
+            className="px-4 min-h-[44px] rounded-lg bg-green-600 text-sm font-semibold hover:bg-green-700"
+          >
+            Send
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
 function AppShell() {
   const { user, profile, signOut } = useAuth()
   const navigate = useNavigate()
@@ -101,7 +141,9 @@ function AppShell() {
 
   // Tapped 🔥 or wrote a comment on a shared round before having an account?
   // Send it now, and follow that golfer (see SingleRound.js).
-  const [roundAction, dismissRoundAction] = usePendingRoundAction(user?.id, profile?.username)
+  // (Signed in some other way, it asks first: see SavedTapQuestion.)
+  const [roundAction, dismissRoundAction, roundActionAnswer] = usePendingRoundAction(user?.id, profile?.username)
+  const askingAboutRoundAction = roundAction?.status === 'confirm'
   // Already on that round (by its short code or its id): the card shows it,
   // so the toast needs no "View" link
   const onActionRound = !!roundAction &&
@@ -342,7 +384,14 @@ function AppShell() {
         </div>
       </nav>
 
-      {roundAction ? (
+      {askingAboutRoundAction ? (
+        <SavedTapQuestion
+          key="round-action-question"
+          action={roundAction}
+          onSend={roundActionAnswer.send}
+          onDiscard={roundActionAnswer.discard}
+        />
+      ) : roundAction ? (
         // One note at a time: the round first, then the invite (if both)
         <ShellToast
           key="round-action"

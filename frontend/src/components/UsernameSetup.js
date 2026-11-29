@@ -43,6 +43,24 @@ function UsernameSetup() {
     navigate('/', { replace: true })
   }
 
+  // The newsletter "yes" ticked here. It is also kept on the account itself
+  // (where the email sign-up form's box goes), because set_newsletter_opt_in
+  // may not be in the database yet (the app ships before
+  // social_growth.sql) or may fail: claim_signup_newsletter and that file's
+  // backfill read the account's wants_newsletter, so the "yes" is still
+  // recorded later. (Not profiles.wants_newsletter: other users can read
+  // profile rows.) A later "off" on the Profile page still wins.
+  const saveNewsletterYes = async () => {
+    try {
+      const { error: accountError } = await supabase.auth.updateUser({ data: { wants_newsletter: true } })
+      if (accountError) console.error('Could not keep the newsletter choice on the account:', accountError)
+    } catch (err) {
+      console.error('Could not keep the newsletter choice on the account:', err)
+    }
+    // (logs real failures itself; "not installed yet" is covered above)
+    await growthService.setNewsletterOptIn(true, 'signup')
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
@@ -86,7 +104,7 @@ function UsernameSetup() {
 
       // Best effort: a failure here must not block choosing a username
       if (askNewsletter && wantsNewsletter) {
-        await growthService.setNewsletterOptIn(true, 'signup')
+        await saveNewsletterYes()
       }
 
       // Reload the profile to get the updated data

@@ -159,6 +159,33 @@ export const recapService = {
   },
 }
 
+// ---- Is the story ready? (for the Feed banner) -------------------------
+// The banner says "Your 2026 on Dogleg is ready", so it only shows once the
+// database really has get_year_recap (the app ships before that SQL is
+// pasted) and the year has at least one round in it. The answer is kept for
+// the rest of the page load: the Feed mounts the banner more than once, and
+// this is a whole-year query. A failed request isn't kept, so the next
+// mount asks again.
+
+const readyChecks = new Map()
+
+export function checkRecapReady(userId, year) {
+  const key = `${userId || ''}:${year}`
+  if (!readyChecks.has(key)) {
+    const check = recapService.getYearRecap(year).then(({ data, error }) => {
+      if (error && !error.missing) readyChecks.delete(key)
+      return !!data && data.rounds > 0
+    })
+    readyChecks.set(key, check)
+  }
+  return readyChecks.get(key)
+}
+
+// For the tests: forget the answers
+export function resetRecapReadyChecks() {
+  readyChecks.clear()
+}
+
 // ---- Words --------------------------------------------------------------
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July',

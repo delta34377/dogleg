@@ -113,11 +113,25 @@ test('a typed comment is remembered, quoted in the sheet, and stays in the box',
   // Never the words themselves
   expect(window.gtag).toHaveBeenCalledWith('event', 'round_intent_saved', { kind: 'comment' })
 
-  // Not now: the sheet closes, their words are still there (and still saved)
+  // Not now: the sheet closes and their words are still in the box, but
+  // nothing is kept for later: whoever signs in on this browser next must
+  // not post it
   fireEvent.click(within(sheet()).getByRole('button', { name: 'Not now' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Add a comment' })).toHaveValue('  What happened on 18?  '))
-  expect(readPendingAction()?.text).toBe('What happened on 18?')
+  expect(readPendingAction()).toBeNull()
+})
+
+test('Not now, then joining from the page after all: the tap is saved again and goes with them', async () => {
+  renderAt()
+  await screen.findByText('Pebble Creek')
+  fireEvent.click(screen.getByTitle('fire'))
+  fireEvent.click(within(sheet()).getByRole('button', { name: 'Not now' }))
+  expect(readPendingAction()).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Join Dogleg to react and comment' }))
+  expect(readPendingAction()).toMatchObject({ kind: 'reaction', reaction: 'fire', roundId: ROUND_ID })
+  expect(loginState()).toEqual({ mode: 'signup', from: '/rounds/ABC123' })
 })
 
 test('a one-tap starter fills the box; sending it becomes the saved comment', async () => {

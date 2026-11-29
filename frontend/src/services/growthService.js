@@ -125,6 +125,21 @@ export const growthService = {
     return { data: Array.isArray(data) ? data : [], error }
   },
 
+  // Golfers who switched the newsletter off in the app (and banned
+  // golfers): [{ email, opted_out_at }]. An email tool never unsubscribes
+  // anyone just because they are missing from a newer import, so this list
+  // has to be uploaded to it as unsubscribes before each send.
+  async getNewsletterUnsubscribes() {
+    const { data, error } = await callRpc('get_newsletter_optouts_admin')
+    const rows = Array.isArray(data)
+      ? data.filter((row) => row && row.email).map((row) => ({
+          email: row.email,
+          opted_out_at: row.opted_out_at ?? row.newsletter_opted_out_at ?? null,
+        }))
+      : []
+    return { data: rows, error }
+  },
+
   async getOnboardingSettings() {
     const { data, error } = await callRpc('get_onboarding_settings_admin')
     return { data: { featured: Array.isArray(data?.featured) ? data.featured : [] }, error }
@@ -155,14 +170,25 @@ const csvCell = (value) => {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
-// Rows from getNewsletterSubscribers -> CSV text (email first: what email
-// tools look for when importing)
-export function subscribersToCsv(rows) {
-  const header = ['email', 'username', 'full_name', 'subscribed_at', 'source', 'email_confirmed']
+function toCsv(header, rows) {
   const lines = [header.join(',')]
   for (const row of Array.isArray(rows) ? rows : []) {
     if (!row || !row.email) continue
     lines.push(header.map((key) => csvCell(row[key])).join(','))
   }
   return `${lines.join('\r\n')}\r\n`
+}
+
+// Rows from getNewsletterSubscribers -> CSV text (email first: what email
+// tools look for when importing). No full names: the Privacy Policy
+// (section 3.4) tells golfers the email service gets their email address
+// and username, not their name.
+export function subscribersToCsv(rows) {
+  return toCsv(['email', 'username', 'subscribed_at', 'source', 'email_confirmed'], rows)
+}
+
+// Rows from getNewsletterUnsubscribes -> CSV text to upload as unsubscribes
+// (the email address is all the tool needs)
+export function unsubscribesToCsv(rows) {
+  return toCsv(['email', 'opted_out_at'], rows)
 }

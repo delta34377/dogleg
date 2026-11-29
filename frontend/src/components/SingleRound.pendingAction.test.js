@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { applyPendingAction, usePendingRoundAction } from './SingleRound'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
@@ -8,6 +8,7 @@ import {
   PENDING_ACTION_APPLIED_EVENT,
   storePendingAction,
   readPendingAction,
+  armPendingAction,
 } from '../utils/pendingAction'
 
 // After sign-up: the app shell sends what the visitor tapped on a shared
@@ -38,14 +39,21 @@ const ROUND = {
   profiles: { username: 'mike' },
 }
 
-const saveFire = () => storePendingAction({ kind: 'reaction', roundId: ROUND_ID, reaction: 'fire', author: 'mike' })
-const saveComment = (text = 'What happened on 18?') => storePendingAction({ kind: 'comment', roundId: ROUND_ID, text, author: 'mike' })
+// Saved on the round, and (unless armed: false) signed in from that round
+// in this tab, which the sign-in screen marks: then it's sent without asking
+const save = (action, { armed = true } = {}) => {
+  storePendingAction(action)
+  if (armed) armPendingAction(readPendingAction())
+}
+const saveFire = (options) => save({ kind: 'reaction', roundId: ROUND_ID, reaction: 'fire', author: 'mike' }, options)
+const saveComment = (text = 'What happened on 18?', options) => save({ kind: 'comment', roundId: ROUND_ID, text, author: 'mike' }, options)
 
 let appliedEvents
 const onApplied = (event) => appliedEvents.push(event.detail)
 
 beforeEach(() => {
   localStorage.clear()
+  sessionStorage.clear()
   appliedEvents = []
   window.addEventListener(PENDING_ACTION_APPLIED_EVENT, onApplied)
   roundsService.getRound.mockResolvedValue({ data: ROUND, error: null })
@@ -193,11 +201,102 @@ test('the golfer is named as the database has them now', async () => {
   expect(await applyPendingAction(ME)).toMatchObject({ author: 'mike_renamed', roundPath: `/rounds/${ROUND_ID}` })
 })
 
+describe('signed in some other way (not from that round, in this tab)', () => {
+  // The landing page, an email link opened in a new tab, or someone else on
+  // a shared computer: words another person typed must not go out in this
+  // account's name without asking
+
+  test('asks first: nothing posted, nobody followed, the tap kept', async () => {
+    saveComment('lol what a choke on 18', { armed: false })
+    const result = await applyPendingAction(ME)
+
+    expect(result).toEqual({
+      status: 'confirm',
+      kind: 'comment',
+      reaction: undefined,
+      text: 'lol what a choke on 18',
+      author: 'mike',
+      roundId: ROUND_ID,
+      roundPath: '/rounds/ABC123',
+      isOwn: false,
+      followed: false,
+      savedAt: readPendingAction().savedAt,
+    })
+    expect(roundsService.saveComment).not.toHaveBeenCalled()
+    expect(followService.followUser).not.toHaveBeenCalled()
+    expect(readPendingAction()?.text).toBe('lol what a choke on 18')
+  })
+
+  test('a mark for a different (older) tap counts for nothing', async () => {
+    const fire = { kind: 'reaction', roundId: ROUND_ID, reaction: 'fire', author: 'mike' }
+    storePendingAction(fire, Date.now() - 5000)
+    armPendingAction(readPendingAction())
+    // a newer tap replaced it, without a sign-in from the round
+    storePendingAction(fire, Date.now())
+    expect((await applyPendingAction(ME)).status).toBe('confirm')
+    expect(roundsService.saveReaction).not.toHaveBeenCalled()
+  })
+
+  test('once they say yes, exactly that tap is sent', async () => {
+    saveFire({ armed: false })
+    const asked = await applyPendingAction(ME)
+    const result = await applyPendingAction({ ...ME, confirmedSavedAt: asked.savedAt })
+    expect(result).toMatchObject({ status: 'sent', kind: 'reaction', followed: true })
+    expect(roundsService.saveReaction).toHaveBeenCalledWith(ROUND_ID, 'fire', true)
+    expect(readPendingAction()).toBeNull()
+  })
+
+  test('a yes to an older tap does not send a newer one: it asks again', async () => {
+    saveFire({ armed: false })
+    const asked = await applyPendingAction(ME)
+    storePendingAction({ kind: 'reaction', roundId: ROUND_ID, reaction: 'vomit', author: 'mike' }, asked.savedAt + 1000)
+    expect(await applyPendingAction({ ...ME, confirmedSavedAt: asked.savedAt })).toMatchObject({ status: 'confirm', reaction: 'vomit' })
+    expect(roundsService.saveReaction).not.toHaveBeenCalled()
+  })
+
+  test('a round that is gone is forgotten without asking', async () => {
+    roundsService.getRound.mockResolvedValue({ data: null, error: { code: 'PGRST116' } })
+    saveFire({ armed: false })
+    expect(await applyPendingAction(ME)).toEqual({ status: 'gone' })
+    expect(readPendingAction()).toBeNull()
+  })
+})
+
 describe('usePendingRoundAction', () => {
   function Probe({ userId, username }) {
-    const [result] = usePendingRoundAction(userId, username)
-    return <p>{result ? `${result.status}:${result.reaction}` : 'nothing yet'}</p>
+    const [result, , answer] = usePendingRoundAction(userId, username)
+    return (
+      <>
+        <p>{result ? `${result.status}:${result.reaction}` : 'nothing yet'}</p>
+        <button type="button" onClick={answer.send}>Send</button>
+        <button type="button" onClick={answer.discard}>Discard</button>
+      </>
+    )
   }
+
+  test('asked first: Send posts it once', async () => {
+    saveFire({ armed: false })
+    render(<StrictMode><Probe userId="me-id" username="new_golfer" /></StrictMode>)
+    expect(await screen.findByText('confirm:fire')).toBeInTheDocument()
+    expect(roundsService.saveReaction).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('sent:fire')).toBeInTheDocument()
+    expect(roundsService.saveReaction).toHaveBeenCalledTimes(1)
+    expect(followService.followUser).toHaveBeenCalledTimes(1)
+  })
+
+  test('asked first: Discard forgets it and sends nothing', async () => {
+    saveComment('lol', { armed: false })
+    render(<Probe userId="me-id" username="new_golfer" />)
+    expect(await screen.findByText('confirm:undefined')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(screen.getByText('nothing yet')).toBeInTheDocument()
+    expect(readPendingAction()).toBeNull()
+    expect(roundsService.saveComment).not.toHaveBeenCalled()
+    expect(followService.followUser).not.toHaveBeenCalled()
+  })
 
   test('applies once under StrictMode, and only once there is a username', async () => {
     saveFire()

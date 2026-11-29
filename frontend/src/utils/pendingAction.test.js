@@ -9,6 +9,11 @@ import {
   pendingActionEmoji,
   pendingActionToastText,
   pendingActionAuthLine,
+  pendingActionConfirmText,
+  armPendingAction,
+  disarmPendingAction,
+  takePendingActionArmed,
+  PENDING_ACTION_ARMED_KEY,
 } from './pendingAction'
 
 const ROUND_ID = '6f1c1a52-6a0e-4c43-9d4e-2b4f8f0a9c11'
@@ -20,6 +25,7 @@ const savedRaw = () => localStorage.getItem(PENDING_ACTION_KEY)
 
 beforeEach(() => {
   localStorage.clear()
+  sessionStorage.clear()
 })
 
 afterEach(() => {
@@ -123,6 +129,30 @@ describe('expiry and junk', () => {
   })
 })
 
+describe('"this sign-in started from that round" (this tab only)', () => {
+  test('marked with the tap it was for, read once', () => {
+    armPendingAction({ savedAt: NOW })
+    expect(sessionStorage.getItem(PENDING_ACTION_ARMED_KEY)).toBe(String(NOW))
+    // never in localStorage, which every tab and every later visitor shares
+    expect(localStorage.getItem(PENDING_ACTION_ARMED_KEY)).toBeNull()
+    expect(takePendingActionArmed()).toBe(NOW)
+    expect(takePendingActionArmed()).toBeNull()
+  })
+
+  test('disarm forgets it; junk and blocked storage read as "not marked"', () => {
+    armPendingAction({ savedAt: NOW })
+    disarmPendingAction()
+    expect(takePendingActionArmed()).toBeNull()
+    armPendingAction(null)
+    armPendingAction({ savedAt: 'soon' })
+    expect(takePendingActionArmed()).toBeNull()
+    sessionStorage.setItem(PENDING_ACTION_ARMED_KEY, 'junk')
+    expect(takePendingActionArmed()).toBeNull()
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError') })
+    expect(takePendingActionArmed()).toBeNull()
+  })
+})
+
 test('isValidRoundId accepts round ids only', () => {
   expect(isValidRoundId(ROUND_ID)).toBe(true)
   expect(isValidRoundId(ROUND_ID.toUpperCase())).toBe(true)
@@ -150,6 +180,15 @@ describe('words on screen', () => {
   test('the emoji', () => {
     expect(pendingActionEmoji(fire)).toBe('🔥')
     expect(pendingActionEmoji(comment)).toBe('💬')
+  })
+
+  test('the question when the sign-in started somewhere else', () => {
+    expect(pendingActionConfirmText({ status: 'confirm', ...fire })).toBe('Send 🔥 to @mike?')
+    expect(pendingActionConfirmText({ status: 'confirm', ...comment })).toBe("Post this comment on @mike's round?")
+    expect(pendingActionConfirmText({ status: 'confirm', ...fire, isOwn: true })).toBe('Add 🔥 to your round?')
+    expect(pendingActionConfirmText({ status: 'confirm', ...comment, isOwn: true })).toBe('Post this comment on your round?')
+    expect(pendingActionConfirmText({ status: 'confirm', ...fire, author: null })).toBe('Send 🔥 to this round?')
+    expect(pendingActionConfirmText(null)).toBe('')
   })
 
   test('the toast after sign-up', () => {

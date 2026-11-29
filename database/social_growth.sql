@@ -17,6 +17,8 @@
 --        first sign-in.
 --      * get_newsletter_subscribers_admin(): the list to import into an email
 --        tool (admins only), used by the admin "Newsletter" page.
+--        get_newsletter_optouts_admin(): who to unsubscribe in that tool
+--        before each send (importing a new list never removes anyone).
 --   2. STARTER FOLLOWS for brand-new accounts: get_starter_follows(lat, lng)
 --      ranks golfers worth following (your picks, golfers who play near the
 --      new user, popular and active golfers) for the welcome screen.
@@ -24,8 +26,9 @@
 --      let you pick the "Dogleg picks" (stored in app_settings 'onboarding').
 --   3. INVITE TRACKING: public.referrals records who brought whom.
 --      accept_invite(username) is called by a new account that opened a
---      friend's invite link: the two now follow each other, and the inviter
---      gets an "@x joined Dogleg from your invite" notification.
+--      friend's invite link: the new golfer follows the inviter, and the
+--      inviter gets an "x joined Dogleg from your invite. Follow them back?"
+--      notification (following back is the inviter's own choice).
 --      get_referral_stats(user) gives the count ("brought 3 golfers").
 --   4. ROUND NOTIFICATIONS: when a golfer posts a round, their followers hear
 --      about a big moment ("mark broke 90 for the first time ...", a personal
@@ -373,6 +376,39 @@ BEGIN
 END;
 $$;
 
+-- Who must come OFF the email tool's list. Importing a fresh subscriber
+-- list into an email tool (Buttondown, Beehiiv, Mailchimp...) only adds and
+-- updates people: someone missing from the new file stays subscribed there.
+-- So before each send, unsubscribe these emails in the tool:
+--   reason 'opted_out': switched the newsletter off in the app (opted_out_at
+--                       is when; p_since keeps only those since a date)
+--   reason 'banned':    still said yes, but banned, so left out of
+--                       get_newsletter_subscribers_admin (always listed)
+-- Admins only.
+CREATE OR REPLACE FUNCTION public.get_newsletter_optouts_admin(p_since timestamptz DEFAULT NULL)
+RETURNS TABLE (email text, username text, opted_out_at timestamptz, reason text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NOT is_admin() THEN
+    RAISE EXCEPTION 'Unauthorized: Admin access required';
+  END IF;
+
+  RETURN QUERY
+  SELECT u.email::text, p.username, e.newsletter_opted_out_at,
+         CASE WHEN e.newsletter THEN 'banned' ELSE 'opted_out' END
+  FROM public.email_preferences e
+  JOIN auth.users u ON u.id = e.user_id
+  LEFT JOIN public.profiles p ON p.id = e.user_id
+  WHERE u.email IS NOT NULL AND u.email <> ''
+    AND ((NOT e.newsletter AND e.newsletter_opted_out_at IS NOT NULL
+          AND (p_since IS NULL OR e.newsletter_opted_out_at >= p_since))
+         OR (e.newsletter AND coalesce(p.is_banned, false)))
+  ORDER BY e.newsletter_opted_out_at DESC NULLS LAST, u.email;
+END;
+$$;
+
 
 -- ============================================================================
 -- PART 2 — Starter follows (the welcome screen) and the "Dogleg picks"
@@ -682,10 +718,17 @@ $$;
 
 -- (public.referrals itself is created at the start of PART 2, which reads it)
 
--- A new account that opened @p_inviter_username's invite link. Records the
--- referral (once per account, and only for accounts under 30 days old, the
--- same 30 days the app remembers an invite), makes the two follow each other
--- and tells the inviter. Returns { status, inviter: {id, username} }:
+-- A new account that opened @p_inviter_username's invite link. The new
+-- golfer follows the inviter; the referral is recorded (once per account,
+-- and only for accounts under 30 days old, the same 30 days the app
+-- remembers an invite) and the inviter is told, with a "Follow them back?"
+-- when they don't follow the new golfer yet.
+-- The inviter is NOT made to follow anyone. An invite link is just
+-- /join/<username>, so anyone can open one for any golfer (or call this
+-- with any username): following back must be the inviter's own tap, or
+-- throwaway accounts could make any golfer follow them and then reach them
+-- with every round they post.
+-- Returns { status, inviter: {id, username} }:
 --   followed          the referral was recorded now
 --   already_recorded  this account's referral was recorded earlier
 --   too_old           an older account opened someone's link: they just follow
@@ -748,17 +791,17 @@ BEGIN
       status := 'already_recorded';
     ELSE
       status := 'followed';
-      -- ...and the inviter follows them back
-      INSERT INTO public.follows (follower_id, following_id)
-      SELECT inviter.id, uid
-      WHERE NOT EXISTS (SELECT 1 FROM public.follows WHERE follower_id = inviter.id AND following_id = uid);
-
-      -- One notification for the inviter, not "joined" plus "started following you"
+      -- One notification for the inviter, not "joined" plus "started
+      -- following you". Tapping it opens the new golfer's profile, where
+      -- the inviter can follow back if they want to.
       DELETE FROM public.notifications
       WHERE user_id = inviter.id AND actor_id = uid AND type = 'follow'
         AND created_at > now() - interval '5 minutes';
       PERFORM public.dogleg_notify(inviter.id, 'invite_joined', uid,
-        me_profile.username || ' joined Dogleg from your invite');
+        me_profile.username || ' joined Dogleg from your invite'
+        || CASE WHEN EXISTS (SELECT 1 FROM public.follows
+                             WHERE follower_id = inviter.id AND following_id = uid)
+                THEN '' ELSE '. Follow them back?' END);
     END IF;
   END IF;
 
@@ -1005,7 +1048,8 @@ VALUES ('round notifications', 'on: big moments to followers, other rounds to mu
 --     An @ only counts at the start or after a space or punctuation, so an
 --     email address like me@gmail.com never mentions @gmail. At most 5
 --     people per comment; never the commenter, the round's owner or a banned
---     golfer.
+--     golfer. Anyone can be named, so it is rate-limited: one mention from
+--     the same golfer every 6 hours, and at most 20 a day from one golfer.
 --   * 'reply': people who commented on the round in the last 14 days hear
 --     "carl also commented on olly's round" ("olly replied on their round"
 --     when it's the owner). Not the commenter, the owner, anyone mentioned
@@ -1015,6 +1059,11 @@ VALUES ('round notifications', 'on: big moments to followers, other rounds to mu
 --   comments, or from banned commenters. A problem here never stops the
 --   comment posting.
 -- ============================================================================
+
+-- "How many mentions has this golfer sent today?" (the daily limit below)
+-- reads only this golfer's own mentions
+CREATE INDEX IF NOT EXISTS notifications_mention_actor_idx
+  ON public.notifications (actor_id, created_at DESC) WHERE type = 'mention';
 
 CREATE OR REPLACE FUNCTION public.dogleg_comment_social()
 RETURNS trigger
@@ -1028,6 +1077,7 @@ DECLARE
   v_text text;
   v_snippet text;
   v_mentioned uuid[] := ARRAY[]::uuid[];
+  v_sent_today int := 0;   -- mention notifications this commenter sent in the last 24 hours
   v_reply_msg text;
   v_to uuid;
 BEGIN
@@ -1088,10 +1138,32 @@ BEGIN
           LIMIT 5
         ) pick;
 
+        -- Usernames are public and anyone can comment on their own round, so
+        -- without limits a mention could put a stranger's text in anyone's
+        -- tray as often as they liked. So: one mention from the same golfer
+        -- every 6 hours (the first one already brings you to the
+        -- conversation), and at most 20 a day from one golfer. Someone
+        -- left out by these limits is still left out of 'reply' below too
+        -- (v_mentioned keeps everyone named), so they never get a second
+        -- notification about it.
+        SELECT count(*) INTO v_sent_today
+        FROM public.notifications n
+        WHERE n.actor_id = NEW.user_id
+          AND n.type = 'mention'
+          AND n.created_at > now() - interval '24 hours';
+
         v_snippet := CASE WHEN length(v_text) > 80 THEN rtrim(left(v_text, 80)) || '…' ELSE v_text END;
         FOREACH v_to IN ARRAY v_mentioned LOOP
-          PERFORM public.dogleg_notify(v_to, 'mention', NEW.user_id,
-            v_commenter || ' mentioned you: “' || v_snippet || '”', NEW.round_id, NEW.id);
+          EXIT WHEN v_sent_today >= 20;
+          CONTINUE WHEN EXISTS (SELECT 1 FROM public.notifications n
+                                WHERE n.user_id = v_to
+                                  AND n.actor_id = NEW.user_id
+                                  AND n.type = 'mention'
+                                  AND n.created_at > now() - interval '6 hours');
+          IF public.dogleg_notify(v_to, 'mention', NEW.user_id,
+               v_commenter || ' mentioned you: “' || v_snippet || '”', NEW.round_id, NEW.id) THEN
+            v_sent_today := v_sent_today + 1;
+          END IF;
         END LOOP;
       EXCEPTION WHEN OTHERS THEN
         RAISE WARNING 'dogleg_comment_social: mentions for comment % skipped: %', NEW.id, SQLERRM;
@@ -1185,10 +1257,16 @@ VALUES ('comment notifications', 'on: @mentions and replies (hidden again if the
 --   their round, so a round card can show "Played with sam (88)".
 --   * set_round_partners(round, golfer ids, names): the app's only way to
 --     change the list (it replaces it). Only on your own round; at most 7
---     partners; only golfers you follow or who follow you (so nobody can
---     spam strangers); no Dogleg golfers on a private round. Newly tagged
---     golfers hear "mark played with you at Torrey Pines. Log your score
---     from the round →" (at most 3 of those a day from the same golfer).
+--     partners; no Dogleg golfers on a private round. A golfer can only be
+--     newly tagged if THEY follow you, or have tagged you on one of their
+--     own rounds: following someone is one tap and needs nobody's say-so,
+--     so the go-ahead has to come from the person being tagged. Newly
+--     tagged golfers hear "mark played with you at Torrey Pines. Log your
+--     score from the round →" (at most 3 of those a day from the same
+--     golfer).
+--   * remove_me_from_round(round): a tagged golfer takes themselves off
+--     someone else's round (their "played with you" notification goes too),
+--     and that round's golfer can't put them back on it.
 --   * link_partner_round(their round, my round): a tagged golfer has logged
 --     their own round of that game. The two rounds point at each other, the
 --     golfer who tagged them is tagged back, and hears once: "sam logged
@@ -1200,8 +1278,8 @@ VALUES ('comment notifications', 'on: @mentions and replies (hidden again if the
 --     for the "Played with" picker.
 --   The rows are readable only where the round itself is, so nothing about a
 --   private or hidden round, or a banned golfer, ever shows; nobody writes
---   them directly. Taking someone off the list also takes back their
---   "played with you" notification.
+--   them directly. Taking someone off the list (or them taking themselves
+--   off) also takes back their "played with you" notification.
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS public.round_partners (
@@ -1245,6 +1323,18 @@ CREATE POLICY round_partners_select_visible ON public.round_partners
             WHERE r.id = round_partners.round_id
               AND NOT coalesce(r.is_deleted, false))
     AND (partner_id IS NULL OR NOT public.dogleg_is_banned(partner_id)));
+
+-- Golfers who took themselves off a round (remove_me_from_round), so that
+-- round's golfer can't simply tag them on it again. Nobody reads or writes
+-- it directly; only the functions below use it.
+CREATE TABLE IF NOT EXISTS public.round_partner_removals (
+  round_id   uuid NOT NULL REFERENCES public.rounds (id) ON DELETE CASCADE,
+  partner_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (round_id, partner_id)
+);
+ALTER TABLE public.round_partner_removals ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.round_partner_removals FROM PUBLIC, anon, authenticated;
 
 -- A 'partner_tag' notification points at a round ("mark played with you at
 -- ...", "sam logged their score from your round: 88"). Like the four kinds
@@ -1343,8 +1433,11 @@ $$;
 --   42501  not signed in, not your round (or hidden), or a banned account
 --   22023  no username yet, more than 7 partners, a name over 40
 --          characters, a golfer who can't be tagged (banned, unknown, no
---          username), a golfer you don't follow and who doesn't follow you,
---          or Dogleg golfers on a private round
+--          username), a golfer who doesn't follow you (and hasn't tagged
+--          you), or Dogleg golfers on a private round
+-- A golfer who took themselves off this round (remove_me_from_round) is
+-- quietly left off it: never put back, and never an error, so an app
+-- showing an older list can still save the rest.
 CREATE OR REPLACE FUNCTION public.set_round_partners(
   p_round_id uuid, p_partner_ids uuid[] DEFAULT NULL, p_names text[] DEFAULT NULL)
 RETURNS jsonb
@@ -1385,7 +1478,10 @@ BEGIN
 
   SELECT coalesce(array_agg(DISTINCT t.x), ARRAY[]::uuid[]) INTO v_ids
   FROM unnest(coalesce(p_partner_ids, ARRAY[]::uuid[])) AS t(x)
-  WHERE t.x IS NOT NULL AND t.x <> uid;
+  WHERE t.x IS NOT NULL AND t.x <> uid
+    -- (they took themselves off this round: it stays that way)
+    AND NOT EXISTS (SELECT 1 FROM public.round_partner_removals x
+                    WHERE x.round_id = p_round_id AND x.partner_id = t.x);
 
   -- Names on one line, trimmed, blanks dropped, the first spelling of each kept
   WITH cleaned AS (
@@ -1424,11 +1520,14 @@ BEGIN
     IF NOT FOUND OR coalesce(pal.is_banned, false) OR btrim(coalesce(pal.username, '')) = '' THEN
       RAISE EXCEPTION 'One of these golfers can''t be tagged' USING ERRCODE = '22023';
     END IF;
-    -- The anti-spam rule: you can only tag people you already know on Dogleg
+    -- The anti-spam rule: the golfer being tagged must have said they know
+    -- you. YOU following THEM doesn't count: anyone can follow anyone with
+    -- one tap, so that would let a stranger tag (and notify) any golfer.
     IF NOT EXISTS (SELECT 1 FROM public.follows f
-                   WHERE (f.follower_id = uid AND f.following_id = v_pid)
-                      OR (f.follower_id = v_pid AND f.following_id = uid)) THEN
-      RAISE EXCEPTION 'You can tag golfers you follow or who follow you. Follow % to tag them.', pal.username
+                   WHERE f.follower_id = v_pid AND f.following_id = uid)
+       AND NOT EXISTS (SELECT 1 FROM public.round_partners rp
+                       WHERE rp.tagger_id = v_pid AND rp.partner_id = uid) THEN
+      RAISE EXCEPTION '% doesn''t follow you yet, so you can''t tag them. Add them by name instead.', pal.username
         USING ERRCODE = '22023';
     END IF;
   END LOOP;
@@ -1515,7 +1614,8 @@ $$;
 
 -- A tagged golfer logged their own score from that game (p_my_round_id is
 -- their new round): link the two rounds, tag the golfer who tagged them on
--- their round too (unless it already has 7 partners), and tell that golfer,
+-- their round too (unless it already has 7 partners, or that golfer took
+-- themselves off it with remove_me_from_round), and tell that golfer,
 -- the first time only. Returns { status: linked | already_linked |
 -- relinked, tagged_back: true/false, partners: get_round_partners for both
 -- rounds }.
@@ -1585,7 +1685,10 @@ BEGIN
   WHERE round_id = p_my_round_id AND partner_id = theirs.user_id;
   IF FOUND THEN
     v_back := true;
-  ELSIF (SELECT count(*) FROM public.round_partners WHERE round_id = p_my_round_id) < 7 THEN
+  ELSIF (SELECT count(*) FROM public.round_partners WHERE round_id = p_my_round_id) < 7
+        -- (not if they took themselves off your round before)
+        AND NOT EXISTS (SELECT 1 FROM public.round_partner_removals x
+                        WHERE x.round_id = p_my_round_id AND x.partner_id = theirs.user_id) THEN
     INSERT INTO public.round_partners (round_id, tagger_id, partner_id, partner_round_id)
     VALUES (p_my_round_id, uid, theirs.user_id, p_tagged_round_id);
     v_back := true;
@@ -1607,6 +1710,53 @@ BEGIN
                    ELSE 'relinked' END,
     'tagged_back', v_back,
     'partners', public.get_round_partners(ARRAY[p_my_round_id, p_tagged_round_id]));
+END;
+$$;
+
+-- Take yourself off someone else's round: you were tagged as a playing
+-- partner and don't want to be (you weren't there, or don't know them).
+-- Removes your tag, unlinks your own round of that game from it, takes back
+-- your "played with you" notification, and makes sure the round's golfer
+-- can't tag you on it again (set_round_partners leaves you off). Your own
+-- rounds aren't changed otherwise (you can edit those yourself).
+-- Returns { status: removed | not_tagged }. Errors: 42501 not signed in.
+-- Works whatever the round's state (private, hidden, a banned golfer's), and
+-- for banned accounts too: it only ever removes the caller.
+CREATE OR REPLACE FUNCTION public.remove_me_from_round(p_round_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  uid uuid := auth.uid();
+  removed int := 0;
+BEGIN
+  IF uid IS NULL THEN
+    RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
+  END IF;
+
+  DELETE FROM public.round_partners
+  WHERE round_id = p_round_id AND partner_id = uid;
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  IF removed = 0 THEN
+    RETURN jsonb_build_object('status', 'not_tagged');
+  END IF;
+
+  -- Never put back on this round
+  INSERT INTO public.round_partner_removals (round_id, partner_id)
+  VALUES (p_round_id, uid)
+  ON CONFLICT (round_id, partner_id) DO NOTHING;
+
+  -- Your round no longer claims to be the same game as theirs
+  UPDATE public.round_partners
+  SET partner_round_id = NULL
+  WHERE tagger_id = uid AND partner_round_id = p_round_id;
+
+  -- ...and the "played with you" notification about it goes
+  DELETE FROM public.notifications
+  WHERE user_id = uid AND type = 'partner_tag' AND round_id = p_round_id;
+
+  RETURN jsonb_build_object('status', 'removed');
 END;
 $$;
 
@@ -1675,7 +1825,10 @@ VALUES ('playing partners', (SELECT count(*) FROM public.round_partners) || ' ta
 --     leaders: top 10 (plus you at the end if you are further down),
 --     me: your row or null, field_size: how many golfers you follow (who you
 --     compete with), players: how many are on the board this week,
---     last_week: last week's winner or null }
+--     last_week: last week's winner or null,
+--     my_unscored: how many of your public rounds this week have no Dogleg
+--     Score yet (a golfer's first rated round only sets their baseline), so
+--     the card can say why you aren't on the board instead of "post a round" }
 --   Each row: { rank, user_id, username, full_name, avatar_url, best_score,
 --   rounds (this week), round_id, short_code, course_name, club_name,
 --   total_score, holes_played, is_me } (the best round's details).
@@ -1738,12 +1891,13 @@ BEGIN
     SELECT DISTINCT ON (pl.wk, pl.user_id)
            pl.*, count(*) OVER (PARTITION BY pl.wk, pl.user_id) AS n_rounds
     FROM played pl
-    ORDER BY pl.wk, pl.user_id, pl.dogleg_score DESC, pl.strokes_vs_usual ASC NULLS LAST, pl.created_at, pl.id
+    -- (strokes_vs_usual is "usual minus this round": bigger = better, so DESC)
+    ORDER BY pl.wk, pl.user_id, pl.dogleg_score DESC, pl.strokes_vs_usual DESC NULLS LAST, pl.created_at, pl.id
   ),
   ranked AS (
     SELECT b.*,
            row_number() OVER (PARTITION BY b.wk
-                              ORDER BY b.dogleg_score DESC, b.strokes_vs_usual ASC NULLS LAST,
+                              ORDER BY b.dogleg_score DESC, b.strokes_vs_usual DESC NULLS LAST,
                                        b.created_at, b.id) AS rnk
     FROM best b
   ),
@@ -1777,7 +1931,14 @@ BEGIN
            'me', (SELECT b.j FROM board b WHERE b.wk = 'this' AND b.is_me),
            'field_size', (SELECT count(*) FROM field WHERE id <> uid),
            'players', (SELECT count(*) FROM board b WHERE b.wk = 'this'),
-           'last_week', (SELECT b.j FROM board b WHERE b.wk = 'last' AND b.rnk = 1))
+           'last_week', (SELECT b.j FROM board b WHERE b.wk = 'last' AND b.rnk = 1),
+           'my_unscored', (SELECT count(*) FROM public.rounds r
+                           WHERE r.user_id = uid
+                             AND r.played_at >= v_start - 1   -- (lets Postgres use the played_at index)
+                             AND r.played_at::date BETWEEN v_start AND v_end
+                             AND r.dogleg_score IS NULL
+                             AND NOT coalesce(r.is_deleted, false)
+                             AND NOT coalesce(r.is_private, false)))
     INTO result;
 
   RETURN result;
@@ -2073,7 +2234,8 @@ BEGIN
                'is_private', m.is_private)
       FROM mine m
       WHERE m.dogleg_score IS NOT NULL
-      ORDER BY m.dogleg_score DESC, m.strokes_vs_usual ASC NULLS LAST, m.played_on DESC,
+      -- (strokes_vs_usual: bigger = further better than usual, so DESC)
+      ORDER BY m.dogleg_score DESC, m.strokes_vs_usual DESC NULLS LAST, m.played_on DESC,
                m.created_at DESC, m.id
       LIMIT 1),
     'handicap', jsonb_build_object('start', v_start, 'end', v_end, 'change', round(v_end - v_start, 1)),
@@ -2175,11 +2337,13 @@ REVOKE EXECUTE ON FUNCTION public.get_starter_follows(double precision, double p
 REVOKE EXECUTE ON FUNCTION public.accept_invite(text) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.get_referral_stats(uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.get_newsletter_subscribers_admin() FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.get_newsletter_optouts_admin(timestamptz) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.get_onboarding_settings_admin() FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.set_featured_golfers_admin(text[]) FROM PUBLIC, anon;
 -- PART 6 and 7: signed-in golfers only
 REVOKE EXECUTE ON FUNCTION public.set_round_partners(uuid, uuid[], text[]) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.link_partner_round(uuid, uuid) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.remove_me_from_round(uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.get_round_partners(uuid[]) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.get_recent_partners(integer) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.get_weekly_cup(text) FROM PUBLIC, anon;
@@ -2193,12 +2357,14 @@ GRANT EXECUTE ON FUNCTION public.accept_invite(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_referral_stats(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.set_round_partners(uuid, uuid[], text[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.link_partner_round(uuid, uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.remove_me_from_round(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_round_partners(uuid[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_recent_partners(integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_weekly_cup(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_year_recap(integer) TO authenticated;
 -- (admin functions check is_admin() themselves)
 GRANT EXECUTE ON FUNCTION public.get_newsletter_subscribers_admin() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_newsletter_optouts_admin(timestamptz) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_onboarding_settings_admin() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.set_featured_golfers_admin(text[]) TO authenticated;
 

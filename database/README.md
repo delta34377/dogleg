@@ -65,12 +65,49 @@ functions.
   username, sign-up date and where they said yes. When you start a newsletter,
   import it into an email tool (Buttondown, Beehiiv, Mailchimp...). The tool
   adds the unsubscribe link and your postal address that US law (CAN-SPAM)
-  requires in every newsletter. Download a fresh list before each send:
-  golfers can switch the newsletter off on their Profile page, and someone who
-  unsubscribes in the email tool should also stay off your next import.
+  requires in every newsletter.
+- **Importing a new list never removes anyone from your email tool**: someone
+  who switched the newsletter off on their Profile page is simply missing
+  from the new file, and the tool keeps sending to them. So before **each**
+  send:
+  1. Get the people to remove. Until the Growth page has a button for it,
+     run this in the SQL editor (it lists everyone who switched it off in
+     the app, plus banned golfers, who are left out of the subscriber list):
+
+     ```sql
+     select u.email, p.username, e.newsletter_opted_out_at,
+            case when e.newsletter then 'banned' else 'opted out' end as reason
+     from public.email_preferences e
+     join auth.users u on u.id = e.user_id
+     left join public.profiles p on p.id = e.user_id
+     where (not e.newsletter and e.newsletter_opted_out_at is not null)
+        or (e.newsletter and coalesce(p.is_banned, false))
+     order by e.newsletter_opted_out_at desc nulls last;
+     ```
+
+     (The app can call the same list as `get_newsletter_optouts_admin()`,
+     admins only.)
+  2. Unsubscribe those emails in the email tool (most tools have a "bulk
+     unsubscribe" or "import as unsubscribed" option).
+  3. Then download a fresh subscriber list and import it.
+- **Someone who unsubscribes in the email tool** stays unsubscribed there
+  when you import again, but the app still shows their Profile switch as on
+  and keeps them on your next download. Copy those emails over now and then,
+  so the app agrees (put the emails in the list):
+
+  ```sql
+  update public.email_preferences e
+  set newsletter = false, newsletter_opted_out_at = now(), updated_at = now()
+  from auth.users u
+  where u.id = e.user_id and e.newsletter
+    and lower(u.email) in ('someone@example.com', 'another@example.com');
+  ```
 - **Try it yourself** with a second account: sign up, go through the
-  welcome screen, follow, post a round, tag your main account as a partner,
-  comment with `@yourname`, and open the bell on the main account.
+  welcome screen, follow, post a round, comment with `@yourname`, and open
+  the bell on the main account. To try partner tags, follow the second
+  account from your main account first: a golfer can only tag people who
+  follow them (or who tagged them before), so a stranger can't tag anyone.
+  A tagged golfer can take themselves off someone else's round.
 
 ### How to check it worked (read-only)
 
@@ -130,8 +167,8 @@ drop trigger if exists trg_dogleg_capture_profile_newsletter on public.profiles;
 -- "Played with" (deletes every partner tag)
 drop function if exists public.set_round_partners(uuid, uuid[], text[]),
   public.link_partner_round(uuid, uuid), public.get_round_partners(uuid[]),
-  public.get_recent_partners(integer);
-drop table if exists public.round_partners;
+  public.get_recent_partners(integer), public.remove_me_from_round(uuid);
+drop table if exists public.round_partners, public.round_partner_removals;
 
 -- The Cup and the year in review (the app hides their cards)
 drop function if exists public.get_weekly_cup(text), public.get_year_recap(integer);

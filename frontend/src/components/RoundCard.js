@@ -21,6 +21,7 @@ import CardRing from './CardRing'
 import { partnersService } from '../services/partnersService'
 import CaptionEditor from './CaptionEditor'
 import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPhotoPicker'
+import RoundPhoto from './RoundPhoto'
 
 // The one round card. Feed, MyRounds, SingleRound, and UserProfile used to
 // each carry a hand-copied version of this markup ("EXACT SAME AS X"); they
@@ -853,23 +854,18 @@ function RoundCard({
         )}
       </div>
 
-      {/* Photo — 4:3 on phones (a square eats the whole viewport), video on desktop */}
+      {/* Photo, shown whole: the frame follows its shape (3:4 to 16:9), with
+          a height cap so a tall one can't take over a desktop feed */}
       {photo ? (
         <div className="px-2 sm:px-4">
-          <div className="relative aspect-[4/3] md:aspect-video rounded-lg overflow-hidden bg-gray-100">
-            <img
-              src={photo}
-              alt="From this round"
-              loading="lazy"
-              className="w-full h-full object-cover"
-            />
+          <RoundPhoto src={photo}>
             {/* Changing it: the old photo stays until the new one is saved */}
             {canEdit && photoUpload.busy && (
               <div role="status" className="absolute inset-0 flex items-center justify-center bg-black/40 text-white text-sm font-medium">
                 {PHOTO_STATUS_TEXT[photoUpload.status]}
               </div>
             )}
-          </div>
+          </RoundPhoto>
           {canEdit && photoUpload.error && (
             <p className="text-xs text-red-600 mt-1" role="alert">{photoUpload.error}</p>
           )}

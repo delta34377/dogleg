@@ -7,6 +7,7 @@ import AchievementBadges from './AchievementBadges'
 import CaptionEditor from './CaptionEditor'
 import PartnerPicker from './PartnerPicker'
 import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPhotoPicker'
+import RoundPhoto from './RoundPhoto'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
 import { roundsService } from '../services/roundsService'
@@ -488,14 +489,13 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
           <div className="mt-5 space-y-4 text-left">
             {offerPhoto && (round.photo_url ? (
               <div>
-                <div className="relative h-40 rounded-lg overflow-hidden bg-gray-100">
-                  <img src={round.photo_url} alt="From this round" className="w-full h-full object-cover" />
+                <RoundPhoto src={round.photo_url} fixedHeight className="h-40">
                   {photoUpload.busy && (
                     <div role="status" className="absolute inset-0 flex items-center justify-center bg-black/40 text-white text-sm font-medium">
                       {PHOTO_STATUS_TEXT[photoUpload.status]}
                     </div>
                   )}
-                </div>
+                </RoundPhoto>
                 <div className="flex items-center justify-between gap-2 mt-1">
                   <p className="text-xs font-medium text-green-700">✓ Photo added</p>
                   <button

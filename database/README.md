@@ -197,13 +197,17 @@ stored for good in `weekly_cards`. Nobody can read that table from the app;
 the app only gets what the functions decide to show (other people see your
 ring and your book's totals, never your hole-by-hole card). It writes no
 notifications and adds no columns to profiles, rounds or comments, so you do
-**not** need to re-run `security_hardening.sql` afterwards. Its only change
+**not** need to re-run `security_hardening.sql` afterwards. Its only changes
 to posting: two tiny triggers make the server's clock, not the phone's, the
 time of every new comment, and stop an edit from the app moving a comment
-(or when a round was posted) in time. The card is scored by when things
-happened, so those times must be real. The triggers only set a time and can
-never stop a post; posting rounds, comments, reactions and follows otherwise
-works exactly as before.
+(or when a round was posted) in time. A third notes when two playing
+partners' rounds were linked as the same game, in a new column,
+`round_partners.linked_at`: a link made after one golfer's finished week
+was already stored then counts in the week it was made, so both golfers
+still score. The card is scored by when things happened, so those times
+must be real. The triggers only set a time and can never stop a post or a
+link; posting rounds, comments, reactions, follows and partner tags
+otherwise works exactly as before.
 
 ### Running it
 
@@ -217,11 +221,14 @@ works exactly as before.
    real Card Book (and on the next Monday, a real reveal). Running it again
    never moves these dates.
 3. Paste **`weekly_card.sql`** (the whole file) and Run. The first run takes
-   a few seconds, and posting may pause for a moment while it adds 2
-   triggers and 5 indexes (a re-run skips them). It ends with a report:
-   `tables`, `internal functions`, `server clock` and `indexes` (added, or
-   "ok (already there)"; if one says "skipped (table busy...)", just run the
-   file again later), `launch_week`, `backfill_from`, `enabled: on`, `done`.
+   a few seconds, and posting may pause for a moment while it adds 1
+   column, 3 triggers and 5 indexes (a re-run skips them). It ends with a
+   report: `tables`, `internal functions`, `partner link times`, `server
+   clock` and `indexes` (added, or "ok (already there)"; if one says
+   "skipped (table busy...)", just run the file again later),
+   `launch_week`, `backfill_from`, `enabled: on`, `done`. If it stops with
+   "The playing partners table (round_partners) was busy", nothing was
+   changed: run it again in a minute.
 
 ### How to check it worked (read-only)
 
@@ -241,9 +248,9 @@ select has_table_privilege('authenticated', 'public.weekly_cards', 'SELECT') as 
 select proname from pg_proc
 where proname in ('get_weekly_card', 'get_card_book', 'get_card_flair', 'void_weekly_card_admin');
 
--- 5. The two clock triggers are on (2 rows, tgenabled 'O')
+-- 5. The three clock triggers are on (3 rows, tgenabled 'O')
 select tgname, tgenabled from pg_trigger
-where tgname in ('trg_dogleg_comment_clock', 'trg_dogleg_round_keep_created');
+where tgname in ('trg_dogleg_comment_clock', 'trg_dogleg_round_keep_created', 'trg_dogleg_partner_linked_at');
 ```
 
 The functions need a signed-in user, so in the SQL editor they answer "Sign
@@ -346,14 +353,18 @@ The app hides the card once the functions are gone. The 5 indexes it added
 (`comments_user_created_idx`, `comments_round_created_idx`,
 `rounds_user_created_idx`, `rounds_created_idx`,
 `follows_following_follower_idx`) can stay: they only speed up reads. So
-can the two clock triggers (`trg_dogleg_comment_clock` on comments,
-`trg_dogleg_round_keep_created` on rounds): they keep comment times honest
-for everything else too. To remove them anyway:
+can the three clock triggers (`trg_dogleg_comment_clock` on comments,
+`trg_dogleg_round_keep_created` on rounds, `trg_dogleg_partner_linked_at`
+on round_partners) and the `round_partners.linked_at` column: they keep
+those times honest for everything else too. To remove them anyway:
 
 ```sql
 drop trigger if exists trg_dogleg_comment_clock on public.comments;
 drop trigger if exists trg_dogleg_round_keep_created on public.rounds;
-drop function if exists public.dogleg_comment_clock(), public.dogleg_round_keep_created();
+drop trigger if exists trg_dogleg_partner_linked_at on public.round_partners;
+drop function if exists public.dogleg_comment_clock(), public.dogleg_round_keep_created(),
+  public.dogleg_partner_linked_at();
+alter table public.round_partners drop column if exists linked_at;
 ```
 
 ## Run order for the November 2026 hardening release

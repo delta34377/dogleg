@@ -192,6 +192,20 @@ describe('collapsed', () => {
     expect(screen.getByRole('img', { name: 'Hole 5, Playing Partners: blank' })).toHaveClass('text-gray-300')
   })
 
+  test('the summary wraps to a second line instead of being cut off', async () => {
+    // At 375px the summary has about 200px beside the six marks, and its
+    // end is the nudge ("2 more under for a red ring"): it may take two
+    // lines, never an ellipsis halfway through
+    cardService.getWeeklyCard.mockResolvedValue(cardReply(rawCard({
+      marks: { tee: 'birdie', gallery: 'par', answers: 'birdie', welcome: 'par' },
+      to_par: -2, signed: true, tier: 'signed',
+    })))
+    renderStrip()
+    const summary = await screen.findByText(`Signed · ${M}2 thru 4 · 2 more under for a red ring`)
+    expect(summary).toHaveClass('line-clamp-2')
+    expect(summary).not.toHaveClass('truncate')
+  })
+
   test.each([
     [{ marks: { tee: 'par', gallery: 'birdie' }, to_par: -1 }, `${M}1 thru 2 · 1 more hole signs it`],
     [{ marks: { tee: 'par' } }, 'E thru 1 · 2 more holes sign it'],
@@ -257,16 +271,22 @@ describe('expanded', () => {
     expect(rows[2]).toHaveTextContent('@mike answered you. 1 more golfer for a birdie.')
     expect(rows[2]).toHaveTextContent('Your answers score on their card.')
     expect(within(rows[2]).queryByRole('link')).not.toBeInTheDocument()
-    expect(within(rows[4]).getByRole('link', { name: 'My Rounds' })).toHaveAttribute('href', '/my-rounds')
+    // Partners are tagged when you post a round, so this goes to Add Round
+    // (My Rounds has no way to tag anyone)
+    expect(rows[4]).toHaveTextContent('Tag who you played with when you post a round.')
+    expect(within(rows[4]).getByRole('link', { name: 'Add Round' })).toHaveAttribute('href', '/add')
     expect(within(rows[5]).getByRole('button', { name: 'Invite' })).toBeInTheDocument()
   })
 
   test('a button takes you there and is counted', async () => {
     localStorage.setItem(cardOpenKey('me'), '1')
     renderStrip()
-    fireEvent.click(await screen.findByRole('link', { name: 'Add Round' }))
+    const [teeButton, partnersButton] = await screen.findAllByRole('link', { name: 'Add Round' })
+    fireEvent.click(teeButton)
     expect(screen.getByTestId('location')).toHaveTextContent('/add')
     expect(trackEvent).toHaveBeenCalledWith('card_hole_cta', { hole: 'tee' })
+    fireEvent.click(partnersButton)
+    expect(trackEvent).toHaveBeenCalledWith('card_hole_cta', { hole: 'partners' })
   })
 
   test('following nobody: Find golfers', async () => {
@@ -288,6 +308,7 @@ describe('expanded', () => {
 
   test('the footer: how it works, and the Card Book', async () => {
     localStorage.setItem(cardOpenKey('me'), '1')
+    cardService.getWeeklyCard.mockResolvedValue(cardReply(rawCard({ season: { year: 2026, signed: 2, red: 0, tags: [] } })))
     renderStrip()
     fireEvent.click(await screen.findByRole('button', { name: 'How the card works' }))
     expect(trackEvent).toHaveBeenCalledWith('card_howto_open')
@@ -299,6 +320,62 @@ describe('expanded', () => {
 
     fireEvent.click(screen.getByRole('link', { name: 'Your Card Book' }))
     expect(screen.getByTestId('location')).toHaveTextContent('/profile#card-book')
+  })
+
+  test('no signed card yet: no "Your Card Book" link (the profile has no Card Book to land on)', async () => {
+    // The profile only draws the Card Book once there's a signed card
+    // (CardBook, bookHasContent), so the link would land on nothing
+    localStorage.setItem(cardOpenKey('me'), '1')
+    cardService.getWeeklyCard.mockResolvedValue(cardReply(rawCard({ marks: { tee: 'par' } })))
+    renderStrip()
+    expect(await screen.findByRole('button', { name: 'How the card works' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Your Card Book' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/0 cards/)).not.toBeInTheDocument()
+  })
+
+  test('a signed last week (e.g. from last season) is a Card Book too: the link shows', async () => {
+    localStorage.setItem(cardOpenKey('me'), '1')
+    // (seen, so the strip shows rather than the Monday reveal)
+    localStorage.setItem(cardRevealKey('me'), '2026-12-28')
+    cardService.getWeeklyCard.mockResolvedValue(cardReply(rawCard({
+      week_start: '2027-01-04',
+      season: { year: 2027, signed: 0, red: 0, tags: [] },
+      last_week: {
+        week_start: '2026-12-28', thru: 3, to_par: -1, tier: 'signed',
+        holes: HOLE_KEYS.map((key) => ({ key, mark: ['tee', 'gallery', 'answers'].includes(key) ? 'par' : null })),
+        news: { card_pr: false, new_tag: null, new_title: null },
+      },
+    })))
+    renderStrip()
+    expect(await screen.findByRole('link', { name: 'Your Card Book' })).toHaveAttribute('href', '/profile#card-book')
+  })
+
+  test("the sheet's numbers are this week's rules, and it says comments need a few words", async () => {
+    // The founder can tune red_at and the hole bars in dogleg_card_rules();
+    // the sheet must then agree with the strip's summary
+    localStorage.setItem(cardOpenKey('me'), '1')
+    cardService.getWeeklyCard.mockResolvedValue(cardReply(rawCard({
+      rules: { sign_needed: 3, red_at: -5, lights_out_at: -7, gallery_birdie: 2 },
+    })))
+    renderStrip()
+    fireEvent.click(await screen.findByRole('button', { name: 'How the card works' }))
+    const sheet = screen.getByRole('dialog')
+    expect(within(sheet).getByText(`Finish ${M}5 or better and you're in the red: a red ring on your avatar all next week. ${M}7 or better is Lights out, a gold ring.`)).toBeInTheDocument()
+    expect(within(sheet).getByText("Play 3 holes to sign this week's card (fewer under winter rules, Dec–Feb).")).toBeInTheDocument()
+    expect(within(sheet).getByText("comment on 1 friend's round (par), 2 friends (birdie).")).toBeInTheDocument()
+    expect(within(sheet).getByText('Comments need a few words to count: "Nice shot" counts, "Nice!" on its own doesn\'t.')).toBeInTheDocument()
+    expect(within(sheet).queryByText(/−4 or better/)).not.toBeInTheDocument()
+  })
+
+  test("the sheet in a winter week: this week's two holes", async () => {
+    localStorage.setItem(cardOpenKey('me'), '1')
+    cardService.getWeeklyCard.mockResolvedValue(cardReply(rawCard({ winter: true })))
+    renderStrip()
+    fireEvent.click(await screen.findByRole('button', { name: 'How the card works' }))
+    const sheet = screen.getByRole('dialog')
+    expect(within(sheet).getByText("Play 2 holes to sign this week's card (winter rules, Dec–Feb).")).toBeInTheDocument()
+    expect(within(sheet).getByText(`Finish ${M}4 or better and you're in the red: a red ring on your avatar all next week. ${M}6 or better is Lights out, a gold ring.`)).toBeInTheDocument()
+    expect(within(sheet).getByText("comment on 1 friend's round (par), 3 friends (birdie).")).toBeInTheDocument()
   })
 
   test('leaving the Feed (active goes false) closes the sheet and unlocks scrolling', async () => {

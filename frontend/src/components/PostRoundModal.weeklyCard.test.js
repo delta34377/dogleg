@@ -77,7 +77,7 @@ const missing = { data: null, error: { missing: true, code: 'PGRST202' } }
 
 const PAR_LINE = '⛳ Tee It Up: par on your weekly card. Add a photo for a birdie.'
 const BIRDIE_LINE = '⛳ Tee It Up: birdie on your weekly card.'
-const PARTNER_LINE = 'When they log their own score, you both score on your weekly card.'
+const PARTNER_LINE = 'When a Dogleg friend logs their own score of this game, it can score on both your weekly cards.'
 
 const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
@@ -138,19 +138,24 @@ it('adding a photo reads the card again: par becomes birdie', async () => {
   expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(2)
 })
 
-it('a round that cannot count says nothing about Tee It Up: private, backdated, partial', async () => {
+it('a round that cannot count says nothing about the card: private, backdated, partial', async () => {
   const { unmount } = await renderModal(savedRow({ is_private: true }))
   expect(screen.queryByText(PAR_LINE)).not.toBeInTheDocument()
   // (a private round can't link partners either)
   expect(screen.queryByText(PARTNER_LINE)).not.toBeInTheDocument()
   unmount()
 
+  // A partner link needs both rounds to count, so no Playing Partners
+  // promise under a round that can't
   const { unmount: unmountBackdated } = await renderModal(savedRow({ played_at: playedDaysAgo(20) }))
   expect(screen.queryByText(PAR_LINE)).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: /Who'd you play with\?/ })).toBeInTheDocument()
+  expect(screen.queryByText(PARTNER_LINE)).not.toBeInTheDocument()
   unmountBackdated()
 
   await renderModal(savedRow({ holes_played: 12 }))
   expect(screen.queryByText(PAR_LINE)).not.toBeInTheDocument()
+  expect(screen.queryByText(PARTNER_LINE)).not.toBeInTheDocument()
   // The rest of the payoff is all there
   expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
 })
@@ -167,7 +172,7 @@ it('the partner line sits with "Who\'d you play with?" once the card is read', a
   const line = screen.getByText(PARTNER_LINE)
   expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   // Inside the picker's own section, so it goes when the picker renders nothing
-  expect(heading.closest('section')).toContainElement(line)
+  expect(screen.getByRole('region', { name: /Who'd you play with\?/ })).toContainElement(line)
 })
 
 it('the card SQL not installed, switched off, or a failed read: neither line, the screen as before', async () => {

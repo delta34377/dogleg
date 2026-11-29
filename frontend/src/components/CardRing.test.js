@@ -28,7 +28,8 @@ describe('CardRing', () => {
     const label = `Under par on last week's Dogleg card (${MINUS}5)`
     expect(screen.queryByTitle(label)).not.toBeInTheDocument()
     expect(screen.getByText(label)).toHaveClass('sr-only')
-    expect(screen.getByText(label).parentElement).toHaveClass('ring-red-600')
+    // (the label sits inside the red ring, which has no title attribute)
+    expect(screen.getByText(label, { selector: '.ring-red-600:not([title]) > .sr-only' })).toBeInTheDocument()
   })
 
   test('no ring at all otherwise: the avatar is left exactly as it was', () => {

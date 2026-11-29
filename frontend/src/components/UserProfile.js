@@ -13,6 +13,7 @@ import UserListModal from './UserListModal'
 import ProfileStatsCard from './ProfileStatsCard'
 import CardRing from './CardRing'
 import CardBook, { CardTitle, LastWeekChip } from './CardBook'
+import { lastWeekChipText, titlePillText } from '../utils/weeklyCard'
 import { cardService } from '../services/cardService'
 import { withMyReaction } from '../utils/reactions'
 
@@ -448,6 +449,7 @@ function UserProfile() {
 
   const isOwnProfile = currentUser?.id === profileUser?.id
   const book = cardBook && cardBook.userId === profileUser.id ? cardBook.data : null
+  const hasCardBadges = !!(lastWeekChipText(book?.last_week) || titlePillText(book?.title, book?.season))
 
   return (
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
@@ -474,16 +476,21 @@ function UserProfile() {
               </div>
             </CardRing>
             <div className="flex-1 min-w-0">
-              {/* The name, with "−4 last week" beside it after a red or gold week */}
-              <div className="flex items-center gap-2 min-w-0">
-                <h2 className="min-w-0 text-base sm:text-2xl font-bold truncate">{profileUser?.username || 'Golfer'}</h2>
-                <LastWeekChip book={book} className="flex-shrink-0" />
-              </div>
+              <h2 className="min-w-0 text-base sm:text-2xl font-bold truncate">{profileUser?.username || 'Golfer'}</h2>
               {profileUser?.full_name && (
                 <p className="text-xs sm:text-base text-gray-600 truncate">{profileUser.full_name}</p>
               )}
-              {/* "Regular · 2026": the season title, once earned */}
-              <CardTitle book={book} className="mt-1" />
+              {/* "−4 last week" (after a red or gold week) and "Regular ·
+                  2026" (the season title, once earned), on their own row
+                  under the name, as on your own profile. Beside the name, the
+                  chip left a phone only a few letters of the username next
+                  to the Follow button. */}
+              {hasCardBadges && (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <LastWeekChip book={book} />
+                  <CardTitle book={book} />
+                </div>
+              )}
 
               {/* Location with icon */}
               {profileUser?.location && (

@@ -13,6 +13,8 @@
 --   counted) from you this week, played no more than 10 days before the
 --   comment (30 under winter rules). Never your own round, a banned golfer's
 --   or a hidden comment; 10 comments on one friend = 1; 3 = birdie, no eagle.
+--   Its hint (the "Comment" button) is the newest recent round of a friend
+--   not cheered yet this week, so the comment it leads to can score.
 -- Rows are written straight into the tables with triggers off
 -- (session_replication_role = replica), so the test sets holes_played,
 -- differential and created_at itself; holes are checked by calling
@@ -267,17 +269,17 @@ SELECT pg_temp.comment(:'fan', CASE WHEN i <= 5 THEN :'r_f1c'::uuid ELSE :'r_f1d
                        '2026-07-16 10:00-04'::timestamptz + i * interval '1 minute',
                        CASE WHEN i = 1 THEN 'Heater 🔥' ELSE 'Nice shot number ' || i END)
 FROM generate_series(1, 10) i;
-SELECT tests.assert_eq(pg_temp.hole(:'fan', '2026-07-13', 'gallery'), '{"key": "gallery", "mark": "par", "n": 1}'::jsonb,
+SELECT tests.assert_eq(pg_temp.hole(:'fan', '2026-07-13', 'gallery') - 'ids', '{"key": "gallery", "mark": "par", "n": 1}'::jsonb,
   'ten comments on one friend: 1 friend, par');
 
 -- week of Jul 20: three friends; week of Jul 27: four
 SELECT pg_temp.comment(:'fan', pg_temp.round(f, '2026-07-20 12:00-04', '2026-07-20'), '2026-07-21 10:00-04', 'Nice shot out there')
 FROM unnest(ARRAY[:'f1', :'f2', :'f3']::uuid[]) f;
-SELECT tests.assert_eq(pg_temp.hole(:'fan', '2026-07-20', 'gallery'), '{"key": "gallery", "mark": "birdie", "n": 3}'::jsonb,
+SELECT tests.assert_eq(pg_temp.hole(:'fan', '2026-07-20', 'gallery') - 'ids', '{"key": "gallery", "mark": "birdie", "n": 3}'::jsonb,
   'three friends: birdie');
 SELECT pg_temp.comment(:'fan', pg_temp.round(f, '2026-07-27 12:00-04', '2026-07-27'), '2026-07-28 10:00-04', 'Nice shot out there')
 FROM unnest(ARRAY[:'f1', :'f2', :'f3', :'f4']::uuid[]) f;
-SELECT tests.assert_eq(pg_temp.hole(:'fan', '2026-07-27', 'gallery'), '{"key": "gallery", "mark": "birdie", "n": 4}'::jsonb,
+SELECT tests.assert_eq(pg_temp.hole(:'fan', '2026-07-27', 'gallery') - 'ids', '{"key": "gallery", "mark": "birdie", "n": 4}'::jsonb,
   'four friends: still a birdie (solo holes have no eagle)');
 SELECT tests.assert_eq(pg_temp.mark(:'f1', '2026-07-27', 'gallery'), '-', 'being commented on scores nothing for the golfer');
 
@@ -291,3 +293,41 @@ SELECT tests.assert_eq(public.dogleg_card_compute(:'fan', '2026-07-20', 'America
 -- A friend is someone you follow NOW
 DELETE FROM public.follows WHERE follower_id = :'fan' AND following_id = :'f1';
 SELECT tests.assert_eq(pg_temp.mark(:'fan', '2026-07-13', 'gallery'), '-', 'unfollowed: no longer a friend on the live card');
+
+
+-- ----------------------------------------------------------------------------
+-- The Gallery hint (the row's "Comment" button) points at a friend who would
+-- raise the count: Gallery counts different friends, so a friend already
+-- cheered this week is skipped. With nobody cheered yet it is simply the
+-- newest friend's round you haven't commented on.
+-- dogleg_card_weekly(golfer, zone, now), week of Aug 31 2026
+-- ----------------------------------------------------------------------------
+SELECT pg_temp.golfer('eve@card.test', '2026-01-01') AS eve \gset
+SELECT pg_temp.golfer('mike@card.test', '2026-01-01') AS mike \gset
+SELECT pg_temp.golfer('sara@card.test', '2026-01-01') AS sara \gset
+SELECT pg_temp.golfer('jen@card.test', '2026-01-01') AS jen \gset
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'eve', :'mike'), (:'eve', :'sara'), (:'eve', :'jen');
+SELECT pg_temp.round(:'jen', '2026-08-29 12:00-04', '2026-08-29') AS jen1 \gset
+SELECT pg_temp.round(:'mike', '2026-08-31 09:00-04', '2026-08-31') AS mike1 \gset
+SELECT pg_temp.round(:'sara', '2026-08-31 10:00-04', '2026-08-31') AS sara1 \gset
+SELECT pg_temp.round(:'mike', '2026-09-01 18:00-04', '2026-09-01') AS mike2 \gset
+CREATE FUNCTION pg_temp.gallery_hint(p_user uuid, p_now timestamptz) RETURNS text LANGUAGE sql AS $$
+  SELECT coalesce((h -> 'hints' -> 'friend_round' ->> 'username') || ' ' || (h -> 'hints' -> 'friend_round' ->> 'round_id'), '-')
+         || ' / ' || coalesce(h -> 'holes' -> 1 ->> 'mark', '-') || ' ' || (h -> 'holes' -> 1 ->> 'n')
+  FROM (SELECT public.dogleg_card_weekly(p_user, 'America/New_York', p_now) AS h) x
+$$;
+
+SELECT tests.assert_eq(pg_temp.gallery_hint(:'eve', '2026-09-02 12:00-04'), 'mike ' || :'mike2' || ' / - 0',
+  'nobody cheered yet: the newest friend''s round');
+SELECT pg_temp.comment(:'eve', :'mike1', '2026-08-31 20:00-04', 'Great round mate');
+SELECT tests.assert_eq(pg_temp.gallery_hint(:'eve', '2026-09-02 12:00-04'), 'sara ' || :'sara1' || ' / par 1',
+  'mike already cheered this week: his newer round is skipped for a friend who would count');
+SELECT pg_temp.comment(:'eve', :'sara1', '2026-09-02 12:30-04', 'Lovely stuff out there');
+SELECT tests.assert_eq(pg_temp.gallery_hint(:'eve', '2026-09-02 13:00-04'), 'jen ' || :'jen1' || ' / par 2',
+  '...then jen (an older round, still within 10 days)');
+SELECT pg_temp.comment(:'eve', :'jen1', '2026-09-02 13:30-04', 'Lovely stuff out there');
+SELECT tests.assert_eq(pg_temp.gallery_hint(:'eve', '2026-09-02 14:00-04'), '- / birdie 3',
+  'every friend with a recent round already counts: no hint, rather than a comment that can''t score');
+-- A comment last week doesn't count this week: mike is a new friend again
+SELECT tests.assert_eq(pg_temp.gallery_hint(:'eve', '2026-09-07 12:00-04'), 'mike ' || :'mike2' || ' / - 0',
+  'next week every friend counts again');

@@ -87,9 +87,9 @@ test('reads your own book (no id), and shows the ring, the chip, the title and t
   // The ring goes around the avatar, named for screen readers. It has no
   // hover tooltip here (the "change photo" pop-up renders inside it), so
   // only the chip carries the title.
-  const ring = screen.getByText(RED, { selector: '.sr-only' }).parentElement
-  expect(within(ring).getByTestId('avatar')).toBeInTheDocument()
-  expect(ring).not.toHaveAttribute('title')
+  const ring = '.ring-red-600:not([title])'
+  expect(screen.getByText('avatar', { selector: `${ring} > [data-testid="avatar"]` })).toBeInTheDocument()
+  expect(screen.getByText(RED, { selector: `${ring} > .sr-only` })).toBeInTheDocument()
   expect(screen.getAllByTitle(RED)).toHaveLength(1)
   // Under @username: "−4 last week" and "Regular · 2026"
   const username = screen.getAllByText('@mark')[0]

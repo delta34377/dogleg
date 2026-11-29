@@ -36,12 +36,14 @@
 --   and never deletes a card). It ends with a small report.
 --   You do NOT need to re-run security_hardening.sql afterwards: this file
 --   adds no columns to profiles/rounds/comments, writes no notifications,
---   and locks its own internal functions. Its only change to posting is two
---   tiny triggers (PART 8) that make the server's clock, not the phone's,
+--   and locks its own internal functions. Its only changes to posting are
+--   tiny triggers (PART 8): two make the server's clock, not the phone's,
 --   the time of a comment, and stop an edit moving a comment or a round in
---   time: the card is scored by when things happened, so that time must be
---   real. They only set a time and can never stop a post; posting rounds,
---   comments, reactions and follows otherwise works exactly as before.
+--   time; a third notes when two playing partners' rounds were linked (a
+--   new column, round_partners.linked_at). The card is scored by when
+--   things happened, so those times must be real. They only set a time and
+--   can never stop a post or a link; posting rounds, comments, reactions,
+--   follows and partner tags otherwise works exactly as before.
 --
 -- KILL SWITCH (hides every card surface in the app; deletes nothing)
 --   update public.app_settings set value = jsonb_set(value, '{enabled}', 'false')
@@ -113,6 +115,7 @@ ON CONFLICT (key) DO NOTHING;
 --   posted_within_days               a round counts if posted within this many days of play
 --   max_settle_weeks                 ended weeks scored on one read, at most
 --   flair_settle_per_call            other golfers settled by one Feed ring call, at most
+--   flair_settle_ms                  ...and it starts no new one after this many milliseconds
 CREATE OR REPLACE FUNCTION public.dogleg_card_rules()
 RETURNS jsonb
 LANGUAGE sql IMMUTABLE
@@ -125,7 +128,8 @@ AS $$
            "answers_birdie":2,"answers_eagle":3,"answer_hours":72,
            "welcome_birdie":2,"welcome_days":7,"new_golfer_days":30,"new_golfer_rounds":3,"first_commenters":5,
            "partners_birdie":2,"partners_eagle":3,"ace_days":30,"established_days":7,
-           "posted_within_days":8,"max_settle_weeks":26,"flair_settle_per_call":10}'::jsonb
+           "posted_within_days":8,"max_settle_weeks":26,"flair_settle_per_call":10,
+           "flair_settle_ms":1000}'::jsonb
 $$;
 
 -- The kill switch. On unless app_settings says enabled is false (a missing
@@ -249,6 +253,22 @@ LANGUAGE sql STABLE
 SET search_path = public
 AS $$
   SELECT date_trunc('week', p_at AT TIME ZONE p_tz)::date
+$$;
+
+-- When a golfer's week p_week starts: Monday 00:00 in their zone, or, if
+-- the week before was scored in another zone (they moved, or someone else's
+-- Feed stored it in New York before their own first read), exactly where
+-- that week ended, so nothing counts in two weeks or in none.
+CREATE OR REPLACE FUNCTION public.dogleg_card_week_start(p_user uuid, p_week date, p_tz text)
+RETURNS timestamptz
+LANGUAGE sql STABLE
+SET search_path = public
+AS $$
+  SELECT CASE WHEN prev.tz IS NOT NULL AND prev.tz <> z.tz
+              THEN least(p_week::timestamp AT TIME ZONE prev.tz, (p_week + 7)::timestamp AT TIME ZONE z.tz)
+              ELSE p_week::timestamp AT TIME ZONE z.tz END
+  FROM (SELECT coalesce(p_tz, 'America/New_York') AS tz) z
+  LEFT JOIN public.weekly_cards prev ON prev.user_id = p_user AND prev.week_start = p_week - 7
 $$;
 
 -- Winter rules: the week's Thursday is in December, January or February.
@@ -453,8 +473,9 @@ $$;
 --   The week runs from Monday 00:00 to the next Monday 00:00 in the zone.
 --   Each action counts in the week its own timestamp falls in (a round: when
 --   it was POSTED, not played; a comment or answer: when it was written; a
---   join: the referral; a partner link: the later of the two rounds; an ace:
---   the invitee's first counting round). If the week before was scored in a
+--   join: the referral; a partner link: the later of the two rounds, or of
+--   the link, within 8 days; an ace: the invitee's first counting round).
+--   If the week before was scored in a
 --   different zone (the golfer moved), this week starts exactly where that
 --   one ended; if the week after is already stored in a different zone
 --   (someone else's read settled it, in New York, before the golfer's own
@@ -462,7 +483,7 @@ $$;
 --   ever counts in two weeks or in none.
 --   Returns { week_start, winter, thru, to_par, signed, tier, holes: [
 --     {key: tee, mark, n: rounds, days, photo},
---     {key: gallery, mark, n: friends},
+--     {key: gallery, mark, n: friends, ids},
 --     {key: answers, mark, n, ids}, {key: welcome, mark, n, ids},
 --     {key: partners, mark, n, ids}, {key: friend, mark, n: joined, ids: aces}] }
 --   (marks: null | par | birdie | eagle | ace; ids are golfers, earliest
@@ -480,7 +501,6 @@ DECLARE
   v_from timestamptz;
   v_to timestamptz;
   v_winter boolean := public.dogleg_card_winter(p_week);
-  v_prev_tz text;
   v_next_tz text;
   v_me text;
   v_banned boolean;
@@ -491,10 +511,12 @@ DECLARE
   v_welcome_days int;
   v_first_commenters int := (v_rules ->> 'first_commenters')::int;
   v_ace_days interval := make_interval(days => (v_rules ->> 'ace_days')::int);
+  v_link_days interval := make_interval(days => (v_rules ->> 'posted_within_days')::int);
   -- what each hole found
   v_tee_n int := 0;
   v_tee_days int := 0;
   v_tee_photo boolean := false;
+  v_gallery uuid[] := '{}';
   v_gallery_n int := 0;
   v_answers uuid[] := '{}';
   v_welcomes uuid[] := '{}';
@@ -515,16 +537,10 @@ BEGIN
   v_gallery_days := CASE WHEN v_winter THEN (v_rules ->> 'winter_days')::int ELSE (v_rules ->> 'gallery_days')::int END;
   v_welcome_days := CASE WHEN v_winter THEN (v_rules ->> 'winter_days')::int ELSE (v_rules ->> 'welcome_days')::int END;
 
-  v_from := p_week::timestamp AT TIME ZONE v_tz;
+  -- (if the week before was scored in another zone, this one starts
+  -- exactly where that one ended)
+  v_from := public.dogleg_card_week_start(p_user, p_week, v_tz);
   v_to := (p_week + 7)::timestamp AT TIME ZONE v_tz;
-
-  -- The week before was scored in another zone: start where it ended
-  SELECT c.tz INTO v_prev_tz
-  FROM public.weekly_cards c
-  WHERE c.user_id = p_user AND c.week_start = p_week - 7;
-  IF v_prev_tz IS NOT NULL AND v_prev_tz <> v_tz THEN
-    v_from := least(p_week::timestamp AT TIME ZONE v_prev_tz, v_to);
-  END IF;
 
   -- The week after is already stored in another zone: end where it starts.
   -- (At launch a friend's Feed settles most golfers' last week in New York,
@@ -560,22 +576,27 @@ BEGIN
     -- HOLE 2 · GALLERY: different golfers you follow whose (public, recent)
     -- round got a scoring comment from you this week. Ten comments on one
     -- friend still count as 1.
-    SELECT count(DISTINCT r.user_id) INTO v_gallery_n
-    FROM public.comments c
-    JOIN public.rounds r ON r.id = c.round_id
-    JOIN public.profiles o ON o.id = r.user_id
-    WHERE c.user_id = p_user
-      AND c.created_at >= v_from AND c.created_at < v_to
-      AND NOT coalesce(c.is_deleted, false)
-      AND r.user_id <> p_user
-      AND NOT coalesce(r.is_private, false)
-      AND NOT coalesce(r.is_deleted, false)
-      AND NOT coalesce(o.is_banned, false)
-      AND r.played_at IS NOT NULL
-      AND r.played_at::date >= (c.created_at AT TIME ZONE v_tz)::date - v_gallery_days
-      AND EXISTS (SELECT 1 FROM public.follows f
-                  WHERE f.follower_id = p_user AND f.following_id = r.user_id)
-      AND public.dogleg_card_letters(c.content) >= v_letters;
+    SELECT coalesce(array_agg(x.owner ORDER BY x.first_at, x.owner), '{}') INTO v_gallery
+    FROM (
+      SELECT r.user_id AS owner, min(c.created_at) AS first_at
+      FROM public.comments c
+      JOIN public.rounds r ON r.id = c.round_id
+      JOIN public.profiles o ON o.id = r.user_id
+      WHERE c.user_id = p_user
+        AND c.created_at >= v_from AND c.created_at < v_to
+        AND NOT coalesce(c.is_deleted, false)
+        AND r.user_id <> p_user
+        AND NOT coalesce(r.is_private, false)
+        AND NOT coalesce(r.is_deleted, false)
+        AND NOT coalesce(o.is_banned, false)
+        AND r.played_at IS NOT NULL
+        AND r.played_at::date >= (c.created_at AT TIME ZONE v_tz)::date - v_gallery_days
+        AND EXISTS (SELECT 1 FROM public.follows f
+                    WHERE f.follower_id = p_user AND f.following_id = r.user_id)
+        AND public.dogleg_card_letters(c.content) >= v_letters
+      GROUP BY r.user_id
+    ) x;
+    v_gallery_n := cardinality(v_gallery);
 
     -- HOLE 3 · BACK AND FORTH: different established golfers who answered
     -- you this week. An answer is someone else's scoring comment on a
@@ -584,28 +605,57 @@ BEGIN
     -- golfer or @mentioning you. On your own round that means only
     -- @mentions count, so commenting first on your own round can't collect
     -- every later commenter. Answering someone scores on THEIR card.
-    SELECT coalesce(array_agg(x.uid ORDER BY x.first_at, x.uid), '{}') INTO v_answers
-    FROM (
-      SELECT a.user_id AS uid, min(a.created_at) AS first_at, max(a.created_at) AS last_at
+    -- (Each comment is checked once, and then the two lists are put in time
+    -- order round by round, so a long thread costs its length, not your
+    -- comments times theirs: matching every pair took seconds on a
+    -- 2,000-comment thread, or one spammed with 10,000 comments.)
+    WITH mine AS MATERIALIZED (
+      -- my scoring comments, from 72 hours before the week to its end, on
+      -- public, visible rounds whose golfer isn't banned
+      SELECT m.round_id, m.created_at
       FROM public.comments m
       JOIN public.rounds r ON r.id = m.round_id
       JOIN public.profiles ro ON ro.id = r.user_id
-      JOIN public.comments a ON a.round_id = m.round_id
       WHERE m.user_id = p_user
         AND m.created_at >= v_from - v_answer_window AND m.created_at < v_to
         AND NOT coalesce(m.is_deleted, false)
         AND NOT coalesce(r.is_private, false)
         AND NOT coalesce(r.is_deleted, false)
         AND NOT coalesce(ro.is_banned, false)
-        AND a.user_id <> p_user
-        AND NOT coalesce(a.is_deleted, false)
-        AND a.created_at > m.created_at
-        AND a.created_at <= m.created_at + v_answer_window
-        AND a.created_at >= v_from AND a.created_at < v_to
-        AND (a.user_id = r.user_id OR public.dogleg_card_mentions(a.content, v_me))
         AND public.dogleg_card_letters(m.content) >= v_letters
+    ), theirs AS MATERIALIZED (
+      -- everyone else's scoring comments this week on those rounds, by the
+      -- round's golfer or @mentioning me
+      SELECT a.user_id, a.round_id, a.created_at
+      FROM (SELECT DISTINCT mine.round_id FROM mine) mr
+      JOIN public.rounds r ON r.id = mr.round_id
+      JOIN public.comments a ON a.round_id = mr.round_id
+      WHERE a.user_id <> p_user
+        AND a.created_at >= v_from AND a.created_at < v_to
+        AND NOT coalesce(a.is_deleted, false)
+        AND (a.user_id = r.user_id OR public.dogleg_card_mentions(a.content, v_me))
         AND public.dogleg_card_letters(a.content) >= v_letters
-      GROUP BY a.user_id
+    ), timeline AS (
+      -- both lists in time order, round by round: next to each of theirs,
+      -- my latest comment strictly before it (at the same moment, theirs
+      -- sorts first, so a comment of mine written at that very moment
+      -- isn't "before" it)
+      SELECT e.user_id, e.created_at, e.is_mine,
+             max(e.created_at) FILTER (WHERE e.is_mine)
+               OVER (PARTITION BY e.round_id ORDER BY e.created_at, e.is_mine
+                     ROWS UNBOUNDED PRECEDING) AS my_last
+      FROM (SELECT NULL::uuid AS user_id, mine.round_id, mine.created_at, true AS is_mine FROM mine
+            UNION ALL
+            SELECT theirs.user_id, theirs.round_id, theirs.created_at, false FROM theirs) e
+    )
+    SELECT coalesce(array_agg(x.uid ORDER BY x.first_at, x.uid), '{}') INTO v_answers
+    FROM (
+      -- an answer: no more than 72 hours after my latest comment before it
+      SELECT t.user_id AS uid, min(t.created_at) AS first_at, max(t.created_at) AS last_at
+      FROM timeline t
+      WHERE NOT t.is_mine
+        AND t.my_last >= t.created_at - v_answer_window
+      GROUP BY t.user_id
     ) x
     WHERE public.dogleg_card_established(x.uid, p_user, x.last_at);
 
@@ -662,43 +712,57 @@ BEGIN
     -- game: a round_partners row with partner_round_id set, either way
     -- round). Both rounds must be counting rounds, played within a day of
     -- each other (the same game: an old tag can't be re-linked to this
-    -- week's round over and over), and the link counts in the week the
-    -- later of the two was posted. Name-only tags never count.
-    -- (Your rounds from 12 days back are enough: two counting rounds of
-    -- the same game are always posted within 11 days of each other.)
+    -- week's round over and over). A link counts in the week the later of
+    -- the two rounds was posted, or the week the rounds were linked, if
+    -- that was later (but no more than 8 days after both were posted, so a
+    -- game long past can't be linked into a new week). So when your partner
+    -- links after your week was already stored, you both still score, in
+    -- the same week, once. (Links made before link times were kept have
+    -- none, and count in the rounds' week, as they always did.) Name-only
+    -- tags never count.
+    -- (Your rounds from 20 days back are enough: two counting rounds of the
+    -- same game are always posted within 11 days of each other, and a link
+    -- counts up to 8 days after that.)
     SELECT coalesce(array_agg(x.uid ORDER BY x.first_at, x.uid), '{}') INTO v_partners
     FROM (
-      SELECT l.their_user AS uid,
-             min(greatest(l.my_at, l.their_at)) AS first_at,
-             max(greatest(l.my_at, l.their_at)) AS last_at
+      SELECT g.their_user AS uid, min(g.at) AS first_at, max(g.at) AS last_at
       FROM (
-        -- a row on my round pointing at their round
-        SELECT m.created_at AS my_at, m.played_at::date AS my_day,
-               t.user_id AS their_user, t.created_at AS their_at, t.played_at::date AS their_day
-        FROM public.rounds m
-        JOIN public.round_partners rp ON rp.round_id = m.id
-        JOIN public.rounds t ON t.id = rp.partner_round_id AND t.user_id = rp.partner_id
-        WHERE m.user_id = p_user
-          AND m.created_at >= v_from - interval '12 days' AND m.created_at < v_to
-          AND public.dogleg_card_counted(m)
-          AND public.dogleg_card_counted(t)
-        UNION ALL
-        -- a row on their round pointing at my round
-        SELECT m.created_at, m.played_at::date,
-               t.user_id, t.created_at, t.played_at::date
-        FROM public.rounds m
-        JOIN public.round_partners rp ON rp.partner_round_id = m.id AND rp.partner_id = p_user
-        JOIN public.rounds t ON t.id = rp.round_id
-        WHERE m.user_id = p_user
-          AND m.created_at >= v_from - interval '12 days' AND m.created_at < v_to
-          AND public.dogleg_card_counted(m)
-          AND public.dogleg_card_counted(t)
-      ) l
-      WHERE l.their_user <> p_user
-        AND greatest(l.my_at, l.their_at) >= v_from
-        AND greatest(l.my_at, l.their_at) < v_to
-        AND abs(l.my_day - l.their_day) <= 1
-      GROUP BY l.their_user
+        -- each pair of linked rounds (mine, theirs) once, at the time it
+        -- counts (with a row each way, the earlier link)
+        SELECT l.my_id, l.their_id, l.their_user,
+               min(greatest(l.my_at, l.their_at,
+                            CASE WHEN l.linked_at <= greatest(l.my_at, l.their_at) + v_link_days
+                                 THEN l.linked_at END)) AS at
+        FROM (
+          -- a row on my round pointing at their round
+          SELECT m.id AS my_id, m.created_at AS my_at, m.played_at::date AS my_day,
+                 t.id AS their_id, t.user_id AS their_user, t.created_at AS their_at,
+                 t.played_at::date AS their_day, rp.linked_at
+          FROM public.rounds m
+          JOIN public.round_partners rp ON rp.round_id = m.id
+          JOIN public.rounds t ON t.id = rp.partner_round_id AND t.user_id = rp.partner_id
+          WHERE m.user_id = p_user
+            AND m.created_at >= v_from - interval '20 days' AND m.created_at < v_to
+            AND public.dogleg_card_counted(m)
+            AND public.dogleg_card_counted(t)
+          UNION ALL
+          -- a row on their round pointing at my round
+          SELECT m.id, m.created_at, m.played_at::date,
+                 t.id, t.user_id, t.created_at, t.played_at::date, rp.linked_at
+          FROM public.rounds m
+          JOIN public.round_partners rp ON rp.partner_round_id = m.id AND rp.partner_id = p_user
+          JOIN public.rounds t ON t.id = rp.round_id
+          WHERE m.user_id = p_user
+            AND m.created_at >= v_from - interval '20 days' AND m.created_at < v_to
+            AND public.dogleg_card_counted(m)
+            AND public.dogleg_card_counted(t)
+        ) l
+        WHERE l.their_user <> p_user
+          AND abs(l.my_day - l.their_day) <= 1
+        GROUP BY l.my_id, l.their_id, l.their_user
+      ) g
+      WHERE g.at >= v_from AND g.at < v_to
+      GROUP BY g.their_user
     ) x
     WHERE public.dogleg_card_established(x.uid, p_user, x.last_at);
 
@@ -772,7 +836,7 @@ BEGIN
     'tier', public.dogleg_card_tier(v_to_par, v_signed),
     'holes', jsonb_build_array(
       jsonb_build_object('key', 'tee', 'mark', v_m_tee, 'n', v_tee_n, 'days', v_tee_days, 'photo', v_tee_photo),
-      jsonb_build_object('key', 'gallery', 'mark', v_m_gallery, 'n', v_gallery_n),
+      jsonb_build_object('key', 'gallery', 'mark', v_m_gallery, 'n', v_gallery_n, 'ids', to_jsonb(v_gallery)),
       jsonb_build_object('key', 'answers', 'mark', v_m_answers, 'n', cardinality(v_answers), 'ids', to_jsonb(v_answers)),
       jsonb_build_object('key', 'welcome', 'mark', v_m_welcome, 'n', cardinality(v_welcomes), 'ids', to_jsonb(v_welcomes)),
       jsonb_build_object('key', 'partners', 'mark', v_m_partners, 'n', cardinality(v_partners), 'ids', to_jsonb(v_partners)),
@@ -975,8 +1039,10 @@ $$;
 --   2. settle every ended week, in that zone;
 --   3. a different zone from the browser is adopted only once a new week
 --      has started in the stored zone (and only if it doesn't step back
---      into a week that is already settled), so flying or switching zones
---      can never stretch a week or score something twice;
+--      into a week that is already settled: moving west, that waits for
+--      the first read after Monday 00:00 in the new zone). So flying or
+--      switching zones only moves the end of the one week it happens in,
+--      by the time difference, and nothing counts in two weeks or in none;
 --   4. score this week live.
 -- Returns { enabled: true, week_start, ends_at (next Monday 00:00 there),
 --   tz, winter, rules: {sign_needed, red_at, lights_out_at},
@@ -1019,6 +1085,9 @@ DECLARE
   v_look_days int;
   v_new_days int;
   v_follows int;
+  v_week_from timestamptz;
+  v_cheered uuid[];
+  v_welcomed uuid[];
   v_friend_round jsonb;
   v_new_rounds jsonb;
 BEGIN
@@ -1055,7 +1124,13 @@ BEGIN
     -- (if it's already a later week there, the week that just ended in the
     -- old zone is settled now, so last week's result still shows)
     PERFORM public.dogleg_card_settle(p_user, p_now, false);
-  ELSIF v_state.tz_week IS NULL OR v_cur > v_state.tz_week THEN
+  ELSIF v_zone = v_state.tz AND (v_state.tz_week IS NULL OR v_cur > v_state.tz_week) THEN
+    -- Same zone: lock it for the new week. (A different zone held back only
+    -- because its own week hasn't ended yet, west of here on Sunday
+    -- evening, leaves the lock alone, so it is adopted at the first read
+    -- after its own Monday; locking now would keep the old zone all week,
+    -- and again every week the golfer first opens the app on a Sunday
+    -- evening.)
     UPDATE public.weekly_card_state SET tz_week = v_cur, updated_at = now() WHERE user_id = p_user;
   END IF;
 
@@ -1146,8 +1221,19 @@ BEGIN
       AND btrim(coalesce(p.username, '')) <> ''
   ) f;
 
-  -- Hints: public, visible rounds by golfers who aren't banned, only
+  -- Hints: public, visible rounds by golfers who aren't banned, only. And
+  -- only rounds where a comment from you would still raise the hole: a
+  -- button that leads to a comment that can't score is worse than none.
   v_today := (p_now AT TIME ZONE v_tz)::date;
+  v_week_from := public.dogleg_card_week_start(p_user, v_cur, v_tz);
+  -- friends already cheered this week (Gallery counts different friends)
+  v_cheered := ARRAY(SELECT jsonb_array_elements_text(v_card -> 'holes' -> 1 -> 'ids')::uuid);
+  -- new golfers already welcomed: this week, or on any stored card (each
+  -- new golfer counts for you once, ever)
+  v_welcomed := ARRAY(SELECT jsonb_array_elements_text(v_card -> 'holes' -> 3 -> 'ids')::uuid)
+                || ARRAY(SELECT DISTINCT w.id
+                         FROM public.weekly_cards c, unnest(c.welcome_ids) w(id)
+                         WHERE c.user_id = p_user);
   v_look_days := CASE WHEN v_winter THEN (v_rules ->> 'winter_days')::int ELSE (v_rules ->> 'gallery_days')::int END;
   v_new_days := CASE WHEN v_winter THEN (v_rules ->> 'winter_days')::int ELSE (v_rules ->> 'welcome_days')::int END;
 
@@ -1157,7 +1243,9 @@ BEGIN
   WHERE fo.follower_id = p_user AND fo.following_id <> p_user AND NOT coalesce(p.is_banned, false);
 
   -- the newest recent round by someone you follow that you haven't
-  -- commented on (Gallery's "Comment" button)
+  -- commented on, by a friend you haven't cheered yet this week (Gallery's
+  -- "Comment" button; none when every friend with a recent round already
+  -- counts)
   SELECT jsonb_build_object('round_id', x.id, 'short_code', x.short_code, 'username', x.username)
     INTO v_friend_round
   FROM (
@@ -1181,6 +1269,7 @@ BEGIN
     ) r
     WHERE fo.follower_id = p_user
       AND fo.following_id <> p_user
+      AND NOT (fo.following_id = ANY (v_cheered))
       AND NOT coalesce(p.is_banned, false)
       AND btrim(coalesce(p.username, '')) <> ''
     ORDER BY r.created_at DESC, r.id DESC
@@ -1188,8 +1277,13 @@ BEGIN
   ) x;
 
   -- new golfers' rounds from the last 7 days (30 under winter rules) with
-  -- fewer than 3 commenters, that you haven't commented on: fewest
-  -- commenters first, then the newest (Welcome Committee's "Say hi")
+  -- fewer than 3 commenters, that you haven't commented on, by new golfers
+  -- who would still count for you: not one you already welcomed (this week
+  -- or on a stored card), nor one you left a scoring comment for before
+  -- this week (the same "once, ever" rule as the hole). One round per new
+  -- golfer (their quietest, then newest), so one golfer's first 3 rounds
+  -- can't take every place; fewest commenters first, then the newest
+  -- (Welcome Committee's "Say hi").
   -- (This runs on every Feed load, so it starts from the few accounts
   -- young enough to have such a round, and reads only each one's first 3
   -- rounds: the work grows with the number of new golfers, not with how
@@ -1205,8 +1299,28 @@ BEGIN
     WHERE coalesce(u.created_at, p.created_at)
             > p_now - make_interval(days => v_new_days + (v_rules ->> 'new_golfer_days')::int)
       AND p.id <> p_user
+      AND NOT (p.id = ANY (v_welcomed))
       AND NOT coalesce(p.is_banned, false)
       AND btrim(coalesce(p.username, '')) <> ''
+  ), greeted AS MATERIALIZED (
+    -- new golfers you left a scoring comment for before this week. Only
+    -- your comments since the oldest of them joined are read (nobody
+    -- comments on a round before its golfer joined; a day spare for an
+    -- old phone clock), and their letters are counted last, only for
+    -- comments on a new golfer's round (OFFSET 0 keeps it that way).
+    SELECT DISTINCT x.user_id
+    FROM (
+      SELECT ng.id AS user_id, e.content
+      FROM public.comments e
+      JOIN public.rounds r ON r.id = e.round_id
+      JOIN new_golfers ng ON ng.id = r.user_id
+      WHERE e.user_id = p_user
+        AND e.created_at < v_week_from
+        AND e.created_at >= (SELECT min(n.joined_at) FROM new_golfers n) - interval '1 day'
+        AND NOT coalesce(e.is_deleted, false)
+      OFFSET 0
+    ) x
+    WHERE public.dogleg_card_letters(x.content) >= (v_rules ->> 'min_letters')::int
   ), firsts AS MATERIALIZED (
     SELECT ng.id AS user_id, ng.username, ng.avatar_url, ng.joined_at,
            f.id, f.short_code, f.created_at, f.is_private
@@ -1219,6 +1333,7 @@ BEGIN
       ORDER BY r.created_at, r.id
       LIMIT (v_rules ->> 'new_golfer_rounds')::int
     ) f
+    WHERE NOT EXISTS (SELECT 1 FROM greeted g WHERE g.user_id = ng.id)
   )
   SELECT coalesce(jsonb_agg(jsonb_build_object('round_id', y.id, 'short_code', y.short_code,
                                                'user_id', y.user_id, 'username', y.username,
@@ -1226,23 +1341,27 @@ BEGIN
                             ORDER BY y.commenters, y.created_at DESC, y.id), '[]'::jsonb)
     INTO v_new_rounds
   FROM (
-    SELECT z.*
+    SELECT w.*
     FROM (
-      SELECT c.id, c.short_code, c.user_id, c.created_at, c.username, c.avatar_url,
-             (SELECT count(DISTINCT o.user_id)
-              FROM public.comments o
-              WHERE o.round_id = c.id AND o.user_id <> c.user_id
-                AND NOT coalesce(o.is_deleted, false))::int AS commenters
-      FROM firsts c
-      WHERE NOT coalesce(c.is_private, false)
-        AND c.created_at > p_now - make_interval(days => v_new_days)
-        AND c.created_at <= p_now
-        -- posted within 30 days of the account being created
-        AND c.created_at <= c.joined_at + make_interval(days => (v_rules ->> 'new_golfer_days')::int)
-        AND NOT EXISTS (SELECT 1 FROM public.comments mc WHERE mc.round_id = c.id AND mc.user_id = p_user)
-    ) z
-    WHERE z.commenters < 3
-    ORDER BY z.commenters, z.created_at DESC, z.id
+      SELECT DISTINCT ON (z.user_id) z.*
+      FROM (
+        SELECT c.id, c.short_code, c.user_id, c.created_at, c.username, c.avatar_url,
+               (SELECT count(DISTINCT o.user_id)
+                FROM public.comments o
+                WHERE o.round_id = c.id AND o.user_id <> c.user_id
+                  AND NOT coalesce(o.is_deleted, false))::int AS commenters
+        FROM firsts c
+        WHERE NOT coalesce(c.is_private, false)
+          AND c.created_at > p_now - make_interval(days => v_new_days)
+          AND c.created_at <= p_now
+          -- posted within 30 days of the account being created
+          AND c.created_at <= c.joined_at + make_interval(days => (v_rules ->> 'new_golfer_days')::int)
+          AND NOT EXISTS (SELECT 1 FROM public.comments mc WHERE mc.round_id = c.id AND mc.user_id = p_user)
+      ) z
+      WHERE z.commenters < 3
+      ORDER BY z.user_id, z.commenters, z.created_at DESC, z.id
+    ) w
+    ORDER BY w.commenters, w.created_at DESC, w.id
     LIMIT 3
   ) y;
 
@@ -1437,7 +1556,9 @@ $$;
 -- distinct ids; banned golfers are skipped. A golfer whose last week isn't
 -- stored yet has it settled here (that week only, at most 10 golfers per
 -- call, in the order given), so a friend's ring shows as soon as anyone's
--- Feed shows one of their rounds.
+-- Feed shows one of their rounds. The Feed waits for this call, so after
+-- a second (flair_settle_ms) it starts settling nobody else: those rings
+-- show on a later read instead of holding up the page.
 CREATE OR REPLACE FUNCTION public.dogleg_card_flair(p_user_ids uuid[], p_now timestamptz)
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE
@@ -1451,6 +1572,8 @@ DECLARE
   v_lasts date[];
   v_id uuid;
   v_result jsonb;
+  v_started timestamptz := clock_timestamp();
+  v_budget interval := make_interval(secs => coalesce((v_rules ->> 'flair_settle_ms')::numeric, 1000) / 1000);
 BEGIN
   IF NOT public.dogleg_card_enabled() OR p_user_ids IS NULL OR p_now IS NULL THEN
     RETURN '{}'::jsonb;
@@ -1490,6 +1613,7 @@ BEGIN
     ORDER BY t.o
     LIMIT (v_rules ->> 'flair_settle_per_call')::int
   LOOP
+    EXIT WHEN clock_timestamp() - v_started > v_budget;
     PERFORM public.dogleg_card_settle(v_id, p_now, true);
   END LOOP;
 
@@ -1642,11 +1766,41 @@ GRANT EXECUTE ON FUNCTION public.void_weekly_card_admin(uuid, date) TO authentic
 --   They only set values, so they can never stop a post, and they leave
 --   server code and the SQL editor alone (those run as another role). The
 --   app keeps sending created_at for now: it is simply replaced.
---   Adding a trigger briefly holds up new comments (or round edits), and
---   only on the first run: a re-run finds them and skips them. If a table
---   is busy for more than 3 seconds, that trigger is skipped and the report
---   says so; run the file again later to add it.
+--   A third trigger notes WHEN two playing partners' rounds were linked as
+--   the same game (round_partners.linked_at, a new column): a link made
+--   after one golfer's week was already stored counts in the week it was
+--   made, so both golfers still get the stroke. It runs for every writer
+--   (the app links rounds only through set_round_partners and
+--   link_partner_round), only sets the time, and can never stop a link.
+--   Adding a trigger briefly holds up new comments (or round edits, or
+--   partner tags), and only on the first run: a re-run finds them and skips
+--   them. If a table is busy for more than 3 seconds, that trigger is
+--   skipped and the report says so; run the file again later to add it.
+--   (The new column can't be skipped: the card reads it. If the partners
+--   table is busy for 3 seconds the whole file stops, changing nothing, and
+--   asks to be run again.)
 -- ============================================================================
+
+DO $linked$
+DECLARE
+  v_old_timeout text := current_setting('lock_timeout');
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute
+             WHERE attrelid = 'public.round_partners'::regclass AND attname = 'linked_at' AND NOT attisdropped) THEN
+    INSERT INTO dogleg_card_report (item, result) VALUES ('partner link times', 'ok (already there)');
+  ELSE
+    PERFORM set_config('lock_timeout', '3s', true);
+    BEGIN
+      -- (no default, so adding it doesn't rewrite the table; links made
+      -- before it have no time and count as they always did)
+      ALTER TABLE public.round_partners ADD COLUMN linked_at timestamptz;
+    EXCEPTION WHEN lock_not_available THEN
+      RAISE EXCEPTION 'weekly_card.sql: nothing was changed. The playing partners table (round_partners) was busy; run this file again in a minute.';
+    END;
+    PERFORM set_config('lock_timeout', v_old_timeout, true);
+    INSERT INTO dogleg_card_report (item, result) VALUES ('partner link times', 'added round_partners.linked_at');
+  END IF;
+END $linked$;
 
 CREATE OR REPLACE FUNCTION public.dogleg_comment_clock()
 RETURNS trigger
@@ -1683,9 +1837,33 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.dogleg_partner_linked_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  -- When this row linked its round to the partner's: the server's time
+  -- whenever it starts pointing at a round (a new one included), kept when
+  -- it is saved again pointing at the same round, none once it is unlinked
+  -- (whatever time it was sent with)
+  IF NEW.partner_round_id IS NULL THEN
+    NEW.linked_at := NULL;
+  ELSIF TG_OP = 'INSERT' THEN
+    NEW.linked_at := now();
+  ELSIF NEW.partner_round_id IS DISTINCT FROM OLD.partner_round_id THEN
+    NEW.linked_at := now();
+  ELSE
+    NEW.linked_at := OLD.linked_at;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
 -- A trigger function is not an API endpoint (PostgREST can't call it)
 REVOKE ALL ON FUNCTION public.dogleg_comment_clock() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.dogleg_round_keep_created() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.dogleg_partner_linked_at() FROM PUBLIC, anon, authenticated;
 
 DO $clock$
 DECLARE
@@ -1702,7 +1880,10 @@ BEGIN
        'FOR EACH ROW EXECUTE FUNCTION public.dogleg_comment_clock()'),
       ('trg_dogleg_round_keep_created', 'public.rounds',
        'CREATE TRIGGER trg_dogleg_round_keep_created BEFORE UPDATE OF created_at ON public.rounds '
-       'FOR EACH ROW EXECUTE FUNCTION public.dogleg_round_keep_created()')
+       'FOR EACH ROW EXECUTE FUNCTION public.dogleg_round_keep_created()'),
+      ('trg_dogleg_partner_linked_at', 'public.round_partners',
+       'CREATE TRIGGER trg_dogleg_partner_linked_at BEFORE INSERT OR UPDATE OF partner_round_id ON public.round_partners '
+       'FOR EACH ROW EXECUTE FUNCTION public.dogleg_partner_linked_at()')
     ) v(name, tbl, ddl)
   LOOP
     CONTINUE WHEN EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = tg.tbl::regclass AND tgname = tg.name);

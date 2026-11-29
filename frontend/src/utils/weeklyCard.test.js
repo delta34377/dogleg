@@ -2,7 +2,7 @@ import {
   HOLES, MINUS, formatToPar, thruText, weekRange, seasonOfWeek, monthOfWeek, isWinterWeek, bagTagLabel,
   collapsedSummary, holeStepText, introLine, revealLines, shareText, shouldShowReveal, progressDelta,
   progressToastText, postRoundTeeLine, ringClass, ringLabel, lastWeekChipText, titlePillText, tierFor,
-  namesText, bookHasContent, bookSeasonLine, bookNextTitleLine, bookCollectiblesLine, bookCardPrLine,
+  namesText, rulesOf, DEFAULT_RULES, bookHasContent, bookSeasonLine, bookNextTitleLine, bookCollectiblesLine, bookCardPrLine,
   bookPastTitlesLine, bookAceNamesLine, bookThisWeekText, cardOpenKey, cardRevealKey, cardIntroKey,
   readCardOpen, writeCardOpen, readRevealSeen, writeRevealSeen, readIntroSeen, markIntroSeen,
 } from './weeklyCard'
@@ -172,8 +172,9 @@ describe('holeStepText', () => {
       text: 'Follow a few golfers to play this hole.', sub: null, cta: { kind: 'find_golfers', to: '/search-users', label: 'Find golfers' },
     })
 
-    // No hint: no button
-    expect(holeStepText(hole('gallery'), c)).toEqual({ text: 'Comment on a round by a golfer you follow.', sub: null, cta: null })
+    // No hint: no button. ("A few words": "Nice!" alone has too few
+    // letters to score, and this is the line golfers act on)
+    expect(holeStepText(hole('gallery'), c)).toEqual({ text: 'Comment a few words on a round by a golfer you follow.', sub: null, cta: null })
 
     const withHint = card({ hints: { follows: 4, friend_round: { round_id: 'r1', short_code: 'AB12', username: 'mike' }, new_golfer_rounds: [] } })
     expect(holeStepText(hole('gallery'), withHint).cta).toEqual({ kind: 'round', to: '/rounds/AB12', label: 'Comment' })
@@ -218,10 +219,13 @@ describe('holeStepText', () => {
   })
 
   test('Playing Partners', () => {
+    // Tagging happens when you post (the post-round screen), so the button
+    // is Add Round: My Rounds has no way to tag anyone. And it "can" score:
+    // the friend has to be an established golfer and both rounds must count.
     expect(holeStepText(hole('partners'), c)).toEqual({
-      text: 'Tag who you played with. Scores for both of you when they log their own score.',
+      text: 'Tag who you played with when you post a round. It can score once a Dogleg friend logs their own score of that game.',
       sub: null,
-      cta: { kind: 'my_rounds', to: '/my-rounds', label: 'My Rounds' },
+      cta: { kind: 'add_round', to: '/add', label: 'Add Round' },
     })
     expect(holeStepText(hole('partners', { mark: 'par', n: 1, who: ['mike'] }), c).text)
       .toBe('Played with @mike. 1 more Dogleg partner for a birdie.')
@@ -239,6 +243,50 @@ describe('holeStepText', () => {
       .toEqual({ text: '1 friend joined from your invite. Their first round is a hole-in-one.', sub: null, cta: invite })
     expect(holeStepText(hole('friend', { mark: 'ace', n: 0, who: ['jake'] }), c))
       .toEqual({ text: 'Hole-in-one! @jake posted their first round.', sub: null, cta: null })
+  })
+})
+
+describe('tuned rules: the copy shows the database\'s numbers', () => {
+  // The founder can lower a bar in dogleg_card_rules() (database/README.md,
+  // "Tuning the numbers"); the rows must then say what the database counted,
+  // not the default bar
+  const tuned = card({
+    rules: { sign_needed: 3, red_at: -5, lights_out_at: -7, gallery_birdie: 2, welcome_birdie: 3, answers_birdie: 3, answers_eagle: 4, partners_birdie: 3, partners_eagle: 4 },
+  })
+
+  test('a birdie or an eagle says the real count', () => {
+    expect(holeStepText(hole('gallery', { mark: 'birdie', n: 2 }), tuned).text).toBe('Birdie: 2 friends cheered.')
+    expect(holeStepText(hole('welcome', { mark: 'birdie', n: 3 }), tuned).text).toBe('Birdie: you welcomed 3 new golfers.')
+    expect(holeStepText(hole('answers', { mark: 'eagle', n: 4, who: ['a', 'b', 'c'] }), tuned).text)
+      .toBe('Eagle: @a, @b, @c and 1 more answered you.')
+    expect(holeStepText(hole('answers', { mark: 'birdie', n: 3, who: ['a', 'b', 'c'], next: { mark: 'eagle', need: 1 } }), tuned).text)
+      .toBe('@a, @b and @c answered. 1 more for an eagle.')
+    expect(holeStepText(hole('partners', { mark: 'birdie', n: 3, who: ['a', 'b', 'c'], next: { mark: 'eagle', need: 1 } }), tuned).text)
+      .toBe('Played with @a, @b and @c. 1 more for a full foursome.')
+    // A bar tuned down to 1 friend still reads as English
+    const one = card({ rules: { gallery_birdie: 1 } })
+    expect(holeStepText(hole('gallery', { mark: 'birdie', n: 1 }), one).text).toBe('Birdie: 1 friend cheered.')
+  })
+
+  test('with no count from the database, the rule\'s own number fills in', () => {
+    expect(holeStepText(hole('gallery', { mark: 'birdie', n: 0 }), tuned).text).toBe('Birdie: 2 friends cheered.')
+    expect(holeStepText(hole('gallery', { mark: 'birdie', n: 0 }), card()).text).toBe('Birdie: 3 friends cheered.')
+    // ... and so does "how many more" when next is missing
+    expect(holeStepText(hole('gallery', { mark: 'par', n: 1 }), tuned).text).toBe('1 friend cheered. 1 more for a birdie.')
+    expect(holeStepText(hole('welcome', { mark: 'par', n: 1 }), tuned).text).toBe('You welcomed 1 new golfer. 2 more for a birdie.')
+  })
+
+  test('the strip summary uses the same rules', () => {
+    const signed = card({ rules: tuned.rules, thru: 4, to_par: -1, signed: true, tier: 'signed' })
+    expect(collapsedSummary(signed)).toBe(`Signed · ${M}1 thru 4 · 4 more under for a red ring`)
+  })
+
+  test('rulesOf: the card\'s numbers, defaults for anything missing or odd', () => {
+    expect(rulesOf(null)).toEqual(DEFAULT_RULES)
+    expect(rulesOf({ winter: true }).sign_needed).toBe(2)
+    expect(rulesOf(tuned)).toMatchObject({ red_at: -5, lights_out_at: -7, gallery_birdie: 2 })
+    expect(rulesOf({ rules: { red_at: 3, gallery_birdie: -1, answers_eagle: 'x', welcome_birdie: true, sign_needed: 0 } }))
+      .toEqual(DEFAULT_RULES)
   })
 })
 

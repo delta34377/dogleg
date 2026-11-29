@@ -95,7 +95,10 @@ describe('normalizeWeeklyCard', () => {
     expect(card.to_par).toBe(-2)
     // Nov 26 is a Thursday in November: not winter, so 3 holes sign it
     expect(card.winter).toBe(false)
-    expect(card.rules).toEqual({ sign_needed: 3, red_at: -4, lights_out_at: -6 })
+    expect(card.rules).toEqual({
+      sign_needed: 3, red_at: -4, lights_out_at: -6,
+      gallery_birdie: 3, answers_birdie: 2, answers_eagle: 3, welcome_birdie: 2, partners_birdie: 2, partners_eagle: 3,
+    })
     expect(card.signed).toBe(false)
     expect(card.tier).toBeNull()
     expect(card.last_week).toBeNull()
@@ -107,6 +110,15 @@ describe('normalizeWeeklyCard', () => {
   test('rules default to winter or not', () => {
     expect(normalizeWeeklyCard({ winter: true }).rules.sign_needed).toBe(2)
     expect(normalizeWeeklyCard({ winter: false }).rules.sign_needed).toBe(3)
+  })
+
+  test("tuned rules come through, the per-hole bars too when they're sent", () => {
+    const rules = normalizeWeeklyCard(rawCard({
+      rules: { sign_needed: 2, red_at: -5, lights_out_at: -7, gallery_birdie: 2, answers_eagle: '4', partners_birdie: 0, welcome_birdie: 'x' },
+    })).rules
+    expect(rules).toMatchObject({ sign_needed: 2, red_at: -5, lights_out_at: -7, gallery_birdie: 2, answers_eagle: 4 })
+    // (0 or nonsense: the default)
+    expect(rules).toMatchObject({ partners_birdie: 2, welcome_birdie: 2, answers_birdie: 2, partners_eagle: 3 })
   })
 
   test('a signed card with no tier gets one from its score', () => {
@@ -420,6 +432,91 @@ describe('checkProgress', () => {
     await cardService.checkProgress()
     expect(supabase.rpc).toHaveBeenCalledTimes(3)
     now.mockRestore()
+  })
+
+  test('a one-off read after the strip read moves the baseline (no second Tee It Up toast)', async () => {
+    const withTee = (mark) => rawCard({
+      holes: rawCard().holes.map((h) => (h.key === 'tee' ? { ...h, mark, photo: mark === 'birdie' } : h)),
+    })
+    // The Feed strip reads the card: Tee It Up par, Gallery blank
+    replies.get_weekly_card = { data: withTee('par'), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+
+    // The golfer posts a round with a photo; the post-round screen reads the
+    // card (not remembered) and already says "Tee It Up: birdie"
+    replies.get_weekly_card = { data: withTee('birdie'), error: null }
+    await cardService.getWeeklyCard()
+    expect(cardService.getRememberedCard().holes[0].mark).toBe('birdie')
+
+    // Then a comment that earns Gallery par: the toast is about Gallery,
+    // not the round's birdie again
+    const after = withTee('birdie')
+    after.holes = after.holes.map((h) => (h.key === 'gallery' ? { ...h, mark: 'par', n: 1 } : h))
+    replies.get_weekly_card = { data: after, error: null }
+    const delta = await cardService.checkProgress()
+    expect(delta).toMatchObject({ hole: 'gallery', mark: 'par', from: null })
+    expect(progress).toEqual([delta])
+  })
+
+  test('after a one-off read, a comment that changed nothing: no toast', async () => {
+    const withTee = (mark) => rawCard({
+      holes: rawCard().holes.map((h) => (h.key === 'tee' ? { ...h, mark } : h)),
+    })
+    replies.get_weekly_card = { data: withTee('par'), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+    replies.get_weekly_card = { data: withTee('birdie'), error: null }
+    await cardService.getWeeklyCard()
+    expect(await cardService.checkProgress()).toBeNull()
+    expect(progress).toEqual([])
+  })
+
+  test('a slow older read never replaces a newer card', async () => {
+    replies.get_weekly_card = { data: withGallery(null), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+
+    // The strip re-reads (slow); meanwhile a newer read comes back first
+    let finish
+    supabase.rpc.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const slow = cardService.getWeeklyCard({ remember: true })
+    replies.get_weekly_card = { data: withGallery('par'), error: null }
+    await cardService.getWeeklyCard()
+    expect(cardService.getRememberedCard().holes[1].mark).toBe('par')
+
+    finish({ data: withGallery(null), error: null })
+    await slow
+    expect(cardService.getRememberedCard().holes[1].mark).toBe('par')
+  })
+
+  test("a one-off read still on its way when the golfer signed out never comes back", async () => {
+    replies.get_weekly_card = { data: withGallery(null), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+
+    // The post-round screen's read is slow; the golfer signs out before it
+    // comes back, and the next golfer's strip hasn't read yet
+    let finish
+    supabase.rpc.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const slow = cardService.getWeeklyCard()
+    cardService.forgetCard()
+    finish({ data: withGallery('par'), error: null })
+    expect((await slow).data.holes[1].mark).toBe('par')
+    expect(cardService.getRememberedCard()).toBeNull()
+    expect(await cardService.checkProgress()).toBeNull()
+  })
+
+  test("a one-off read from before a sign-out never replaces the next golfer's card", async () => {
+    replies.get_weekly_card = { data: withGallery(null), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+    let finish
+    supabase.rpc.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const slow = cardService.getWeeklyCard()
+    cardService.forgetCard()
+
+    // The next golfer's strip reads their own card first
+    replies.get_weekly_card = { data: withGallery('birdie'), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+    finish({ data: withGallery('par'), error: null })
+    await slow
+    expect(cardService.getRememberedCard().holes[1].mark).toBe('birdie')
   })
 
   test('a failed re-read keeps the remembered card and says nothing', async () => {

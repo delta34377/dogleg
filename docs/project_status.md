@@ -17,10 +17,12 @@ Last updated: 2026-11-29
 ## Social growth release (2026-11-29, on a branch)
 
 Built on `claude/sleepy-carson-xx3ek6`, not yet on `master`. To go live:
-merge the app first, then paste `database/feed_algorithm.sql` and
-`database/social_growth.sql` (order, checks and rollback:
-[database/README.md](../database/README.md), "The social growth release").
-The new app hides every new section until its SQL exists.
+merge the app first, then paste `database/feed_algorithm.sql`,
+`database/social_growth.sql` and, last, `database/weekly_card.sql` (order,
+checks and rollback: [database/README.md](../database/README.md), "The
+social growth release" and "The Weekly Card"). The new app hides every new
+section until its SQL exists, so a skipped file shows no error: that
+feature just never appears.
 
 - **Newsletter opt-in:** the unticked box at email sign-up and now at Google
   sign-up (username screen), a switch on Profile, the choice stored privately
@@ -52,6 +54,14 @@ The new app hides every new section until its SQL exists.
   out, sent after sign-up; any sign-in that didn't start from that round is
   asked first), **Copy for group chat**, and **Your 2026 on Dogleg** at
   `/recap`.
+- **The Weekly Card** (`weekly_card.sql`, design in
+  [weekly_card.md](weekly_card.md)): a six-hole social scorecard every
+  Monday (post a round, cheer friends, get answered, welcome a new golfer,
+  play with a Dogleg friend, bring a friend in), scored like golf with no
+  bogeys. A strip above the Dogleg Cup, a red or gold avatar ring after a
+  week 4 or 6 under, the Card Book on profiles, and the Monday reveal with a
+  share card. Kill switch, tuning and rollback:
+  [database/README.md](../database/README.md), "The Weekly Card".
 - **Privacy Policy** updated (newsletter switch and email service, invites,
   location for nearby golfers).
 
@@ -260,8 +270,8 @@ These come from the branch's commit messages (`git log 76adfc1..`):
 ## Next steps
 
 0. Ship the social growth release: merge the app, then paste
-   `feed_algorithm.sql` and `social_growth.sql`, then pick 5-10 "Dogleg
-   picks" in Admin → Growth.
+   `feed_algorithm.sql`, `social_growth.sql` and `weekly_card.sql` (in that
+   order), then pick 5-10 "Dogleg picks" in Admin → Growth.
 
 1. Run the November SQL in production and do its checks
    ([database/README.md](../database/README.md)), then merge this branch to

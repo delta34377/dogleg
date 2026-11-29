@@ -175,7 +175,12 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   triggers: `trg_dogleg_comment_clock` (a comment inserted from the app gets
   the server's `now()`; an app edit can't change its `created_at` or
   `round_id`) and `trg_dogleg_round_keep_created` (an app edit can't change
-  `rounds.created_at`). `weekly_cards.welcome_ids` (never returned) keeps
+  `rounds.created_at`). One new column, `round_partners.linked_at` (when a
+  row linked two rounds as the same game), kept by a third trigger,
+  `trg_dogleg_partner_linked_at`: a link counts in the week it was made if
+  that is later than both rounds (within 8 days), so a partner linking
+  after your week was stored still scores for you both.
+  `weekly_cards.welcome_ids` (never returned) keeps
   "welcome a new golfer once ever" true after a comment is deleted. There is
   no cron: a finished week is "settled" by the first read after Monday 00:00
   in the golfer's zone.
@@ -197,7 +202,7 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   `ace_names`, `next_title`, `this_week`; someone else's: totals only, and
   it settles only their last week), `get_card_flair(p_user_ids)` (last
   week's red/gold rings, at most 100 ids; settles at most 10 golfers' last
-  week per call) and the admin `void_weekly_card_admin(p_user_id,
+  week per call, and none after 1 second) and the admin `void_weekly_card_admin(p_user_id,
   p_week_start)`. Any of them answers `{"enabled": false}` (flair: `{}`)
   when the kill switch is off. The rules (no streaks, a golf score never
   counts, only established golfers count on the "together" holes, private
@@ -309,17 +314,28 @@ Feed's refreshes. Each page of rounds also makes one `get_card_flair` call
 (`cardService.getCardFlair`, every author on the page, you included) and
 puts `card_flair` on each round, which `RoundCard` draws as a red or gold
 ring around the author avatar (`CardRing`; nowhere else on the card). The
-profiles show the same ring, a "−4 last week" chip, the season title and the
-Card Book (`CardBook.js`, `id="card-book"`; `/profile#card-book` scrolls to
-it). After your own comment (Feed or SingleRound),
+profiles show the same ring, a "−4 last week" chip and the season title on
+one row under the name, and the Card Book (`CardBook.js`, `id="card-book"`;
+`/profile#card-book` scrolls to it; the strip's "Your Card Book →" shows
+only once the golfer has a signed card, since the profile doesn't draw an
+empty book). After your own comment (Feed or SingleRound),
 `cardService.checkProgress()` re-reads the card and fires the window events
 `dogleg:card-updated` (the strip redraws) and, if a hole's mark went up,
 `dogleg:card-progress` (AppShell's lowest-priority toast, "⛳ Birdie on
-Gallery · Your card: −2 thru 3"). It compares against the card the strip
-last read, which AppShell forgets whenever the signed-in user changes (an
-email sign-out and sign-in doesn't reload the page), so with no strip read
-this session there is no toast. The post-round screen adds a Tee It Up line
-under the badges. The older scored blends in `feed_algorithm.sql`
+Gallery · Your card: −2 thru 3"). It compares against the newest card read
+this session: the strip's read starts it, and every later read replaces it
+(the post-round screen's too, so a comment after posting a round never
+re-announces the round's Tee It Up mark). AppShell forgets it whenever the
+signed-in user changes (an email sign-out and sign-in doesn't reload the
+page), so with no strip read this session there is no toast. The post-round
+screen adds a Tee It Up line under the badges and a Playing Partners line
+under "Who'd you play with?", both only for a round that can count
+(`roundMayCount`). Every number in the card's copy (the strip, its rows, the
+How-it-works sheet) comes from `get_weekly_card` (`rules`, each hole's `n`
+and `next.need`; defaults in `DEFAULT_RULES` only fill gaps), so tuning
+`dogleg_card_rules()` shows up in the app. The sheet's per-hole bars
+(`gallery_birdie` ... `partners_eagle`) follow a tune once `rules` includes
+them. The older scored blends in `feed_algorithm.sql`
 (`get_feed_with_discovery`, ...) are legacy and unused. Read the file's
 header before you touch it.
 

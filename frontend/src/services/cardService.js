@@ -2,7 +2,7 @@ import { supabase } from './supabase'
 import { isMissingFunction } from './growthService'
 import { browserTimeZone } from './leaderboardService'
 import {
-  HOLES, MARK_STROKES, CARD_UPDATED_EVENT, CARD_PROGRESS_EVENT, DEFAULT_RULES,
+  HOLES, HOLE_RULE_KEYS, MARK_STROKES, CARD_UPDATED_EVENT, CARD_PROGRESS_EVENT, DEFAULT_RULES,
   isMark, isTier, isTitle, isWinterMonth, isWinterWeek, parseWeekDate, progressDelta, seasonOfWeek,
   tierFor, tierRank,
 } from '../utils/weeklyCard'
@@ -35,9 +35,14 @@ const isUuid = (value) => typeof value === 'string' && UUID_PATTERN.test(value)
 
 // Set once a call finds the functions missing (see the top)
 let featureMissing = false
-// The card the Feed strip last read (getWeeklyCard with remember: true), so
-// checkProgress can tell whether a comment just improved a hole
+// The newest card read this session, once the Feed strip has read one
+// (getWeeklyCard with remember: true), so checkProgress can tell whether a
+// comment just improved a hole
 let lastCard = null
+// Every read of the card gets the next number; lastCard came from read
+// number lastCardRead, so a slow older read can't replace a newer card
+let reads = 0
+let lastCardRead = 0
 // When checkProgress last asked
 let lastCheckAt = 0
 // Bumped by forgetCard, so a check that was already on its way when the
@@ -48,6 +53,7 @@ let generation = 0
 export function resetCardService() {
   featureMissing = false
   lastCard = null
+  lastCardRead = 0
   lastCheckAt = 0
   generation += 1
 }
@@ -155,16 +161,25 @@ function holesFrom(list) {
   return HOLES.map((def, i) => normalizeHole(byKey.get(def.key) || (byKey.size === 0 ? items[i] : null), def))
 }
 
+// The numbers the app's copy shows (the founder can tune them in
+// dogleg_card_rules()). Each one the answer leaves out is the default, so
+// the copy always has every number.
 function normalizeRules(raw, winter) {
   const rules = isObject(raw) ? raw : {}
   const signNeeded = int(rules.sign_needed, 0)
   const redAt = int(rules.red_at, 0)
   const lightsOutAt = int(rules.lights_out_at, 0)
-  return {
+  const out = {
     sign_needed: signNeeded > 0 ? signNeeded : (winter ? DEFAULT_RULES.sign_needed_winter : DEFAULT_RULES.sign_needed),
     red_at: redAt < 0 ? redAt : DEFAULT_RULES.red_at,
     lights_out_at: lightsOutAt < 0 ? lightsOutAt : DEFAULT_RULES.lights_out_at,
   }
+  // The per-hole bars ("3 friends for a birdie"), when the answer has them
+  for (const key of HOLE_RULE_KEYS) {
+    const n = int(rules[key], 0)
+    out[key] = n > 0 ? n : DEFAULT_RULES[key]
+  }
+  return out
 }
 
 // { to_par, week_start } (a season's best card, or the lifetime card PR)
@@ -376,6 +391,13 @@ export function normalizeFlair(data) {
 
 // ---- The calls --------------------------------------------------------
 
+// Remember this card for checkProgress, unless a newer read already gave one
+function keepCard(card, read) {
+  if (read < lastCardRead) return
+  lastCard = card
+  lastCardRead = read
+}
+
 async function readWeeklyCard(timeZone) {
   const zone = timeZone === undefined ? browserTimeZone() : timeZone
   const { data, error } = await callRpc('get_weekly_card', zone ? { p_tz: zone } : {})
@@ -387,10 +409,21 @@ export const cardService = {
   // This week's card for the signed-in golfer, worked out live (and last
   // week's finished card settled on the way). data: the card, or null when
   // the feature is off. remember: true keeps it for checkProgress (the Feed
-  // strip does this; one-off readers like the post-round screen don't).
+  // strip does this). A one-off read (the post-round screen) never starts
+  // the checks, but once the strip has read the card, every newer read
+  // replaces the remembered one. Otherwise a comment made after posting a
+  // round would be measured against the card from before the round, and
+  // its toast would announce the round's Tee It Up mark a second time
+  // (and hide the hole the comment really improved).
+  // A one-off read that was on its way when the golfer signed out is never
+  // kept. The strip's own read is kept even then: AppShell forgets the card
+  // just after the new golfer's strip has started its first read (a child's
+  // effects run first), and that read has to be the one remembered.
   async getWeeklyCard({ timeZone = browserTimeZone(), remember = false } = {}) {
+    const asked = generation
+    const read = ++reads
     const reply = await readWeeklyCard(timeZone)
-    if (!reply.error && remember) lastCard = reply.data
+    if (!reply.error && (remember || (lastCard && asked === generation))) keepCard(reply.data, read)
     return reply
   },
 
@@ -434,16 +467,17 @@ export const cardService = {
     lastCheckAt = now
     const prev = lastCard
     const asked = generation
+    const read = ++reads
     const { data, error } = await readWeeklyCard(undefined)
     if (error || asked !== generation) return null
-    lastCard = data
+    keepCard(data, read)
     announce(CARD_UPDATED_EVENT, data)
     const delta = data ? progressDelta(prev, data) : null
     if (delta) announce(CARD_PROGRESS_EVENT, delta)
     return delta
   },
 
-  // The card the strip last read this session (null before that)
+  // The newest card read this session (null until the strip has read one)
   getRememberedCard() {
     return lastCard
   },
@@ -451,6 +485,7 @@ export const cardService = {
   // A different golfer signed in on this browser: forget the last one's card
   forgetCard() {
     lastCard = null
+    lastCardRead = 0
     lastCheckAt = 0
     generation += 1
   },

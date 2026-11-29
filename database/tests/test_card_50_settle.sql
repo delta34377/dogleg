@@ -14,8 +14,11 @@
 --   Other people's reads (p_last_only) store only last week and never touch
 --   weekly_card_state. Struck (voided) cards are left out of every read.
 -- * The zone is locked for the week: a new zone mid-week is ignored and
---   adopted at the next week; a week settled in one zone and the next week
---   in another are contiguous (nothing counts twice, nothing is lost).
+--   adopted at the next week (moving west, at the first read after Monday
+--   00:00 in the new zone, even if the first read of the week came before
+--   that, on Sunday evening there); a week settled in one zone and the
+--   next week in another are contiguous (nothing counts twice, nothing is
+--   lost).
 -- * Last week's news: a title, a bag tag (the card that reached the
 --   month's count), a card PR. Friends in the red.
 -- * Re-running the file keeps the launch settings; the kill switch turns
@@ -378,10 +381,16 @@ SELECT pg_temp.golfer('hopper@settle.test', '2026-01-01') AS hopper \gset
 SELECT public.dogleg_card_weekly(:'hopper', 'Pacific/Kiritimati', '2026-06-03 12:00+14');
 SELECT tests.assert_eq(public.dogleg_card_weekly(:'hopper', 'Pacific/Pago_Pago', '2026-06-08 00:30+14') ->> 'tz',
   'Pacific/Kiritimati', 'a zone where the new week hasn''t started yet is not adopted');
-SELECT tests.assert_eq(public.dogleg_card_weekly(:'hopper', 'Pacific/Pago_Pago', '2026-06-10 12:00+14') ->> 'tz',
-  'Pacific/Kiritimati', '...and the week is locked after that');
+SELECT tests.assert_eq((SELECT tz_week FROM public.weekly_card_state WHERE user_id = :'hopper'), '2026-06-01'::date,
+  '...and that refusal doesn''t lock the new week in the old zone');
+SELECT public.dogleg_card_weekly(:'hopper', 'Pacific/Pago_Pago', '2026-06-10 12:00+14') AS hop \gset
+SELECT tests.assert_eq(:'hop'::jsonb ->> 'tz', 'Pacific/Pago_Pago',
+  '...so it is adopted once the new week has started there too (Tuesday in Pago Pago)');
+SELECT tests.assert_eq(:'hop'::jsonb ->> 'week_start', '2026-06-08', '...this week');
+SELECT tests.assert_eq(public.dogleg_card_weekly(:'hopper', 'Pacific/Kiritimati', '2026-06-12 12:00-11') ->> 'tz',
+  'Pacific/Pago_Pago', '...and then locked for the rest of the week');
 SELECT tests.assert_eq(public.dogleg_card_weekly(:'hopper', 'Pacific/Pago_Pago', '2026-06-15 12:00-11') ->> 'tz',
-  'Pacific/Pago_Pago', '...it is adopted the week after');
+  'Pacific/Pago_Pago', '(the week after: still Pago Pago)');
 
 -- Flying east: a round posted late on Sunday in Pago Pago is already
 -- Monday in Kiritimati. It counts on the finished week only, never twice.
@@ -447,6 +456,32 @@ SELECT tests.assert_eq(
   (SELECT array_agg(week_start ORDER BY week_start) FROM public.weekly_cards
    WHERE user_id = :'host8' AND cardinality(ace_ids) > 0),
   ARRAY['2026-12-14']::date[], 'an invitee aces on one stored card only, even when the weeks were stored out of order');
+
+
+-- Moving west, first read in the gap. A Los Angeles golfer whose first card
+-- read was their own Card Book (no zone is sent there, so New York is
+-- stored) opens the Feed on Sunday evening, when New York's week is already
+-- over but Los Angeles's isn't. Los Angeles can't be adopted then (that
+-- week is already settled), but it is at the next read after Los Angeles's
+-- own Monday, and it then stays: the week ends at Monday 00:00 in Los
+-- Angeles, not at 21:00 on Sunday, every week after.
+SELECT pg_temp.golfer('la1@settle.test', '2026-01-01') AS la1 \gset
+SELECT public.dogleg_card_book(:'la1', :'la1', '2026-12-02 12:00-08');
+SELECT tests.assert_eq((SELECT tz || ' ' || coalesce(tz_week::text, '-') FROM public.weekly_card_state WHERE user_id = :'la1'),
+  'America/New_York -', '(the book read stored New York, with no week locked)');
+SELECT pg_temp.round(:'la1', '2026-12-06 21:30-08', '2026-12-06');   -- Sunday evening there, Monday in New York
+SELECT tests.assert_eq(public.dogleg_card_weekly(:'la1', 'America/Los_Angeles', '2026-12-06 21:40-08') ->> 'tz',
+  'America/New_York', 'Sunday 21:40 in Los Angeles: its week isn''t over, so New York stays for now');
+SELECT public.dogleg_card_weekly(:'la1', 'America/Los_Angeles', '2026-12-07 09:00-08') AS la1_mon \gset
+SELECT tests.assert_eq(:'la1_mon'::jsonb ->> 'tz', 'America/Los_Angeles', '...Monday morning: Los Angeles is adopted');
+SELECT tests.assert_eq((:'la1_mon'::jsonb ->> 'ends_at')::timestamptz, '2026-12-14 00:00-08'::timestamptz,
+  '...the week ends at Monday 00:00 in Los Angeles');
+SELECT tests.assert_eq(:'la1_mon'::jsonb -> 'holes' -> 0 ->> 'mark', 'par',
+  'the Sunday-evening round is on this week (it starts where the New York week ended)...');
+SELECT tests.assert_eq((SELECT holes -> 0 ->> 'mark' FROM public.weekly_cards WHERE user_id = :'la1' AND week_start = '2026-11-30'),
+  NULL, '...and not on the week before, so it counts once');
+SELECT tests.assert_eq(public.dogleg_card_weekly(:'la1', 'America/Los_Angeles', '2026-12-13 21:30-08') ->> 'week_start',
+  '2026-12-07', 'a week later, Sunday 21:30 in Los Angeles is still this week');
 
 
 -- ----------------------------------------------------------------------------

@@ -12,6 +12,9 @@
 -- * Each new golfer counts for you once, ever: a scoring comment of yours on
 --   any of their rounds before this week rules them out. Reactions never
 --   count. Par 1, birdie 2 (no eagle).
+-- * The "Say hi" hint only offers new golfers who would still count for
+--   you (not welcomed this week or on a stored card, no scoring comment
+--   from you before this week), one round each.
 -- Rows are written with triggers off (session_replication_role = replica);
 -- holes come from dogleg_card_compute(golfer, week, zone) as the owner.
 -- ============================================================================
@@ -321,3 +324,103 @@ UPDATE public.weekly_cards SET voided = true WHERE user_id = :'w13' AND week_sta
 DELETE FROM public.comments WHERE id = :'w13c';
 SELECT pg_temp.comment(:'w13', :'n11r', '2026-12-15 10:00-05', 'Welcome to Dogleg again!');
 SELECT tests.assert_eq(pg_temp.mark(:'w13', '2026-12-14', 'welcome'), '-', '...even when that card was struck');
+
+
+-- ----------------------------------------------------------------------------
+-- 7. The "Say hi" hint only offers new golfers who would still count for
+--    you: never one you welcomed this week, one you left a scoring comment
+--    for before this week, or one an earlier card of yours welcomed (each
+--    new golfer counts for you once, ever). One round per new golfer, so a
+--    new golfer's first 3 rounds can't take every place.
+--    Each case is its own week, so only its golfers are new enough to show.
+--    dogleg_card_weekly(golfer, zone, now)
+-- ----------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.coded(p_user uuid, p_created timestamptz, p_code text) RETURNS uuid
+LANGUAGE plpgsql AS $$
+DECLARE v uuid;
+BEGIN
+  PERFORM set_config('session_replication_role', 'replica', true);
+  INSERT INTO public.rounds (user_id, course_name, club_name, played_at, total_score, holes_played,
+                             differential, created_at, short_code)
+  VALUES (p_user, 'Course', 'Club', (p_created AT TIME ZONE 'America/New_York')::date, 88, 18, 14.2, p_created, p_code)
+  RETURNING id INTO v;
+  PERFORM set_config('session_replication_role', 'origin', true);
+  RETURN v;
+END $$;
+-- "<welcome mark> <n> / <hinted rounds>"
+CREATE FUNCTION pg_temp.hint(p_user uuid, p_now timestamptz) RETURNS text LANGUAGE sql AS $$
+  SELECT coalesce(h -> 'holes' -> 3 ->> 'mark', '-') || ' ' || (h -> 'holes' -> 3 ->> 'n') || ' / '
+         || coalesce((SELECT string_agg(r ->> 'short_code', ' ' ORDER BY o)
+                      FROM jsonb_array_elements(h -> 'hints' -> 'new_golfer_rounds') WITH ORDINALITY x(r, o)), '-')
+  FROM (SELECT public.dogleg_card_weekly(p_user, 'America/New_York', p_now) AS h) x
+$$;
+SELECT pg_temp.golfer(w || '@welcome.test', '2026-01-01') FROM unnest(ARRAY['tom', 'eve', 'ann', 'zed', 'ivy']) w;
+SELECT tests.user_id('tom@welcome.test') AS tom, tests.user_id('eve@welcome.test') AS eve,
+       tests.user_id('ann@welcome.test') AS ann, tests.user_id('zed@welcome.test') AS zed,
+       tests.user_id('ivy@welcome.test') AS ivy, tests.user_id('o1@welcome.test') AS o1,
+       tests.user_id('o2@welcome.test') AS o2 \gset
+
+-- a. Tom said hi on jake's first round last week. Jake's second round this
+-- week has nobody on it yet, but jake can't count for Tom again; kim can
+SELECT pg_temp.golfer('jake@welcome.test', '2026-09-01') AS jake \gset
+SELECT pg_temp.golfer('kim@welcome.test', '2026-09-06') AS kim \gset
+SELECT pg_temp.coded(:'jake', '2026-09-02 10:00-04', 'JAKE01') AS jake1 \gset
+SELECT pg_temp.comment(:'tom', :'jake1', '2026-09-03 10:00-04', 'Welcome to Dogleg!');
+SELECT pg_temp.coded(:'jake', '2026-09-08 10:00-04', 'JAKE02') AS jake2 \gset
+SELECT pg_temp.coded(:'kim', '2026-09-08 09:00-04', 'KIM01') AS kim1 \gset
+SELECT pg_temp.comment(:'o1', :'kim1', '2026-09-08 11:00-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.hint(:'zed', '2026-09-09 12:00-04'), '- 0 / JAKE02 KIM01',
+  '(someone who never said hi to either sees both)');
+SELECT tests.assert_eq(pg_temp.hint(:'tom', '2026-09-09 12:00-04'), '- 0 / KIM01',
+  'a new golfer I said hi to before this week isn''t offered again');
+SELECT pg_temp.comment(:'tom', :'jake2', '2026-09-09 12:30-04', 'Welcome back, nice round!');
+SELECT tests.assert_eq(pg_temp.hint(:'tom', '2026-09-09 13:00-04'), '- 0 / KIM01',
+  '(...because saying hi there again scores nothing)');
+SELECT pg_temp.comment(:'tom', :'kim1', '2026-09-09 13:30-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.hint(:'tom', '2026-09-09 14:00-04'), 'par 1 / -', 'following the hint scores');
+
+-- b. Eve welcomed lou this week; lou's next round isn't offered (lou is
+-- already counted), ned's is, though 2 golfers said hi there
+SELECT pg_temp.golfer('lou@welcome.test', '2026-09-18') AS lou \gset
+SELECT pg_temp.golfer('ned@welcome.test', '2026-09-18') AS ned \gset
+SELECT pg_temp.coded(:'lou', '2026-09-21 10:00-04', 'LOU01') AS lou1 \gset
+SELECT pg_temp.comment(:'eve', :'lou1', '2026-09-21 12:00-04', 'Welcome to Dogleg!');
+SELECT pg_temp.coded(:'lou', '2026-09-23 08:00-04', 'LOU02');
+SELECT pg_temp.coded(:'ned', '2026-09-22 08:00-04', 'NED01') AS ned1 \gset
+SELECT pg_temp.comment(c, :'ned1', '2026-09-22 09:00-04', 'Welcome to Dogleg!') FROM unnest(ARRAY[:'o1', :'o2']::uuid[]) c;
+SELECT tests.assert_eq(pg_temp.hint(:'eve', '2026-09-23 12:00-04'), 'par 1 / NED01',
+  'a new golfer I already welcomed this week isn''t offered: only one who makes the birdie');
+SELECT pg_temp.comment(:'eve', :'ned1', '2026-09-23 12:30-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.hint(:'eve', '2026-09-23 13:00-04'), 'birdie 2 / -', '...and it does');
+
+-- c. An earlier card of Ann's welcomed max (stored, the comment since
+-- deleted): max's new round isn't offered to Ann
+SELECT pg_temp.golfer('max@welcome.test', '2026-09-28') AS max \gset
+SELECT pg_temp.coded(:'max', '2026-10-06 12:00-04', 'MAX02');
+INSERT INTO public.weekly_cards (user_id, week_start, tz, season, month, winter, holes, thru, to_par, signed,
+                                 tier, welcomes, welcome_ids)
+VALUES (:'ann', '2026-09-28', 'America/New_York', 2026, 10, false, '[]', 1, 0, false, NULL, 1, ARRAY[:'max']::uuid[]);
+SELECT tests.assert_eq(pg_temp.hint(:'zed', '2026-10-07 12:00-04'), '- 0 / MAX02', '(offered to someone else)');
+SELECT tests.assert_eq(pg_temp.hint(:'ann', '2026-10-07 12:00-04'), '- 0 / -',
+  'a new golfer an earlier card of mine welcomed isn''t offered, even with the comment gone');
+
+-- d. bo posted 3 rounds and nobody said hi: one place, his quietest and
+-- newest round
+SELECT pg_temp.golfer('bo@welcome.test', '2026-10-17') AS bo \gset
+SELECT pg_temp.coded(:'bo', '2026-10-20 07:00-04', 'BO01');
+SELECT pg_temp.coded(:'bo', '2026-10-20 08:30-04', 'BO02');
+SELECT pg_temp.coded(:'bo', '2026-10-21 09:00-04', 'BO03');
+SELECT tests.assert_eq(pg_temp.hint(:'zed', '2026-10-21 12:00-04'), '- 0 / BO03', 'one round per new golfer');
+
+-- e. Ivy's comment this week on pip's 4th round didn't count (only the first
+-- 3 do), so pip can still count for her, and is offered
+SELECT pg_temp.golfer('pip@welcome.test', '2026-10-30') AS pip \gset
+SELECT pg_temp.coded(:'pip', '2026-10-31 10:00-04', 'PIP01');
+SELECT pg_temp.coded(:'pip', '2026-11-01 10:00-05', 'PIP02');
+SELECT pg_temp.coded(:'pip', '2026-11-02 10:00-05', 'PIP03') AS pip3 \gset
+SELECT pg_temp.comment(:'ivy', pg_temp.coded(:'pip', '2026-11-03 10:00-05', 'PIP04'), '2026-11-03 11:00-05',
+                       'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.hint(:'ivy', '2026-11-04 12:00-05'), '- 0 / PIP03',
+  'a comment this week that didn''t count doesn''t rule the new golfer out');
+SELECT pg_temp.comment(:'ivy', :'pip3', '2026-11-04 12:30-05', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.hint(:'ivy', '2026-11-04 13:00-05'), 'par 1 / -', '...and saying hi there scores');

@@ -16,7 +16,7 @@ import { calculateVsPar, getScoreColor } from '../utils/roundHelpers'
 import { formatHandicap } from '../utils/handicap'
 import { suggestCaptions } from '../utils/captionStarters'
 import { trackEvent } from '../utils/track'
-import { POST_ROUND_PARTNER_LINE, postRoundTeeLine } from '../utils/weeklyCard'
+import { POST_ROUND_PARTNER_LINE, postRoundTeeLine, roundMayCount } from '../utils/weeklyCard'
 
 // The "you just posted a round" screen (replaces the old alert()).
 //
@@ -400,6 +400,10 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
   const roundPath = `/rounds/${encodeURIComponent(round.short_code || round.id)}`
   // "⛳ Tee It Up: par on your weekly card. ..." (null when it can't count)
   const teeLine = weeklyCard ? postRoundTeeLine(weeklyCard, round) : null
+  // The Playing Partners line, only for a round that can count: a link
+  // needs both rounds to count, so a backdated or partial round can't score
+  // it for anyone
+  const partnerNote = weeklyCard && roundMayCount(round) ? POST_ROUND_PARTNER_LINE : null
 
   let indexLine = null
   if (isSet(profile?.handicap_index)) {
@@ -467,13 +471,13 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
 
         {/* Who'd you play with? (nothing shows until the database has it) */}
         {/* The note is the weekly card's Playing Partners hole, under the
-            picker's heading (the picker drops it for a private round) */}
+            picker's heading (only when this round can count) */}
         <PartnerPicker
           ref={partnersRef}
           round={round}
           ready={partnersReady}
           className="mt-5"
-          note={weeklyCard ? POST_ROUND_PARTNER_LINE : null}
+          note={partnerNote}
         />
 
         {/* Make it a post worth stopping for: a photo and a caption */}

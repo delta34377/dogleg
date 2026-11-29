@@ -32,6 +32,8 @@ database/social_growth.sql
 
 # The Weekly Card: weekly six-hole social scorecard, Card Book, avatar rings
 # (weekly_cards, weekly_card_state, get_weekly_card, get_card_book,
-# get_card_flair, void_weekly_card_admin). No triggers, no notifications.
+# get_card_flair, void_weekly_card_admin). Three small clock triggers
+# (comments, rounds, round_partners) and one new column,
+# round_partners.linked_at; no notifications.
 # After social_growth.sql: it reads referrals and round_partners.
 database/weekly_card.sql

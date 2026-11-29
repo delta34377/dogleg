@@ -20,10 +20,12 @@ import {
 // answered, welcome a new golfer, play with a Dogleg friend, bring a friend
 // in. Scored like golf with no bogeys, so a skipped hole just stays blank.
 //
-//   Collapsed (the default, the Cup's collapsed height): the title, one
-//   line on where the card stands, and the six holes as small marks.
+//   Collapsed (the default): the title, a line on where the card stands and
+//   what's left (up to two lines, so the "what's left" part is never cut
+//   off on a phone), and the six holes as small marks.
 //   Expanded: a row per hole with what's done, what's next and at most one
-//   button, then "How the card works" and "Your Card Book →".
+//   button, then "How the card works" and, once the golfer has a signed
+//   card, "Your Card Book →".
 //   Monday reveal (Monday to Wednesday, after a signed week): last week's
 //   result, with Share card and ×, in place of the strip.
 //   Intro (once ever): the first time it shows, it opens expanded with one
@@ -329,6 +331,14 @@ function WeeklyCardStrip({ refreshKey = 0, active = true }) {
 
   const isOpen = open || showIntro
 
+  // "Your Card Book →" only once there is a Card Book to land on: the
+  // profile doesn't draw it until the golfer has a signed card (CardBook,
+  // bookHasContent), and a link to nothing looks broken. A signed card this
+  // season, or a signed last week, means the book is there (any signed card
+  // gives it a card PR). A golfer whose only cards are from an earlier
+  // season gets the link back with their next signed card.
+  const hasBook = (data.season?.signed || 0) > 0 || !!data.last_week
+
   const toggle = () => {
     const next = !isOpen
     setOpen(next)
@@ -372,8 +382,11 @@ function WeeklyCardStrip({ refreshKey = 0, active = true }) {
           <Chevron open={isOpen} />
         </button>
       </div>
+      {/* The summary wraps to a second line rather than being cut: its end
+          is the nudge ("2 more under for a red ring"), and a 375px phone
+          has only about 200px beside the marks */}
       <div className="mt-1 flex items-center gap-2">
-        <p className={`min-w-0 flex-1 text-xs text-gray-500 ${isOpen ? '' : 'truncate'}`}>{collapsedSummary(data)}</p>
+        <p className={`min-w-0 flex-1 text-xs text-gray-500 ${isOpen ? '' : 'line-clamp-2'}`}>{collapsedSummary(data)}</p>
         <HoleMarks holes={data.holes} label="This week's holes" />
       </div>
 
@@ -393,14 +406,16 @@ function WeeklyCardStrip({ refreshKey = 0, active = true }) {
             >
               How the card works
             </button>
-            <Link to="/profile#card-book" className="min-h-[32px] inline-flex items-center font-medium text-green-700 hover:underline">
-              Your Card Book<span aria-hidden="true">&nbsp;→</span>
-            </Link>
+            {hasBook && (
+              <Link to="/profile#card-book" className="min-h-[32px] inline-flex items-center font-medium text-green-700 hover:underline">
+                Your Card Book<span aria-hidden="true">&nbsp;→</span>
+              </Link>
+            )}
           </div>
         </div>
       )}
 
-      {howto && <CardHowItWorks onClose={closeHowto} />}
+      {howto && <CardHowItWorks card={data} onClose={closeHowto} />}
     </section>
   )
 }

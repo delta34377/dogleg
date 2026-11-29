@@ -51,8 +51,27 @@ export const SHARE_MARKS = { par: '⚪', birdie: '⭕', eagle: '🎯', ace: '⛳
 export const SHARE_HOLE_NAMES = 'Tee · Gallery · Back & forth · Welcome · Partners · Friend'
 
 // What the database uses when its answer leaves a rule out
-// (dogleg_card_rules() in database/weekly_card.sql is the real source)
-export const DEFAULT_RULES = { sign_needed: 3, sign_needed_winter: 2, red_at: -4, lights_out_at: -6 }
+// (dogleg_card_rules() in database/weekly_card.sql is the real source, and
+// the founder can tune it). The copy reads every number it shows from the
+// card's rules and holes, so a tuned rule shows up in the app too; these
+// are only the fallback. get_weekly_card sends sign_needed, red_at and
+// lights_out_at; the per-hole bars (gallery_birdie ... partners_eagle) are
+// read the same way whenever it sends them.
+export const DEFAULT_RULES = {
+  sign_needed: 3,
+  sign_needed_winter: 2,
+  red_at: -4,
+  lights_out_at: -6,
+  gallery_birdie: 3,
+  answers_birdie: 2,
+  answers_eagle: 3,
+  welcome_birdie: 2,
+  partners_birdie: 2,
+  partners_eagle: 3,
+}
+
+// The per-hole bars the copy uses (names as in dogleg_card_rules())
+export const HOLE_RULE_KEYS = ['gallery_birdie', 'answers_birdie', 'answers_eagle', 'welcome_birdie', 'partners_birdie', 'partners_eagle']
 
 // The window events the card uses to talk across the app (no state library):
 //   'dogleg:card-updated'  detail: the new card (or null: the card switched off)
@@ -89,8 +108,13 @@ const count = (value) => {
   const n = Math.trunc(Number(value))
   return Number.isFinite(n) && n > 0 ? n : 0
 }
-// n, but at least min (a mark with a missing count still reads sensibly)
-const atLeast = (value, min) => Math.max(count(value), min)
+// The database's count when it sent one, else `fallback` (the rule's own
+// number, so a mark with a missing count still reads sensibly). Never a
+// floor: after the founder lowers a bar, a birdie at 2 friends says 2.
+const countOr = (value, fallback) => {
+  const n = count(value)
+  return n > 0 ? n : Math.max(1, count(fallback))
+}
 
 const plural = (n, one, many = `${one}s`) => (n === 1 ? one : many)
 
@@ -203,12 +227,23 @@ export function bagTagLabel(month) {
 
 // ---- The Feed strip ---------------------------------------------------
 
-const rulesOf = (card) => ({ ...DEFAULT_RULES, ...(card?.rules || {}) })
-const signNeeded = (card) => {
-  const need = count(card?.rules?.sign_needed)
-  if (need > 0) return need
-  return card?.winter ? DEFAULT_RULES.sign_needed_winter : DEFAULT_RULES.sign_needed
+// The card's rules, with DEFAULT_RULES for anything missing or odd (the
+// *_at scores are below 0; every other number is above 0). sign_needed is
+// this week's: the winter number in a winter week.
+export function rulesOf(card) {
+  const given = card?.rules && typeof card.rules === 'object' ? card.rules : {}
+  const out = { ...DEFAULT_RULES, sign_needed: card?.winter ? DEFAULT_RULES.sign_needed_winter : DEFAULT_RULES.sign_needed }
+  for (const key of Object.keys(DEFAULT_RULES)) {
+    const value = given[key]
+    if (value === null || value === undefined || value === '' || typeof value === 'boolean') continue
+    const n = Math.trunc(Number(value))
+    if (!Number.isFinite(n)) continue
+    if (key.endsWith('_at') ? n < 0 : n > 0) out[key] = n
+  }
+  return out
 }
+
+const signNeeded = (card) => rulesOf(card).sign_needed
 
 // The strip's second line while it's collapsed: where the card stands and
 // what's possible next (never what was missed)
@@ -248,12 +283,15 @@ export function introLine(card) {
 const cta = (kind, to, label) => ({ kind, to, label })
 
 // One expanded row's words: { text, sub, cta }. cta is null or
-// { kind: 'add_round' | 'find_golfers' | 'round' | 'my_rounds' | 'invite',
+// { kind: 'add_round' | 'find_golfers' | 'round' | 'invite',
 //   to (a path; null for the invite button), label }.
+// Every count shown is the database's (holes[].n, next.need); the rule's own
+// number (rulesOf) only fills in when the answer left a count out.
 export function holeStepText(hole, card) {
   const mark = isMark(hole?.mark) ? hole.mark : null
   const n = count(hole?.n)
   const hints = card?.hints || {}
+  const rules = rulesOf(card)
   const step = (text, action = null, sub = null) => ({ text, sub, cta: action })
 
   switch (hole?.key) {
@@ -272,27 +310,32 @@ export function holeStepText(hole, card) {
     case 'gallery': {
       const path = roundPath(hints.friend_round)
       const comment = path ? cta('round', path, 'Comment') : null
-      if (mark === 'birdie') return step(`Birdie: ${atLeast(n, 3)} friends cheered.`)
+      if (mark === 'birdie') {
+        const friends = countOr(n, rules.gallery_birdie)
+        return step(`Birdie: ${friends} ${plural(friends, 'friend')} cheered.`)
+      }
       if (mark === 'par') {
-        const friends = atLeast(n, 1)
-        return step(`${friends} ${plural(friends, 'friend')} cheered. ${needOf(hole, 3 - friends)} more for a birdie.`, comment)
+        const friends = countOr(n, 1)
+        return step(`${friends} ${plural(friends, 'friend')} cheered. ${needOf(hole, rules.gallery_birdie - friends)} more for a birdie.`, comment)
       }
       if (hints.follows === 0) {
         return step('Follow a few golfers to play this hole.', cta('find_golfers', '/search-users', 'Find golfers'))
       }
-      return step('Comment on a round by a golfer you follow.', comment)
+      // ("a few words": a comment needs 6 letters to score, so "Nice!"
+      // alone doesn't; the How-it-works sheet says so with an example)
+      return step('Comment a few words on a round by a golfer you follow.', comment)
     }
 
     case 'answers': {
       const sub = 'Your answers score on their card.'
-      if (mark === 'eagle') return step(`Eagle: ${namesText(hole.who, atLeast(n, 3))} answered you.`, null, sub)
+      if (mark === 'eagle') return step(`Eagle: ${namesText(hole.who, countOr(n, rules.answers_eagle))} answered you.`, null, sub)
       if (mark === 'birdie') {
-        const golfers = atLeast(n, 2)
-        return step(`${namesText(hole.who, golfers)} answered. ${needOf(hole, 3 - golfers)} more for an eagle.`, null, sub)
+        const golfers = countOr(n, rules.answers_birdie)
+        return step(`${namesText(hole.who, golfers)} answered. ${needOf(hole, rules.answers_eagle - golfers)} more for an eagle.`, null, sub)
       }
       if (mark === 'par') {
-        const golfers = atLeast(n, 1)
-        const need = needOf(hole, 2 - golfers)
+        const golfers = countOr(n, 1)
+        const need = needOf(hole, rules.answers_birdie - golfers)
         return step(`${namesText(hole.who, golfers)} answered you. ${need} more ${plural(need, 'golfer')} for a birdie.`, null, sub)
       }
       return step("Scores when someone answers your comment: the round's golfer, or anyone who @mentions you.", null, sub)
@@ -302,10 +345,13 @@ export function holeStepText(hole, card) {
       const hint = Array.isArray(hints.new_golfer_rounds) ? hints.new_golfer_rounds[0] : null
       const path = hint?.username ? roundPath(hint) : null
       const sayHi = path ? cta('round', path, 'Say hi') : null
-      if (mark === 'birdie') return step(`Birdie: you welcomed ${atLeast(n, 2)} new golfers.`)
+      if (mark === 'birdie') {
+        const golfers = countOr(n, rules.welcome_birdie)
+        return step(`Birdie: you welcomed ${golfers} new ${plural(golfers, 'golfer')}.`)
+      }
       if (mark === 'par') {
-        const golfers = atLeast(n, 1)
-        return step(`You welcomed ${golfers} new ${plural(golfers, 'golfer')}. ${needOf(hole, 2 - golfers)} more for a birdie.`, sayHi)
+        const golfers = countOr(n, 1)
+        return step(`You welcomed ${golfers} new ${plural(golfers, 'golfer')}. ${needOf(hole, rules.welcome_birdie - golfers)} more for a birdie.`, sayHi)
       }
       if (sayHi) {
         const others = count(hint.commenters)
@@ -318,17 +364,22 @@ export function holeStepText(hole, card) {
     case 'partners': {
       if (mark === 'eagle') return step('Eagle: a full foursome on Dogleg.')
       if (mark === 'birdie') {
-        const partners = atLeast(n, 2)
-        return step(`Played with ${namesText(hole.who, partners, 'Dogleg golfer')}. ${needOf(hole, 3 - partners)} more for a full foursome.`)
+        const partners = countOr(n, rules.partners_birdie)
+        return step(`Played with ${namesText(hole.who, partners, 'Dogleg golfer')}. ${needOf(hole, rules.partners_eagle - partners)} more for a full foursome.`)
       }
       if (mark === 'par') {
-        const partners = atLeast(n, 1)
-        const need = needOf(hole, 2 - partners)
+        const partners = countOr(n, 1)
+        const need = needOf(hole, rules.partners_birdie - partners)
         return step(`Played with ${namesText(hole.who, partners, 'Dogleg golfer')}. ${need} more Dogleg ${plural(need, 'partner')} for a birdie.`)
       }
+      // Partners are tagged on the post-round screen (PartnerPicker), so the
+      // button goes to Add Round: My Rounds has no way to tag anyone. "Can
+      // score": a link only counts when both rounds count and the friend is
+      // an established golfer (a week-old account, a round before, and
+      // someone else following them).
       return step(
-        'Tag who you played with. Scores for both of you when they log their own score.',
-        cta('my_rounds', '/my-rounds', 'My Rounds'),
+        'Tag who you played with when you post a round. It can score once a Dogleg friend logs their own score of that game.',
+        cta('add_round', '/add', 'Add Round'),
       )
     }
 
@@ -342,7 +393,7 @@ export function holeStepText(hole, card) {
           : 'Hole-in-one! A friend you invited posted their first round.')
       }
       if (mark === 'par') {
-        const friends = atLeast(n, 1)
+        const friends = countOr(n, 1)
         return step(`${friends} ${plural(friends, 'friend')} joined from your invite. Their first round is a hole-in-one.`, invite)
       }
       return step('A friend joins from your invite: par. Their first round: hole-in-one.', invite)
@@ -488,7 +539,10 @@ export function progressToastText(delta) {
 
 // ---- The post-round screen ----------------------------------------------
 
-export const POST_ROUND_PARTNER_LINE = 'When they log their own score, you both score on your weekly card.'
+// Under "Who'd you play with?", only when the round just posted can count
+// (roundMayCount). "Can": the link scores only when both rounds count and
+// each golfer is established from the other's side.
+export const POST_ROUND_PARTNER_LINE = 'When a Dogleg friend logs their own score of this game, it can score on both your weekly cards.'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 

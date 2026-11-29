@@ -1,7 +1,8 @@
 -- ============================================================================
 -- test_card_70_clock.sql — comments are dated by the server's clock, not
 -- the phone's, and a round's posting time never moves (weekly_card.sql
--- part 8: trg_dogleg_comment_clock, trg_dogleg_round_keep_created)
+-- part 8: trg_dogleg_comment_clock, trg_dogleg_round_keep_created,
+-- trg_dogleg_partner_linked_at)
 -- ============================================================================
 -- * The card reads when things happened: Back and Forth's "after your
 --   comment, within 72 hours", Welcome Committee's first 5 commenters and
@@ -15,6 +16,9 @@
 --   Editing the words of a comment, or a round's date, photo and scores,
 --   still works.
 -- * Server code and the SQL editor (the database owner) are not affected.
+-- * All of it still works after security_hardening.sql is run again, and a
+--   partner link made through the app gets the server's link time (the
+--   rest of trg_dogleg_partner_linked_at is in test_card_40).
 -- The browser's calls go through tests.api_insert / tests.api_update as the
 -- signed-in golfer; everything else is written as the owner, with triggers
 -- off, relative to now().
@@ -183,7 +187,38 @@ UPDATE public.rounds SET created_at = '2026-06-01 10:00-04' WHERE id = :'old_rou
 SELECT tests.assert_eq((SELECT created_at FROM public.rounds WHERE id = :'old_round'), '2026-06-01 10:00-04'::timestamptz,
   '...and a round''s');
 
--- (the two triggers doing this)
+-- (the triggers doing this)
 SELECT tests.assert_eq((SELECT count(*) FROM pg_trigger
-                        WHERE tgname IN ('trg_dogleg_comment_clock', 'trg_dogleg_round_keep_created')
-                          AND tgenabled <> 'D'), 2, 'both clock triggers are in place');
+                        WHERE tgname IN ('trg_dogleg_comment_clock', 'trg_dogleg_round_keep_created',
+                                         'trg_dogleg_partner_linked_at')
+                          AND tgenabled <> 'D'), 3, 'all three clock triggers are in place');
+
+
+-- ----------------------------------------------------------------------------
+-- 4. They keep working after security_hardening.sql is run again (it takes
+--    EXECUTE away from every dogleg_* function; a trigger doesn't need it)
+-- ----------------------------------------------------------------------------
+\ir ../security_hardening.sql
+SELECT tests.login_as(:'own3');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.comments', jsonb_build_object('user_id', :'own3', 'round_id', :'r1',
+  'content', 'Back again', 'created_at', '2020-01-01')) ->> 'created_at' AS again_at \gset
+RESET ROLE;
+SELECT tests.assert_true(:'again_at'::timestamptz > now() - interval '1 minute',
+  'after the re-run, a comment from the app still gets the server''s time');
+-- own1 tags own2 (who follows own1) on r1; own2 then links r2, its round of
+-- the same game: the link gets the server's time
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'own2', :'own1');
+SELECT tests.login_as(:'own1');
+SET ROLE authenticated;
+SELECT public.set_round_partners(:'r1', ARRAY[:'own2']::uuid[], NULL);
+RESET ROLE;
+SELECT tests.login_as(:'own2');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.link_partner_round(:'r1', :'r2') ->> 'status', 'linked', '(own2 links the rounds)');
+RESET ROLE;
+SELECT tests.logout();
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.round_partners
+   WHERE partner_round_id IN (:'r1', :'r2') AND linked_at > now() - interval '1 minute'), 2::bigint,
+  '...and a partner link made through the app gets its link time, both ways');

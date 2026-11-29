@@ -234,13 +234,25 @@ SELECT tests.assert_eq(
   'Welcome hint: never a new golfer''s 4th round, or a round posted more than 30 days after joining');
 SELECT tests.assert_eq(:'card'::jsonb -> 'holes' -> 0 ->> 'mark', 'par', '(my public round counts)');
 
--- Commenting on pal's round moves the hint to the next one
-SELECT pg_temp.comment(:'me', :'palnew', now(), 'Nice round mate');
+-- Commenting on pal's round moves the hint to the next one (a "gg" doesn't
+-- score, so pal doesn't count yet)...
+SELECT pg_temp.comment(:'me', :'palnew', now(), 'gg');
 SELECT tests.login_as(:'me');
 SET ROLE authenticated;
 SELECT tests.assert_eq(public.get_weekly_card('America/New_York') -> 'hints' -> 'friend_round' ->> 'short_code', 'PALOLD',
   'a round I commented on is no longer the hint');
 RESET ROLE;
+-- ...and once a comment of mine scores, pal counts on Gallery this week, so
+-- none of pal's rounds is offered (a second comment can't raise the hole)
+SELECT pg_temp.comment(:'me', :'palnew', now(), 'Nice round mate');
+SELECT tests.login_as(:'me');
+SET ROLE authenticated;
+SELECT public.get_weekly_card('America/New_York') AS card3 \gset
+RESET ROLE;
+SELECT tests.assert_eq(:'card3'::jsonb -> 'holes' -> 1 ->> 'mark', 'par', '(pal cheered: Gallery par)');
+SELECT tests.assert_eq(:'card3'::jsonb -> 'hints' -> 'friend_round', 'null'::jsonb,
+  'a friend already cheered this week is no longer the hint');
+SELECT tests.assert_false(:'card3'::jsonb::text LIKE '%"ids"%', 'the card still never carries golfer ids');
 
 
 -- ----------------------------------------------------------------------------

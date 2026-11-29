@@ -5,8 +5,9 @@ import { cardService } from '../services/cardService'
 import { MINUS } from '../utils/weeklyCard'
 
 // The weekly card on someone else's profile (docs/weekly_card.md): the ring
-// around their header avatar, "−4 last week" beside their name, the season
-// title under it, and their Card Book between the header and the stats.
+// around their header avatar, "−4 last week" and the season title on one
+// row under their name, and their Card Book between the header and the
+// stats.
 // Only positive totals, and never your-own-book extras on someone else's.
 
 const MIKE = '22222222-2222-4222-8222-222222222222'
@@ -84,7 +85,7 @@ beforeEach(() => {
   cardService.getCardBook.mockResolvedValue(theirBook())
 })
 
-test('reads their book by id, with a gold ring, the chip beside the name and the title under it', async () => {
+test('reads their book by id, with a gold ring, and the chip and the title under the name', async () => {
   await renderProfile()
   expect(await screen.findByRole('heading', { name: 'mike' })).toBeInTheDocument()
   expect(cardService.getCardBook).toHaveBeenCalledWith(MIKE)
@@ -94,8 +95,14 @@ test('reads their book by id, with a gold ring, the chip beside the name and the
   expect(titled).toHaveLength(2)
   expect(titled.filter((el) => within(el).queryByText('MJ'))).toHaveLength(1)
   expect(screen.getByText(`★ ${M}7 last week`)).toBeInTheDocument()
-  expect(follows(screen.getByRole('heading', { name: 'mike' }), screen.getByText(`★ ${M}7 last week`))).toBe(true)
-  expect(follows(screen.getByText('Mike Jones'), screen.getByText('Regular · 2026'))).toBe(true)
+  // The chip and the title come after the full name, on their own row
+  // under it, not beside the name: there (next to the Follow button) the
+  // chip squeezed "mike_johnson" to "mike…" on a phone
+  const chip = screen.getByText(`★ ${M}7 last week`)
+  const title = screen.getByText('Regular · 2026')
+  expect(follows(screen.getByText('Mike Jones'), chip)).toBe(true)
+  expect(follows(chip, title)).toBe(true)
+  expect(screen.getByRole('heading', { name: 'mike' })).toHaveTextContent(/^mike$/)
 })
 
 test('their Card Book sits between the header and the stats, without your-own-book extras', async () => {

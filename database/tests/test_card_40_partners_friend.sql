@@ -6,8 +6,9 @@
 --   linked to one of yours (a round_partners row with partner_round_id set,
 --   on either round). Both are counting rounds of the same game (played
 --   within a day of each other), and both golfers are credited in the week
---   the LATER of the two was posted, each only if the other is established
---   from their side. Name-only tags and tags that were never linked don't
+--   the LATER of the two was posted, or the week they were linked if that
+--   was later (within 8 days: round_partners.linked_at, the server's time),
+--   each only if the other is established from their side. Name-only tags and tags that were never linked don't
 --   count. Par 1, birdie 2, eagle 3 (a "full foursome", stored on the card).
 -- * Bring a Friend: par when a golfer joins from your invite this week (a
 --   referral); a hole-in-one when an invitee posts their first counting
@@ -177,6 +178,119 @@ UPDATE public.profiles SET is_banned = true WHERE id = :'p2';
 SELECT tests.assert_eq(pg_temp.mark(:'mark', '2026-07-13', 'partners'), '-', 'a banned partner: 0');
 UPDATE public.profiles SET is_banned = false WHERE id = :'p2';
 
+
+
+-- ----------------------------------------------------------------------------
+-- A link made after a week has ended counts in the week it was made. The
+-- server notes when two rounds were linked (round_partners.linked_at); a
+-- link counts in the week of the later of: the two rounds being posted, and
+-- the link. So a golfer whose week was already stored when their partner
+-- linked still gets the stroke, in the week that is still open, and both
+-- golfers get it in the same week, once.
+-- ----------------------------------------------------------------------------
+
+-- The link time is the server's: set when a row links two rounds (whatever
+-- time it is sent with), kept by other changes, cleared when it's unlinked
+SELECT pg_temp.round(:'mark', '2026-08-22 10:00-04', '2026-08-22') AS mg \gset
+SELECT pg_temp.round(:'p3', '2026-08-22 12:00-04', '2026-08-22') AS tg \gset
+SELECT pg_temp.round(:'p2', '2026-08-22 12:00-04', '2026-08-22') AS tg2 \gset
+INSERT INTO public.round_partners (round_id, tagger_id, partner_id, partner_round_id, linked_at)
+VALUES (:'mg', :'mark', :'p3', :'tg', '2020-01-01'), (:'mg', :'mark', :'p2', NULL, '2020-01-01');
+SELECT tests.assert_true((SELECT linked_at FROM public.round_partners WHERE round_id = :'mg' AND partner_id = :'p3')
+                         > now() - interval '1 minute', 'a row that links two rounds gets the server''s time');
+SELECT tests.assert_null((SELECT linked_at FROM public.round_partners WHERE round_id = :'mg' AND partner_id = :'p2'),
+  'a tag that links nothing has no link time');
+UPDATE public.round_partners SET linked_at = '2026-08-23 10:00-04' WHERE round_id = :'mg' AND partner_id = :'p3';
+UPDATE public.round_partners SET partner_round_id = :'tg' WHERE round_id = :'mg' AND partner_id = :'p3';
+SELECT tests.assert_eq((SELECT linked_at FROM public.round_partners WHERE round_id = :'mg' AND partner_id = :'p3'),
+  '2026-08-23 10:00-04'::timestamptz, 'linking to the same round again keeps the time');
+UPDATE public.round_partners SET partner_round_id = :'tg2' WHERE round_id = :'mg' AND partner_id = :'p2';
+SELECT tests.assert_true((SELECT linked_at FROM public.round_partners WHERE round_id = :'mg' AND partner_id = :'p2')
+                         > now() - interval '1 minute', 'linking a tag later: the time of the link');
+UPDATE public.round_partners SET partner_round_id = NULL WHERE round_id = :'mg' AND partner_id = :'p3';
+SELECT tests.assert_null((SELECT linked_at FROM public.round_partners WHERE round_id = :'mg' AND partner_id = :'p3'),
+  'unlinked: no link time');
+DELETE FROM public.rounds WHERE id = :'tg2';
+SELECT tests.assert_null((SELECT linked_at FROM public.round_partners WHERE round_id = :'mg' AND partner_id = :'p2'),
+  'their round deleted (the link goes with it): no link time');
+
+-- Week of Aug 3 / Aug 10 (the link times are set by hand to travel in time)
+SELECT pg_temp.round(:'mark', '2026-08-08 18:00-04', '2026-08-08') AS mf \gset
+SELECT pg_temp.round(:'p1', '2026-08-08 20:00-04', '2026-08-08') AS tf \gset
+SELECT pg_temp.link(:'mf', :'tf');
+CREATE FUNCTION pg_temp.linked(p_mine uuid, p_theirs uuid, p_mine_row timestamptz, p_their_row timestamptz)
+RETURNS void LANGUAGE sql AS $$
+  UPDATE public.round_partners SET linked_at = p_mine_row WHERE round_id = p_mine AND partner_round_id = p_theirs;
+  UPDATE public.round_partners SET linked_at = p_their_row WHERE round_id = p_theirs AND partner_round_id = p_mine;
+$$;
+SELECT pg_temp.linked(:'mf', :'tf', '2026-08-10 10:00-04', '2026-08-10 10:00-04');
+SELECT tests.assert_eq(pg_temp.mark(:'mark', '2026-08-03', 'partners'), '-',
+  'posted on Saturday, linked on Monday: not on the week the rounds were posted...');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-08-10', 'partners'), ARRAY['p1'], '...but on the week of the link');
+SELECT tests.assert_eq(pg_temp.who(:'p1', '2026-08-10', 'partners'), ARRAY['mark'], '...for both golfers');
+SELECT tests.assert_eq(pg_temp.mark(:'p1', '2026-08-03', 'partners'), '-', '(once: not the week before)');
+-- exactly 8 days after the later round: still the week of the link
+SELECT pg_temp.linked(:'mf', :'tf', '2026-08-16 20:00-04', '2026-08-16 20:00-04');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-08-10', 'partners'), ARRAY['p1'], 'linked 8 days later: the week of the link');
+-- later than that, a link counts where the rounds are, as before (so a
+-- game long past can't be linked into a new week)
+SELECT pg_temp.linked(:'mf', :'tf', '2026-08-16 20:01-04', '2026-08-16 20:01-04');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-08-03', 'partners'), ARRAY['p1'],
+  'linked more than 8 days after both were posted: the week the rounds were posted');
+SELECT tests.assert_eq(pg_temp.mark(:'mark', '2026-08-10', 'partners'), '-', '...not the week of the link');
+-- the two rows of one link: the earlier counts (one linked before the
+-- server kept link times has none: the rounds' week, as before)
+SELECT pg_temp.linked(:'mf', :'tf', NULL, '2026-08-10 10:00-04');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-08-03', 'partners'), ARRAY['p1'],
+  'a link with no time on one of its rows: the week the rounds were posted');
+SELECT pg_temp.linked(:'mf', :'tf', '2026-08-11 10:00-04', '2026-08-10 10:00-04');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-08-10', 'partners'), ARRAY['p1'], 'two link times: the earlier one''s week');
+
+-- The longest gap: I posted the day after we played, my partner 8 days
+-- after, and we linked 8 days after that (my round is 16 days old by then)
+SELECT pg_temp.round(:'mark', '2026-08-01 10:00-04', '2026-07-31') AS mh \gset
+SELECT pg_temp.round(:'p1', '2026-08-09 10:00-04', '2026-08-01') AS th \gset
+SELECT pg_temp.link(:'mh', :'th');
+SELECT pg_temp.linked(:'mh', :'th', '2026-08-17 09:00-04', '2026-08-17 09:00-04');
+SELECT tests.assert_eq(pg_temp.who(:'mark', '2026-08-17', 'partners'), ARRAY['p1'],
+  'my round posted 16 days before the link still counts');
+SELECT tests.assert_eq(pg_temp.who(:'p1', '2026-08-17', 'partners'), ARRAY['mark'], '...for both');
+
+-- The real thing, dated from today: A and B play; each posts their round
+-- the evening before this week started (New York), and A tags B. A opens
+-- the app on Monday morning, which stores A's finished week, without B.
+-- Then B links the round B had already posted (link_partner_round).
+SELECT pg_temp.golfer(g || '@partners.test', now() - interval '200 days') FROM unnest(ARRAY['late_a', 'late_b']) g;
+SELECT tests.user_id('late_a@partners.test') AS late_a, tests.user_id('late_b@partners.test') AS late_b \gset
+INSERT INTO public.follows (follower_id, following_id)
+VALUES (tests.user_id('outsider@partners.test'), :'late_a'), (tests.user_id('outsider@partners.test'), :'late_b'),
+       (:'late_b', :'late_a');
+SELECT pg_temp.round(u, now() - interval '30 days', (now() - interval '30 days')::date)
+FROM unnest(ARRAY[:'late_a', :'late_b']::uuid[]) u;
+SELECT date_trunc('week', now() AT TIME ZONE 'America/New_York')::date AS this_week \gset
+SELECT (:'this_week'::date)::timestamp AT TIME ZONE 'America/New_York' AS monday \gset
+SELECT pg_temp.round(:'late_a', :'monday'::timestamptz - interval '3 hours', :'this_week'::date - 1) AS late_ra \gset
+SELECT pg_temp.round(:'late_b', :'monday'::timestamptz - interval '2 hours', :'this_week'::date - 1) AS late_rb \gset
+SELECT tests.login_as(:'late_a');
+SET ROLE authenticated;
+SELECT public.set_round_partners(:'late_ra', ARRAY[:'late_b']::uuid[], NULL);
+RESET ROLE;
+SELECT public.dogleg_card_settle(:'late_a', :'monday'::timestamptz + interval '9 hours');
+SELECT tests.login_as(:'late_b');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.link_partner_round(:'late_ra', :'late_rb') ->> 'status', 'linked', '(B links the round)');
+RESET ROLE;
+SELECT tests.logout();
+SELECT public.dogleg_card_settle(:'late_b', :'monday'::timestamptz + interval '11 hours');
+SELECT tests.assert_eq(
+  (SELECT holes -> 4 ->> 'n' FROM public.weekly_cards WHERE user_id = :'late_a' AND week_start = :'this_week'::date - 7),
+  '0', '(A''s finished week was stored before the link)');
+SELECT tests.assert_eq(pg_temp.who(:'late_a', :'this_week', 'partners'), ARRAY['late_b'],
+  'A still gets the partner, on this week''s card');
+SELECT tests.assert_eq(pg_temp.who(:'late_b', :'this_week', 'partners'), ARRAY['late_a'], '...and so does B, the same week');
+SELECT tests.assert_eq(
+  (SELECT holes -> 4 ->> 'n' FROM public.weekly_cards WHERE user_id = :'late_b' AND week_start = :'this_week'::date - 7),
+  '0', '...and B only there: one game counts once');
 
 -- ============================================================================
 -- BRING A FRIEND (each inviter has one case)

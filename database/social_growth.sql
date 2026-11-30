@@ -35,7 +35,11 @@
 --      best, a first round), and otherwise their mutual follows get "mark
 --      posted a round: 84 at ...". Never for private or hidden rounds, banned
 --      golfers, or rounds played more than 7 days ago; at most one every 12
---      hours per golfer per friend.
+--      hours per golfer per friend. A new golfer's first round that wasn't
+--      typed in after the fact gets the first-round welcome, even when they
+--      entered older rounds first (December 2026; the one "entered after
+--      the fact" rule, dogleg_round_backdated, is shared with
+--      weekly_card.sql).
 --   5. @MENTIONS AND REPLIES in comments: "@mark" in a comment tells mark,
 --      and earlier commenters on the round hear that someone else commented.
 --      These notifications disappear again if the round or comment is later
@@ -869,7 +873,26 @@ $$;
 --   typing in last month's rounds must not flood their friends). A friend
 --   hears from the same golfer at most once every 12 hours, and one round
 --   reaches at most 500 people. A problem here never stops the round posting.
+--   The first round a new golfer (first 30 days) posts that wasn't typed
+--   in after the fact is their "first round" for their followers: rounds
+--   entered from weeks ago never reached anyone, so a golfer who first adds
+--   their recent rounds still gets the "posted their first round" welcome
+--   when they post one they just played.
 -- ============================================================================
+
+-- ENTERED AFTER THE FACT ("backdated"): a round played more than 7 days
+-- before it was posted. The one place this rule lives: the notifications
+-- below and the Weekly Card's new-golfer rules (weekly_card.sql) both use
+-- it. p_played_on is the round's played_at::date; p_posted_at is when it
+-- was posted (its created_at, or now() while it is being posted), counted
+-- as a UTC date like the rest of the server. NULL when either is unknown.
+CREATE OR REPLACE FUNCTION public.dogleg_round_backdated(p_played_on date, p_posted_at timestamptz)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE
+SET search_path = public
+AS $$
+  SELECT p_played_on < (p_posted_at AT TIME ZONE 'UTC')::date - 7
+$$;
 
 -- A golfer's notifications, newest first. The notification tray reads them
 -- this way, and the "already told them recently?" checks below do too.
@@ -937,7 +960,7 @@ BEGIN
        OR coalesce(rnd.is_private, false)
        OR coalesce(rnd.is_deleted, false)
        OR rnd.played_at IS NULL
-       OR rnd.played_at::date < current_date - 7 THEN
+       OR coalesce(public.dogleg_round_backdated(rnd.played_at::date, now()), false) THEN
       RETURN NULL;
     END IF;
 
@@ -946,11 +969,29 @@ BEGIN
       RETURN NULL;
     END IF;
 
+    -- A new golfer's first round that wasn't typed in after the fact: their
+    -- followers have never seen a round from them, so it is their first
+    -- round as far as anyone can tell, even if they entered older rounds
+    -- first (those carry the stats engine's "first round" badge by date,
+    -- but reached nobody). It gets the first-round welcome. Only in the
+    -- golfer's first 30 days (the Weekly Card's new-golfer window,
+    -- new_golfer_days): someone who has always logged their rounds late has
+    -- been in their friends' feeds for months, and "posted their first
+    -- round on Dogleg" would be false. Their round goes on to the usual
+    -- badge rule below.
+    IF rnd.created_at <= (SELECT u.created_at FROM auth.users u WHERE u.id = rnd.user_id) + interval '30 days'
+       AND NOT EXISTS (SELECT 1 FROM public.rounds o
+                       WHERE o.user_id = rnd.user_id
+                         AND o.id <> rnd.id
+                         AND NOT coalesce(o.is_deleted, false)
+                         AND NOT coalesce(public.dogleg_round_backdated(o.played_at::date, o.created_at), false)) THEN
+      v_badge := 'first_round';
+
     -- Badges only count when this is the golfer's newest round. A round
     -- typed in from three days ago can be a "personal best" or even a
     -- "first round" by date while followers have already seen better since,
     -- so it goes out as an ordinary round instead.
-    IF NOT EXISTS (SELECT 1 FROM public.rounds o
+    ELSIF NOT EXISTS (SELECT 1 FROM public.rounds o
                    WHERE o.user_id = rnd.user_id
                      AND o.id <> rnd.id
                      AND NOT coalesce(o.is_deleted, false)
@@ -2333,6 +2374,7 @@ REVOKE EXECUTE ON FUNCTION public.dogleg_signup_wanted_newsletter(jsonb) FROM PU
 REVOKE EXECUTE ON FUNCTION public.dogleg_uuid_or_null(text) FROM PUBLIC, anon, authenticated;
 -- PART 4 and 5: trigger functions and their helper (the triggers still run)
 REVOKE EXECUTE ON FUNCTION public.dogleg_round_place(text, text) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.dogleg_round_backdated(date, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.dogleg_round_social() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.dogleg_comment_social() FROM PUBLIC, anon, authenticated;
 

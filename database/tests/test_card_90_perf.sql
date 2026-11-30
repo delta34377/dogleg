@@ -104,10 +104,13 @@ ANALYZE;
 SELECT tests.assert_eq((SELECT count(*) FROM public.rounds r JOIN h ON h.id = r.user_id), 6000,
   '(setup) 6,000 rounds by golfers who joined this month');
 
--- Five finished weeks to settle on a golfer's first read
+-- Five finished weeks to settle on a golfer's first read. Counted in the
+-- golfers' own zone (Chicago): between midnight on Monday in New York and
+-- in Chicago the two are a week apart, and counting in New York made this
+-- test settle 4 weeks during that hour.
 UPDATE public.app_settings
 SET value = jsonb_set(value, '{backfill_from}',
-                      to_jsonb((date_trunc('week', now() AT TIME ZONE 'America/New_York')::date - 35)::text))
+                      to_jsonb((date_trunc('week', now() AT TIME ZONE 'America/Chicago')::date - 35)::text))
 WHERE key = 'weekly_card';
 
 -- 90 of the next Feed page's 100 authors already have last week stored

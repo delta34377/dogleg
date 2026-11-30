@@ -11,13 +11,20 @@ import FollowButton from './FollowButton'
 import InviteButton from './InviteButton'
 import { markWelcomeDoneLocally, PRESELECT_COUNT } from '../utils/welcome'
 import { trackEvent } from '../utils/track'
+import { isRecentRoundsSeason, pendingCarryRounds } from '../utils/handicapRounds'
+import { isHandicapPageReady } from '../services/handicapService'
 
 // The welcome screen a new account sees once, right after picking a
 // username (ProtectedRoute shows it; utils/welcome.js decides when).
 //   1. Build your feed: golfers to follow, the best ones already ticked
 //      (your "Dogleg picks", golfers near you, popular and active ones).
 //   2. Invite your golf buddies.
-//   3. Post your first round.
+//   3. Post your first round, or (December to February, when few golfers
+//      have a round to post this week) "Add your recent rounds": a few
+//      rounds from earlier in the year for a handicap straight away. A
+//      golfer who brings rounds from the handicap calculator (/handicap) is
+//      always offered it, first. It shows only once database/handicap_page.sql
+//      is in (services/handicapService.js).
 // A friend's invite link is applied here (not later in the app shell), so
 // the new golfer sees "You're following @alex" straight away.
 
@@ -302,9 +309,21 @@ function InviteStep({ onNext }) {
   )
 }
 
-function StartStep({ followedCount, hasAvatar, onFinish }) {
+function StartStep({ followedCount, hasAvatar, onFinish, offerRecent = false, carriedCount = 0 }) {
   const { profile } = useAuth()
   const firstName = (profile?.full_name || '').trim().split(/\s+/)[0]
+  const recentFirst = offerRecent && carriedCount > 0
+  const recentButton = offerRecent && (
+    <button
+      type="button"
+      onClick={() => onFinish('/recent-rounds', 'recent_rounds')}
+      className={recentFirst
+        ? 'w-full py-3 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700'
+        : 'w-full py-2.5 rounded-lg border border-green-600 text-green-700 font-medium hover:bg-green-50'}
+    >
+      Add your recent rounds
+    </button>
+  )
   return (
     <div className="text-center">
       <div className="text-5xl mb-3" aria-hidden="true">⛳</div>
@@ -316,14 +335,28 @@ function StartStep({ followedCount, hasAvatar, onFinish }) {
         Post your last round and Dogleg starts your handicap and gives it a Dogleg Score. Your
         followers will see it in their feed.
       </p>
+      {recentFirst ? (
+        <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900">
+          Your {carriedCount} {carriedCount === 1 ? 'round' : 'rounds'} from the handicap calculator{' '}
+          {carriedCount === 1 ? 'is' : 'are'} ready to save.
+        </p>
+      ) : offerRecent && (
+        <p className="mt-3 text-sm text-gray-600">
+          No round this week? Add a few from earlier this year and get your handicap now.
+        </p>
+      )}
       <div className="mt-6 flex flex-col gap-2">
+        {recentFirst && recentButton}
         <button
           type="button"
           onClick={() => onFinish('/add', 'first_round')}
-          className="w-full py-3 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700"
+          className={recentFirst
+            ? 'w-full py-2.5 rounded-lg border border-gray-300 text-gray-700 font-medium hover:bg-gray-50'
+            : 'w-full py-3 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700'}
         >
           Post my first round
         </button>
+        {!recentFirst && recentButton}
         {!hasAvatar && (
           <button
             type="button"
@@ -345,15 +378,27 @@ function StartStep({ followedCount, hasAvatar, onFinish }) {
   )
 }
 
-function WelcomeFlow({ onDone }) {
+// today: only tests pass it (the month rule)
+function WelcomeFlow({ onDone, today = null }) {
   const { user, profile } = useAuth()
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
   const [followedCount, setFollowedCount] = useState(0)
   const [invitedBy] = usePendingInviteFollow(user?.id, profile?.username, user?.user_metadata, user?.created_at)
+  // "Add your recent rounds": its SQL must be in, and it's winter or the
+  // golfer brought rounds from the calculator
+  const [carriedCount] = useState(() => pendingCarryRounds(user).rounds.length)
+  const [recentReady, setRecentReady] = useState(false)
+  const offerRecent = recentReady && (carriedCount > 0 || isRecentRoundsSeason(today || new Date()))
 
   useEffect(() => {
     trackEvent('welcome_start')
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    isHandicapPageReady().then((ok) => { if (!cancelled) setRecentReady(ok) })
+    return () => { cancelled = true }
   }, [])
 
   const finish = useCallback((destination, choice) => {
@@ -387,7 +432,13 @@ function WelcomeFlow({ onDone }) {
         )}
         {STEPS[step] === 'invite' && <InviteStep onNext={() => setStep(2)} />}
         {STEPS[step] === 'start' && (
-          <StartStep followedCount={followedCount} hasAvatar={!!profile?.avatar_url} onFinish={finish} />
+          <StartStep
+            followedCount={followedCount}
+            hasAvatar={!!profile?.avatar_url}
+            onFinish={finish}
+            offerRecent={offerRecent}
+            carriedCount={carriedCount}
+          />
         )}
       </div>
     </div>

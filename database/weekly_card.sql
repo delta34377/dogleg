@@ -32,7 +32,10 @@
 --   functions above, which check who is asking.
 --
 -- HOW TO RUN (details, checks and rollback: database/README.md)
---   Run it AFTER social_growth.sql. Supabase dashboard -> SQL Editor -> New
+--   Run it AFTER social_growth.sql (since December 2026 it needs that
+--   file's latest version: it shares its "entered after the fact" rule, so
+--   a golfer's old rounds typed in later never take a new golfer's
+--   Welcome Committee places). Supabase dashboard -> SQL Editor -> New
 --   query -> paste this ENTIRE file -> Run. One transaction: if anything
 --   fails, NOTHING changes. Safe to re-run (it never moves the launch dates
 --   and never deletes a card). It ends with a small report.
@@ -88,6 +91,12 @@ BEGIN
      OR to_regclass('public.referrals') IS NULL
      OR to_regclass('public.round_partners') IS NULL THEN
     RAISE EXCEPTION 'weekly_card.sql: nothing was changed. Run social_growth.sql first (it needs security_hardening.sql before it), then this file again.';
+  END IF;
+  -- The "entered after the fact" rule (dogleg_round_backdated) lives in
+  -- social_growth.sql since December 2026; an older copy of that file
+  -- doesn't have it yet
+  IF to_regprocedure('public.dogleg_round_backdated(date, timestamptz)') IS NULL THEN
+    RAISE EXCEPTION 'weekly_card.sql: nothing was changed. Paste the latest social_growth.sql again first (this version needs its December 2026 update), then this file again.';
   END IF;
 END $prereq$;
 
@@ -421,11 +430,27 @@ AS $$
     WHERE p.id = p_golfer), false)
 $$;
 
+-- ENTERED AFTER THE FACT: a round played more than 7 days before it was
+-- posted (the "Add your recent rounds" screen, or anyone typing in last
+-- month's rounds). The same rule the round notifications use
+-- (dogleg_round_backdated, social_growth.sql): such a round reached nobody's
+-- notifications, and feeds sort by date played, so it sits weeks down
+-- everyone's feed. It is never one of a new golfer's first rounds here.
+CREATE OR REPLACE FUNCTION public.dogleg_card_backdated(r public.rounds)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = public
+AS $$
+  SELECT coalesce(public.dogleg_round_backdated(r.played_at::date, r.created_at), false)
+$$;
+
 -- A NEW GOLFER'S ROUND (Welcome Committee): one of its golfer's first 3
--- rounds that aren't hidden (ordered by when they were posted), posted no
--- more than 30 days after they joined, public and not hidden, by a golfer
--- who isn't banned and has a username. (Callers also check it isn't the
--- reader's own.)
+-- rounds that aren't hidden and weren't entered after the fact (ordered by
+-- when they were posted), posted no more than 30 days after they joined,
+-- public and not hidden, by a golfer who isn't banned and has a username.
+-- (Callers also check it isn't the reader's own.) So a new golfer who
+-- first types in 5 old rounds still has all 3 places for the rounds they
+-- go on to play and post.
 CREATE OR REPLACE FUNCTION public.dogleg_card_new_golfer_round(r public.rounds)
 RETURNS boolean
 LANGUAGE sql STABLE
@@ -434,6 +459,7 @@ AS $$
   SELECT coalesce((
     SELECT NOT coalesce(r.is_private, false)
        AND NOT coalesce(r.is_deleted, false)
+       AND NOT public.dogleg_card_backdated(r)
        AND NOT coalesce(p.is_banned, false)
        AND btrim(coalesce(p.username, '')) <> ''
        AND r.created_at <= public.dogleg_card_joined_at(r.user_id)
@@ -442,6 +468,7 @@ AS $$
             FROM (SELECT 1 FROM public.rounds e
                   WHERE e.user_id = r.user_id
                     AND NOT coalesce(e.is_deleted, false)
+                    AND NOT public.dogleg_card_backdated(e)
                     AND e.created_at <= r.created_at
                     AND (e.created_at, e.id) < (r.created_at, r.id)
                   LIMIT (public.dogleg_card_rules() ->> 'new_golfer_rounds')::int) earlier)
@@ -720,8 +747,8 @@ BEGIN
     WHERE public.dogleg_card_established(x.uid, p_user, x.last_at);
 
     -- HOLE 4 · WELCOME COMMITTEE: different new golfers you welcomed this
-    -- week: your first scoring comment on one of their first 3 rounds,
-    -- within 7 days of it being posted (30 under winter rules), while fewer
+    -- week: your first scoring comment on one of their first 3 rounds
+    -- (rounds entered after the fact don't count as one of those), within 7 days of it being posted (30 under winter rules), while fewer
     -- than 5 other golfers had commented on it. Each new golfer counts for
     -- you once, ever: any scoring comment of yours on their rounds before
     -- this week rules them out, and so does any other stored card of yours
@@ -1385,8 +1412,8 @@ BEGIN
   -- young enough to have such a round, and reads only each one's first 3
   -- rounds: the work grows with the number of new golfers, not with how
   -- many rounds anyone posts. The same rule as dogleg_card_new_golfer_round:
-  -- one of the first 3 rounds that aren't hidden (a private one still takes
-  -- a place), posted within 30 days of joining.)
+  -- one of the first 3 rounds that aren't hidden or entered after the fact
+  -- (a private one still takes a place), posted within 30 days of joining.)
   WITH new_golfers AS MATERIALIZED (
     SELECT p.id, p.username, p.avatar_url, coalesce(u.created_at, p.created_at) AS joined_at
     FROM public.profiles p
@@ -1427,6 +1454,7 @@ BEGIN
       FROM public.rounds r
       WHERE r.user_id = ng.id
         AND NOT coalesce(r.is_deleted, false)
+        AND NOT public.dogleg_card_backdated(r)
       ORDER BY r.created_at, r.id
       LIMIT (v_rules ->> 'new_golfer_rounds')::int
     ) f

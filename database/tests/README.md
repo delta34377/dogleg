@@ -271,7 +271,10 @@ choice, so SQL that passes here should also be safe on a stricter setup.
    have exactly the policies `notifications_hardening.sql` cleans up, and
    app_settings writes are admin-only. Policy **names** are guesses, so SQL that
    `DROP POLICY`s production policies by name proves little here. Prefer
-   GRANT/REVOKE, which do not depend on names.
+   GRANT/REVOKE, which do not depend on names. Whether signed-out visitors
+   (anon) may read `clubs`, `courses` and `tees` in production is not
+   known (the mock lets them); `handicap_page.sql` reads them as the owner
+   in its own functions, so the /handicap page works either way.
 3. **Triggers and RPCs that are not in git are stubs.** The short-code
    generator is modelled as a BEFORE INSERT trigger that runs with the
    caller's rights. If production uses an AFTER INSERT UPDATE instead,

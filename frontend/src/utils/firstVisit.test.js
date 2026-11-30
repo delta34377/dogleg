@@ -72,6 +72,14 @@ describe('the record built from the first address', () => {
     expect(buildFirstVisitRecord({ href: `${SITE}/` }).ad_click).toBe(false)
   })
 
+  test('the handicap calculator\'s ads: the landing page is recorded as /handicap (no query), with the ad click', () => {
+    const record = buildFirstVisitRecord({
+      href: `${SITE}/handicap?gclid=Cj0KCQiA-secret&utm_source=google&utm_medium=cpc&utm_term=handicap+calculator`,
+    })
+    expect(record).toMatchObject({ landing_path: '/handicap', ad_click: true, utm_term: 'handicap calculator', source: 'ad' })
+    expect(JSON.stringify(record)).not.toMatch(/secret/)
+  })
+
   test('the referring website: its name only, never the page or query', () => {
     const record = buildFirstVisitRecord({
       href: `${SITE}/`,

@@ -4,6 +4,7 @@ import { supabase } from '../services/supabase'
 import { storePendingAction, armPendingAction, readPendingAction, takePendingActionArmed } from '../utils/pendingAction'
 import { storePendingInvite } from '../utils/invite'
 import { FIRST_VISIT_KEY, resetFirstVisitForTests } from '../utils/firstVisit'
+import { CARRY_KEY } from '../utils/handicapRounds'
 
 // The real Supabase client needs environment settings. This stand-in covers
 // what AuthProvider calls when a new user signs in for the first time: the
@@ -103,6 +104,41 @@ it('signing out forgets a tap saved on a shared round, so it never goes out from
   expect(takePendingActionArmed()).toBeNull()
 })
 
+it('signing out forgets rounds waiting from the handicap calculator', async () => {
+  supabase.auth.signOut.mockResolvedValue({ error: null })
+  localStorage.setItem(CARRY_KEY, JSON.stringify({ savedAt: Date.now(), rounds: [{ c: 'c1', t: 't1', d: '2026-10-01', s: 88, h: 18 }] }))
+  let auth
+  function Grab() {
+    auth = useAuth()
+    return null
+  }
+  render(<AuthProvider><Grab /></AuthProvider>)
+  await waitFor(() => expect(auth).toBeTruthy())
+  await act(() => auth.signOut())
+  expect(localStorage.getItem(CARRY_KEY)).toBeNull()
+})
+
+describe('calculator rounds left in the sign-up details', () => {
+  const carried = [{ c: 'c1', t: 't1', d: '2026-10-01', s: 88, h: 18 }]
+
+  it('are removed once the account is over 30 days old (nothing reads them after that)', async () => {
+    const old = { ...authUser, created_at: new Date(Date.now() - 31 * 86400000).toISOString(),
+                  user_metadata: { ...authUser.user_metadata, handicap_rounds: carried } }
+    supabase.auth.getSession.mockResolvedValue({ data: { session: { user: old, expires_at: null } } })
+    render(<AuthProvider><ShowProfile /></AuthProvider>)
+    await waitFor(() => expect(supabase.auth.updateUser).toHaveBeenCalledWith({ data: { handicap_rounds: null } }))
+  })
+
+  it('are kept while the account is newer (the golfer can still save them)', async () => {
+    const fresh = { ...authUser, created_at: new Date(Date.now() - 5 * 86400000).toISOString(),
+                    user_metadata: { ...authUser.user_metadata, handicap_rounds: carried } }
+    supabase.auth.getSession.mockResolvedValue({ data: { session: { user: fresh, expires_at: null } } })
+    render(<AuthProvider><ShowProfile /></AuthProvider>)
+    expect(await screen.findByText('profile for alex_fairway')).toBeInTheDocument()
+    expect(supabase.auth.updateUser).not.toHaveBeenCalledWith({ data: { handicap_rounds: null } })
+  })
+})
+
 // ---- Growth tracking (utils/firstVisit.js, database/growth_tracking.sql) ----
 
 // A first-visit record as captureFirstVisit saves it
@@ -145,6 +181,21 @@ describe('email sign-up carries the invite and how they found Dogleg', () => {
     await waitFor(() => expect(auth()).toBeTruthy())
     await act(() => auth().signUp('new@example.com', 'secret1', { username: 'newbie', invited_by: 'from_the_form' }))
     expect(supabase.auth.signUp.mock.calls[0][0].options.data).toEqual({ username: 'newbie', invited_by: 'from_the_form' })
+  })
+
+  it('rounds saved from the handicap calculator go in the sign-up details too (handicap_rounds)', async () => {
+    supabase.auth.signUp.mockResolvedValue({ data: {}, error: null })
+    localStorage.setItem(CARRY_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      rounds: [{ c: 'c1', t: 't1', d: '2026-10-01', s: 88, h: 18 }, { c: 'c1', t: 't1', d: 'bad', s: 90, h: 18 }],
+    }))
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+    await act(() => auth().signUp('new@example.com', 'secret1', { username: 'newbie' }))
+    expect(supabase.auth.signUp.mock.calls[0][0].options.data).toEqual({
+      username: 'newbie',
+      handicap_rounds: [{ c: 'c1', t: 't1', d: '2026-10-01', s: 88, h: 18 }],
+    })
   })
 
   it('nothing saved: just the form\'s fields, as before', async () => {

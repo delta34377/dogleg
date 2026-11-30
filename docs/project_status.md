@@ -81,6 +81,41 @@ feature just never appears.
   label. The Privacy Policy covers it; the founder approves that wording
   before it goes live. Details: [ai_context.md](ai_context.md), "Where
   golfers come from".
+- **Handicap calculator and "Add your recent rounds"** (2026-11-30, built,
+  ships after the founder approves the Privacy Policy wording; growth plan):
+  - `www.dogleg.io/handicap`, signed out (the Google Ads landing page for
+    "handicap calculator" searches): pick course and tees, type 3-5 recent
+    rounds (up to 20), and get "Your handicap estimate: 14.2", labelled
+    "WHS-style estimate, not an official Handicap Index", with each round's
+    differential. `database/handicap_page.sql` (new) works it out with the
+    stats engine's own functions and saves nothing; the SQL tests prove it
+    equals the index the app shows after saving the same rounds. "Save these
+    and keep it automatic" carries the rounds through sign-up (browser and
+    sign-up details; each round leaves both once saved or handed to Add
+    Round, and the sign-up details' copy goes after 30 days).
+  - "Add your recent rounds" (`/recent-rounds`): rounds from the last 12
+    months played 9 or more days ago, saved as total-only rounds when the
+    golfer taps Save; shows the new handicap index. A calculator round from
+    the last 8 days is listed apart with "Post with Add Round" (Add Round
+    opens with it filled in and it posts like any new round); one already
+    in the account is left out. Offered on the welcome screen from December
+    to February (always, and first, with calculator rounds) and on the
+    Stats tab while there is no handicap.
+  - Weekly Card fix: rounds entered after the fact (played more than 7 days
+    before posting, the notifications' rule) never take a new golfer's
+    Welcome Committee places; the first real round still does, and (in the
+    golfer's first 30 days) still gets the "posted their first round" note
+    to followers (`social_growth.sql` and `weekly_card.sql`, December
+    versions).
+  - `handicap_page.sql` also adds an index on `tees.course_id` (none
+    existed), so the public functions read only the tees they need.
+  - To go live: paste `social_growth.sql`, `weekly_card.sql`,
+    `growth_tracking.sql`, then `handicap_page.sql`
+    ([database/README.md](../database/README.md), "The handicap
+    calculator"). Until `handicap_page.sql` is in, /handicap says "coming
+    soon" and "Add your recent rounds" stays hidden. Tell the ads session
+    about /handicap before it ships. The homepage is unchanged; a footer
+    link to /handicap is a later change, once the calculator is live.
 
 The ranked list of what to build next is in
 [feature_ideas.md](feature_ideas.md).
@@ -289,6 +324,9 @@ These come from the branch's commit messages (`git log 76adfc1..`):
 0. Ship the social growth release: merge the app, then paste
    `feed_algorithm.sql`, `social_growth.sql` and `weekly_card.sql` (in that
    order), then pick 5-10 "Dogleg picks" in Admin → Growth.
+   0a. The handicap calculator: approve its Privacy Policy wording, tell the
+   ads session, then paste the four files in the order database/README.md
+   gives ("The handicap calculator") and do its checks.
 
 1. Run the November SQL in production and do its checks
    ([database/README.md](../database/README.md)), then merge this branch to

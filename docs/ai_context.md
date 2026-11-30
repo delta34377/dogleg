@@ -62,7 +62,7 @@ frontend/                  React app; also the Vercel project
   src/App.js               routes
   src/components/          pages and UI (AppShell, Feed, ScoreEntry, ...)
   src/components/admin/    admin pages
-  src/pages/               LandingPage, SearchUsers, PrivacyPolicy, TermsOfService
+  src/pages/               LandingPage, HandicapPage, SearchUsers, PrivacyPolicy, TermsOfService
   src/services/            Supabase calls (roundsService, statsService, ...)
   src/context/AuthContext.js
   src/utils/               pure helpers, most with *.test.js next to them
@@ -101,6 +101,8 @@ picks the frame:
 | `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds. If you already posted a round at that course within a day of that date, it first offers "Link my 88" (links that round instead) or "It's a different round", so the same game isn't logged twice |
 | `/recap` (`?year=YYYY`) | `YearRecap` | "Your 2026 on Dogleg": tap-through story and share image, `get_year_recap`; Feed banner Dec 1 – Jan 15 once `get_year_recap` answers with at least one round (`checkRecapReady`), link on Profile |
 | `/join/:username` (`?ch=<channel>`) | `InvitePage` | invite link: signed out, "x invited you" and the invite (and its channel) is remembered; signed in, the inviter's profile |
+| `/handicap` | `HandicapPage` (`src/pages/`) | the handicap calculator, the Google Ads landing page for handicap searches. Public: signed out in `PublicShell`, signed in inside the shell. "Coming soon" until `handicap_page.sql` is in. See [Handicap calculator and recent rounds](#handicap-calculator-and-recent-rounds) |
+| `/recent-rounds` | `RecentRounds` | "Add your recent rounds": a few rounds from earlier in the year, saved on Save, then the new handicap index. Signed-in only; its entry points (welcome screen, Stats tab) are hidden and the page itself says "coming soon" until `handicap_page.sql` is in |
 | `/j/:username/:code` | `InvitePage` | the short invite link printed in share images (`r` = recap, `c` = card): the same page, the code is the channel. Same bot preview and noindex header as `/join` |
 | `/admin/*` | `AdminHub`: overview, `analytics`, `stats-engine`, `feed-algorithm`, `moderation`, `growth` | outside the shell; `ProtectedRoute` + `AdminGate`. `growth`: newsletter CSV, the opt-outs CSV (upload it to the email tool as unsubscribes before each send: a fresh import never removes anyone) and the "Dogleg picks" |
 
@@ -117,7 +119,13 @@ picks the frame:
   (2026-11-29), and not done yet; "done" is `user_metadata.welcome_completed_at`
   plus a localStorage flag). The welcome screen applies a pending invite,
   offers `get_starter_follows` with the best 8 ticked, then Invite and "Post
-  your first round". The page underneath (e.g. a shared round) shows after it.
+  your first round" (plus "Add your recent rounds" from December to
+  February, `RECENT_ROUNDS_MONTHS` in `utils/handicapRounds.js`, and always,
+  first, when the golfer brings rounds from `/handicap`; only once
+  `handicap_page.sql` is in). The page underneath (e.g. a shared round)
+  shows after it. Exception: a new golfer who opens `/recent-rounds` with
+  calculator rounds waiting sees that page first, and the welcome screen on
+  the next page they open.
 - Pages are code-split with `React.lazy`. If a chunk is missing after a
   deploy, `lazyPage()` reloads the page once.
 
@@ -210,6 +218,12 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   `growthService`, `partnersService`, `leaderboardService` and
   `recapService`, which treat a missing function (`PGRST202`/`42883`) as
   "feature not installed yet" and hide it.
+- **Handicap calculator RPCs** (`handicap_page.sql`, through
+  `services/handicapService.js`, same missing-function rule; anyone may
+  call them, signed in or not): `get_handicap_estimate(p_rounds)` (an
+  estimate for 1-20 `{tee_id, date, score, holes}`, saving nothing),
+  `search_courses_public(p_query, p_limit)` and
+  `get_course_tees_public(p_course_id)` (public course data only).
 - **Weekly Card RPCs** (`weekly_card.sql`, all through
   `services/cardService.js`, same missing-function rule; pure copy and
   helpers in `utils/weeklyCard.js`): `get_weekly_card(p_tz)` (this week
@@ -223,7 +237,12 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   when the kill switch is off. The rules (no streaks, a golf score never
   counts, only established golfers count on the "together" holes, private
   and hidden content never scores) are in [weekly_card.md](weekly_card.md);
-  every tuning number is in `dogleg_card_rules()`. The card reads only a
+  every tuning number is in `dogleg_card_rules()`. Rounds entered after the
+  fact (played more than 7 days before they were posted:
+  `dogleg_round_backdated` in `social_growth.sql`, the round notifications'
+  rule, which the card calls through `dogleg_card_backdated`) never count
+  as a new golfer's first 3 rounds, so `weekly_card.sql` needs
+  `social_growth.sql`'s December 2026 version. The card reads only a
   comment's first 300 characters (the app sends at most 280; the database
   has no limit), so an oversized comment can't slow every card that reads it.
 - **Storage:** `round-photos` (public; files at `{userId}/{roundId}.jpg` when
@@ -262,9 +281,12 @@ so check every rule in the database too.
 - **Privacy:** other people's private rounds and rounds by banned users are
   hidden on every API read (`dogleg_guard_rounds_select_privacy`) and in the
   live feed RPC. You always see your own.
-- **`get_public_round(p_code)`:** the one function signed-out visitors call.
+- **`get_public_round(p_code)`:** a function signed-out visitors call.
   It returns only a public round, with its author, reaction counts and
-  comments.
+  comments. The others are the handicap calculator's three
+  (`handicap_page.sql`): an estimate that saves nothing and public course
+  data, with every input bounded (Postgres can't rate-limit, so each call
+  is small and fixed in cost instead).
 - The internal `dogleg_*` helpers are not callable from the app.
   Notifications can't be edited through the API.
 
@@ -306,6 +328,13 @@ never from what the client sent.
   if they had been posted in date order. The ordering key is always
   `(played_at, created_at, id)`.
 - **RPCs:** `get_user_stats(uuid)` (Stats tab) and `get_course_page(text)`.
+- **The handicap calculator** (`handicap_page.sql`) reuses these functions
+  (`dogleg_round_differential`, `dogleg_nine_differential`,
+  `dogleg_nine_to_18`, `dogleg_index_from_diffs`) on rounds held in memory,
+  scored in the order "Add your recent rounds" saves them, so its estimate
+  equals the index after saving (proved in
+  `database/tests/test_handicap_10_estimate.sql`). Change the stats engine
+  and that test tells you if the two drift apart.
 - **One-off scripts:** `database/stats_backfill.sql` rewrites every user's
   history, so run it only deliberately (read its warning).
   `database/repair_nine_hole_totals.sql` lists nine-hole rounds that the old
@@ -542,14 +571,90 @@ the app behaves exactly as before.
   over 14 days, and writes `signup_attribution` once (RLS on, no grants:
   admins read it in the SQL editor). Golfers from before have no row.
 - **Google Ads.** `utils/adsConversion.js`: the sign-up conversion, and
-  `trackFirstRoundIfFirst` (called by `ScoreEntry` after a save; a round
-  with the `first_round` badge, once per golfer per browser). Its label
+  `trackFirstRoundIfFirst` (called by `ScoreEntry` after a save, and by
+  `RecentRounds` after each round it saves; a round with the `first_round`
+  badge, once per golfer per browser). Its label
   `FIRST_ROUND_CONVERSION` is the live "First round" action, which is
   SECONDARY (observe only; Sign-up stays the only primary goal). An empty
   label switches it off. Consent Mode applies to both. The ads side's rules
   and the working agreement with the ads session are in
   `docs/google_ads.md` ("App <-> Ads alignment"): tell the ads session
   before changing the landing page, sign-up flow, URLs or these calls.
+
+## Handicap calculator and recent rounds
+
+December 2026 (growth plan; ships after the founder approves the Privacy
+Policy wording). Database: `database/handicap_page.sql`, pasted last (its
+README section has the order, checks and rollback; it also adds the
+missing index on `tees.course_id`). Until it is in, `/handicap` says
+"coming soon" and "Add your recent rounds" is hidden
+(`checkHandicapPage()` in `services/handicapService.js` asks once per
+page load with an empty list: 'ready', 'missing', or 'unreachable' for any
+other failure. The calculator shows "coming soon" only on 'missing'; the
+entry points to "Add your recent rounds" (`isHandicapPageReady()`) only
+show on 'ready').
+
+- **`/handicap`** (`pages/HandicapPage.js`): heading "Calculate your golf
+  handicap", a short plain answer, then rows (`components/handicap/
+  RoundRows.js` with `CoursePicker.js`: course search, tees, date, gross
+  score; 3 rows, up to 20; a course picked on one row is filled in on the
+  untouched rows below and on added rows, `autoCourse`, which stay blank
+  until a date or score goes in). "Calculate my handicap" checks the rows
+  (`utils/handicapRounds.js` `checkRows`: at least 3; 18-hole scores
+  45-160, nines 25-90, the range the handicap rates) and calls
+  `get_handicap_estimate`. The result: "Your handicap estimate: 14.2" with
+  the label "WHS-style estimate, not an official Handicap Index" right next
+  to it, "An official index comes from a golf association.", how it was
+  worked out and a table of differentials (scrolled into view and
+  focused). The note under "Save these" says a round from the last 8 days
+  will be posted with Add Round, and drops "after signing in" for a
+  signed-in golfer. Copy rules
+  (`docs/google_ads.md`): never "official handicap", "USGA" or "GHIN" as a
+  claim. It sets `document.title` ("Golf Handicap Calculator (Free) |
+  Dogleg") and the meta description while open, and never changes the
+  address (gclid and utm tags stay for gtag and the first-visit record,
+  which notes `landing_path: '/handicap'`). `vercel.json` sends it no
+  noindex (`api/_lib/handicapPage.test.js`).
+- **"Save these and keep it automatic"** keeps the rounds in localStorage
+  (`dogleg_handicap_rounds`: `{ savedAt, rounds: [{ c, t, d, s, h }] }`, 30
+  days) and opens sign-up (`/login`, `from: '/recent-rounds'`).
+  `AuthContext.signUp` adds them to the sign-up details as
+  `handicap_rounds` (like the invite), so they survive confirming the email
+  in another browser. Untrusted: `cleanCarryRounds` drops anything odd, and
+  the form looks up each course and tee again. Sign-out forgets the
+  browser copy. `pendingCarryRounds` uses the sign-up details' copy
+  (accounts under 30 days) unless the browser copy is newer (saved after
+  the account was made). AuthContext removes a sign-up details' copy left
+  on an account over 30 days old (`staleCarryMetadata`).
+- **`/recent-rounds`** (`components/RecentRounds.js`): pre-filled from the
+  account's `handicap_rounds` (accounts under 30 days) or the browser copy;
+  else 3 empty rows. Dates from 12 months ago to 9 days ago
+  (`latestRecentRoundDate`, `RECENT_MIN_DAYS_AGO`, by the earlier of the
+  local and UTC date), so every round is "entered after the fact" by the
+  database's rule (no notifications, never a Welcome Committee place) and
+  older than anything the Weekly Card scores (`posted_within_days`, 8). Saved only on Save,
+  oldest first, through `roundsService.saveRound` as Add Round's Quick
+  Score does (a total only; a nine as the front nine), one id per row so a
+  retry never doubles a round. Then `trackFirstRoundIfFirst` per round,
+  `recent_rounds_saved`, and "Your handicap index: 14.2" (or "2 more rated
+  rounds until your handicap index.", as after posting). Reached from the
+  welcome screen and the Stats tab (while there is no handicap).
+  - A carried round played in the last 8 days (`isRecentlyPlayed`) is not
+    an error: it is listed apart with "Post with Add Round", which opens
+    `/add` with router state `recentRound` (CourseSearch `readRecentRound`;
+    ScoreEntry's prefill takes the course, tees, date, holes and score) so
+    it posts like any new round, on Save Round.
+  - A carried round already in the account (same course, date played and
+    score) is left out (`alreadySaved`), so nothing is saved twice.
+  - The carried copies shrink round by round (`removeFromBrowserCarry`,
+    and one `updateUser` for the sign-up details): a round leaves both
+    once it is saved (even if a later one fails), handed to Add Round, or
+    found already saved; after a full Save only the rounds still waiting
+    for Add Round stay; Clear empties both.
+- **Parity:** the estimate and the saved rounds give the same index for a
+  golfer with no other rounds and no handicap of their own (the stats
+  engine's own functions, the same order). A golfer with older rounds or a
+  manual handicap sees the engine's real number after saving.
 
 ## Analytics and error reporting
 
@@ -574,8 +679,11 @@ the app behaves exactly as before.
   `card_hole_cta`, `card_howto_open`, `card_reveal_shown` (once per golfer
   and week on each page load, from the Feed's "This week" line or the
   sheet, whichever shows it first), `card_reveal_share`,
-  `card_reveal_dismiss`, `card_progress_toast`, and the Cup's
-  `weekly_cup_open_round`, `weekly_cup_cta`. (`card_strip_toggle` and
+  `card_reveal_dismiss`, `card_progress_toast`, the Cup's
+  `weekly_cup_open_round`, `weekly_cup_cta`, and the handicap calculator's
+  `handicap_page_view`, `handicap_estimate_shown` (`rounds`),
+  `handicap_save_click` (`rounds`) and `recent_rounds_saved` (`count`)
+  (`welcome_done`'s `choice` can be `recent_rounds`). (`card_strip_toggle` and
   `weekly_cup_toggle` belong to the strip's and the Cup's feed modes, which
   nothing draws any more, so they can't fire.) Never pass names, emails or
   other personal details as parameters.
@@ -620,7 +728,9 @@ The service key bypasses RLS. Never use it in the frontend.
   `utils/firstVisit.js`), `dogleg_first_visit_sent:<id>`,
   `dogleg_signup_invite_claimed:<id>`,
   `dogleg_signup_tracked_<id>` and `dogleg_first_round_tracked_<id>`
-  (`utils/adsConversion.js`), `dogleg_pending_action` (a signed-out
+  (`utils/adsConversion.js`), `dogleg_handicap_rounds` (rounds from the
+  handicap calculator waiting to be saved, 30 days, `utils/handicapRounds.js`;
+  forgotten on save, Clear and sign-out), `dogleg_pending_action` (a signed-out
   visitor's reaction or comment on a shared round, 2 days, applied once after
   sign-in by `AppShell`, `utils/pendingAction.js`; forgotten on "Not now"
   and on sign-out), `dogleg_welcome_done:<id>`,

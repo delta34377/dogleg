@@ -168,6 +168,14 @@ function PrivacyPolicy() {
               If you were in the European Economic Area (EEA), the UK or Switzerland when you first opened Dogleg in the browser you signed up in, or you had turned analytics off (section 6) before you signed up, we keep only which friend invited you or whose round you opened, and where they shared it from, because that is needed to credit them. Nothing else is kept. Turning analytics off after you have signed up doesn't change what was already saved with your account (you can still ask us to delete it, see section 7). To tell whether you were in one of those places, the app asks our hosting provider (Vercel) a yes-or-no question, once, based on the country your connection came from. The app gets only the yes or no, never your IP address or country, and if there is no answer it treats you as being in the EEA.
             </p>
 
+            <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">1.5 The Handicap Calculator</h3>
+            <p className="text-gray-700 mb-4">
+              On the handicap calculator page (dogleg.io/handicap), the rounds you type in (course and tees, date and score) are sent to our server to calculate your estimate. They are not stored: calculating saves nothing, and you don't need an account.
+            </p>
+            <p className="text-gray-700 mb-4">
+              If you choose "Save these and keep it automatic", those rounds are kept in your browser and, when you sign up with email, in your account's sign-up details, so they are still there if you confirm your email in a different browser or app. They stay there until you save them to your account on the "Add your recent rounds" screen, where nothing is saved until you tap Save. A round you played in the last 8 days is posted with Add Round instead, which opens with it filled in; nothing is posted until you tap Save Round there. Each round is removed from your browser and from your sign-up details as soon as you save it or open it in Add Round (or if it is already in your account). You can also clear them on that screen. If you don't save them, they are removed after 30 days: your browser forgets them, and the copy in your sign-up details is removed the next time you open Dogleg. Once saved, they are rounds in your account like any other (section 1.1).
+            </p>
+
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">2. How We Use Your Information</h2>
             <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
               <li>Run the Service: create and manage your account and sign you in</li>
@@ -257,7 +265,7 @@ function PrivacyPolicy() {
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">6. Cookies, Browser Storage and Analytics</h2>
             <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
-              <li><strong>Browser storage:</strong> Dogleg keeps your sign-in session and a few app settings (such as your analytics choice below, and whether you dismissed the "add to home screen" tip) in your browser's local storage. The app needs these to work. Until you sign up, it also remembers there the friend's invite link or shared round you opened (for up to 30 days) and how you found Dogleg (section 1.4), so they can be saved with your account when you join. Once they have been saved, only a note that this is done stays in your browser.</li>
+              <li><strong>Browser storage:</strong> Dogleg keeps your sign-in session and a few app settings (such as your analytics choice below, and whether you dismissed the "add to home screen" tip) in your browser's local storage. The app needs these to work. Until you sign up, it also remembers there the friend's invite link or shared round you opened (for up to 30 days) and how you found Dogleg (section 1.4), so they can be saved with your account when you join. Once they have been saved, only a note that this is done stays in your browser. Rounds you chose to save from the handicap calculator are kept there too, until you save them to your account, clear them, or 30 days pass (section 1.5).</li>
               <li>
                 <strong>Google Analytics and Google Ads cookies:</strong> Google Analytics sets cookies (named <code>_ga</code> and <code>_ga_…</code>) to tell visits apart and count returning visitors, and Google Ads can set advertising cookies (named <code>_gcl_…</code>) to measure which ads bring sign-ups and first rounds. We use Google's Consent Mode:
                 <ul className="list-[circle] pl-6 mt-2 space-y-1">

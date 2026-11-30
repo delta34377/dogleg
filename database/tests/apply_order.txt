@@ -43,3 +43,10 @@ database/weekly_card.sql
 # golfer found Dogleg (signup_attribution, record_signup_attribution).
 # After social_growth.sql: it replaces accept_invite and adds to referrals.
 database/growth_tracking.sql
+
+# The handicap calculator page (/handicap): get_handicap_estimate,
+# search_courses_public, get_course_tees_public (anyone may call them;
+# nothing is saved). Last: it uses the stats engine's functions and checks
+# that social_growth.sql and weekly_card.sql are their December 2026
+# versions (the "entered after the fact" rule).
+database/handicap_page.sql

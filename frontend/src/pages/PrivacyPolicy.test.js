@@ -130,3 +130,17 @@ it('turning analytics off trims a saved first-visit record to the friend tags', 
   const saved = JSON.parse(window.localStorage.getItem(FIRST_VISIT_KEY))
   expect(saved.record).toEqual({ inviter: 'mike', channel: null, via_round_code: null, eu_limited: true, source: 'invite' })
 })
+
+it('the handicap calculator: typed scores are sent to calculate but not stored; "Save these" keeps them until saved, then removes them', () => {
+  renderPage()
+  expect(screen.getByRole('heading', { name: '1.5 The Handicap Calculator' })).toBeInTheDocument()
+  const text = document.body.textContent
+  expect(text).toMatch(/are sent to our server to calculate your estimate\. They are not stored/)
+  expect(text).toMatch(/kept in your browser and, when you sign up with email, in your account's sign-up details/)
+  expect(text).toMatch(/until you save them to your account on the "Add your recent rounds" screen, where nothing is saved until you tap Save\./)
+  expect(text).toMatch(/A round you played in the last 8 days is posted with Add Round instead, which opens with it filled in; nothing is posted until you tap Save Round there\./)
+  expect(text).toMatch(/Each round is removed from your browser and from your sign-up details as soon as you save it or open it in Add Round \(or if it is already in your account\)\./)
+  expect(text).toMatch(/If you don't save them, they are removed after 30 days: your browser forgets them, and the copy in your sign-up details is removed the next time you open Dogleg\./)
+  expect(text).toMatch(/Rounds you chose to save from the handicap calculator are kept there too, until you save them to your account, clear them, or 30 days pass \(section 1\.5\)/)
+  expect(text).not.toMatch(/USGA|GHIN/)
+})

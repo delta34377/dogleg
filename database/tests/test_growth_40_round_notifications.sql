@@ -12,6 +12,10 @@
 -- * A typed-in older round never claims a badge (it goes out as an ordinary
 --   round). One notification per friend per golfer per 12 hours; at most 500
 --   per round, mutual follows first.
+-- * Rounds entered after the fact ("Add your recent rounds": played more
+--   than 7 days before they were posted) tell nobody, and the golfer's
+--   first round that wasn't is still their first round for their followers
+--   (part 16). The rule is dogleg_round_backdated, shared with weekly_card.sql.
 -- * A failing notification never blocks the round, the helpers are not
 --   callable from the app, and the notifications disappear for their reader
 --   while the round is private or hidden or the golfer is banned.
@@ -397,6 +401,9 @@ SELECT tests.assert_false(has_function_privilege('authenticated', 'public.dogleg
   'the trigger function is not callable by the app');
 SELECT tests.assert_false(has_function_privilege('anon', 'public.dogleg_round_place(text, text)', 'EXECUTE'),
   'nor by signed-out visitors');
+SELECT tests.assert_false(has_function_privilege('authenticated', 'public.dogleg_round_backdated(date, timestamptz)', 'EXECUTE')
+                          OR has_function_privilege('anon', 'public.dogleg_round_backdated(date, timestamptz)', 'EXECUTE'),
+  'the shared "entered after the fact" rule is internal too');
 
 
 -- ----------------------------------------------------------------------------
@@ -470,4 +477,126 @@ SELECT tests.assert_eq(
   (SELECT type || ' to ' || user_id::text || ': ' || message FROM public.notifications WHERE round_id = :'r_json'),
   'milestone to ' || :'stranger' || ': jason posted their first round on Dogleg. Give them a welcome 👋',
   'a json achievements column still gives the milestone');
+SELECT tests.logout();
+
+
+-- ----------------------------------------------------------------------------
+-- 16. Rounds entered after the fact first, then a round just played: the
+--     first real round still gets the first-round welcome (the stats
+--     engine's "first round" badge went to the oldest typed-in round, which
+--     reached nobody)
+-- ----------------------------------------------------------------------------
+SELECT to_char(current_date - 30, 'YYYY-MM-DD') || 'T00:00:00' AS days30 \gset
+SELECT to_char(current_date - 20, 'YYYY-MM-DD') || 'T00:00:00' AS days20 \gset
+SELECT to_char(current_date - 1, 'YYYY-MM-DD') || 'T00:00:00'  AS days1 \gset
+SELECT tests.create_user('rory@round.test') AS rory \gset
+SELECT tests.create_user('roryfan@round.test') AS roryfan \gset
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'roryfan', :'rory'), (:'rory', :'roryfan');
+SELECT tests.login_as(:'rory');
+SET ROLE authenticated;
+-- three recent rounds typed in, total only, the way the app saves them
+SELECT tests.api_insert('public.rounds', jsonb_build_object(
+  'user_id', :'rory', 'course_id', :'course', 'tee_id', :'course' || '-white', 'club_name', 'Torrey Pines',
+  'holes_declared', 18, 'played_at', d, 'total_score', s))
+FROM (VALUES (:'days30', 95), (:'days20', 91), (:'days8', 93)) v(d, s);
+RESET ROLE;
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications WHERE actor_id = :'rory' AND round_id IS NOT NULL), 0,
+  'rounds entered after the fact tell nobody');
+SELECT tests.assert_eq(
+  (SELECT r.achievements -> 0 ->> 'type' FROM public.rounds r WHERE r.user_id = :'rory' ORDER BY r.played_at LIMIT 1),
+  'first_round', '(the oldest typed-in round has the stats engine''s first-round badge)');
+SELECT tests.assert_eq(
+  (SELECT handicap_index FROM public.profiles WHERE id = :'rory') IS NOT NULL, true,
+  '(three typed-in rounds give a handicap)');
+
+-- the first round just played: the welcome goes to every follower
+SELECT tests.login_as(:'rory');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', jsonb_build_object(
+  'user_id', :'rory', 'course_id', :'course', 'tee_id', :'course' || '-white', 'club_name', 'Torrey Pines',
+  'holes_declared', 18, 'played_at', :'days1', 'total_score', 92)) ->> 'id' AS rory_real \gset
+RESET ROLE;
+SELECT tests.assert_eq(
+  (SELECT type || ' to ' || user_id::text || ': ' || message FROM public.notifications WHERE round_id = :'rory_real'),
+  'milestone to ' || :'roryfan' || ': rory posted their first round on Dogleg. Give them a welcome 👋',
+  'the first round that wasn''t entered after the fact gets the first-round welcome');
+
+-- the next one is an ordinary round again (half a day later)
+UPDATE public.notifications SET created_at = created_at - interval '13 hours' WHERE actor_id = :'rory';
+SELECT tests.login_as(:'rory');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', jsonb_build_object(
+  'user_id', :'rory', 'course_id', :'course', 'tee_id', :'course' || '-white', 'club_name', 'Torrey Pines',
+  'holes_declared', 18, 'played_at', :'today', 'total_score', 99)) ->> 'id' AS rory_next \gset
+RESET ROLE;
+SELECT tests.assert_eq(
+  (SELECT type || ': ' || message FROM public.notifications WHERE round_id = :'rory_next'),
+  'friend_round: rory posted a round: 99 at Torrey Pines',
+  '...and only that one: the next round is an ordinary round');
+
+-- played exactly 7 days before it was posted is not "after the fact": a
+-- golfer whose only earlier round is that one gets no second welcome
+SELECT tests.create_user('sky@round.test') AS sky \gset
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'roryfan', :'sky');
+SELECT tests.login_as(:'sky');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', jsonb_build_object(
+  'user_id', :'sky', 'course_id', :'course', 'tee_id', :'course' || '-white', 'club_name', 'Torrey Pines',
+  'holes_declared', 18, 'played_at', :'days7', 'total_score', 97)) ->> 'id' AS sky1 \gset
+RESET ROLE;
+SELECT tests.assert_eq((SELECT message FROM public.notifications WHERE round_id = :'sky1'),
+  'sky posted their first round on Dogleg. Give them a welcome 👋', 'played exactly 7 days ago: a real first round');
+UPDATE public.notifications SET created_at = created_at - interval '13 hours' WHERE actor_id = :'sky';
+SELECT tests.login_as(:'sky');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', jsonb_build_object(
+  'user_id', :'sky', 'course_id', :'course', 'tee_id', :'course' || '-white', 'club_name', 'Torrey Pines',
+  'holes_declared', 18, 'played_at', :'today', 'total_score', 99)) ->> 'id' AS sky2 \gset
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.notifications WHERE round_id = :'sky2' AND type = 'milestone'), 0,
+  '...so the next round is not a second "first round"');
+
+-- ...but only for a new golfer (first 30 days). A golfer who joined long
+-- ago and has always logged their rounds late has been in their friends'
+-- feeds for months: their first round posted within a week is an ordinary
+-- round (or a real badge), not "posted their first round on Dogleg"
+SELECT tests.create_user('vet@round.test') AS vet \gset
+UPDATE auth.users SET created_at = now() - interval '400 days' WHERE id = :'vet';
+UPDATE public.profiles SET created_at = now() - interval '400 days' WHERE id = :'vet';
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'roryfan', :'vet'), (:'vet', :'roryfan');
+SELECT to_char(current_date - 100, 'YYYY-MM-DD') || 'T00:00:00' AS days100 \gset
+SELECT to_char(current_date - 80, 'YYYY-MM-DD') || 'T00:00:00'  AS days80 \gset
+SELECT to_char(current_date - 60, 'YYYY-MM-DD') || 'T00:00:00'  AS days60 \gset
+SELECT tests.login_as(:'vet');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', jsonb_build_object(
+  'user_id', :'vet', 'course_id', :'course', 'tee_id', :'course' || '-white', 'club_name', 'Torrey Pines',
+  'holes_declared', 18, 'played_at', d, 'total_score', s))
+FROM (VALUES (:'days100', 85), (:'days80', 88), (:'days60', 90)) v(d, s);
+RESET ROLE;
+-- each was posted 10 days after it was played, months ago
+UPDATE public.rounds SET created_at = played_at::date + interval '10 days' WHERE user_id = :'vet';
+SELECT tests.assert_eq(
+  (SELECT bool_and(public.dogleg_round_backdated(played_at::date, created_at)) FROM public.rounds WHERE user_id = :'vet'),
+  true, '(vet''s rounds were all entered after the fact)');
+SELECT tests.login_as(:'vet');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', jsonb_build_object(
+  'user_id', :'vet', 'course_id', :'course', 'tee_id', :'course' || '-white', 'club_name', 'Torrey Pines',
+  'holes_declared', 18, 'played_at', :'days1', 'total_score', 95)) ->> 'id' AS vet_real \gset
+RESET ROLE;
+SELECT tests.assert_eq(
+  (SELECT string_agg(type || ': ' || message, ' | ') FROM public.notifications WHERE round_id = :'vet_real'),
+  'friend_round: vet posted a round: 95 at Torrey Pines',
+  'a golfer who joined 400 days ago gets no "first round" welcome, just the usual note');
+
+-- the rule itself: more than 7 days between playing and posting
+SELECT tests.assert_eq(
+  ARRAY[public.dogleg_round_backdated('2026-11-22', '2026-11-30 12:00+00'),
+        public.dogleg_round_backdated('2026-11-23', '2026-11-30 12:00+00'),
+        public.dogleg_round_backdated('2026-11-30', '2026-11-30 12:00+00'),
+        public.dogleg_round_backdated('2026-11-23', '2026-11-30 23:30-05')],
+  ARRAY[true, false, false, true], 'dogleg_round_backdated: 8 days yes, 7 days no, same day no, by the UTC posting date');
+SELECT tests.assert_null(public.dogleg_round_backdated(NULL, now()), 'no date played: unknown');
 SELECT tests.logout();

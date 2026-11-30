@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../services/supabase'
 import { partnersService } from '../services/partnersService'
 import { useAuth } from '../context/AuthContext'
@@ -72,14 +72,38 @@ function OwnRoundChoice({ choice, linkingId, error, onLink, onNew }) {
   )
 }
 
+// The router state "Add your recent rounds" opens this page with (a round
+// from the handicap calculator played in the last 8 days), as { course,
+// prefill } for the score form, or null. It came from this browser, so only
+// the expected shapes are kept, and ScoreEntry checks the rest again.
+export function readRecentRound(state) {
+  const r = state && typeof state === 'object' ? state.recentRound : null
+  const c = r && typeof r === 'object' ? r.course : null
+  if (!c || typeof c !== 'object' || typeof c.course_id !== 'string' || !c.course_id) return null
+  const text = (v) => (typeof v === 'string' ? v : '')
+  return {
+    course: {
+      course_id: c.course_id, course_name: text(c.course_name), club_name: text(c.club_name),
+      city: text(c.city), state: text(c.state),
+      ...(Number.isFinite(Number(c.num_holes)) ? { num_holes: Number(c.num_holes) } : {}),
+    },
+    prefill: { teeId: r.teeId, date: r.date, holes: r.holes, score: r.score },
+  }
+}
+
 // The Add Round page. /add?with=<round id> (a "played with you"
 // notification, or "Log your score from this round" on a card) opens the
 // score form straight away, filled in from that round, if you were tagged on
 // it. Once your round is saved, the two are linked (link_partner_round), so
 // each card shows the other's score and your friend hears about it.
+// "Add your recent rounds" also opens the score form here, filled in, for a
+// round from the handicap calculator played in the last 8 days (router
+// state recentRound: { course, teeId, date, holes, score }; see
+// readRecentRound): such a round is posted like any new one.
 function CourseSearch() {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const withRoundId = searchParams.get('with')
   const [activeTab, setActiveTab] = useState('name')
@@ -109,6 +133,19 @@ function CourseSearch() {
   const [linkingExisting, setLinkingExisting] = useState(null)
   const [linkError, setLinkError] = useState('')
   const withRequestRef = useRef(0)
+  // A calculator round to post ("Add your recent rounds"), read once:
+  // { course, prefill } while its form is open
+  const [recentRound, setRecentRound] = useState(() => readRecentRound(location.state))
+
+  useEffect(() => {
+    if (!recentRound) return
+    setSelectedCourse(recentRound.course)
+    setShowScoreEntry(true)
+    // Forget it in the history entry, so Back or a reload doesn't open it again
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+    // (once, when the page opens with it)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Drop ?with= from the address (replacing, so Back doesn't reopen it)
   const forgetWithParam = () => {
@@ -204,6 +241,7 @@ function CourseSearch() {
   const closeScoreEntry = () => {
     setShowScoreEntry(false)
     setSelectedCourse(null)
+    setRecentRound(null)
     if (partnerContext) {
       setPartnerContext(null)
       forgetWithParam()
@@ -214,6 +252,7 @@ function CourseSearch() {
     const context = partnerContext
     setShowScoreEntry(false)
     setSelectedCourse(null)
+    setRecentRound(null)
     if (context) {
       setPartnerContext(null)
       forgetWithParam()
@@ -533,6 +572,7 @@ function CourseSearch() {
       setOwnRoundChoice(null)
       forgetWithParam()
     }
+    setRecentRound(null)
     setSelectedCourse(selected)
     setShowScoreEntry(true)
   }
@@ -760,9 +800,9 @@ function CourseSearch() {
     <div className="w-full max-w-md mt-10 mb-10">
       <ScoreEntry 
         // A new form for each round it's filled in from
-        key={partnerContext ? `with-${partnerContext.taggedRoundId}` : 'search'}
+        key={partnerContext ? `with-${partnerContext.taggedRoundId}` : recentRound ? 'recent' : 'search'}
         course={selectedCourse}
-        prefill={partnerContext?.prefill}
+        prefill={partnerContext?.prefill || recentRound?.prefill}
         notice={partnerContext ? <PartnerRoundNotice tagger={partnerContext.tagger} place={partnerContext.place} /> : null}
         onComplete={handleRoundSaved}
         onCancel={closeScoreEntry}

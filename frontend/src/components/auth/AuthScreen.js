@@ -15,6 +15,7 @@ import {
   disarmPendingAction,
 } from '../../utils/pendingAction'
 import { NEWSLETTER_LABEL } from '../../utils/constants'
+import { readCarryOver } from '../../utils/handicapRounds'
 
 // Google's multi-colour "G" (inline so we don't need an icon library)
 function GoogleIcon() {
@@ -48,6 +49,9 @@ function AuthScreen({ onSuccess }) {
   // A reaction or comment a signed-out visitor tapped on that round, waiting
   // to be sent once they're in (see utils/pendingAction.js)
   const [pendingAction] = useState(() => (cameForRound ? readPendingAction() : null))
+  // "Save these" on the handicap calculator: the rounds wait in this
+  // browser (and go with the sign-up) for "Add your recent rounds"
+  const [carriedRounds] = useState(() => (requestedPath === '/recent-rounds' ? readCarryOver().length : 0))
 
   // From an invite link (/join/:username) that this browser remembered:
   // continue to the Feed, where the app shell follows the inviter. (Signed
@@ -345,6 +349,13 @@ function AuthScreen({ onSuccess }) {
             : authMode === 'signup'
               ? 'Create a free account to react and comment on this round.'
               : 'Sign in to react and comment on this round.'}
+        </p>
+      )}
+      {carriedRounds > 0 && (
+        <p className="text-sm font-medium text-gray-700 mb-3">
+          {authMode === 'signup'
+            ? `Create your free account and your ${carriedRounds} ${carriedRounds === 1 ? 'round' : 'rounds'} will be waiting. Nothing is saved until you tap Save.`
+            : `Sign in and your ${carriedRounds} ${carriedRounds === 1 ? 'round' : 'rounds'} will be waiting. Nothing is saved until you tap Save.`}
         </p>
       )}
       {pendingInvite && (

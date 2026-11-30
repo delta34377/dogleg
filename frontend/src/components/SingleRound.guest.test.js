@@ -134,19 +134,21 @@ test('Not now, then joining from the page after all: the tap is saved again and 
   expect(loginState()).toEqual({ mode: 'signup', from: '/rounds/ABC123' })
 })
 
-test('a one-tap starter fills the box; sending it becomes the saved comment', async () => {
+test('a guest sees no pre-written comments; what they type becomes the saved comment', async () => {
   renderAt()
   await screen.findByText('Pebble Creek')
 
-  // A Dogleg Score of 8.4 on a round nobody has commented on yet
-  fireEvent.click(within(screen.getByRole('group', { name: 'Quick comments' })).getByRole('button', { name: 'Heater 🔥' }))
+  // A Dogleg Score of 8.4 on a round nobody has commented on yet: no chips
+  expect(screen.queryByRole('group', { name: 'Quick comments' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Heater 🔥' })).not.toBeInTheDocument()
+
   const box = screen.getByRole('textbox', { name: 'Add a comment' })
-  expect(box).toHaveValue('Heater 🔥 ')
+  fireEvent.change(box, { target: { value: 'Heater!' } })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
   fireEvent.submit(box)
-  expect(within(sheet()).getByText('“Heater 🔥”')).toBeInTheDocument()
-  expect(readPendingAction()).toMatchObject({ kind: 'comment', text: 'Heater 🔥' })
+  expect(within(sheet()).getByText('“Heater!”')).toBeInTheDocument()
+  expect(readPendingAction()).toMatchObject({ kind: 'comment', text: 'Heater!' })
 })
 
 test('Log in goes to the sign-in form and back to this round', async () => {

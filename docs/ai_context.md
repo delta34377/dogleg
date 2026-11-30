@@ -447,7 +447,7 @@ The pure helpers are in `api/_lib/roundPreview.js`. Its course-name rules copy
   `analyticsService.js` was never imported and has been deleted. Product
   events go to Google Analytics through `trackEvent` (`src/utils/track.js`):
   e.g. `welcome_start`, `welcome_follow`, `welcome_done`, `invite_share`,
-  `comment_starter`, `partners_saved`, `round_intent_saved`,
+  `partners_saved`, `round_intent_saved`,
   `round_intent_sent`, `share_group_chat`, and the Weekly Card's
   `card_sheet_open` (`from`: `chip` or `feed`), `card_this_week_hide`,
   `card_hole_cta`, `card_howto_open`, `card_reveal_shown` (once per golfer
@@ -510,10 +510,12 @@ The service key bypasses RLS. Never use it in the frontend.
   sessionStorage); any other sign-in on that browser gets "Send 🔥 to
   @mike?" with Send / Discard first, so nothing is posted in someone's name
   that they didn't type.
-- **Comment starters** (`utils/commentStarters.js`) fill the comment box; they
-  never post by themselves. There is always one question chip ("What was the
-  highlight?"), because an answer is what scores Back and Forth on the
-  Weekly Card. The @mention pattern there matches the one the database uses
+- **No pre-written comments.** The one-tap comment chips ("Heater 🔥",
+  "What was the highlight?"...) were removed in November 2026 at the
+  founder's request: every comment is typed by the golfer. Don't add them
+  back. `utils/commentStarters.js` keeps its name but now only holds the
+  box's placeholder ("Be the first to tell @mike how that 84 went"), Reply
+  and @mention helpers. The @mention pattern there matches the one the database uses
   for `mention` notifications and the one `weekly_card.sql` uses
   (`dogleg_card_mentions`, `dogleg_card_letters`): change all three
   together.

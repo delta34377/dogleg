@@ -7,8 +7,10 @@
 // strong back nine, birdies), written in the golfer's own voice, and kind on
 // a rough day: nobody is offered a joke at their own expense.
 //
-// (utils/commentStarters.js does the same job for comments on a FRIEND's
-// round, which is why the words differ.)
+// These are only for your OWN caption. Comments on a friend's round get no
+// pre-written words (the founder asked for them to be removed);
+// utils/commentStarters.js only holds the comment box's placeholder, Reply
+// and @mention helpers.
 
 // How many chips to show at most
 export const MAX_CAPTION_STARTERS = 4
@@ -38,7 +40,8 @@ const ACHIEVEMENT_ORDER = [
   'course_pr', 'best_vs_par', 'most_birdies', 'first_round', 'rounds_milestone',
 ]
 
-// Dogleg Score bands (0.0-10.0), the same lines utils/commentStarters.js uses
+// Dogleg Score bands (0.0-10.0): 8 is the same "Heater" line as
+// components/DoglegScoreChip.js; 3 and below is a rough day
 const HEATER_SCORE = 8
 const ROUGH_SCORE = 3
 

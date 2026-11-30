@@ -44,8 +44,9 @@ feature just never appears.
   bell renders every type and offers "return the favor" reactions.
 - **Posting and photos:** add a photo or caption after posting (card menu,
   photo tile, post-round screen), bigger photo button in score entry.
-- **Comments:** starter chips that fill the box, Reply, @mention links,
-  "Be the first to tell @mike...".
+- **Comments:** Reply, @mention links, "Be the first to tell @mike...".
+  The one-tap comment chips were removed (November 2026): comments are
+  always typed by the golfer.
 - **"Who'd you play with?"** partner tags, with a prefilled "Log your
   score" for the partner and linked rounds (or "Link my 88" when they
   already posted that game).

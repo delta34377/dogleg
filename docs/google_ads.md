@@ -19,14 +19,30 @@ Neither changes the spend rules (below) without the founder.
   or URL suffix changes.
 
 ### The live campaign
-- **Campaign:** Search | Dogleg Core | US.
+- **Campaign:** Search | Dogleg Core | US. It has one ad group, "Ad group 1",
+  which holds every keyword.
 - **Bidding:** Maximize Clicks, $2.50 max CPC, $25/day budget.
   - Google may spend up to 2× on a day, and caps a month near 30.4× the daily
     budget (about $760).
 - **Geos:** FL, AZ, CA, TX, NV, SC (golf is played there in winter).
-- **Negatives:** "handicap" is NOT blocked in the live campaign. The old shared
-  list that blocked it sits on a paused campaign only. Keep the `simulator` and
-  `ghin` negatives.
+- **Negatives:** "handicap" is NOT blocked in the live campaign. Its negatives are
+  set at ad group and campaign level. The one shared list ("Account negatives",
+  38 terms) is attached only to the paused Search-Core campaign. Keep the
+  `simulator` and `ghin` negatives.
+- **Ads:** two responsive search ads are in a test. The new "Track Every Golf
+  Round | Free Golf Handicap App" is running against the older "Strava for
+  Golf" ad. The verdict is due about Dec 6, and the weaker ad gets paused. Both
+  land on `https://www.dogleg.io/`.
+- **Callouts:** Free forever, Automatic handicap, Post in 30 seconds and 22,000+
+  courses. The homepage visibly shows "Post a round in 30 seconds", "22,000+
+  courses built in" and "free, forever".
+- **Keywords:**
+  - **Phrase match:** golf handicap app, golf handicap tracker, golf score
+    tracker, golf score app, golf scorecard app, golf stats app, golf stats
+    tracker, free golf handicap, social golf app, golf app for friends.
+  - **Exact match:** golf handicap app, golf tracking app, strava for golf.
+- **Paused:** "Campaign #1" and "Search-Core". They still use the bare
+  `dogleg.io` and stay paused.
 - **Search demand (Nov 22-28):**
   - Most clicks: "handicap calculator" (15), "handicap calculator golf" (5),
     "golf score tracker" (3) and "golf handicap calculator free" (3).
@@ -37,13 +53,13 @@ Neither changes the spend rules (below) without the founder.
 ### Landing pages
 | URL | Status | What it promises |
 |---|---|---|
-| `https://www.dogleg.io/` | live | Track every round. Automatic handicap ("a real handicap that updates itself"). 0-10 Dogleg Score for every round. 22,000+ courses. Free. **No calculator before sign-up**: the handicap appears once a golfer posts rounds. Source: `frontend/src/pages/LandingPage.js`. |
+| `https://www.dogleg.io/` | live | Track every round. Post a round in 30 seconds. Automatic handicap ("a real handicap that updates itself"). 0-10 Dogleg Score for every round. 22,000+ courses built in. Free, forever. **No calculator before sign-up**: the handicap appears once a golfer posts rounds. Source: `frontend/src/pages/LandingPage.js`. |
 | `https://www.dogleg.io/handicap` | planned, about Dec 10 | Signed out: pick a course and tee, type 3-5 recent scores and get an estimate labelled "WHS-style estimate, not an official Handicap Index". "Save these and keep it automatic" leads to sign-up, and the scores carry over. The heading answers the search: "Calculate your golf handicap". |
 
 `dogleg.io` redirects to `www.dogleg.io`, so final URLs use `https://www.dogleg.io/`.
 
 When /handicap goes live:
-- The handicap ad group points there.
+- Ads moves the handicap keywords into their own ad group and points it there.
 - The test runs about 100 clicks to each page.
 - Judge the two pages on **active golfers per click**, not sign-ups.
 
@@ -68,6 +84,8 @@ When /handicap goes live:
   - Keep it that way.
 - **First round** (`AW-17893516910/dRU9CIrOhcIdEO7MpdRC`): **secondary**, observe
   only.
+  - Category "Page view", $1 value. Because it's secondary, it isn't counted in
+    "Conversions" and doesn't affect bidding.
   - One per click, 90-day window, enhanced conversions off.
   - Fired once per golfer, when they post their first round, with the same
     consent rules as Sign-up.
@@ -84,7 +102,10 @@ When /handicap goes live:
   - People who turn analytics off on the Privacy page are respected by both
     conversions.
 
-### Spend rules (approved by the founder, 2026-11-30)
+### Spend rules (approved by the founder in the app session, 2026-11-30)
+- **Any budget raise still needs the founder's yes each time**, even when a
+  rule's threshold is met. The rules say when to ask, not what to do without
+  asking.
 - **Active golfer:** posted (or entered) a round and follows 3 or more golfers
   within 7 days of signing up.
 - **Hold spend** at today's level until Google has brought 30 sign-ups and 10

@@ -1,5 +1,116 @@
 # 📣 Dogleg — Google Ads Copy & Keywords
 
+## ✅ App ↔ Ads alignment: the source of truth (updated 2026-11-30)
+
+Everything below this section is **history** (the June social-first campaign
+and the July positioning flip). When they disagree, this section wins.
+
+Two Claude sessions work on this with the founder:
+- **Ads session** ("Manage Dogleg's Google Ads"): owns the Google Ads account, ad
+  copy, keywords, bids and budget. It doesn't touch the app's code.
+- **App session**: owns the app, its landing pages and the conversion code.
+
+Neither changes the spend rules (below) without the founder.
+
+### Working agreement
+- The app tells Ads **before** anything changes the landing page, the sign-up
+  flow, the URLs or the conversion calls, and again when each change ships.
+- Ads tells the app **before** ad copy promises a feature, and before the final URL
+  or URL suffix changes.
+
+### The live campaign
+- **Campaign:** Search | Dogleg Core | US.
+- **Bidding:** Maximize Clicks, $2.50 max CPC, $25/day budget.
+  - Google may spend up to 2× on a day, and caps a month near 30.4× the daily
+    budget (about $760).
+- **Geos:** FL, AZ, CA, TX, NV, SC (golf is played there in winter).
+- **Negatives:** "handicap" is NOT blocked in the live campaign. The old shared
+  list that blocked it sits on a paused campaign only. Keep the `simulator` and
+  `ghin` negatives.
+- **Search demand (Nov 22-28):**
+  - Most clicks: "handicap calculator" (15), "handicap calculator golf" (5),
+    "golf score tracker" (3) and "golf handicap calculator free" (3).
+  - Searches that led to a sign-up: "handicap calculator", "how do you
+    calculate a handicap in golf" and "how to get your golf handicap".
+  - **People search to calculate their handicap.**
+
+### Landing pages
+| URL | Status | What it promises |
+|---|---|---|
+| `https://www.dogleg.io/` | live | Track every round. Automatic handicap ("a real handicap that updates itself"). 0-10 Dogleg Score for every round. 22,000+ courses. Free. **No calculator before sign-up**: the handicap appears once a golfer posts rounds. Source: `frontend/src/pages/LandingPage.js`. |
+| `https://www.dogleg.io/handicap` | planned, about Dec 10 | Signed out: pick a course and tee, type 3-5 recent scores and get an estimate labelled "WHS-style estimate, not an official Handicap Index". "Save these and keep it automatic" leads to sign-up, and the scores carry over. The heading answers the search: "Calculate your golf handicap". |
+
+`dogleg.io` redirects to `www.dogleg.io`, so final URLs use `https://www.dogleg.io/`.
+
+When /handicap goes live:
+- The handicap ad group points there.
+- The test runs about 100 clicks to each page.
+- Judge the two pages on **active golfers per click**, not sign-ups.
+
+### Copy rules
+- Never say "official", "USGA", "GHIN" or "Handicap Index" (the last is the
+  USGA's term). Dogleg's handicap is WHS-style, not an official index. "A real
+  handicap" matches the landing page and is fine.
+- No "calculator" until /handicap ships. After that, only in ads that land on
+  /handicap.
+- Every claim must be visible on the page the ad lands on.
+- The founder's rules apply to ads too:
+  - no made-up social proof (no "join 10,000 golfers" unless it's true)
+  - no vanity scarcity
+  - no shaming
+
+### Tracking
+- **Final URL suffix** (campaign level):
+  `utm_source=google&utm_medium=cpc&utm_campaign={campaignid}&utm_content={creative}&utm_term={keyword}`
+- **Sign-up** (conversion action 7643722212): the **primary** goal.
+  - Fired by `trackSignUpIfNew` in `frontend/src/utils/adsConversion.js`, from a
+    `useEffect` in `frontend/src/context/AuthContext.js`, once per new account.
+  - Keep it that way.
+- **First round** (`AW-17893516910/dRU9CIrOhcIdEO7MpdRC`): **secondary**, observe
+  only.
+  - One per click, 90-day window, enhanced conversions off.
+  - Fired once per golfer, when they post their first round, with the same
+    consent rules as Sign-up.
+- **gclid:**
+  - The app never strips it from the landing URL, so gtag's conversion linker
+    reads it as usual.
+  - Dogleg's own "how you found Dogleg" record stores only a yes/no for "an ad
+    click id was present", never the id itself.
+  - That record also stores the five utm fields, the referring site's host and
+    the landing path, once per golfer at sign-up.
+- **Consent:**
+  - Google consent defaults to denied in the EEA, UK and Switzerland
+    (`frontend/public/index.html`). Ads run in the US only.
+  - People who turn analytics off on the Privacy page are respected by both
+    conversions.
+
+### Spend rules (approved by the founder, 2026-11-30)
+- **Active golfer:** posted (or entered) a round and follows 3 or more golfers
+  within 7 days of signing up.
+- **Hold spend** at today's level until Google has brought 30 sign-ups and 10
+  active golfers. At today's pace, that's late December to mid-January.
+- **Then, by cost per active golfer from Google:**
+  - **$75 or less:** raise spend by about 50%, mostly in the Sunbelt.
+  - **$75-150:** adjust (point the handicap ad group at /handicap) and test again.
+  - **Over about $150-200**, with fewer than 0.1 referred sign-ups per paid golfer:
+    cut to $15-25/day or pause.
+- **Don't switch to conversion-based bidding** while sign-ups run about 1 a day.
+  There isn't enough data.
+
+### App changes that touch ads (dates are targets)
+| Change | When |
+|---|---|
+| Sign-up source tracking (the utm fields, the ad-click yes/no and invite tags) and the Privacy Policy update | Dec 1-3, once the founder approves the policy wording |
+| First round conversion wired in | with the sign-up source tracking |
+| GA4 events for each sign-up step: `landing_cta`, `auth_view`, `signup_submit`, `email_confirmed`, `username_set` (shows where visitors drop off before signing up) | about Dec 7-9 |
+| "Add your recent rounds" in the welcome flow (a handicap straight away, without playing in winter) | about Dec 9-10 |
+| `/handicap` page | about Dec 10 |
+
+---
+
+*History below.*
+
+
 > ## ⚠️ POSITIONING FLIPPED (July 5, 2026) — account restructure needed
 > The product and landing page are now stats-first: **"The Strava for golf"**
 > (auto handicap, Dogleg Score, stats + the social feed). The social-first

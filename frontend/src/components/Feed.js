@@ -7,12 +7,12 @@ import FollowButton from './FollowButton'
 import InviteButton from './InviteButton'
 import EmptyFeedSuggestions from './EmptyFeedSuggestions'
 import GettingStartedCard, { markInviteShared } from './GettingStartedCard'
-import WeeklyCupCard from './WeeklyCupCard'
-import WeeklyCardStrip from './WeeklyCardStrip'
+import ThisWeekCard from './ThisWeekCard'
 import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettingsService'
 import { statsService } from '../services/statsService'
 import { partnersService } from '../services/partnersService'
 import { cardService } from '../services/cardService'
+import { loadWeeklyCard } from '../services/weeklyStore'
 import RoundCard from './RoundCard'
 import ShareModal from './ShareModal'
 import { withMyReaction } from '../utils/reactions'
@@ -55,6 +55,11 @@ const FALLBACK_SETTINGS = { mode: 'following', discoveryRatio: 0, feedLimit: 10 
 // How many rounds to ask about in one request when refreshing the loaded
 // cards (keeps the request URL short however far the user has scrolled)
 const SOCIAL_REFRESH_BATCH = 50
+
+// The "This week" card (the weekly card and the Cup in two lines) goes after
+// this many rounds, or after the last one when there are fewer, so the Feed
+// starts with rounds
+export const THIS_WEEK_AFTER = 4
 
 // Reaction counts for one round, from the reactions rows of many
 function countReactions(reactions, roundId) {
@@ -420,9 +425,11 @@ const Feed = forwardRef(({ active = true }, ref) => {
   const closeOverlays = () => {
     if (shareRound) {
       setShareRound(null)
-    } else if (document.querySelector('[aria-modal="true"]')) {
+    } else if (document.querySelector('[aria-modal="true"]:not([data-weekly-sheet])')) {
       // A pop-up a card opened itself (e.g. the Dogleg Score explainer):
       // rebuilding the cards closes it. Only then, so cards keep their state.
+      // (Not for the "This week" sheet: it belongs to the app shell, and
+      // closes itself when the page changes.)
       setCardsKey(key => key + 1)
     }
   }
@@ -482,6 +489,16 @@ const Feed = forwardRef(({ active = true }, ref) => {
     window.addEventListener('scroll', handleScroll, { passive: true })
     return () => window.removeEventListener('scroll', handleScroll)
   }, [loadFeed])
+
+  // This week's card (the top-bar chip, its sheet and the "This week" card
+  // all show this one copy, services/weeklyStore.js): read again on every
+  // Feed refresh, as the old Feed strip did. Only while the list is on
+  // screen (not the empty Feed or the "Couldn't load" page), and never twice
+  // for one refresh: the top bar already read it when the app opened.
+  const listShown = rounds.length > 0 || isLoading
+  useEffect(() => {
+    if (user?.id && listShown) loadWeeklyCard(user.id, { key: checklistKey })
+  }, [user?.id, checklistKey, listShown])
 
   // Load feed when settings are ready
   useEffect(() => {
@@ -568,9 +585,9 @@ const Feed = forwardRef(({ active = true }, ref) => {
 
     if (!error && data) {
       // Did that comment improve a hole on this week's card? Fire and
-      // forget: it re-reads the card, the strip redraws, and AppShell shows
-      // a small toast if a hole's mark went up. (It never throws, and does
-      // nothing until the strip has read the card this session.)
+      // forget: it re-reads the card, the top-bar chip redraws, and
+      // AppShell shows a small toast if a hole's mark went up. (It never
+      // throws, and does nothing until the card has been read this session.)
       cardService.checkProgress()
       // Their first comment on a friend's round ticks a Getting started step
       refreshChecklist()
@@ -671,19 +688,9 @@ const Feed = forwardRef(({ active = true }, ref) => {
     <div className="max-w-4xl mx-auto p-2 sm:p-4">
       <YearRecapBanner />
       <GettingStartedCard refreshKey={checklistKey} />
-      {/* This week's social scorecard (docs/weekly_card.md), right above
-          the Cup, so Monday is results day for both. It hides itself while
-          the Getting started card is showing (one card at the top for a new
-          golfer), and re-reads on the same refreshes as the Cup. Not in the
-          empty Feed above either. `active` lets it close its own
-          "How the card works" sheet when you leave the Feed (it sits outside
-          the cards closeOverlays rebuilds). */}
-      <WeeklyCardStrip refreshKey={checklistKey} active={active} />
-      {/* This week's Dogleg Cup. It re-reads its board on the same refreshes
-          as the checklist (a tab re-tap, coming back to the Feed), and stays
-          mounted while the list reloads so it doesn't flicker. Not in the
-          empty Feed above: there's no one to compete with there yet. */}
-      <WeeklyCupCard refreshKey={checklistKey} />
+      {/* The Feed starts with rounds. This week's card and the Dogleg Cup
+          sit in the top bar (the ⛳ chip) and in one "This week" card after
+          the 4th round (ThisWeekCard). */}
       <div className="space-y-3 sm:space-y-4">
         {isLoading && rounds.length === 0 ? (
           <>
@@ -692,7 +699,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
         ) : (
           // Keyed so closeOverlays can rebuild every card at once
           <Fragment key={cardsKey}>
-            {rounds.map((round) => {
+            {rounds.flatMap((round, index) => {
               // Normalize field names for the shared card
               const normalizedRound = {
                 ...round,
@@ -705,7 +712,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
 
               const profile = round.profiles
 
-              return (
+              const card = (
                 <RoundCard
                   key={round.id}
                   round={normalizedRound}
@@ -735,6 +742,13 @@ const Feed = forwardRef(({ active = true }, ref) => {
                   onShare={setShareRound}
                 />
               )
+
+              // "This week" goes once, after the 4th round (or the last).
+              // One flat keyed list, so it moves down as the first pages
+              // arrive without being rebuilt.
+              return index === Math.min(THIS_WEEK_AFTER, rounds.length) - 1
+                ? [card, <ThisWeekCard key="this-week" refreshKey={checklistKey} />]
+                : [card]
             })}
           </Fragment>
         )}

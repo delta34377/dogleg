@@ -305,7 +305,7 @@ const NotificationDropdown = () => {
       {/* Bell Icon Button */}
       <button
         onClick={handleBellClick}
-        className="relative p-2 rounded-lg hover:bg-gray-100 transition-colors"
+        className="relative p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 transition-colors"
         title="Notifications"
         aria-label="Notifications"
       >
@@ -316,7 +316,7 @@ const NotificationDropdown = () => {
 
         {/* Red Dot for New Notifications */}
         {hasNew && (
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full"></span>
+          <span className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-2 h-2 bg-red-500 rounded-full"></span>
         )}
       </button>
 

@@ -67,7 +67,10 @@ jest.mock('./services/supabase', () => {
   return {
     supabase: {
       from: (table) => makeQuery(table),
-      rpc: () => Promise.resolve({ data: null, error: { message: 'not used in these tests' } }),
+      // (the weekly card, which the top bar reads, is simply switched off here)
+      rpc: (name) => Promise.resolve(name === 'get_weekly_card'
+        ? { data: { enabled: false }, error: null }
+        : { data: null, error: { message: 'not used in these tests' } }),
       auth: { getUser: () => Promise.resolve({ data: { user: mockAuthStore.state.user } }) },
     },
   }

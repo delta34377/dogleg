@@ -5,6 +5,9 @@ import {
   namesText, rulesOf, DEFAULT_RULES, bookHasContent, bookSeasonLine, bookNextTitleLine, bookCollectiblesLine, bookCardPrLine,
   bookPastTitlesLine, bookAceNamesLine, bookThisWeekText, cardOpenKey, cardRevealKey, cardIntroKey,
   readCardOpen, writeCardOpen, readRevealSeen, writeRevealSeen, readIntroSeen, markIntroSeen,
+  scoreInWords, chipLabel, cardSeenFrom, cardImprovedSince, chipHasNews, thisWeekCardLine, revealFeedLine,
+  thisWeekHiddenUntil, cardSeenKey, thisWeekHiddenKey, readCardSeen, writeCardSeen, readThisWeekHidden, writeThisWeekHidden,
+  forgetCardMemory, firstRevealShow, THIS_WEEK_INTRO, CARD_LINE_LABEL,
 } from './weeklyCard'
 
 // The weekly card's pure helpers: how a card reads, and every line of copy
@@ -532,8 +535,147 @@ describe('rings, chips and the Card Book lines', () => {
   })
 })
 
+describe('the top-bar chip', () => {
+  const signedRed = () => card({
+    marks: { tee: 'birdie', gallery: 'birdie', answers: 'eagle', welcome: 'par', partners: 'par' }, to_par: -4, tier: 'red',
+  })
+
+  test('the score in words', () => {
+    expect(scoreInWords(-2)).toBe('2 under par')
+    expect(scoreInWords(0)).toBe('even par')
+    expect(scoreInWords('x')).toBe('even par')
+    expect(scoreInWords(1)).toBe('1 over par')
+  })
+
+  test('its name for screen readers: score, holes, tier, and "new" with the dot', () => {
+    expect(chipLabel(card())).toBe('Your weekly card: new this week, no holes yet')
+    expect(chipLabel(card({ marks: { tee: 'par' } }))).toBe('Your weekly card: even par thru 1 hole')
+    expect(chipLabel(card({ marks: { tee: 'birdie', gallery: 'par', answers: 'birdie' }, to_par: -2, tier: 'signed' })))
+      .toBe('Your weekly card: 2 under par thru 3 holes, card signed')
+    expect(chipLabel(signedRed(), true)).toBe('Your weekly card: 4 under par thru 5 holes, in the red, new')
+    expect(chipLabel(card({ marks: { tee: 'birdie', gallery: 'birdie', answers: 'eagle', welcome: 'birdie', partners: 'birdie', friend: 'ace' }, to_par: -8, tier: 'lights_out' })))
+      .toBe('Your weekly card: 8 under par thru 6 holes, Lights out')
+    expect(chipLabel(null)).toBe('')
+  })
+
+  test('what the sheet showed: the marks, the sign, the tier and the reveal, for this week only', () => {
+    const seen = cardSeenFrom(signedRed(), null, '2026-11-23')
+    expect(seen).toEqual({
+      week: '2026-11-30',
+      marks: { tee: 'birdie', gallery: 'birdie', answers: 'eagle', welcome: 'par', partners: 'par' },
+      signed: true,
+      tier: 'red',
+      reveal: '2026-11-23',
+    })
+    // The reveal shown earlier this week is kept; an earlier week's is not
+    expect(cardSeenFrom(card(), seen).reveal).toBe('2026-11-23')
+    expect(cardSeenFrom(card({ week_start: '2026-12-07' }), seen).reveal).toBeNull()
+  })
+
+  test('improved since the sheet last showed it: a better mark, a sign, a tier', () => {
+    const before = card({ marks: { tee: 'par', gallery: 'par' } })
+    const seen = cardSeenFrom(before)
+    expect(cardImprovedSince(seen, before)).toBe(false)
+    expect(cardImprovedSince(seen, card({ marks: { tee: 'birdie', gallery: 'par' }, to_par: -1 }))).toBe(true)
+    expect(cardImprovedSince(seen, card({ marks: { tee: 'par', gallery: 'par', welcome: 'par' } }))).toBe(true)
+    // Signed on the database's word, with the same marks
+    expect(cardImprovedSince(seen, { ...before, signed: true, tier: 'signed' })).toBe(true)
+    // A tier up with the same marks
+    const red = signedRed()
+    expect(cardImprovedSince(cardSeenFrom({ ...red, tier: 'signed' }), red)).toBe(true)
+    // A hole that went down is not news
+    expect(cardImprovedSince(cardSeenFrom(card({ marks: { tee: 'birdie' } })), card({ marks: { tee: 'par' } }))).toBe(false)
+    // Nothing seen this week: any mark is news, a blank card isn't
+    expect(cardImprovedSince(null, card())).toBe(false)
+    expect(cardImprovedSince(null, before)).toBe(true)
+    expect(cardImprovedSince({ ...seen, week: '2026-11-23' }, before)).toBe(true)
+  })
+
+  test("the dot: last week's result waiting (until the sheet shows it or it's dismissed), or a better card", () => {
+    const lastWeek = { week_start: '2026-11-23', thru: 5, to_par: -4, tier: 'red', holes: [], news: {} }
+    const monday = new Date(2026, 10, 30, 9)
+    const thursday = new Date(2026, 11, 3, 9)
+    const withReveal = card({ last_week: lastWeek })
+
+    expect(chipHasNews(withReveal, { now: monday })).toBe(true)
+    // Shown in the sheet this week, or dismissed: no dot
+    expect(chipHasNews(withReveal, { seen: cardSeenFrom(withReveal, null, '2026-11-23'), now: monday })).toBe(false)
+    expect(chipHasNews(withReveal, { revealSeen: '2026-11-23', now: monday })).toBe(false)
+    // From Thursday the reveal is over
+    expect(chipHasNews(withReveal, { now: thursday })).toBe(false)
+    // A better card since the sheet last showed it
+    const seen = cardSeenFrom(card({ marks: { tee: 'par' } }))
+    expect(chipHasNews(card({ marks: { tee: 'par' } }), { seen, now: thursday })).toBe(false)
+    expect(chipHasNews(card({ marks: { tee: 'par', gallery: 'par' } }), { seen, now: thursday })).toBe(true)
+    expect(chipHasNews(null)).toBe(false)
+  })
+})
+
+describe('the Feed\'s "This week" card', () => {
+  test('line 1 before the card was ever opened: what it is, and that a tap explains it', () => {
+    expect(THIS_WEEK_INTRO).toEqual({ head: 'New: a weekly card', step: 'how it works' })
+    expect(thisWeekCardLine(card()).head.startsWith(`${CARD_LINE_LABEL} `)).toBe(true)
+  })
+
+  test('line 1: the score and the shortest next step', () => {
+    expect(thisWeekCardLine(card())).toEqual({ head: 'Your card: new', step: '3 holes sign it' })
+    expect(thisWeekCardLine(card({ winter: true }))).toEqual({ head: 'Your card: new', step: '❄️ 2 holes sign it' })
+    expect(thisWeekCardLine(card({ marks: { tee: 'par', gallery: 'birdie' }, to_par: -1 })))
+      .toEqual({ head: `Your card: ${M}1 thru 2`, step: '1 more signs it' })
+    expect(thisWeekCardLine(card({ marks: { tee: 'par' } }))).toEqual({ head: 'Your card: E thru 1', step: '2 more sign it' })
+    expect(thisWeekCardLine(card({ marks: { tee: 'birdie', gallery: 'par', answers: 'birdie', welcome: 'par' }, to_par: -2, tier: 'signed' })))
+      .toEqual({ head: `Your card: ${M}2 thru 4`, step: '2 more for red' })
+    expect(thisWeekCardLine(card({ marks: { tee: 'birdie', gallery: 'birdie', answers: 'eagle', welcome: 'par', partners: 'par' }, to_par: -4, tier: 'red' })))
+      .toEqual({ head: `Your card: ${M}4 thru 5`, step: '2 to Lights out' })
+    expect(thisWeekCardLine(card({ marks: { tee: 'birdie', gallery: 'birdie', answers: 'eagle', welcome: 'birdie', partners: 'birdie', friend: 'ace' }, to_par: -8, tier: 'lights_out' })).step)
+      .toBe('Lights out ★')
+    expect(thisWeekCardLine(null)).toBeNull()
+  })
+
+  test("line 1 on Monday to Wednesday: last week's result, short", () => {
+    const lastWeek = (extra) => ({ week_start: '2026-11-23', thru: 5, to_par: -4, tier: 'red', holes: [], news: {}, ...extra })
+    expect(revealFeedLine(card({ last_week: lastWeek() }))).toEqual({ emoji: '🔴', head: `Last week: ${M}4 thru 5, in the red` })
+    expect(revealFeedLine(card({ last_week: lastWeek({ tier: 'lights_out', to_par: -7, thru: 6 }) })))
+      .toEqual({ emoji: '★', head: `Last week: Lights out, ${M}7` })
+    expect(revealFeedLine(card({ last_week: lastWeek({ tier: 'signed', to_par: -1, thru: 3 }) })))
+      .toEqual({ emoji: '✍️', head: `Last week: ${M}1 thru 3, card signed` })
+    expect(revealFeedLine(card())).toBeNull()
+  })
+
+  test('hidden until the card week ends (or next Monday)', () => {
+    const now = new Date(2026, 11, 2, 15) // Wednesday
+    const endsAt = new Date(2026, 11, 7, 0).toISOString()
+    expect(thisWeekHiddenUntil({ card: { ends_at: endsAt }, now })).toBe(new Date(endsAt).getTime())
+    expect(thisWeekHiddenUntil({ card: null, cup: { ends_at: endsAt }, now })).toBe(new Date(endsAt).getTime())
+    // No end known, or one that has passed: next Monday 00:00 local
+    expect(thisWeekHiddenUntil({ now })).toBe(new Date(2026, 11, 7).getTime())
+    expect(thisWeekHiddenUntil({ card: { ends_at: '2026-11-30T05:00:00Z' }, now })).toBe(new Date(2026, 11, 7).getTime())
+    expect(thisWeekHiddenUntil({ now: new Date(2026, 11, 7, 9) })).toBe(new Date(2026, 11, 14).getTime())
+    expect(thisWeekHiddenUntil({ now: new Date(2026, 11, 6, 23) })).toBe(new Date(2026, 11, 7).getTime())
+  })
+})
+
 describe('remembered in this browser', () => {
   beforeEach(() => localStorage.clear())
+
+  test('what the sheet showed, and the "This week" card hidden, round-trip per user', () => {
+    expect(cardSeenKey('u1')).toBe('dogleg_weekly_card_seen:u1')
+    expect(thisWeekHiddenKey('u1')).toBe('dogleg_this_week_hidden:u1')
+
+    expect(readCardSeen('u1')).toBeNull()
+    const seen = cardSeenFrom(card({ marks: { tee: 'par' } }))
+    writeCardSeen('u1', seen)
+    expect(readCardSeen('u1')).toEqual(seen)
+    expect(readCardSeen('u2')).toBeNull()
+    localStorage.setItem(cardSeenKey('u1'), '{not json')
+    expect(readCardSeen('u1')).toBeNull()
+
+    expect(readThisWeekHidden('u1')).toBe(0)
+    writeThisWeekHidden('u1', 1765065600000)
+    expect(localStorage.getItem('dogleg_this_week_hidden:u1')).toBe('1765065600000')
+    expect(readThisWeekHidden('u1')).toBe(1765065600000)
+    expect(readThisWeekHidden('u2')).toBe(0)
+  })
 
   test('keys', () => {
     expect(cardOpenKey('u1')).toBe('dogleg_weekly_card_open:u1')
@@ -559,15 +701,51 @@ describe('remembered in this browser', () => {
     expect(readIntroSeen('u1')).toBe(true)
   })
 
-  test('blocked storage just means nothing is remembered', () => {
+  test('blocked storage: never an error, and remembered for this page load only', () => {
+    forgetCardMemory()
     const getItem = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
-    expect(() => writeCardOpen('u1', true)).not.toThrow()
-    expect(readCardOpen('u1')).toBe(false)
-    expect(readRevealSeen('u1')).toBeNull()
-    expect(() => markIntroSeen('u1')).not.toThrow()
-    expect(readIntroSeen('u1')).toBe(false)
-    getItem.mockRestore()
-    setItem.mockRestore()
+    try {
+      expect(readRevealSeen('u1')).toBeNull()
+      expect(readThisWeekHidden('u1')).toBe(0)
+      expect(() => writeCardOpen('u1', true)).not.toThrow()
+      expect(readCardOpen('u1')).toBe(true)
+      expect(() => writeRevealSeen('u1', '2026-11-23')).not.toThrow()
+      expect(readRevealSeen('u1')).toBe('2026-11-23')
+      expect(() => markIntroSeen('u1')).not.toThrow()
+      expect(readIntroSeen('u1')).toBe(true)
+      expect(() => writeCardSeen('u1', { week: '2026-11-30' })).not.toThrow()
+      expect(readCardSeen('u1')).toEqual({ week: '2026-11-30' })
+      expect(() => writeThisWeekHidden('u1', 1234)).not.toThrow()
+      expect(readThisWeekHidden('u1')).toBe(1234)
+      // One golfer's only
+      expect(readRevealSeen('u2')).toBeNull()
+      expect(readThisWeekHidden('u2')).toBe(0)
+    } finally {
+      getItem.mockRestore()
+      setItem.mockRestore()
+    }
+    // (a reload starts from nothing)
+    forgetCardMemory()
+    expect(readThisWeekHidden('u1')).toBe(0)
+  })
+
+  test('storage that works never needs the memory', () => {
+    forgetCardMemory()
+    writeThisWeekHidden('u1', 99)
+    localStorage.clear()
+    expect(readThisWeekHidden('u1')).toBe(0)
+  })
+})
+
+describe('card_reveal_shown, once per golfer and week on each page load', () => {
+  test('firstRevealShow is true the first time only', () => {
+    forgetCardMemory()
+    expect(firstRevealShow('u1', '2026-11-23')).toBe(true)
+    expect(firstRevealShow('u1', '2026-11-23')).toBe(false)
+    expect(firstRevealShow('u2', '2026-11-23')).toBe(true)
+    expect(firstRevealShow('u1', '2026-11-30')).toBe(true)
+    expect(firstRevealShow(null, '2026-11-23')).toBe(false)
+    expect(firstRevealShow('u1', null)).toBe(false)
   })
 })

@@ -3,6 +3,8 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import Feed from './Feed'
 import NotificationDropdown from './NotificationDropdown'
+import WeeklyCardChip from './WeeklyCardChip'
+import { WeeklySheetProvider } from './WeeklySheet'
 import IOSInstallPrompt from './IOSInstallPrompt'
 import ErrorBoundary from './ErrorBoundary'
 import { PageSpinner } from './FullPageSpinner'
@@ -13,7 +15,7 @@ import { pendingActionToastText, pendingActionConfirmText } from '../utils/pendi
 import { isAdmin } from '../utils/admin'
 import { takeRedirectAfterLogin } from '../utils/safeRedirect'
 import { trackEvent } from '../utils/track'
-import { cardService } from '../services/cardService'
+import { forgetWeeklyStores } from '../services/weeklyStore'
 import { CARD_PROGRESS_EVENT, progressToastText } from '../utils/weeklyCard'
 
 // The signed-in app frame: header, tab bars and the current page.
@@ -22,6 +24,20 @@ import { CARD_PROGRESS_EVENT, progressToastText } from '../utils/weeklyCard'
 // user moves between pages, so the header and tabs never reload. The current
 // tab comes from the URL ("/", "/add", "/stats", "/my-rounds"), which makes
 // the phone's Back button, refresh and shared links all behave.
+//
+// The header's right side starts with the weekly card's chip ("⛳ −2",
+// WeeklyCardChip), which opens the "This week" sheet (WeeklySheet.js) on any
+// page. On a phone (below the sm breakpoint) the "Dogleg.io" wordmark is
+// hidden, the logo is a little smaller (smaller again next to the back
+// arrow), and the icons sit closer together, so the back arrow, the logo,
+// the chip, search, the bell, the admin gear, the avatar and sign-out fit a
+// 360px screen on one line. Under 350px wide the back arrow stands in for
+// the logo on detail pages, so nothing overlaps even on a 320px phone.
+// Every icon is at least a 32px tap target; sign-out's spills into the
+// page's side margin, so it sits a little further from your avatar without
+// taking more room. Your username shows next to the avatar from the md
+// breakpoint, cut short if it's long, so the wordmark and the chip still
+// fit beside it.
 
 // SVG paths for the tab icons
 const ICON_PATHS = {
@@ -134,6 +150,7 @@ function AppShell() {
   const navigate = useNavigate()
   const location = useLocation()
   const { pathname } = location
+  const detailPage = isDetailPage(pathname)
 
   const feedRef = useRef(null)
   const roundsRef = useRef(null)
@@ -156,9 +173,9 @@ function AppShell() {
   // improved a hole on this week's card (cardService.checkProgress announces
   // 'dogleg:card-progress'; docs/weekly_card.md). The lowest-priority note:
   // it only shows when no other toast or question is up, and one that
-  // arrives while another is showing is simply dropped (the strip on the
-  // Feed shows the new mark anyway). { delta, seq }: seq gives each new
-  // toast its own timer.
+  // arrives while another is showing is simply dropped (the top-bar chip
+  // shows the new score, with its dot, anyway). { delta, seq }: seq gives
+  // each new toast its own timer.
   const [cardToast, setCardToast] = useState(null)
   const otherNoteShowing = !!roundAction || !!invitedFollow
   const otherNoteShowingRef = useRef(otherNoteShowing)
@@ -183,18 +200,17 @@ function AppShell() {
   }, [])
 
   // A different golfer signed in on this browser: never show the last one's
-  // note, and forget the card the last one's strip read. (cardService keeps
-  // it for the whole page, and signing out and back in by email doesn't
-  // reload the page. Without this, the next golfer's comments would be
-  // measured against the last golfer's card, even while their own strip
-  // isn't showing.) This also runs when the shell first shows after a
-  // sign-in. The Feed strip's own first read has already started by then
-  // (a child's effects run before its parent's), and it lands afterwards, so
-  // the new golfer's card is the one remembered.
+  // note. (The card the last golfer's session read is forgotten by the
+  // shared copy, services/weeklyStore.js, before the new golfer's first
+  // read starts, so their comments are never measured against it.)
   useEffect(() => {
     setCardToast(null)
-    cardService.forgetCard?.()
   }, [user?.id])
+
+  // Signing out closes the shell: forget this golfer's card and Cup (and the
+  // card cardService remembers for the toast), so the next sign-in on this
+  // browser reads its own, even as the same golfer
+  useEffect(() => () => forgetWeeklyStores(), [])
 
   // The Feed stays mounted (just hidden) while you visit other pages, so Back
   // returns to the same spot instead of reloading it from the top. It is first
@@ -259,205 +275,218 @@ function AppShell() {
   }
 
   return (
-    <div className="bg-gray-50 min-h-screen">
-      <IOSInstallPrompt />
+    <WeeklySheetProvider>
+      <div className="bg-gray-50 min-h-screen">
+        <IOSInstallPrompt />
 
-      {/* Top bar */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
-        <div className="max-w-4xl mx-auto px-4">
-          <div className="flex items-center justify-between h-14">
-            <div className="flex items-center gap-2 min-w-0">
-              {isDetailPage(pathname) && (
-                <button
-                  type="button"
-                  onClick={goBack}
-                  className="mr-1 p-1.5 hover:bg-gray-100 rounded-lg md:hidden"
-                  aria-label="Go back"
-                >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                  </svg>
-                </button>
-              )}
-              <Link
-                to="/"
-                onClick={(e) => handleNavClick(e, '/')}
-                className="flex items-center gap-2 hover:opacity-80 transition-opacity"
-              >
-                <img src="/icon-192.png" alt="Dogleg" className="w-12 h-12 object-contain" />
-                <span className="font-bold text-xl text-green-700">Dogleg.io</span>
-              </Link>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Link
-                to="/search-users"
-                className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-                title="Search users"
-                aria-label="Search users"
-              >
-                <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-              </Link>
-
-              <NotificationDropdown />
-
-              {/* Admin button — a UI hint only; the server checks every admin call */}
-              {isAdmin(profile) && (
+        {/* Top bar */}
+        <header className="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
+          <div className="max-w-4xl mx-auto px-4">
+            <div className="flex items-center justify-between gap-2 h-14">
+              <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+                {detailPage && (
+                  <button
+                    type="button"
+                    onClick={goBack}
+                    className="sm:mr-1 p-1.5 hover:bg-gray-100 rounded-lg md:hidden"
+                    aria-label="Go back"
+                  >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                    </svg>
+                  </button>
+                )}
+                {/* (next to the back arrow: smaller on phones, and under 350px
+                    wide not there at all; the Feed tab is at the bottom) */}
                 <Link
-                  to="/admin"
-                  className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-                  title="Admin Panel"
-                  aria-label="Admin Panel"
+                  to="/"
+                  onClick={(e) => handleNavClick(e, '/')}
+                  className={`flex-shrink-0 flex items-center gap-2 hover:opacity-80 transition-opacity ${detailPage ? 'max-[349px]:hidden' : ''}`}
+                >
+                  <img
+                    src="/icon-192.png"
+                    alt="Dogleg"
+                    className={`${detailPage ? 'w-8 h-8' : 'w-10 h-10'} sm:w-12 sm:h-12 object-contain`}
+                  />
+                  {/* (the logo alone on phones: the top bar needs the room) */}
+                  <span className="hidden sm:inline font-bold text-xl text-green-700">Dogleg.io</span>
+                </Link>
+              </div>
+
+              <div className="flex-shrink-0 flex items-center gap-1 sm:gap-3">
+                {/* This week's card: opens the "This week" sheet */}
+                <WeeklyCardChip />
+
+                <Link
+                  to="/search-users"
+                  className="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 transition-colors"
+                  title="Search users"
+                  aria-label="Search users"
                 >
                   <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                   </svg>
                 </Link>
-              )}
 
-              <Link
-                to="/profile"
-                onClick={(e) => handleNavClick(e, '/profile')}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg transition-colors ${
-                  pathname === '/profile' ? 'bg-gray-100' : 'hover:bg-gray-100'
-                }`}
-              >
-                {profile?.avatar_url ? (
-                  <img src={profile.avatar_url} alt="Profile" className="w-8 h-8 rounded-full object-cover" />
-                ) : (
-                  <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
-                    <span className="text-green-700 font-semibold">
-                      {getInitials(profile) || user?.email?.[0]?.toUpperCase()}
-                    </span>
-                  </div>
+                <NotificationDropdown />
+
+                {/* Admin button — a UI hint only; the server checks every admin call */}
+                {isAdmin(profile) && (
+                  <Link
+                    to="/admin"
+                    className="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 transition-colors"
+                    title="Admin Panel"
+                    aria-label="Admin Panel"
+                  >
+                    <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                  </Link>
                 )}
-                <span className="text-sm font-medium text-gray-700 hidden sm:block">
-                  {profile?.username || profile?.full_name || 'Profile'}
-                </span>
-              </Link>
 
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="text-sm text-gray-600 hover:text-gray-900"
-                title="Sign out"
-                aria-label="Sign out"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                </svg>
-              </button>
+                <Link
+                  to="/profile"
+                  onClick={(e) => handleNavClick(e, '/profile')}
+                  className={`flex items-center gap-2 px-1 sm:px-3 py-1.5 rounded-lg transition-colors ${
+                    pathname === '/profile' ? 'bg-gray-100' : 'hover:bg-gray-100'
+                  }`}
+                >
+                  {profile?.avatar_url ? (
+                    <img src={profile.avatar_url} alt="Profile" className="w-8 h-8 rounded-full object-cover" />
+                  ) : (
+                    <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
+                      <span className="text-green-700 font-semibold">
+                        {getInitials(profile) || user?.email?.[0]?.toUpperCase()}
+                      </span>
+                    </div>
+                  )}
+                  <span className="text-sm font-medium text-gray-700 hidden md:block max-w-[8rem] truncate">
+                    {profile?.username || profile?.full_name || 'Profile'}
+                  </span>
+                </Link>
+
+                {/* (-mr-1.5: its 32px target spills into the page margin) */}
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="p-1.5 -mr-1.5 rounded-lg text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-100"
+                  title="Sign out"
+                  aria-label="Sign out"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Desktop tab bar */}
-      <nav className="hidden md:block bg-white border-b border-gray-200 sticky top-14 z-40 shadow-sm">
-        <div className="max-w-4xl mx-auto">
-          <div className="flex">
+        {/* Desktop tab bar */}
+        <nav className="hidden md:block bg-white border-b border-gray-200 sticky top-14 z-40 shadow-sm">
+          <div className="max-w-4xl mx-auto">
+            <div className="flex">
+              {TABS.map((tab) => (
+                <Link
+                  key={tab.path}
+                  to={tab.path}
+                  onClick={(e) => handleNavClick(e, tab.path)}
+                  aria-current={pathname === tab.path ? 'page' : undefined}
+                  className={`flex-1 py-4 px-4 text-center font-medium transition-colors ${
+                    pathname === tab.path
+                      ? 'text-green-600 border-b-2 border-green-600 bg-green-50'
+                      : 'text-gray-600 hover:text-gray-800 hover:bg-gray-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-center gap-2">
+                    <span className="text-xl">{tab.emoji}</span>
+                    <span>{tab.label}</span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </nav>
+
+        {/* Current page */}
+        <main className="pt-4 pb-20 md:pb-4">
+          {feedMounted && (
+            // `hidden` (display: none) also takes the off-screen Feed out of
+            // the accessibility tree, so screen readers skip it
+            <div hidden={!onFeed}>
+              <ErrorBoundary variant="inline">
+                {/* active=false tells the hidden Feed to pause infinite scroll */}
+                <Feed ref={feedRef} active={onFeed} />
+              </ErrorBoundary>
+            </div>
+          )}
+
+          {/* resetKey: an error on one page clears when you move to another */}
+          <ErrorBoundary variant="inline" resetKey={pathname}>
+            <Suspense fallback={<PageSpinner />}>
+              {/* Pages read roundsRef via useOutletContext (see MyRoundsTab in App.js) */}
+              <Outlet context={{ roundsRef }} />
+            </Suspense>
+          </ErrorBoundary>
+        </main>
+
+        {/* Phone tab bar */}
+        <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-40 md:hidden">
+          <div className="grid grid-cols-4 h-16">
             {TABS.map((tab) => (
               <Link
                 key={tab.path}
                 to={tab.path}
                 onClick={(e) => handleNavClick(e, tab.path)}
                 aria-current={pathname === tab.path ? 'page' : undefined}
-                className={`flex-1 py-4 px-4 text-center font-medium transition-colors ${
-                  pathname === tab.path
-                    ? 'text-green-600 border-b-2 border-green-600 bg-green-50'
-                    : 'text-gray-600 hover:text-gray-800 hover:bg-gray-50'
+                className={`flex flex-col items-center justify-center gap-1 ${
+                  pathname === tab.path ? 'text-green-600' : 'text-gray-600'
                 }`}
               >
-                <div className="flex items-center justify-center gap-2">
-                  <span className="text-xl">{tab.emoji}</span>
-                  <span>{tab.label}</span>
-                </div>
+                {tab.icon ? (
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={tab.icon} />
+                  </svg>
+                ) : (
+                  <div className="w-10 h-10 bg-green-600 rounded-full flex items-center justify-center -mt-2">
+                    <span className="text-white text-2xl">+</span>
+                  </div>
+                )}
+                <span className="text-xs">{tab.shortLabel}</span>
               </Link>
             ))}
           </div>
-        </div>
-      </nav>
+        </nav>
 
-      {/* Current page */}
-      <main className="pt-4 pb-20 md:pb-4">
-        {feedMounted && (
-          // `hidden` (display: none) also takes the off-screen Feed out of
-          // the accessibility tree, so screen readers skip it
-          <div hidden={!onFeed}>
-            <ErrorBoundary variant="inline">
-              {/* active=false tells the hidden Feed to pause infinite scroll */}
-              <Feed ref={feedRef} active={onFeed} />
-            </ErrorBoundary>
-          </div>
-        )}
-
-        {/* resetKey: an error on one page clears when you move to another */}
-        <ErrorBoundary variant="inline" resetKey={pathname}>
-          <Suspense fallback={<PageSpinner />}>
-            {/* Pages read roundsRef via useOutletContext (see MyRoundsTab in App.js) */}
-            <Outlet context={{ roundsRef }} />
-          </Suspense>
-        </ErrorBoundary>
-      </main>
-
-      {/* Phone tab bar */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-40 md:hidden">
-        <div className="grid grid-cols-4 h-16">
-          {TABS.map((tab) => (
-            <Link
-              key={tab.path}
-              to={tab.path}
-              onClick={(e) => handleNavClick(e, tab.path)}
-              aria-current={pathname === tab.path ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-1 ${
-                pathname === tab.path ? 'text-green-600' : 'text-gray-600'
-              }`}
-            >
-              {tab.icon ? (
-                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={tab.icon} />
-                </svg>
-              ) : (
-                <div className="w-10 h-10 bg-green-600 rounded-full flex items-center justify-center -mt-2">
-                  <span className="text-white text-2xl">+</span>
-                </div>
-              )}
-              <span className="text-xs">{tab.shortLabel}</span>
-            </Link>
-          ))}
-        </div>
-      </nav>
-
-      {askingAboutRoundAction ? (
-        <SavedTapQuestion
-          key="round-action-question"
-          action={roundAction}
-          onSend={roundActionAnswer.send}
-          onDiscard={roundActionAnswer.discard}
-        />
-      ) : roundAction ? (
-        // One note at a time: the round first, then the invite (if both)
-        <ShellToast
-          key="round-action"
-          message={pendingActionToastText(roundAction)}
-          detail={roundAction.followed && roundAction.author ? `You're now following @${roundAction.author}` : null}
-          link={onActionRound ? null : { to: roundAction.roundPath, label: 'View' }}
-          onDismiss={dismissRoundAction}
-        />
-      ) : invitedFollow ? (
-        <ShellToast key="invite" message={`You're now following @${invitedFollow}`} onDismiss={dismissInvitedFollow} />
-      ) : cardToast ? (
-        // Last and lowest: the weekly card's progress note
-        <ShellToast
-          key={`card-${cardToast.seq}`}
-          message={progressToastText(cardToast.delta)}
-          onDismiss={dismissCardToast}
-        />
-      ) : null}
-    </div>
+        {askingAboutRoundAction ? (
+          <SavedTapQuestion
+            key="round-action-question"
+            action={roundAction}
+            onSend={roundActionAnswer.send}
+            onDiscard={roundActionAnswer.discard}
+          />
+        ) : roundAction ? (
+          // One note at a time: the round first, then the invite (if both)
+          <ShellToast
+            key="round-action"
+            message={pendingActionToastText(roundAction)}
+            detail={roundAction.followed && roundAction.author ? `You're now following @${roundAction.author}` : null}
+            link={onActionRound ? null : { to: roundAction.roundPath, label: 'View' }}
+            onDismiss={dismissRoundAction}
+          />
+        ) : invitedFollow ? (
+          <ShellToast key="invite" message={`You're now following @${invitedFollow}`} onDismiss={dismissInvitedFollow} />
+        ) : cardToast ? (
+          // Last and lowest: the weekly card's progress note
+          <ShellToast
+            key={`card-${cardToast.seq}`}
+            message={progressToastText(cardToast.delta)}
+            onDismiss={dismissCardToast}
+          />
+        ) : null}
+      </div>
+    </WeeklySheetProvider>
   )
 }
 

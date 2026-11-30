@@ -7,10 +7,12 @@
 // This file holds the pure parts, so they can be tested on their own:
 //   - the six holes and the names of the marks, tiers and titles
 //   - how a card reads: "−3 thru 4", "Nov 30–Dec 6"
-//   - every line of copy the Feed strip, the Monday reveal, the share text,
-//     the progress toast and the Card Book show
+//   - every line of copy the card strip, the Monday reveal, the share text,
+//     the progress toast, the top-bar chip, the Feed's "This week" card and
+//     the Card Book show
 //   - the few things remembered in this browser (open/closed, the reveal,
-//     the one-time intro), always inside try/catch
+//     the one-time intro, what the chip's sheet last showed, the "This
+//     week" card hidden for the week), always inside try/catch
 // The database side is database/weekly_card.sql; the calls (and the code that
 // checks the database's answers) are in services/cardService.js.
 //
@@ -231,7 +233,7 @@ export function bagTagLabel(month) {
   return `${MONTH_SHORT[m - 1]}${isWinterMonth(m) ? ' ❄️' : ''}`
 }
 
-// ---- The Feed strip ---------------------------------------------------
+// ---- The card strip (in the "This week" sheet) -----------------------
 
 // The card's rules, with DEFAULT_RULES for anything missing or odd (the
 // *_at scores are below 0; every other number is above 0). sign_needed is
@@ -251,7 +253,8 @@ export function rulesOf(card) {
 
 const signNeeded = (card) => rulesOf(card).sign_needed
 
-// The strip's second line while it's collapsed: where the card stands and
+// The strip's second line (under the title; collapsed, it's all there is):
+// where the card stands and
 // what's possible next (never what was missed)
 export function collapsedSummary(card) {
   if (!card) return ''
@@ -279,7 +282,7 @@ export function collapsedSummary(card) {
   return more > 0 ? `Signed · ${score} · ${more} more under for a red ring` : `Signed · ${score}`
 }
 
-// The line above the rows the first time the strip ever shows
+// The line above the rows the first time the card ever shows
 export function introLine(card) {
   const base = 'New: a weekly card for the social side of golf. Six holes, no bogeys.'
   const signed = count(card?.season?.signed)
@@ -707,32 +710,199 @@ export function bookThisWeekText(thisWeek) {
   return count(thisWeek.thru) > 0 ? `This week: ${thruText(thisWeek)}` : 'This week: new card'
 }
 
+// ---- The top-bar chip ("⛳ −2") ----------------------------------------
+
+// "2 under par", "even par" (and "1 over par", never on a card)
+export function scoreInWords(n) {
+  const v = Math.trunc(Number(n))
+  if (!Number.isFinite(v) || v === 0) return 'even par'
+  return v < 0 ? `${Math.abs(v)} under par` : `${v} over par`
+}
+
+// The chip's name for screen readers: the score in words, the tier, and
+// "new" while its dot shows. "Your weekly card: 4 under par thru 5 holes,
+// in the red, new"
+export function chipLabel(card, news = false) {
+  if (!card) return ''
+  const thru = Math.min(6, count(card.thru))
+  const score = thru === 0
+    ? 'new this week, no holes yet'
+    : `${scoreInWords(card.to_par)} thru ${thru} ${plural(thru, 'hole')}`
+  const tier = card.signed ? { signed: ', card signed', red: ', in the red', lights_out: ', Lights out' }[card.tier] || '' : ''
+  return `Your weekly card: ${score}${tier}${news ? ', new' : ''}`
+}
+
+// What the chip's sheet last showed this week, for the chip's dot:
+// { week, marks: { tee: 'par', ... }, signed, tier, reveal } where reveal is
+// the week_start of the Monday reveal it showed (or null). A record from an
+// earlier week counts as nothing seen.
+export function cardSeenFrom(card, prev = null, revealWeek = null) {
+  if (!card) return prev
+  const sameWeek = !!prev && prev.week === card.week_start
+  const marks = {}
+  for (const hole of Array.isArray(card.holes) ? card.holes : []) {
+    if (hole && isMark(hole.mark)) marks[hole.key] = hole.mark
+  }
+  return {
+    week: card.week_start || null,
+    marks,
+    signed: !!card.signed,
+    tier: card.signed && isTier(card.tier) ? card.tier : null,
+    reveal: revealWeek || (sameWeek ? prev.reveal || null : null),
+  }
+}
+
+// Has the card got better since the sheet last showed it this week? A
+// better mark on any hole, the card signed, or a higher tier. Nothing seen
+// this week counts as a blank card, so any mark at all is news.
+export function cardImprovedSince(seen, card) {
+  if (!card || !Array.isArray(card.holes)) return false
+  const base = seen && seen.week === card.week_start ? seen : { marks: {}, signed: false, tier: null }
+  const marks = base.marks && typeof base.marks === 'object' ? base.marks : {}
+  if (card.holes.some((hole) => hole && markRank(hole.mark) > markRank(marks[hole.key]))) return true
+  if (card.signed && !base.signed) return true
+  return card.signed && tierRank(card.tier) > tierRank(base.tier)
+}
+
+// The chip's dot: last week's result is waiting (the Monday reveal, not
+// dismissed and not yet shown in the sheet), or the card improved since the
+// sheet last showed it this week
+export function chipHasNews(card, { seen = null, revealSeen = null, now = new Date() } = {}) {
+  if (!card) return false
+  if (shouldShowReveal(card, revealSeen, now)) {
+    const shown = !!seen && seen.week === card.week_start && seen.reveal === card.last_week.week_start
+    if (!shown) return true
+  }
+  return cardImprovedSince(seen, card)
+}
+
+// ---- The Feed's "This week" card ---------------------------------------
+
+// Line 1 while it's about this week's card: "⛳ Your card: −2 thru 3" and
+// the shortest useful next step (never what was missed). Kept short enough
+// for one line on a 360px phone (narrower than that, the card drops the
+// "Your card:" label off screen); the sheet has the full wording ("2 more
+// under for a red ring").
+// { head: 'Your card: −1 thru 2', step: '1 more signs it' }
+export const CARD_LINE_LABEL = 'Your card:'
+
+// Line 1 for a golfer who has never opened the card (the sheet's one-time
+// intro hasn't shown yet): what it is, and that a tap explains it
+// (one line from 320px wide, like the sheet's own intro: "New: a weekly card
+// for the social side of golf")
+export const THIS_WEEK_INTRO = Object.freeze({ head: 'New: a weekly card', step: 'how it works' })
+
+export function thisWeekCardLine(card) {
+  if (!card) return null
+  const thru = count(card.thru)
+  if (thru === 0) {
+    const need = signNeeded(card)
+    return {
+      head: `${CARD_LINE_LABEL} new`,
+      step: `${card.winter ? '❄️ ' : ''}${need} ${plural(need, 'hole')} ${need === 1 ? 'signs' : 'sign'} it`,
+    }
+  }
+  const head = `${CARD_LINE_LABEL} ${thruText(card)}`
+  if (!card.signed) {
+    const need = Math.max(1, signNeeded(card) - thru)
+    return { head, step: `${need} more ${need === 1 ? 'signs' : 'sign'} it` }
+  }
+  const rules = rulesOf(card)
+  const toPar = Math.trunc(Number(card.to_par)) || 0
+  if (card.tier === 'lights_out') return { head, step: 'Lights out ★' }
+  if (card.tier === 'red') {
+    const more = toPar - rules.lights_out_at
+    return { head, step: more > 0 ? `${more} to Lights out` : 'in the red' }
+  }
+  const more = toPar - rules.red_at
+  return { head, step: more > 0 ? `${more} more for red` : 'signed' }
+}
+
+// Line 1 on Monday to Wednesday after a signed week: last week's result,
+// short ({ emoji, head }). The full headline is in the sheet's reveal.
+export function revealFeedLine(card) {
+  const lastWeek = card?.last_week
+  if (!lastWeek || !isTier(lastWeek.tier)) return null
+  if (lastWeek.tier === 'lights_out') return { emoji: '★', head: `Last week: Lights out, ${formatToPar(lastWeek.to_par)}` }
+  if (lastWeek.tier === 'red') return { emoji: '🔴', head: `Last week: ${thruText(lastWeek)}, in the red` }
+  return { emoji: '✍️', head: `Last week: ${thruText(lastWeek)}, card signed` }
+}
+
+// When a "This week" card hidden now shows again: the end of this card
+// week (the card's ends_at, else the Cup's), or next Monday 00:00 local time
+export function thisWeekHiddenUntil({ card = null, cup = null, now = new Date() } = {}) {
+  const time = now instanceof Date ? now.getTime() : Number(now)
+  for (const endsAt of [card?.ends_at, cup?.ends_at]) {
+    const end = new Date(endsAt || NaN).getTime()
+    if (Number.isFinite(end) && end > time) return end
+  }
+  const today = new Date(time)
+  const daysToMonday = ((8 - today.getDay()) % 7) || 7
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate() + daysToMonday).getTime()
+}
+
 // ---- Remembered in this browser (per user) --------------------------
-//   dogleg_weekly_card_open:<userId>    '1' while the strip is expanded
+//   dogleg_weekly_card_open:<userId>    '1' while the feed-mode strip is
+//                                       expanded (nothing draws it now)
 //   dogleg_weekly_card_reveal:<userId>  the week_start of the reveal dismissed
 //   dogleg_weekly_card_intro:<userId>   '1' once the intro has shown
-// Storage can be blocked (private browsing): a failure just means
-// "nothing saved".
+//   dogleg_weekly_card_seen:<userId>    what the chip's sheet last showed this
+//                                       week (JSON, cardSeenFrom), for its dot
+//   dogleg_this_week_hidden:<userId>    the time (ms) the Feed's "This week"
+//                                       card hidden with its × shows again
+// Storage can be blocked (private browsing, or full): then each one is
+// kept in memory instead, for this page load only, so a × or a dismissed
+// reveal still lasts until a reload (the "This week" card and the sheet's
+// strip are drawn afresh often, and would otherwise forget at once).
 
 export const cardOpenKey = (userId) => `dogleg_weekly_card_open:${userId}`
 export const cardRevealKey = (userId) => `dogleg_weekly_card_reveal:${userId}`
 export const cardIntroKey = (userId) => `dogleg_weekly_card_intro:${userId}`
+export const cardSeenKey = (userId) => `dogleg_weekly_card_seen:${userId}`
+export const thisWeekHiddenKey = (userId) => `dogleg_this_week_hidden:${userId}`
+
+// What couldn't be saved in storage, for this page load: key -> value
+const memory = new Map()
+// The reveals already counted as shown this page load ('<userId>:<week>')
+const revealsShown = new Set()
+
+// For the tests: forget what this page load remembered
+export function forgetCardMemory() {
+  memory.clear()
+  revealsShown.clear()
+}
 
 function readStorage(key) {
+  let value = null
   try {
-    return localStorage.getItem(key)
+    value = localStorage.getItem(key)
   } catch {
-    return null
+    // Storage blocked: what this page load remembered, if anything
   }
+  return value ?? (memory.has(key) ? memory.get(key) : null)
 }
 
 function writeStorage(key, value) {
   try {
     if (value === null) localStorage.removeItem(key)
     else localStorage.setItem(key, value)
+    memory.delete(key)
   } catch {
-    // Storage blocked: it's just forgotten after a reload
+    // Storage blocked: remembered until the page reloads
+    if (value === null) memory.delete(key)
+    else memory.set(key, value)
   }
+}
+
+// card_reveal_shown counts a reveal once per golfer and week on each page
+// load, however often the sheet opens (the old Feed strip showed it once):
+// true the first time it's asked about
+export function firstRevealShow(userId, weekStart) {
+  if (!userId || !weekStart) return false
+  const key = `${userId}:${weekStart}`
+  if (revealsShown.has(key)) return false
+  revealsShown.add(key)
+  return true
 }
 
 export function readCardOpen(userId) {
@@ -757,4 +927,30 @@ export function readIntroSeen(userId) {
 
 export function markIntroSeen(userId) {
   if (userId) writeStorage(cardIntroKey(userId), '1')
+}
+
+// What the chip's sheet last showed this week (cardSeenFrom), or null
+export function readCardSeen(userId) {
+  if (!userId) return null
+  try {
+    const value = JSON.parse(readStorage(cardSeenKey(userId)) || 'null')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+  } catch {
+    return null
+  }
+}
+
+export function writeCardSeen(userId, seen) {
+  if (userId && seen) writeStorage(cardSeenKey(userId), JSON.stringify(seen))
+}
+
+// The time (ms) a hidden "This week" card shows again, or 0
+export function readThisWeekHidden(userId) {
+  if (!userId) return 0
+  const n = Number(readStorage(thisWeekHiddenKey(userId)))
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+export function writeThisWeekHidden(userId, until) {
+  if (userId && Number.isFinite(until)) writeStorage(thisWeekHiddenKey(userId), String(Math.trunc(until)))
 }

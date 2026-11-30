@@ -58,7 +58,9 @@ feature just never appears.
   [weekly_card.md](weekly_card.md)): a six-hole social scorecard every
   Monday (post a round, cheer friends, get answered, welcome a new golfer,
   play with a Dogleg friend, bring a friend in), scored like golf with no
-  bogeys. A strip above the Dogleg Cup, a red or gold avatar ring after a
+  bogeys. A ⛳ chip in the top bar that opens a "This week" sheet (the card
+  and the Dogleg Cup), a "This week" card after the 4th round on the Feed,
+  a red or gold avatar ring after a
   week 4 or 6 under, the Card Book on profiles, and the Monday reveal with a
   share card. Kill switch, tuning and rollback:
   [database/README.md](../database/README.md), "The Weekly Card".

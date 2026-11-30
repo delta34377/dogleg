@@ -11,11 +11,10 @@ import { markInviteShared } from './GettingStartedCard'
 // Where the Feed puts the Getting started card, and when it tells the card
 // to re-read its progress. The card itself is a stand-in here (its own
 // tests are in GettingStartedCard.test.js).
-// The Cup card reads its own data; these tests are about the Feed itself
-jest.mock('./WeeklyCupCard', () => () => null)
-// The weekly card strip and its avatar rings have their own tests
-// (Feed.weeklyCard.test.js): here they stay out of the way
-jest.mock('./WeeklyCardStrip', () => () => null)
+// The "This week" card (the weekly card and the Cup) reads its own data, and
+// the avatar rings have their own tests (Feed.thisWeek.test.js,
+// Feed.weeklyCard.test.js): these tests are about the Feed itself
+jest.mock('./ThisWeekCard', () => () => null)
 jest.mock('../services/cardService', () => ({
   cardService: {
     getCardFlair: () => Promise.resolve({ data: {}, error: null }),

@@ -3,7 +3,7 @@ Written 2026-11-29 from a design panel: four competing designs (a golf-style wee
 
 ## What it is
 
-Every Monday each golfer gets a blank six-hole social scorecard. The holes are: post a round, cheer friends' rounds, get answered, welcome a new golfer, play with a Dogleg friend, and bring a friend in. It's scored like golf with no bogeys, so a hole you skip just stays blank. Eagles are only on the three holes you play with someone else, so the best cards always need real friends. Finish 4 under par and your avatar wears a thin red ring on every round card all next week; 6 under is "Lights out" and the ring turns gold. Every signed card also fills a Card Book on your profile, with a monthly bag tag, a card PR and a season title (Regular, Club Captain, Clubhouse Legend). Your golf score never counts, so a 25-handicap earns exactly what a scratch golfer earns. The card lives in one slim strip above the Dogleg Cup, so Monday becomes results day for both.
+Every Monday each golfer gets a blank six-hole social scorecard. The holes are: post a round, cheer friends' rounds, get answered, welcome a new golfer, play with a Dogleg friend, and bring a friend in. It's scored like golf with no bogeys, so a hole you skip just stays blank. Eagles are only on the three holes you play with someone else, so the best cards always need real friends. Finish 4 under par and your avatar wears a thin red ring on every round card all next week; 6 under is "Lights out" and the ring turns gold. Every signed card also fills a Card Book on your profile, with a monthly bag tag, a card PR and a season title (Regular, Club Captain, Clubhouse Legend). Your golf score never counts, so a 25-handicap earns exactly what a scratch golfer earns. The card lives in a small "⛳ −2" chip in the top bar on every page, which opens a "This week" sheet with the whole card and the Dogleg Cup, plus one compact "This week" card inside the Feed after the 4th round. The Feed itself starts with rounds. Monday is results day for both the card and the Cup.
 
 ## Rules
 
@@ -221,15 +221,56 @@ EDGE CASES
 
 (Emoji shown are the app's usual emoji. Every surface renders nothing while the RPCs are missing (PGRST202/42883), when the feature is disabled, or when the first read fails.)
 
-1) FEED STRIP: WeeklyCardStrip
-PLACEMENT AND STYLE
-- In Feed.js's non-empty branch only, between GettingStartedCard and WeeklyCupCard.
-- Same card style as the Cup: mb-2 bg-white rounded-xl shadow-sm border border-gray-100 p-3.
-- Hidden while GettingStartedCard is active: isNewAccount(user) && !readGettingStartedState(user.id), both already exported from GettingStartedCard.js. A new golfer sees one card at the top. Their card is still scored.
-  - Hiding the checklist (×) or finishing it shows the strip straight away: GettingStartedCard announces the window event 'dogleg:getting-started' (detail: { userId, state }) when it stores 'dismissed' or 'done', and the strip looks again. (A write to localStorage in the same tab fires no event of its own, and the Feed doesn't re-render for it.) After "done" the strip shows under "You're all set".
-- It re-reads on the Feed's refreshKey, like the Cup.
+(Placement changed after launch: the strip and the Cup used to sit above the first round, which pushed the first round almost off a phone's first screen. The Feed now starts with rounds. The card and the Cup live in the three places below, which always show the same card: one shared copy, services/weeklyStore.js.)
 
-COLLAPSED (the default; about 70–85px: one or two summary lines)
+1) TOP-BAR CHIP: WeeklyCardChip
+PLACEMENT AND STYLE
+- In AppShell's header, right side, before the search icon, on every page, for signed-in golfers.
+- "⛳" and this week's score: "⛳ −2", "⛳ E" (formatToPar(card.to_par)). A rounded-full chip, text-sm font-semibold, at least 32px tall.
+- Colours match the avatar rings:
+  - plain (unsigned, or signed but not in the red): white, border-gray-200, text-gray-800;
+  - in the red (tier red): bg-red-50, border-red-600, text-red-700;
+  - Lights out: bg-amber-50, border-amber-400, text-amber-800.
+- A small red dot (top right) when there's something new:
+  - last week's result is waiting: the Monday reveal is showing (shouldShowReveal with readRevealSeen) and the sheet hasn't shown it yet this week; or
+  - the card got better since the sheet last showed it this week: a better mark on any hole, the card signed, or a higher tier. Nothing seen yet this week counts as a blank card, so any mark is news and a blank new card isn't.
+  - Opening the sheet clears it (and so does any change to the card while the sheet is open). What the sheet last showed is remembered per golfer and per week in dogleg_weekly_card_seen:<userId>, and in memory too, so the dot still clears when storage is blocked.
+- Accessible name: the score in words, the tier, and "new" while the dot shows: "Your weekly card: 4 under par thru 5 holes, in the red, new"; "Your weekly card: new this week, no holes yet".
+- Renders nothing when signed out, while the database doesn't have get_weekly_card, while the card is switched off, or if the read fails. It is NOT hidden by the Getting started checklist: it takes no room on the Feed.
+- Fitting a phone with the admin gear and a detail page's back arrow: below the sm breakpoint the "Dogleg.io" wordmark is hidden (the logo stays, at 40px; 32px beside a detail page's back arrow), the right-side gaps are 4px, and search, the bell and the admin gear have 6px padding (32px targets). Sign-out is a 32px target too; its padding spills into the page's side margin (-mr-1.5), so it sits further from the avatar without taking more room. Under 350px wide, on a detail page, the back arrow stands in for the logo (the Feed tab is at the bottom), so nothing overlaps even at 320px. The username next to the avatar shows from md, cut short (max 8rem) if long.
+- Tapping it opens the sheet (card_sheet_open {from: 'chip', news}).
+
+2) THE "THIS WEEK" SHEET: WeeklySheet (WeeklySheetProvider in AppShell)
+- Title "This week" and a × (aria-label "Close"). role="dialog", aria-modal, labelled by its title.
+- Phones: a bottom sheet, rounded top, at most 85vh, scrolling inside, over the tab bar. md and up: a centred pop-up, max-w-lg.
+- Escape, a tap on the backdrop and the × close it, and focus goes back to what opened it (the chip, or the Feed's "This week" card). Focus moves into it when it opens and Tab stays inside it. The page behind it doesn't scroll. It closes when the page changes (a button inside it, a tab, the Back button) and when another golfer signs in.
+- "How the card works" opens on top of it: a dialog named by its title ("How your weekly card works"). Focus moves into it, Tab stays inside it, and closing it puts focus back on "How the card works". Escape closes only that. It's marked as the sheet's own (data-weekly-sheet), so leaving the Feed doesn't mistake it for a round card's pop-up (which would rebuild every round card).
+- Scrolling: the sheet and every pop-up share one counted lock (utils/scrollLock.js). The page scrolls again once the last one closes, whatever order they close in, so a page change with "How the card works" open on top of the sheet never leaves the app stuck.
+- Dismissing last week's result inside it moves focus to "Your weekly card", so it never drops out of the sheet.
+- Content: the whole weekly card (WeeklyCardStrip mode="sheet", below), then the whole Dogleg Cup (WeeklyCupCard mode="sheet": always open, no collapse button, its board read again each time the sheet opens). The Getting started checklist never hides anything in here. With neither the card nor the Cup to show: "Nothing to show this week yet."
+
+3) THE FEED'S "THIS WEEK" CARD: ThisWeekCard
+- One compact card inside the Feed list, after the 4th round (after the last round when there are fewer), only in the non-empty Feed. Shown once, however many pages load; it moves down to the 4th round as the first pages arrive, without being rebuilt.
+- Same style as the round cards: bg-white rounded-xl shadow-sm border border-gray-100.
+- About two lines on a phone, each one line (truncated as a last resort; every line of copy below fits 320px):
+  - Line 1, text-sm: "⛳ Your card: −1 thru 2 · 1 more signs it" (thisWeekCardLine). The step is the shortest one: "N holes sign it" (a new card, head "Your card: new"; "❄️ 2 holes sign it" in winter), "1 more signs it" / "2 more sign it", "2 more for red", "2 to Lights out", "Lights out ★". Narrower than 360px, "Your card:" moves off screen (sr-only: screen readers still hear it), so "⛳ −2 thru 3 · 2 more for red" fits a 320px phone.
+  - Line 1 for a golfer who has never opened the card (the sheet's one-time intro hasn't shown): "⛳ New: a weekly card · how it works" (THIS_WEEK_INTRO). The first tap opens the sheet with its intro line; after that it's the card's line.
+  - Line 1 on Monday to Wednesday after a signed week (the reveal not dismissed): last week's result instead (revealFeedLine): "🔴 Last week: −4 thru 5, in the red", "★ Last week: Lights out, −7", "✍️ Last week: −1 thru 3, card signed".
+  - Line 2, text-xs: "🏆 Dogleg Cup: you're 3rd · @mike leads" (cupFeedParts / cupFeedLine in WeeklyCupCard.js): "you're leading · 6 playing", "you're the only one on the board", "@sam leads with 8.4/10", "no rounds yet this week", "follow a few golfers to play". The leader's name is its own part and is the one cut short (a username can be 20 letters), so "leads" always shows.
+- Either line is left out when its half isn't available; with neither, no card.
+- Tapping it opens the same sheet (card_sheet_open {from: 'feed'}). A small × (aria-label "Hide this week's card until next week", 36px wide) hides it until the card week ends (dogleg_this_week_hidden:<userId> = that time in ms; card_this_week_hide). Focus then stays where the card was: a screen-reader-only "Hidden until next week" (role=status) takes its place and focus, so the next Tab goes on down the Feed. A small › at the end of the last line says it opens (360px wide and up; under that the words need the room), and a bigger chevron beside both lines from sm up.
+- Hidden while the Getting started checklist is showing (isNewAccount(user) && !readGettingStartedState(user.id)), and shown straight away when the checklist is hidden or finished ('dogleg:getting-started').
+
+WHEN THE CARD AND THE CUP ARE READ (services/weeklyStore.js)
+- The card (get_weekly_card, with remember: true for the progress toast): once when the top bar first shows (the chip), and again on every Feed refresh (a re-tap of the Feed tab, coming back to the Feed, a follow, a comment), as the old Feed strip did, while the Feed's list is on screen (not the empty Feed: its own refreshes, e.g. sharing the invite, read nothing). Never twice for one refresh. When the first read failed (on another page, say), the Feed's list showing asks once more for that refresh number, as the old strip did when it first appeared. A comment's checkProgress, and the post-round screen's one-off read, hand the app the newer card ('dogleg:card-updated'). The sheet never reads the card itself.
+- The Cup (get_weekly_cup): when the Feed's "This week" card first shows and on every Feed refresh (not while that card is hidden or waiting behind the checklist), and when the sheet opens.
+- Each copy belongs to one golfer: another golfer asking starts from nothing, and cardService forgets the last golfer's card before the new golfer's first read starts (cardService.forgetCard bumps its generation, and only a read asked in the current generation is ever kept). So a read of the last golfer's that lands late is dropped: it is never shown, and never becomes the "before" card the new golfer's progress toast compares with. AppShell forgets both copies, and cardService's card, when it closes (a sign-out), so the next sign-in reads afresh, even as the same golfer.
+
+4) THE CARD ITSELF: WeeklyCardStrip
+- mode="sheet" (in the sheet): always open, with no chevron and nothing remembered about open or closed; the Monday reveal sits above this week's card rather than in its place; never gated by Getting started. Headings are h3 under the sheet's h2.
+- mode="feed" (the default): the slim strip that used to sit at the top of the Feed. Nothing draws it there now, but it still works as described below (collapsed by default, its open/closed state remembered, the reveal in its place, hidden while Getting started is showing). Same card style as the round cards: mb-2 bg-white rounded-xl shadow-sm border border-gray-100 p-3.
+
+COLLAPSED (feed mode's default; about 70–85px: one or two summary lines. In the sheet these two lines head the open card.)
 - Line 1, text-sm font-semibold: "⛳ Your weekly card", then in gray " · ends Sunday". The ending text comes from cupEndsLabel(card.ends_at), imported from WeeklyCupCard.js: "ends Sunday", "ends tomorrow" or "ends tonight".
 - Line 2, text-xs text-gray-500, wrapping to at most two lines (line-clamp-2). It is never cut off on one line: its end is the nudge ("2 more under for a red ring"), and a 375px phone has only about 200px beside the marks. Use the first case that matches:
   - winter and thru 0: "❄️ Winter rules · 2 holes sign your card"
@@ -247,7 +288,7 @@ COLLAPSED (the default; about 70–85px: one or two summary lines)
   - ace: the same double circle in amber-600
   - aria-label, e.g. "Hole 2, Gallery: birdie"
 
-EXPANDED (about 330px)
+EXPANDED (about 330px; always, in the sheet)
 - Six rows of about 44px each. A row has:
   - a 24px HoleMark;
   - "1 · Tee It Up" (text-sm font-medium) with the mark label in gray ("Par", "Birdie", "Eagle", "Hole-in-one" or "—");
@@ -297,14 +338,14 @@ FOOTER
 - "How the card works" (opens the sheet) · "Your Card Book →" (Link to /profile#card-book).
 - The Card Book link shows only once the golfer has a signed card (season.signed > 0, or a signed last_week). Before that the profile draws no Card Book, so the link would land on nothing.
 
-OPEN OR CLOSED IS REMEMBERED
+OPEN OR CLOSED IS REMEMBERED (feed mode only)
 - Per user in localStorage: dogleg_weekly_card_open:<userId> = '1' while expanded.
 
 INTRO (once ever per user and browser; key dogleg_weekly_card_intro:<userId>)
-- The first time the strip ever shows, it opens expanded with a green-700 text-xs line above the rows: "New: a weekly card for the social side of golf. Six holes, no bogeys."
+- The first time the card ever shows (in the sheet, or the feed strip), it opens expanded with a green-700 text-xs line above the rows: "New: a weekly card for the social side of golf. Six holes, no bogeys."
 - When season.signed > 0 it adds: " We scored your last few weeks: 2 cards signed."
 
-2) "HOW THE CARD WORKS" SHEET (ModalShell, max-w-sm)
+5) "HOW THE CARD WORKS" SHEET (ModalShell, max-w-sm; opens on top of the "This week" sheet)
 Title: "How your weekly card works"
 Every number comes from this week's card (rules), so the sheet agrees with the strip after a tune. Shown here with the default rules.
 Body:
@@ -326,8 +367,8 @@ Then six one-line rules. The counts are rules.gallery_birdie and so on, and each
 - "5 Playing Partners: 1, 2 or 3 Dogleg friends log the same game (par, birdie, eagle)."
 - "6 Bring a Friend: a friend joins from your invite (par); their first round (hole-in-one)."
 
-3) PROGRESS TOAST (AppShell's existing ShellToast; lowest priority, only when no other toast or question is showing)
-- Fires only after your own comment (Feed or SingleRound), when a hole's mark actually improved and the strip has already been read this session.
+6) PROGRESS TOAST (AppShell's existing ShellToast; lowest priority, only when no other toast or question is showing)
+- Fires only after your own comment (Feed or SingleRound), when a hole's mark actually improved and the card has already been read this session (the top-bar chip reads it when the app opens). The chip shows the new score, with its dot, either way.
 - Copy:
   - "⛳ Birdie on Gallery · Your card: −2 thru 3"
   - "⛳ Par on Welcome Committee · Your card: E thru 2"
@@ -336,33 +377,35 @@ Then six one-line rules. The counts are rules.gallery_birdie and so on, and each
   - "🔴 You're in the red: −4 thru 5"
   - "★ Lights out: −6 thru 6"
 
-4) POST-ROUND SCREEN (PostRoundModal success state)
+7) POST-ROUND SCREEN (PostRoundModal success state)
 - One line under AchievementBadges, from the card's tee hole:
   - "⛳ Tee It Up: par on your weekly card. Add a photo for a birdie."
   - "⛳ Tee It Up: birdie on your weekly card."
   - Nothing if the round didn't count (private, backdated, partial).
 - Under the "Who'd you play with?" heading, in text-xs gray: "When a Dogleg friend logs their own score of this game, it can score on both your weekly cards." Only when this round can count (the same check as the Tee line): a link needs both rounds to count, so a private, backdated or partial round gets no promise. "Can", because the friend must also be an established golfer.
 
-5) ROUND CARD (Feed)
+8) ROUND CARD (Feed)
 - Only the ring around the 36px author avatar (round.card_flair).
 - Nothing on the comment itself or on comment authors.
 
-6) PROFILES (Profile.js and UserProfile.js)
+9) PROFILES (Profile.js and UserProfile.js)
 - The ring, the last-week chip, the season title pill and the Card Book, as described in rewards_and_profile.
 
-7) MONDAY REVEAL and SHARE TEXT
+10) MONDAY REVEAL and SHARE TEXT
 - See weekly_moment.
 
-8) COMMENT STARTERS
+11) COMMENT STARTERS
 - utils/commentStarters.js always includes one question chip: "Questions get answers, and an answer is what scores Back and Forth."
 - If none of the (at most 4) picks contains "?", the last pick (or a new 4th one) becomes "What was the highlight?". If that is already present, it becomes "How was the course?".
 - Chips still only fill the box.
 
-9) ANALYTICS (trackEvent; no personal data)
-- card_strip_toggle {open}
+12) ANALYTICS (trackEvent; no personal data)
+- card_sheet_open {from: 'chip' | 'feed', news (chip only: whether its dot was showing)}
+- card_this_week_hide (the Feed's "This week" card hidden for the week)
+- card_strip_toggle {open} (feed mode only, which nothing draws now: it can't fire)
 - card_hole_cta {hole}
 - card_howto_open
-- card_reveal_shown {tier}
+- card_reveal_shown {tier}: once per golfer and week on each page load (firstRevealShow in utils/weeklyCard.js), whichever shows last week's result first: the Feed's "This week" card ("🔴 Last week: …") or the sheet's reveal. (The old Feed strip fired it once per page load too; the sheet is drawn afresh each time it opens, so without this it would count sheet openings.)
 - card_reveal_share {tier}
 - card_reveal_dismiss
 - card_progress_toast {hole, mark}
@@ -373,15 +416,16 @@ HOW THE WEEK ENDS WITHOUT A SCHEDULED JOB
 - The current week's card is computed live on every read.
 - At Monday 00:00 in the golfer's locked zone, the next read sees a new week. It settles every ended, unsettled week for that golfer into weekly_cards and freezes it.
 - Which reads settle what:
-  - The golfer's own get_weekly_card (on Feed load) and own get_card_book settle all their ended weeks, up to 26.
+  - The golfer's own get_weekly_card (when the app opens, and on Feed refreshes) and own get_card_book settle all their ended weeks, up to 26.
   - Other people's reads settle only that golfer's LAST week, and only write the frozen row. They never write notifications or touch weekly_card_state:
     - get_card_flair (the Feed's batch ring call) does this for at most 10 golfers per call, and starts no new one once 1 second has gone (flair_settle_ms), so one slow golfer can't hold up the Feed.
     - get_card_book for someone else's profile does it for that one golfer.
 - So a friend's ring shows as soon as anyone's Feed shows one of their rounds. At worst it shows late, never wrong.
 - There is no bell notification: with no push it would only appear while the golfer is already looking at the reveal.
 
-THE MONDAY REVEAL (first Feed visit of the week, when last week's card is signed)
-- The strip's collapsed body is replaced by a result card of about 110px, with a green-50 background and border-green-100.
+THE MONDAY REVEAL (Monday to Wednesday, when last week's card is signed)
+- Where: the top-bar chip gets its dot, the Feed's "This week" card says "🔴 Last week: −4 thru 5, in the red", and the sheet shows the result card above this week's card. (In the feed-mode strip it replaces the strip's collapsed body.)
+- The result card is about 110px, with a green-50 background and border-green-100.
 - Line 1:
   - Lights out: "★ Lights out last week: −7. Gold ring all week."
   - In the red: "🔴 Last week: −4 thru 5, in the red. Your red ring is on all week."
@@ -399,8 +443,8 @@ THE MONDAY REVEAL (first Feed visit of the week, when last week's card is signed
     - The button is hidden when neither is available.
     - Sharing does not dismiss the reveal.
   - [×], aria-label "Dismiss last week's card": stores dogleg_weekly_card_reveal:<userId> = last_week.week_start.
-- The reveal shows until it's dismissed or until Wednesday 23:59 local time (before Thursday 00:00 of the current card week). Then the strip goes back to this week's card.
-- An unsigned or empty week gets no reveal and no message. The strip just shows the new-card line: "New card · 6 holes, no bogeys", or the winter line in Dec–Feb ("❄️ Winter rules · 2 holes sign your card").
+- The reveal shows until it's dismissed or until Wednesday 23:59 local time (before Thursday 00:00 of the current card week). Then only this week's card shows, and the "This week" card's first line goes back to it.
+- An unsigned or empty week gets no reveal and no message. The card just shows the new-card line: "New card · 6 holes, no bogeys", or the winter line in Dec–Feb ("❄️ Winter rules · 2 holes sign your card").
 
 THE SHARE CARD (utils/weeklyCard.js shareText; exact format)
 My Dogleg card · Nov 30–Dec 6 · −4 (In the red)
@@ -414,11 +458,11 @@ Play along: https://www.dogleg.io/join/mark
 DURING THE WEEK
 - The progress toast confirms a hole improved right after your own comment.
 - The PostRoundModal line confirms Tee It Up right after you post.
-- On Sunday the strip's title reads "ends tonight". The summary line already says what's left, e.g. "1 more hole signs it" or "2 more under for a red ring". It never says "you'll lose".
+- On Sunday the card's title reads "ends tonight". The summary line already says what's left, e.g. "1 more hole signs it" or "2 more under for a red ring". It never says "you'll lose".
 
 ALIGNED WITH THE CUP
 - The Dogleg Cup resets at the same Monday moment and keeps its "Last week: @sam won with 8.4 🏆" line.
-- So Monday is results day for both: the golf result (the Cup) and the social result (the card), side by side in one compact area of the Feed.
+- So Monday is results day for both: the golf result (the Cup) and the social result (the card), side by side in the "This week" sheet and on the Feed's "This week" card.
 
 ## Why it can't be farmed
 
@@ -792,12 +836,13 @@ TESTS (/home/user/dogleg/database/tests)
 NEW: services/cardService.js
 - Imports supabase, isMissingFunction (growthService) and browserTimeZone (leaderboardService).
 - Module state: featureMissing (like partnersService), lastCard, lastCheckAt.
+- (After launch) a kept one-off read (the post-round screen's) also announces 'dogleg:card-updated', so the top-bar chip and its sheet show the round just posted.
 - Exports resetCardService() for the tests.
 - getWeeklyCard({ timeZone = browserTimeZone(), remember = false })
   - Returns { data: normalizedCard | null, error }.
   - error.missing sets featureMissing, and from then on it returns { data: null, error: { missing: true } } without calling.
   - An answer with enabled: false gives data null.
-  - remember stores lastCard. Once there is a lastCard, every later successful read replaces it, the post-round screen's one-off read included. Otherwise a comment after posting a round would be measured against the card from before the round, and its toast would repeat the round's Tee It Up mark. A slower, older read never replaces a newer card, and a one-off read that was on its way when the golfer signed out is never stored. (The strip's own read is kept even across forgetCard: AppShell calls it just after the new golfer's strip has started its first read.)
+  - remember stores lastCard. Once there is a lastCard, every later successful read replaces it, the post-round screen's one-off read included. Otherwise a comment after posting a round would be measured against the card from before the round, and its toast would repeat the round's Tee It Up mark. A slower, older read never replaces a newer card, and a one-off read that was on its way when the golfer signed out is never stored. (The shared read, services/weeklyStore.js, is kept even across forgetCard: AppShell calls it just after the new golfer's top-bar chip has started its first read. It was the Feed strip's read at launch.)
   - lastCard is cleared by forgetCard(), which AppShell calls whenever the signed-in user changes, including when the shell first shows after a sign-in (signing out and in by email doesn't reload the page), so a new golfer's comments are never measured against the last golfer's card.
 - getCardBook(userId = null)
   - Calls get_card_book with { p_user_id } only when userId is given.
@@ -808,8 +853,8 @@ NEW: services/cardService.js
 - checkProgress()
   - Returns without doing anything if featureMissing, if there is no lastCard, or within 3 seconds of the previous check.
   - Otherwise it re-reads the card, sets lastCard (unless a newer read already did), and dispatches window CustomEvent 'dogleg:card-updated' (detail: the newest card read so far, never an older one).
-  - If progressDelta(prev, next) is set, it also dispatches 'dogleg:card-progress' (detail: delta). prev is the card from before the comment, so the toast still shows when the strip's own re-read came back first.
-  - Checks can overlap (a slow reply, then a comment 3 seconds later). A check that comes back after a newer check says nothing at all: the newer one has already redrawn the strip and shown any toast, and the older card would put a hole just earned back to blank.
+  - If progressDelta(prev, next) is set, it also dispatches 'dogleg:card-progress' (detail: delta). prev is the card from before the comment, so the toast still shows when the Feed's own re-read came back first.
+  - Checks can overlap (a slow reply, then a comment 3 seconds later). A check that comes back after a newer check says nothing at all: the newer one has already redrawn the chip and shown any toast, and the older card would put a hole just earned back to blank.
 - Normalizers (exported): normalizeWeeklyCard, normalizeCardBook, normalizeFlair.
   - Six holes always, in HOLES order. Marks only par, birdie, eagle, ace or null. n is an int of 0 or more. who is an array of strings. next is {mark, need} or null.
   - rules defaults to {sign_needed: winter ? 2 : 3, red_at: -4, lights_out_at: -6, gallery_birdie: 3, answers_birdie: 2, answers_eagle: 3, welcome_birdie: 2, partners_birdie: 2, partners_eagle: 3, posted_within_days: 8}; each one the answer sends replaces its default. The post-round screen's "can this round count?" (roundMayCount, for the Tee It Up line and the Playing Partners line) uses the card's posted_within_days, so a tuned window shows up there too. sign_needed_winter is kept only when the answer sends it (no default), so the How-it-works sheet promises fewer holes in winter only when the database says so.
@@ -836,26 +881,34 @@ NEW: utils/weeklyCard.js (pure functions)
   - cardOpenKey(id) = 'dogleg_weekly_card_open:<id>'
   - cardRevealKey(id) = 'dogleg_weekly_card_reveal:<id>'
   - cardIntroKey(id) = 'dogleg_weekly_card_intro:<id>'
+  - (Later) cardSeenKey(id) = 'dogleg_weekly_card_seen:<id>' (what the chip's sheet last showed this week, JSON: { week, marks, signed, tier, reveal }) and thisWeekHiddenKey(id) = 'dogleg_this_week_hidden:<id>' (the time, in ms, a hidden "This week" card shows again).
+  - (Later) when storage is blocked (private browsing, or full), each of these is kept in memory for the page load instead, so a ×, a dismissed reveal or the intro still lasts until a reload (the "This week" card and the sheet's strip are drawn afresh often). forgetCardMemory() clears it for the tests (resetWeeklyStores calls it). firstRevealShow(userId, week) is true once per golfer and week per page load: card_reveal_shown uses it.
+- (Later) the chip and the Feed's "This week" card: scoreInWords, chipLabel, cardSeenFrom, cardImprovedSince, chipHasNews, thisWeekCardLine (CARD_LINE_LABEL), THIS_WEEK_INTRO, revealFeedLine, thisWeekHiddenUntil.
+- (Later) utils/scrollLock.js: lockBodyScroll() returns an unlock function; the page scrolls again only when every lock is released. ModalShell, WeeklySheet and YearRecap use it. Test: utils/scrollLock.test.js.
 - Test: utils/weeklyCard.test.js. Covers every copy branch, the exact share text, weekRange across months and years, the reveal on Mon/Wed/Thu boundaries, progressDelta, and ring classes.
 
+NEW: services/weeklyStore.js (added when the card moved out of the top of the Feed)
+- One shared copy of this week's card and one of the Cup, per golfer, so the chip, the sheet and the Feed's "This week" card always show the same thing. loadWeeklyCard / loadWeeklyCup(userId, { key, force }): with neither, read only if nothing was asked yet; key (the Feed's refresh number) reads again only when it's higher than the last; force (the sheet opening, for the Cup) always reads. useWeeklyCard / useWeeklyCup(userId) give { status, card | cup } (status idle, loading, ready, failed or missing). A failed refresh keeps the copy; a failed first read is tried once more for a refresh number (the next ask with a key); missing stops asking until a reload; another golfer starts from nothing (cardService.forgetCard, called before their first read starts); 'dogleg:card-updated' replaces the card. forgetWeeklyStores() when the shell closes (it calls cardService.forgetCard too); resetWeeklyStores() for the tests. Test: services/weeklyStore.test.js.
+
 NEW COMPONENTS
+- components/WeeklyCardChip.js, components/WeeklySheet.js (WeeklySheetProvider, useWeeklySheet) and components/ThisWeekCard.js: see "Where it shows", 1) to 3). Tests: WeeklyCardChip.test.js, WeeklySheet.test.js, Feed.thisWeek.test.js, AppShell.weeklyChip.test.js.
 - components/CardRing.js: ({ flair, children, className = '' })
   - Without a red or lights_out tier it returns children untouched, with no wrapper.
   - Otherwise: <span className="inline-flex rounded-full {ringClass}" title={ringLabel}>{children}<span className="sr-only">{ringLabel}</span></span>.
 - components/HoleMark.js: ({ number, mark, size = 'sm' | 'md', name }), drawn as described in surfaces_and_copy, with an aria-label.
-- components/CardHowItWorks.js: ({ card, onClose }), a ModalShell with the exact copy, its numbers from card.rules (howtoParagraphs(card), howtoRules(card)). The strip passes its card. Test: components/CardHowItWorks.test.js (the default copy, tuned bars, and the winter line).
-- components/WeeklyCardStrip.js: ({ refreshKey = 0, active = true })
+- components/CardHowItWorks.js: ({ card, onClose, inSheet }), a ModalShell with the exact copy, its numbers from card.rules (howtoParagraphs(card), howtoRules(card)). The strip passes its card, and inSheet in the sheet mode (the panel gets data-weekly-sheet). A dialog labelled by its title (ModalShell labelledBy), with focus moved in on open and back on close (ModalShell focusOnOpen). Test: components/CardHowItWorks.test.js (the default copy, tuned bars, the winter line, its name and focus).
+- components/WeeklyCardStrip.js: ({ mode = 'feed' | 'sheet', refreshKey = 0, active = true }) (mode added later; see "Where it shows", 4))
   - active is the Feed's: false while the app shell keeps the Feed mounted but hidden. It closes the How-it-works sheet (a portal into <body>), so leaving the Feed never leaves it over the next page.
-  - State: card { userId, data }, open (from cardOpenKey; default collapsed), howto, revealSeen (from cardRevealKey), copied.
-  - Loading: loads with remember: true on userId and refreshKey, keeping the last good card on a failed refresh (the Cup's pattern). Listens for 'dogleg:card-updated'.
-  - Renders null when: there's no data, the feature is missing or disabled, or GettingStarted is active (isNewAccount(user) && !readGettingStartedState(user.id)). It listens for 'dogleg:getting-started', so hiding or finishing the checklist shows it at once.
+  - The card comes from useWeeklyCard(userId) (services/weeklyStore.js), not its own state. Its own state: open (from cardOpenKey; default collapsed; feed mode only), howto, revealSeen (from cardRevealKey), copied, and the intro's state.
+  - Loading: the shared copy (services/weeklyStore.js). Feed mode asks for a read on userId and refreshKey; the sheet only shows the copy the top bar read. A failed refresh keeps the last good card.
+  - Renders null when: there's no data, the feature is missing or disabled, or (feed mode only; never in the sheet) GettingStarted is active (isNewAccount(user) && !readGettingStartedState(user.id)). It listens for 'dogleg:getting-started', so hiding or finishing the checklist shows it at once.
   - Display states:
     - Reveal: when shouldShowReveal holds.
     - Intro: when cardIntroKey isn't set; set it on first render, and render expanded that once.
     - Otherwise collapsed or expanded, plus the How-it-works sheet.
   - CTAs use react-router Link. The invite CTA is the existing InviteButton, with onShared calling markInviteShared.
   - trackEvent for all the analytics events.
-  - Test: components/WeeklyCardStrip.test.js. Covers: nothing rendered when missing, disabled, failed or GettingStarted active; each collapsed summary; toggle remembered; intro shown once; reveal shown once per week and dismissal stored; hidden after Wednesday; share falls back to the clipboard; the winter line; the follows = 0 Find golfers CTA; 'dogleg:card-updated' updates the strip.
+  - Test: components/WeeklyCardStrip.test.js. Covers: nothing rendered when missing, disabled, failed or GettingStarted active; each collapsed summary; toggle remembered; intro shown once; reveal shown once per week and dismissal stored; hidden after Wednesday; share falls back to the clipboard; the winter line; the follows = 0 Find golfers CTA; 'dogleg:card-updated' updates the strip. The sheet mode is covered in WeeklySheet.test.js (always open, the reveal above the card, the intro, every row and button, How the card works, the Card Book, no Getting started gate).
 - components/CardBook.js
   - Default export CardBook({ book, own = false }), plus exported CardTitle({ book }) (the season pill) and LastWeekChip({ book }).
   - Purely presentational; root id="card-book".
@@ -865,10 +918,10 @@ NEW COMPONENTS
 
 EDITS
 - components/Feed.js:
-  - Render <WeeklyCardStrip refreshKey={checklistKey} active={active} /> directly above <WeeklyCupCard> in the non-empty branch only.
+  - (Now) the Feed starts with rounds: no strip and no Cup above them. <ThisWeekCard refreshKey={checklistKey} /> goes once after the 4th round (THIS_WEEK_AFTER) in the non-empty branch, and the Feed reads the card again (loadWeeklyCard with its refresh number) on every refresh while its list is on screen. (At launch it rendered <WeeklyCardStrip> directly above <WeeklyCupCard> here.)
   - In formatFeedPage, add cardService.getCardFlair(uniqueAuthorIds) to the Promise.all with partners. The ids are every round.user_id on the page, your own included. Set card_flair: flair[round.user_id] || null on each round.
   - In addComment, after a successful save: cardService.checkProgress() (fire and forget).
-  - Test: new components/Feed.weeklyCard.test.js (strip above the Cup, one flair call per page, a missing function means no strip and no rings). Add jest.mock('../services/cardService') to any existing Feed*.test.js that then needs it.
+  - Test: components/Feed.weeklyCard.test.js (the Feed starts with rounds, the card read once and on each refresh, one flair call per page, a missing function means no card and no rings), Feed.weeklyCup.test.js and Feed.thisWeek.test.js. The other Feed*.test.js files stand in for ThisWeekCard.
 - components/RoundCard.js: wrap the 36px author avatar div in <CardRing flair={round.card_flair}>. Test: components/RoundCard.cardRing.test.js.
 - components/UserProfile.js:
   - State cardBook, loaded with cardService.getCardBook(profileUser.id) once profileUser loads (reset on a profile change).
@@ -881,6 +934,7 @@ EDITS
   - Update PostRoundModal tests if a query breaks.
 - components/SingleRound.js: after a successful saveComment (line ~531), call cardService.checkProgress().
 - components/AppShell.js:
+  - (Later) WeeklySheetProvider around the shell, WeeklyCardChip first on the header's right side, the phone-width header (see "Where it shows", 1)), and forgetWeeklyStores() when the shell closes.
   - useEffect listener for 'dogleg:card-progress' sets cardToast.
   - Render <ShellToast key="card" message={progressToastText(cardToast)} onDismiss=...> as the LAST option in the existing toast chain.
   - trackEvent('card_progress_toast').
@@ -903,7 +957,7 @@ CUT LINE if the pass runs long, in this order: (1) the AppShell progress toast a
 - Rare or permanent pins: Recruiter, Ambassador, Club Captain recruiting tiers; The Starter retention pin (pays when a welcomed newcomer posts a second round); Career Day; Course Collector; Ace.
 - A Card Book slide in /recap, and a share image. The share is text only.
 - An admin UI for card stats and tuning, and moderation tooling beyond void_weekly_card_admin. There is only a read-only SQL snippet in database/README.md.
-- Merging the strip into the Cup card as one "This week" card. This is the fallback if the top of the Feed feels crowded.
+- (Done after launch, in a different shape: the top of the Feed did feel crowded, so the card and the Cup moved to the top-bar chip, the "This week" sheet and one compact "This week" card after the 4th round.)
 - Settling other golfers' older weeks from someone else's read. Others' reads only settle last week.
 - Backfilling more than the 4 weeks before launch.
 - In-thread "reply to score" hints, comment-box placeholder changes, and the "that answer scores on @mike's card" toast.
@@ -944,7 +998,7 @@ FATAL FLAWS FIXED
 7. The fragile reactions.created_at dependency is removed.
 8. Notification-type drift. With no notification at all, social_growth.sql isn't touched.
 9. Custom courses and pending nines count. The counting-round rule uses holes_played and rejects only true typos, never "differential IS NOT NULL".
-10. Feed crowding. The strip is collapsed by default (Cup height), hidden during Getting Started, and the reveal shows only Monday to Wednesday.
+10. Feed crowding. The strip was collapsed by default (Cup height), hidden during Getting Started, and the reveal showed only Monday to Wednesday. After launch that still pushed the first round almost off a phone's first screen, so the card and the Cup moved to a top-bar chip, a "This week" sheet and one compact card after the 4th round.
 
 GRAFTED FROM THE OTHER DESIGNS
 - Clubhouse:

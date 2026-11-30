@@ -137,8 +137,8 @@ feature just never appears.
     ([database/README.md](../database/README.md), "The handicap
     calculator"). Until `handicap_page.sql` is in, /handicap says "coming
     soon" and "Add your recent rounds" stays hidden. Tell the ads session
-    about /handicap before it ships. The homepage is unchanged; a footer
-    link to /handicap is a later change, once the calculator is live.
+    about /handicap before it ships. The founder confirmed a live estimate
+    on 2026-11-30; the homepage footer then got a "Handicap calculator" link.
 
 The ranked list of what to build next is in
 [feature_ideas.md](feature_ideas.md).

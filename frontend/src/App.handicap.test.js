@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import App from './App'
 import { resetHandicapServiceForTests } from './services/handicapService'
 
@@ -62,6 +62,14 @@ test('before handicap_page.sql is pasted: "coming soon" instead of an error', as
   render(<App />)
   expect(await screen.findByRole('heading', { name: 'The calculator is coming soon' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Create a free account' })).toBeInTheDocument()
+})
+
+test('the homepage footer links to the calculator, next to Terms and Privacy', async () => {
+  window.history.replaceState(null, '', '/')
+  render(<App />)
+  const footer = await screen.findByRole('contentinfo')
+  expect(within(footer).getByRole('link', { name: 'Handicap calculator' })).toHaveAttribute('href', '/handicap')
+  expect(within(footer).getByRole('link', { name: 'Terms' })).toBeInTheDocument()
 })
 
 test('"Add your recent rounds" needs an account: signed out, it goes to sign-in', async () => {

@@ -5,14 +5,37 @@ Last updated: 2026-11-30
 ## Where things stand
 
 - **Production:** dogleg.io, on Vercel and Supabase. Merging to `master`
-  deploys it. `master` is at the July 30, 2026 stats fixes (PR #6).
-- **November 2026 hardening pass:** committed on 2026-11-20 on a branch, not
-  yet on `master`. Before it goes live: run its SQL in the order
-  [database/README.md](../database/README.md) gives ("Run order for this
-  release"), do the checks listed there, and only then merge the frontend.
-  The new app sends `holes_declared` and calls `get_public_round`, which the
-  SQL adds. One piece is already in production: the founder installed the
-  `trg_dogleg_guard_profile_columns` stopgap on 2026-11-20.
+  deploys it. As of 2026-11-30, `master` holds everything through PR #17:
+  - the hardening pass and the social growth release;
+  - the Weekly Card;
+  - sign-up source tracking (growth step 1a);
+  - the handicap calculator (`/handicap`) and "Add your recent rounds".
+- **SQL:** the founder pasted all of it, up to and including
+  `handicap_page.sql`, on 2026-11-30.
+- **Older notes:** the sections below describe each release as it was
+  being built. Their "on a branch" and "not yet on master" lines are
+  history.
+
+## Baseline (2026-11-30, from `database/scoreboard/baseline.sql`)
+
+Google Ads started about 2026-11-22. Compare later runs with this one.
+
+- **Accounts:** 99 in total.
+  - 87 have confirmed their email; 12 haven't.
+  - 91 have a username; 8 don't.
+  - 16 have ever posted a round, with 130 rounds posted in all.
+- **Sign-ups:** none from 2026-09-01 through the week of 2026-11-16.
+  - Week of 2026-11-23 (the first week of ads): 13 sign-ups. 5 of them
+    (38%) posted a round within 7 days, and that count is still rising.
+  - Week of 2026-11-30, so far: 1.
+- **Active golfers** (posted, reacted or commented):
+  - 0-1 a week through mid-November.
+  - Week of 2026-11-23: 6 (5 posted a round, 1 reacted, 1 commented).
+- **Where golfers played (last 60 days):** FL 8 rounds, AZ 8, TX 7, NV 3,
+  CA 2, AL 1. These match the ad states.
+- **Invites and sign-up sources:** none recorded yet. Recording started on
+  2026-11-30, when `growth_tracking.sql` went in.
+- **Weekly Card:** 4 cards stored for 1 golfer; 2 golfers have opened it.
 
 ## Social growth release (2026-11-29, on a branch)
 

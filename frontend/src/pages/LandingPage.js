@@ -525,6 +525,7 @@ function LandingPage() {
         <div className="max-w-5xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-gray-500">
           <span>© {new Date().getFullYear()} Dogleg.io</span>
           <div className="flex gap-4">
+            <a href="/handicap" className="hover:text-gray-700">Handicap calculator</a>
             <a href="/terms" className="hover:text-gray-700">Terms</a>
             <a href="/privacy" className="hover:text-gray-700">Privacy</a>
           </div>

@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import AuthScreen from './AuthScreen'
 import { storePendingInvite } from '../../utils/invite'
+import { CARRY_KEY } from '../../utils/handicapRounds'
 
 const mockAuth = {}
 jest.mock('../../context/AuthContext', () => ({
@@ -219,5 +220,40 @@ describe('arriving from an invite link the browser could not remember', () => {
     mockAuth.user = { id: 'me' }
     renderLogin({ from: '/join/alex_fairway' })
     expect(screen.getByTestId('path')).toHaveTextContent('/join/alex_fairway')
+  })
+})
+
+
+describe('arriving from the handicap calculator ("Save these and keep it automatic")', () => {
+  const carry = (n) => localStorage.setItem(CARRY_KEY, JSON.stringify({
+    savedAt: Date.now(),
+    rounds: Array.from({ length: n }, (_, i) => ({ c: 'c1', t: 'w', d: `2026-10-0${i + 1}`, s: 88 + i, h: 18 })),
+  }))
+
+  test('says the rounds will be waiting, saved only when the golfer taps Save', () => {
+    carry(3)
+    renderLogin({ mode: 'signup', from: '/recent-rounds' })
+    expect(isSignUpForm()).toBe(true)
+    expect(screen.getByText('Create your free account and your 3 rounds will be waiting. Nothing is saved until you tap Save.')).toBeInTheDocument()
+  })
+
+  test('the email sign-up comes back to "Add your recent rounds"', async () => {
+    carry(1)
+    renderLogin({ mode: 'signup', from: '/recent-rounds' })
+    expect(screen.getByText(/your 1 round will be waiting/)).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('johndoe'), { target: { value: 'newbie' } })
+    fireEvent.change(screen.getByPlaceholderText('John Doe'), { target: { value: 'New Bie' } })
+    fireEvent.change(screen.getByPlaceholderText('your@email.com'), { target: { value: 'new@example.com' } })
+    screen.getAllByPlaceholderText('••••••••').forEach((box) => fireEvent.change(box, { target: { value: 'secret1' } }))
+    const terms = screen.queryByRole('checkbox', { name: /terms/i })
+    if (terms) fireEvent.click(terms)
+    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }))
+    await waitFor(() => expect(mockAuth.signUp).toHaveBeenCalled())
+    expect(mockAuth.signUp.mock.calls[0][3]).toBe('/recent-rounds')
+  })
+
+  test('no rounds waiting, or another page: no line', () => {
+    renderLogin({ mode: 'signup', from: '/recent-rounds' })
+    expect(screen.queryByText(/will be waiting/)).not.toBeInTheDocument()
   })
 })

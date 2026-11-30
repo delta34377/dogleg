@@ -6,6 +6,7 @@ import { clearPendingAction, disarmPendingAction } from '../utils/pendingAction'
 import { trackSignUpIfNew } from '../utils/adsConversion'
 import { growthService } from '../services/growthService'
 import { signupTrackingMetadata, sendSignupAttribution } from '../utils/firstVisit'
+import { CARRY_METADATA_KEY, carryOverSignupData, clearCarryOver, staleCarryMetadata } from '../utils/handicapRounds'
 
 const AuthContext = createContext({})
 export const useAuth = () => useContext(AuthContext)
@@ -226,6 +227,23 @@ export const AuthProvider = ({ children }) => {
     }).catch(() => {})
   }, [user?.id, profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Rounds from the handicap calculator in the sign-up details
+  // (utils/handicapRounds.js) are only read while the account is under 30
+  // days old. After that, if they were never saved or cleared, remove them,
+  // so they don't stay in the account's details for good. Once per user per
+  // page load, best effort.
+  const staleCarryCheckedRef = useRef(null)
+  useEffect(() => {
+    if (!user?.id || staleCarryCheckedRef.current === user.id) return
+    staleCarryCheckedRef.current = user.id
+    if (!staleCarryMetadata(user)) return
+    try {
+      Promise.resolve(supabase.auth.updateUser({ data: { [CARRY_METADATA_KEY]: null } })).catch(() => {})
+    } catch {
+      // never stops anything
+    }
+  }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- Profile helpers (latest-only) ----
   const loadProfileLatest = async (userId) => {
     const seq = ++profileSeqRef.current
@@ -324,7 +342,10 @@ export const AuthProvider = ({ children }) => {
   // The sign-up details also carry the invite this browser saved and how
   // the visitor found Dogleg (signupTrackingMetadata: invited_by,
   // invite_channel, first_visit), because the confirmation link may be
-  // opened in another browser that never saw either. The form's own
+  // opened in another browser that never saw either. The same goes for
+  // rounds typed into the handicap calculator before "Save these"
+  // (handicap_rounds, utils/handicapRounds.js): "Add your recent rounds"
+  // fills them in after sign-in, for the golfer to save. The form's own
   // fields (username, full name, newsletter box) always win.
   const signUp = async (email, password, metadata = {}, redirectPath = '/') => {
     const safePath = getSafeRedirectPath(redirectPath)
@@ -335,6 +356,11 @@ export const AuthProvider = ({ children }) => {
       let tracking = {}
       try {
         tracking = signupTrackingMetadata()
+      } catch {
+        // never stops a sign-up
+      }
+      try {
+        tracking = { ...tracking, ...carryOverSignupData() }
       } catch {
         // never stops a sign-up
       }
@@ -403,6 +429,8 @@ export const AuthProvider = ({ children }) => {
         // be answered): it isn't for whoever signs in on this browser next
         clearPendingAction()
         disarmPendingAction()
+        // ...nor rounds typed into the handicap calculator
+        clearCarryOver()
       }
       return { error }
     } catch (error) {

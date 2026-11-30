@@ -15,6 +15,10 @@
 -- * The "Say hi" hint only offers new golfers who would still count for
 --   you (not welcomed this week or on a stored card, no scoring comment
 --   from you before this week), one round each.
+-- * Rounds entered after the fact (played more than 7 days before they
+--   were posted: "Add your recent rounds") are never one of a new golfer's
+--   first 3: they score nothing and are never offered, and the golfer's
+--   first real rounds after them still do (part 8).
 -- Rows are written with triggers off (session_replication_role = replica);
 -- holes come from dogleg_card_compute(golfer, week, zone) as the owner.
 -- ============================================================================
@@ -452,3 +456,80 @@ SELECT pg_temp.comment(:'zed', :'rae1', '2026-11-18 13:30-05', 'Welcome to Dogle
 SELECT tests.assert_eq(pg_temp.hint(:'zed', '2026-11-18 14:00-05'), 'par 1 / -', 'the one offered scores');
 SELECT pg_temp.set_rules(:'rules_before'::jsonb);
 SELECT tests.assert_eq(public.dogleg_card_rules(), :'rules_before'::jsonb, '(the rules are back)');
+
+
+-- ----------------------------------------------------------------------------
+-- 8. Rounds entered after the fact (played more than 7 days before they
+--    were posted, the rule round notifications use: dogleg_round_backdated)
+--    are never one of a new golfer's first 3 rounds. They reached nobody's
+--    notifications and sit weeks down every feed, so they score nothing and
+--    are never offered; the rounds the golfer goes on to play and post take
+--    the 3 places. Week of Aug 3 2026, its own week for the hint.
+-- ----------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.coded_played(p_user uuid, p_created timestamptz, p_played date, p_code text) RETURNS uuid
+LANGUAGE plpgsql AS $$
+DECLARE v uuid;
+BEGIN
+  PERFORM set_config('session_replication_role', 'replica', true);
+  INSERT INTO public.rounds (user_id, course_name, club_name, played_at, total_score, holes_played,
+                             differential, created_at, short_code)
+  VALUES (p_user, 'Course', 'Club', p_played, 88, 18, 14.2, p_created, p_code)
+  RETURNING id INTO v;
+  PERFORM set_config('session_replication_role', 'origin', true);
+  RETURN v;
+END $$;
+SELECT pg_temp.golfer(w || '@welcome.test', '2026-01-01')
+FROM unnest(ARRAY['bd1', 'bd2', 'bd3', 'bd4', 'bd5', 'bd6', 'bd7']) w;
+SELECT tests.user_id('bd1@welcome.test') AS bd1, tests.user_id('bd2@welcome.test') AS bd2,
+       tests.user_id('bd3@welcome.test') AS bd3, tests.user_id('bd4@welcome.test') AS bd4,
+       tests.user_id('bd5@welcome.test') AS bd5, tests.user_id('bd6@welcome.test') AS bd6,
+       tests.user_id('bd7@welcome.test') AS bd7 \gset
+
+-- cal joins on Aug 1 and types in 5 rounds from the summer on Aug 3
+SELECT pg_temp.golfer('cal@welcome.test', '2026-08-01') AS cal \gset
+SELECT pg_temp.coded_played(:'cal', '2026-08-03 09:00-04'::timestamptz + i * interval '1 minute', d, 'CALOLD' || i)
+FROM unnest(ARRAY['2026-05-10', '2026-05-20', '2026-06-15', '2026-07-01', '2026-07-26']::date[]) WITH ORDINALITY u(d, i);
+SELECT id AS cal_old1 FROM public.rounds WHERE short_code = 'CALOLD1' \gset
+SELECT pg_temp.comment(:'bd1', :'cal_old1', '2026-08-03 12:00-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.mark(:'bd1', '2026-08-03', 'welcome'), '-',
+  'saying hi on the first round cal posted scores nothing: it was entered after the fact');
+SELECT tests.assert_eq(pg_temp.hint(:'bd3', '2026-08-03 13:00-04'), '- 0 / -',
+  'and none of the 5 is offered by "Say hi": they never took a new golfer''s place');
+
+-- cal plays on Aug 4 and posts it: their first real round, a new golfer's round
+SELECT pg_temp.coded_played(:'cal', '2026-08-04 18:00-04', '2026-08-04', 'CALNEW1') AS cal_new1 \gset
+SELECT tests.assert_eq(pg_temp.hint(:'bd3', '2026-08-04 19:00-04'), '- 0 / CALNEW1',
+  'the first round cal just played is offered');
+SELECT pg_temp.comment(:'bd2', :'cal_new1', '2026-08-04 20:00-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.mark(:'bd2', '2026-08-03', 'welcome'), 'par',
+  '...and counts for Welcome Committee, though 5 rounds were posted before it');
+SELECT tests.assert_eq(pg_temp.who(:'bd2', '2026-08-03', 'welcome'), ARRAY['cal'], '(cal)');
+-- bd1's hello on the old round still scores nothing; a hello on the real one does
+SELECT pg_temp.comment(:'bd1', :'cal_new1', '2026-08-04 21:00-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.mark(:'bd1', '2026-08-03', 'welcome'), 'par',
+  'the comment on the old round didn''t rule cal out for bd1 (it was this week and didn''t count)');
+
+-- only real rounds take the 3 places: cal's 2nd and 3rd still count, the 4th doesn't
+SELECT pg_temp.coded_played(:'cal', '2026-08-05 18:00-04', '2026-08-05', 'CALNEW2');
+SELECT pg_temp.coded_played(:'cal', '2026-08-06 18:00-04', '2026-08-06', 'CALNEW3') AS cal_new3 \gset
+SELECT pg_temp.coded_played(:'cal', '2026-08-07 18:00-04', '2026-08-07', 'CALNEW4') AS cal_new4 \gset
+SELECT pg_temp.comment(:'bd4', :'cal_new3', '2026-08-07 19:00-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.mark(:'bd4', '2026-08-03', 'welcome'), 'par',
+  'cal''s 3rd real round (8th round posted) is still one of the first 3');
+SELECT pg_temp.comment(:'bd5', :'cal_new4', '2026-08-07 19:00-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.mark(:'bd5', '2026-08-03', 'welcome'), '-', '...the 4th real one is not');
+
+-- the line is the notifications' line: played exactly 7 days before it was
+-- posted is not "after the fact"
+SELECT pg_temp.golfer('dee@welcome.test', '2026-08-01') AS dee \gset
+SELECT pg_temp.comment(:'bd6', pg_temp.coded_played(:'dee', '2026-08-03 10:00-04', '2026-07-27', 'DEE01'),
+                       '2026-08-03 11:00-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.mark(:'bd6', '2026-08-03', 'welcome'), 'par', 'played exactly 7 days before posting: counts');
+SELECT pg_temp.golfer('eli@welcome.test', '2026-08-01') AS eli \gset
+SELECT pg_temp.comment(:'bd7', pg_temp.coded_played(:'eli', '2026-08-03 10:00-04', '2026-07-26', 'ELI01'),
+                       '2026-08-03 11:00-04', 'Welcome to Dogleg!');
+SELECT tests.assert_eq(pg_temp.mark(:'bd7', '2026-08-03', 'welcome'), '-', '8 days: entered after the fact, 0');
+SELECT tests.assert_eq(
+  public.dogleg_card_backdated((SELECT r FROM public.rounds r WHERE short_code = 'ELI01'))::text
+  || ' ' || public.dogleg_card_backdated((SELECT r FROM public.rounds r WHERE short_code = 'DEE01'))::text,
+  'true false', '(the card''s rule is the shared one)');

@@ -22,6 +22,7 @@ changes, and you can fix the problem and run it again.
 | `social_growth.sql` | Newsletter opt-in, the welcome screen's golfers to follow, invite tracking, friend/milestone/mention/reply notifications, "Played with" partner tags, the weekly Dogleg Cup and the year in review. See [The social growth release](#the-social-growth-release). | Run **after** `security_hardening.sql`, once the new app is live. Safe to re-run. |
 | `weekly_card.sql` | The Weekly Card: a six-hole social scorecard every week, avatar rings, the Card Book on profiles. See [The Weekly Card](#the-weekly-card). | Run **after** `social_growth.sql`, once the new app is live. Safe to re-run. |
 | `growth_tracking.sql` | Where every golfer came from: which part of the app an invite link was shared from, invites that survive confirming the email in another browser, and how each new golfer found Dogleg. See [Growth tracking](#growth-tracking-where-golfers-come-from). | Run **after** `social_growth.sql` (before or after `weekly_card.sql`, either is fine), once the new app is live. Safe to re-run. |
+| `handicap_page.sql` | The handicap calculator page (`www.dogleg.io/handicap`): an estimate from a few typed rounds that saves nothing, plus course and tee lookup for signed-out visitors. Also switches on "Add your recent rounds" in the app. See [The handicap calculator](#the-handicap-calculator-december-2026). | Run **last**, after the December versions of `social_growth.sql` and `weekly_card.sql` (it checks). Safe to re-run. |
 | `repair_nine_hole_totals.sql` | Optional one-time repair: finds nine-hole rounds that were scored as 18 holes and lets you fix them one by one. Changes nothing until you call its fix function. | Optional, after the three above. Read its header. |
 | `stats_backfill.sql` | **Rewrites every user's history**: recomputes every round's stats and badges. | Only deliberately (read its warning). Not part of this release. |
 | `notifications_hardening.sql` | July 2026 fix for forged notifications. | Already applied. Safe to re-run. |
@@ -216,8 +217,12 @@ otherwise works exactly as before.
 ### Running it
 
 1. `social_growth.sql` must be in first (the file stops with "Run
-   social_growth.sql first" and changes nothing if it isn't). The app should
-   be live already: it hides every card surface until this file exists.
+   social_growth.sql first" and changes nothing if it isn't). Since
+   December 2026 it must be `social_growth.sql`'s latest version: the card
+   shares its "entered after the fact" rule, and stops with "Paste the
+   latest social_growth.sql again first" (changing nothing) without it. The
+   app should be live already: it hides every card surface until this file
+   exists.
 2. Any day of the week is fine. The first run records that week's Monday
    (New York) as `launch_week`, and `backfill_from` 4 weeks earlier: those
    weeks are scored from rounds and comments already in the database the
@@ -548,6 +553,143 @@ alter table public.referrals drop column if exists channel;
 Dropping the table deletes every "how they found Dogleg" row for good, and
 dropping the column deletes every invite's channel (the invites themselves
 stay).
+
+## The handicap calculator (December 2026)
+
+Three things, built together (the growth plan the founder approved):
+
+1. **`www.dogleg.io/handicap`**, the Google Ads landing page for handicap
+   searches. A signed-out visitor picks a course and tees, types 3 to 5
+   recent rounds (up to 20) and gets "Your handicap estimate: 14.2",
+   labelled "WHS-style estimate, not an official Handicap Index", with each
+   round's differential. `handicap_page.sql` adds the three functions it
+   calls, which anyone may call, signed in or not:
+   - `get_handicap_estimate(rounds)`: works the estimate out with the stats
+     engine's own functions (`stats_layer.sql`), so it is the same number
+     the app shows once a new golfer saves the same rounds (the SQL tests
+     check that for 3, 5, 8 and 20 rounds and for nine-hole rounds). It
+     **saves nothing**: Postgres itself refuses any write in it.
+   - `search_courses_public(words)` and `get_course_tees_public(course)`:
+     course names, places, tees, ratings and slopes. Only public course
+     data; never anything about a golfer.
+   Postgres can't rate-limit callers, so instead every input is small and
+   checked (at most 20 rounds and 8,000 characters, real tee ids, scores
+   9-200, dates in the last 12 months, search words of 2-60 letters, at most
+   25 results and 30 tees). An estimate or a tee list reads only the
+   courses and tees it names: the file adds an index on `tees.course_id`
+   (`tees_course_id_idx`, only if there is none yet; a few seconds to
+   build), which nothing had. A course search reads the course list once
+   (a few tens of milliseconds). Supabase's own API limits apply on top.
+2. **"Add your recent rounds"** in the app: a golfer adds a few rounds from
+   earlier in the year (played 9 or more days ago, so they notify nobody and
+   score nothing on the Weekly Card) and gets a handicap straight away. They are saved as normal rounds (a total only), only when the
+   golfer taps Save. A calculator round from the last 8 days goes to Add
+   Round instead, filled in, and is posted like any new round. The welcome screen offers it from December to
+   February, and always to a golfer who brings rounds from the calculator
+   ("Save these and keep it automatic" carries them through sign-up); the
+   Stats tab offers it while there is no handicap yet.
+3. **A Weekly Card fix** for rounds entered after the fact (played more
+   than 7 days before they were posted, the rule the round notifications
+   already used): they no longer take a new golfer's three Welcome
+   Committee places, and a new golfer's first round that wasn't entered
+   after the fact (in their first 30 days, the card's new-golfer window)
+   still gets the "posted their first round on Dogleg. Give them a
+   welcome 👋" note to their followers (before, it went to the oldest typed-in
+   round, which told nobody; a long-time golfer who always logs late never
+   gets it). That's a change to `social_growth.sql` (the
+   notification) and `weekly_card.sql` (the card), which now share one rule,
+   `dogleg_round_backdated`.
+
+No new tables or columns (just one index on `tees`), so you do **not**
+need to re-run `security_hardening.sql` afterwards.
+
+### Running it
+
+The app can go live before or after these files: until `handicap_page.sql`
+is in, `/handicap` says "The calculator is coming soon" (and still offers a
+free account), and "Add your recent rounds" stays hidden. Paste these four
+files, in this order, one after the other (each the whole file, then Run;
+each is one transaction: if anything fails, nothing changes):
+
+1. **`social_growth.sql`** (again). It changes the round notification and
+   adds the shared rule. It ends with its usual report and `done`.
+2. **`weekly_card.sql`** (again). It changes the Welcome Committee rule. It
+   stops with "Paste the latest social_growth.sql again first", changing
+   nothing, if step 1 was skipped. Ends with its report and `done`.
+3. **`growth_tracking.sql`** (again). Re-running `social_growth.sql` put
+   back the old one-part `accept_invite`, so this puts the invite-channel
+   version back (the app keeps working in between).
+4. **`handicap_page.sql`** (new). It stops, changing nothing, with "Paste
+   the latest database/social_growth.sql first" or "...weekly_card.sql
+   first" if step 1 or 2 is missing. It ends with a report:
+   `handicap estimate` (up to 20 rounds, saves nothing), `course lookup`
+   (with how many courses it can search) and `done`.
+
+All four are safe to paste again at any time.
+
+### How to check it worked (read-only)
+
+```sql
+-- 1. The three functions anyone may call (3 rows, visitors_can_call true)
+select p.oid::regprocedure, has_function_privilege('anon', p.oid, 'EXECUTE') as visitors_can_call
+from pg_proc p where p.proname in ('get_handicap_estimate', 'search_courses_public', 'get_course_tees_public');
+
+-- 2. The shared "entered after the fact" rule (2 rows)
+select oid::regprocedure from pg_proc where proname in ('dogleg_round_backdated', 'dogleg_card_backdated');
+
+-- 3. A course search: ONE row holding a list of up to 20 courses
+--    ([{"course_id": ..., "course_name": ..., "club_name": ...}, ...])
+select public.search_courses_public('pebble');
+
+-- 4. An estimate for three made-up 18-hole rounds on one rated tee of an
+--    18-hole course (saves nothing): "ok": true and an "index"
+select public.get_handicap_estimate(jsonb_build_array(
+  jsonb_build_object('tee_id', t.tee_id, 'date', to_char(current_date - 60, 'YYYY-MM-DD'), 'score', 92, 'holes', 18),
+  jsonb_build_object('tee_id', t.tee_id, 'date', to_char(current_date - 40, 'YYYY-MM-DD'), 'score', 88, 'holes', 18),
+  jsonb_build_object('tee_id', t.tee_id, 'date', to_char(current_date - 20, 'YYYY-MM-DD'), 'score', 95, 'holes', 18)))
+from (select t.tee_id::text
+      from public.tees t join public.courses c on c.course_id = t.course_id
+      where c.num_holes::text = '18'
+        and t.slope::text ~ '^[0-9.]+$' and t.slope::numeric between 55 and 155
+        and t.course_rating::text ~ '^[0-9.]+$' and t.course_rating::numeric between 60 and 80
+      limit 1) t;
+
+-- 5. The tees index the calculator relies on (1 row)
+select indexrelid::regclass from pg_index
+where indrelid = 'public.tees'::regclass and indkey[0] = (select attnum from pg_attribute
+  where attrelid = 'public.tees'::regclass and attname = 'course_id');
+```
+
+Then, in a private browser window, open **https://www.dogleg.io/handicap**:
+search a course you know, pick the tees, type three rounds and tap
+"Calculate my handicap". You should see the estimate with its label and a
+table of differentials. If the page says "coming soon", `handicap_page.sql`
+isn't in yet.
+
+### How to roll it back
+
+The app goes back to "coming soon" on `/handicap` and hides "Add your
+recent rounds" once the functions are gone:
+
+```sql
+drop function if exists public.get_handicap_estimate(jsonb), public.search_courses_public(text, integer),
+  public.get_course_tees_public(text);
+do $$ declare f regprocedure; begin
+  for f in select oid::regprocedure from pg_proc
+           where pronamespace = 'public'::regnamespace and proname like 'dogleg\_hcp\_%' loop
+    execute format('drop function %s', f);
+  end loop;
+end $$;
+```
+
+Rounds golfers already saved stay: they are ordinary rounds. The index on
+tees (`tees_course_id_idx`) can stay too: it only makes lookups faster. The
+Weekly Card and notification changes don't need undoing. To go back to the
+old rules anyway, FIRST drop the handicap functions as above (otherwise
+"Add your recent rounds" would stay live under the old rules, and those
+rounds would take new golfers' Welcome Committee places), then paste the
+November versions of `social_growth.sql` and `weekly_card.sql` from git,
+then `growth_tracking.sql` again.
 
 ## Run order for the November 2026 hardening release
 

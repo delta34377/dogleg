@@ -106,9 +106,12 @@ const SCORE_INPUT_CLASS =
   'w-full px-3 py-3 text-xl font-bold text-center border-2 rounded-lg focus:border-green-500 focus:outline-none'
 
 // prefill (optional): { teeId, date: 'YYYY-MM-DD', holes: 9 | 18,
-// nineSide: 'front' | 'back' } to start from instead of the usual defaults.
-// CourseSearch passes it when a golfer logs their score from a round they
-// were tagged on, so the course, tees and date match the friend's round.
+// nineSide: 'front' | 'back', score } to start from instead of the usual
+// defaults. CourseSearch passes it when a golfer logs their score from a
+// round they were tagged on, so the course, tees and date match the
+// friend's round, and for a round from the handicap calculator played in
+// the last 8 days ("Add your recent rounds" hands those to Add Round), which
+// also brings its total (score: Quick Score's total, or the nine's score).
 // Anything missing or odd is ignored, and the golfer can change all of it.
 function readPrefill(prefill, today) {
   const p = prefill && typeof prefill === 'object' ? prefill : {}
@@ -121,6 +124,7 @@ function readPrefill(prefill, today) {
     date,
     holes: p.holes === 9 || p.holes === 18 ? p.holes : null,
     nineSide: p.nineSide === 'back' ? 'back' : 'front',
+    score: Number.isInteger(p.score) && p.score >= 1 && p.score <= 200 ? p.score : null,
   }
 }
 
@@ -145,8 +149,12 @@ function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = nul
   const [holesMode, setHolesMode] = useState(() => initial.holes ?? (Number(course?.num_holes) === 9 ? 9 : 18))
   const holesModeChosenRef = useRef(initial.holes !== null)
   const [nineSide, setNineSide] = useState(initial.nineSide) // which nine, for 9 holes
-  const [quick, setQuick] = useState(EMPTY_QUICK) // 18 holes: Front 9 / Back 9 / Total boxes
-  const [nineScore, setNineScore] = useState('') // 9 holes: the one score box
+  // 18 holes: Front 9 / Back 9 / Total boxes (a prefilled total counts as typed)
+  const [quick, setQuick] = useState(() => (initial.score !== null && initial.holes !== 9
+    ? { values: { ...EMPTY_QUICK.values, total: String(initial.score) }, typed: { ...EMPTY_QUICK.typed, total: true } }
+    : EMPTY_QUICK))
+  // 9 holes: the one score box
+  const [nineScore, setNineScore] = useState(() => (initial.score !== null && initial.holes === 9 ? String(initial.score) : ''))
   const [holes, setHoles] = useState(Array(18).fill('')) // Hole by Hole boxes
 
   const [date, setDate] = useState(() => initial.date || localDateString())

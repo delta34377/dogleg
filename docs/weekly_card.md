@@ -42,7 +42,8 @@ DEFINITIONS (one SQL helper each; every hole uses them)
   - be followed by at least one golfer who isn't banned and isn't the viewer or themselves.
 - FRIEND (Gallery only): a golfer you follow right now (follows.follower_id = you).
 - NEW GOLFER'S ROUND (Welcome Committee). It must be:
-  - one of a golfer's first 3 rounds that aren't hidden, ordered by (created_at, id);
+  - one of a golfer's first 3 rounds that aren't hidden and weren't entered after the fact, ordered by (created_at, id);
+  - not entered after the fact itself. ENTERED AFTER THE FACT ("backdated") means played more than 7 days before it was posted: played_at::date < (created_at AT TIME ZONE 'UTC')::date - 7. It is the same rule the round notifications use (dogleg_round_backdated in social_growth.sql; the card calls it through dogleg_card_backdated): such a round notified nobody, and feeds sort by date played, so it sits weeks down everyone's feed. A golfer who first types in 5 old rounds ("Add your recent rounds") therefore still has all 3 places for the rounds they go on to play and post, and their first real round is a new golfer's round (and, within their first 30 days, gets the first-round welcome note to followers). Played exactly 7 days before posting is not backdated. (Added December 2026; weekly_card.sql now needs social_growth.sql's December version and stops, changing nothing, without it.)
   - posted no more than 30 days after their account was created;
   - public and not hidden, by an owner who isn't banned and has a username;
   - not yours.
@@ -514,7 +515,7 @@ PRINCIPLE: the cheapest path to the reward is real engagement, for three reasons
 - A link counts in the week it was made only within 8 days of both rounds being posted, so a game long past can't be linked into a new week. Taking each other off the round and tagging each other again within those 8 days could count one game in the next week too; posting another round together is easier, and needs the same established partner.
 
 6. Welcome pile-ons, and farming new accounts
-- Only a new golfer's first 3 rounds count, within 30 days of joining.
+- Only a new golfer's first 3 rounds count, within 30 days of joining. Rounds entered after the fact (played more than 7 days before they were posted) never count and never take one of the 3 places.
 - Only the first 5 commenters score.
 - Each new golfer counts for you once, ever: any earlier scoring comment of yours on their rounds disqualifies them.
 - Reactions never count.
@@ -665,7 +666,7 @@ SIX INDEXED QUERIES, one per hole, exactly as in the rules
   - Collect array_agg(DISTINCT a.user_id).
   - Done in one pass, not pair by pair: my scoring comments (letters checked once each) and their candidate answers on those rounds (letters and mention checked once each) go into one list in time order per round, and each answer is kept when my latest comment before it is no more than 72 hours older. Matching every pair cost (my comments) × (theirs): seconds on a 2,000-comment thread or a round spammed with 10,000 comments.
 - WELCOME:
-  - My scoring comments c in the week, on a round nr that is one of its owner N's first 3 non-hidden rounds by (created_at, id).
+  - My scoring comments c in the week, on a round nr that is one of its owner N's first 3 rounds that aren't hidden or entered after the fact, by (created_at, id), and nr itself not entered after the fact (dogleg_card_backdated).
   - nr.created_at <= dogleg_card_joined_at(N) + 30 days; nr.created_at >= c.created_at - (7, or 30 under winter rules).
   - nr is public and visible; N ≠ me; N isn't banned.
   - Fewer than 5 distinct commenters (not N, not me, not hidden) before my first comment on nr.
@@ -756,7 +757,7 @@ PART 6 — APP RPCs (all SECURITY DEFINER, SET search_path = public)
    - Hints, public non-hidden rounds of non-banned golfers only:
      - Only rounds where a comment from the caller would still raise the hole, so a button never leads to a comment that can't score.
      - friend_round: the newest round by someone the caller follows, played within 10 days (30 under winter rules), not commented on by the caller, by a friend not already counted on this week's Gallery; null when every such friend already counts;
-     - new_golfer_rounds: new golfers' rounds created within 7 days (30 under winter rules) that have fewer than 3 commenters (fewer than first_commenters, if that is tuned below 3) and that the caller hasn't commented on, by new golfers who would still count for the caller (not welcomed this week, not in any stored card's welcome_ids, no scoring comment from the caller on their rounds before this week), one round per new golfer (fewest commenters, then newest), ordered by commenters ascending, then created_at descending. The round can be any of the golfer's first 3, up to 30 days old under winter rules.
+     - new_golfer_rounds: new golfers' rounds created within 7 days (30 under winter rules) that have fewer than 3 commenters (fewer than first_commenters, if that is tuned below 3) and that the caller hasn't commented on, by new golfers who would still count for the caller (not welcomed this week, not in any stored card's welcome_ids, no scoring comment from the caller on their rounds before this week), one round per new golfer (fewest commenters, then newest), ordered by commenters ascending, then created_at descending. The round can be any of the golfer's first 3 rounds that aren't hidden or entered after the fact (and isn't entered after the fact itself), up to 30 days old under winter rules.
 2. get_card_book(p_user_id uuid DEFAULT NULL) RETURNS jsonb VOLATILE
    - target = coalesce(p_user_id, uid). Signed out → 42501. Disabled → {"enabled": false}.
    - Settling: a full settle when target = uid; otherwise the target's last week only.

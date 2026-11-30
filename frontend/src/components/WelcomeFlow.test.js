@@ -1,5 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react'
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react'
+import { MemoryRouter, Routes, Route, Link, useLocation } from 'react-router-dom'
 import WelcomeFlow from './WelcomeFlow'
 import ProtectedRoute from './ProtectedRoute'
 import { growthService } from '../services/growthService'
@@ -7,6 +7,9 @@ import { searchService } from '../services/searchService'
 import { followService } from '../services/followService'
 import { supabase } from '../services/supabase'
 import { welcomeDoneKey } from '../utils/welcome'
+import { isHandicapPageReady } from '../services/handicapService'
+import { trackEvent } from '../utils/track'
+import { CARRY_KEY } from '../utils/handicapRounds'
 
 jest.mock('../services/supabase', () => ({
   supabase: { auth: { updateUser: jest.fn(() => Promise.resolve({ data: {}, error: null })) } },
@@ -25,6 +28,8 @@ jest.mock('./InvitePage', () => ({
   usePendingInviteFollow: () => [mockInvitedBy, () => {}],
 }))
 jest.mock('./InviteButton', () => ({ channel }) => <button type="button" data-channel={channel}>Invite friends</button>)
+jest.mock('../services/handicapService', () => ({ isHandicapPageReady: jest.fn() }))
+jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 
 let mockInvitedBy = null
 const NEW_USER = { id: 'me', created_at: new Date().toISOString(), user_metadata: {} }
@@ -42,10 +47,10 @@ function WhereAmI() {
   return <p data-testid="path">{useLocation().pathname}</p>
 }
 
-function showFlow(onDone = jest.fn()) {
+function showFlow(onDone = jest.fn(), today = new Date(2026, 6, 4)) {
   render(
     <MemoryRouter initialEntries={['/']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <WelcomeFlow onDone={onDone} />
+      <WelcomeFlow onDone={onDone} today={today} />
       <Routes><Route path="*" element={<WhereAmI />} /></Routes>
     </MemoryRouter>
   )
@@ -60,6 +65,8 @@ beforeEach(() => {
   searchService.getSuggestedUsers.mockResolvedValue({ data: [], error: null })
   searchService.searchUsers.mockResolvedValue({ data: [], error: null })
   followService.followUser.mockResolvedValue({ data: {}, error: null })
+  isHandicapPageReady.mockResolvedValue(true)
+  trackEvent.mockClear()
   jest.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -163,5 +170,100 @@ describe('ProtectedRoute', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: 'Take me to my feed' }))
     expect(await screen.findByText('the app')).toBeInTheDocument()
+  })
+})
+
+
+describe('"Add your recent rounds" on the last step', () => {
+  async function toLastStep(onDone, today) {
+    showFlow(onDone, today)
+    await screen.findByText('Golfer 1')
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByRole('heading', { name: "You're all set, Nina!" })).toBeInTheDocument()
+  }
+
+  test('December to February: offered next to "Post my first round"', async () => {
+    for (const today of [new Date(2026, 11, 1), new Date(2027, 0, 20), new Date(2027, 1, 28)]) {
+      localStorage.clear()
+      await toLastStep(jest.fn(), today)
+      expect(await screen.findByRole('button', { name: 'Add your recent rounds' })).toBeInTheDocument()
+      const order = screen.getAllByRole('button').map((b) => b.textContent)
+      // next to "Post my first round" (after it), not instead of it
+      expect(order.indexOf('Add your recent rounds')).toBe(order.indexOf('Post my first round') + 1)
+      expect(screen.getByText('No round this week? Add a few from earlier this year and get your handicap now.')).toBeInTheDocument()
+      cleanup()
+    }
+  })
+
+  test('tapping it finishes the welcome and opens /recent-rounds', async () => {
+    const onDone = jest.fn()
+    await toLastStep(onDone, new Date(2026, 11, 5))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add your recent rounds' }))
+    expect(onDone).toHaveBeenCalled()
+    expect(trackEvent).toHaveBeenCalledWith('welcome_done', { choice: 'recent_rounds' })
+    expect(screen.getByTestId('path')).toHaveTextContent('/recent-rounds')
+  })
+
+  test('March to November: not offered', async () => {
+    for (const today of [new Date(2027, 2, 1), new Date(2026, 10, 30), new Date(2026, 6, 4)]) {
+      localStorage.clear()
+      await toLastStep(jest.fn(), today)
+      // (the readiness check has answered by now)
+      await waitFor(() => expect(isHandicapPageReady).toHaveBeenCalled())
+      await act(() => Promise.resolve())
+      expect(screen.queryByRole('button', { name: 'Add your recent rounds' })).not.toBeInTheDocument()
+      cleanup()
+    }
+  })
+
+  test('always offered, first, to a golfer bringing rounds from the handicap calculator', async () => {
+    localStorage.setItem(CARRY_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      rounds: [{ c: 'c1', t: 'w', d: '2026-05-01', s: 88, h: 18 }, { c: 'c1', t: 'w', d: '2026-05-08', s: 91, h: 18 }],
+    }))
+    await toLastStep(jest.fn(), new Date(2026, 6, 4))
+    expect(await screen.findByText('Your 2 rounds from the handicap calculator are ready to save.')).toBeInTheDocument()
+    const order = screen.getAllByRole('button').map((b) => b.textContent)
+    expect(order.indexOf('Add your recent rounds')).toBeLessThan(order.indexOf('Post my first round'))
+  })
+
+  test('until handicap_page.sql is in: never offered, even in winter', async () => {
+    isHandicapPageReady.mockResolvedValue(false)
+    await toLastStep(jest.fn(), new Date(2026, 11, 5))
+    await waitFor(() => expect(isHandicapPageReady).toHaveBeenCalled())
+    await act(() => Promise.resolve())
+    expect(screen.queryByRole('button', { name: 'Add your recent rounds' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ProtectedRoute and the calculator\'s rounds', () => {
+  test('a new golfer bringing rounds opens "Add your recent rounds" first; the welcome comes on the next page', async () => {
+    localStorage.setItem(CARRY_KEY, JSON.stringify({ savedAt: Date.now(), rounds: [{ c: 'c1', t: 'w', d: '2026-05-01', s: 88, h: 18 }] }))
+    mockAuth = { user: NEW_USER, profile: { id: 'me', username: 'newbie' }, loading: false, rechecking: false }
+    function Pages() {
+      const { pathname } = useLocation()
+      return <ProtectedRoute><p>page {pathname}</p><Link to="/">feed</Link></ProtectedRoute>
+    }
+    render(
+      <MemoryRouter initialEntries={['/recent-rounds']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Pages />
+      </MemoryRouter>
+    )
+    expect(screen.getByText('page /recent-rounds')).toBeInTheDocument()
+    // saving forgets the rounds: still on the page, the welcome still waits
+    localStorage.removeItem(CARRY_KEY)
+    fireEvent.click(screen.getByText('feed'))
+    expect(await screen.findByRole('heading', { name: 'Build your feed' })).toBeInTheDocument()
+  })
+
+  test('without rounds, /recent-rounds gets the welcome screen first, like any page', async () => {
+    mockAuth = { user: NEW_USER, profile: { id: 'me', username: 'newbie' }, loading: false, rechecking: false }
+    render(
+      <MemoryRouter initialEntries={['/recent-rounds']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ProtectedRoute><p>the page</p></ProtectedRoute>
+      </MemoryRouter>
+    )
+    expect(await screen.findByRole('heading', { name: 'Build your feed' })).toBeInTheDocument()
   })
 })

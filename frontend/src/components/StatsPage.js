@@ -9,6 +9,7 @@ import { statsService, rollingHandicapSeries } from '../services/statsService'
 import DoglegScoreChip, { formatStrokesVsUsual } from './DoglegScoreChip'
 import DoglegScoreInfo from './DoglegScoreInfo'
 import getDisplayName from '../utils/courseNameUtils'
+import { isHandicapPageReady } from '../services/handicapService'
 
 // Chart palette (validated): brand green for the primary series,
 // sky for the handicap index line on the two-series chart.
@@ -122,6 +123,15 @@ function StatsPage() {
   const [stats, setStats] = useState(cached)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(!cached)
+  // "Add your recent rounds", offered while there is no handicap yet (only
+  // once database/handicap_page.sql is in)
+  const [recentReady, setRecentReady] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    isHandicapPageReady().then((ok) => { if (!cancelled) setRecentReady(ok) })
+    return () => { cancelled = true }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -294,6 +304,17 @@ function StatsPage() {
           >
             Add Your First Round
           </button>
+          {recentReady && (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => navigate('/recent-rounds')}
+                className="min-h-[44px] px-4 text-sm font-medium text-green-700 hover:underline"
+              >
+                Played earlier this year? Add your recent rounds →
+              </button>
+            </div>
+          )}
         </div>
       </div>
     )
@@ -340,6 +361,15 @@ function StatsPage() {
                       counts — full rounds, nines, or just a total. Picking tees makes
                       the math exact.
                     </div>
+                    {recentReady && (
+                      <button
+                        type="button"
+                        onClick={() => navigate('/recent-rounds')}
+                        className="mt-2 min-h-[40px] text-sm font-medium text-green-700 hover:underline"
+                      >
+                        Add your recent rounds →
+                      </button>
+                    )}
                   </>
                 )}
               </div>

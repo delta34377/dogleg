@@ -53,8 +53,8 @@ Neither changes the spend rules (below) without the founder.
 ### Landing pages
 | URL | Status | What it promises |
 |---|---|---|
-| `https://www.dogleg.io/` | live | Track every round. Post a round in 30 seconds. Automatic handicap ("a real handicap that updates itself"). 0-10 Dogleg Score for every round. 22,000+ courses built in. Free, forever. **No calculator before sign-up**: the handicap appears once a golfer posts rounds. Source: `frontend/src/pages/LandingPage.js`. |
-| `https://www.dogleg.io/handicap` | planned, about Dec 10 | Signed out: pick a course and tee, type 3-5 recent scores and get an estimate labelled "WHS-style estimate, not an official Handicap Index". "Save these and keep it automatic" leads to sign-up, and the scores carry over. The heading answers the search: "Calculate your golf handicap". |
+| `https://www.dogleg.io/` | live | Track every round. Post a round in 30 seconds. Automatic handicap ("a real handicap that updates itself"). 0-10 Dogleg Score for every round. 22,000+ courses built in. Free, forever. **No calculator before sign-up**: the handicap appears once a golfer posts rounds. Unchanged by the /handicap release. A small "Handicap calculator" footer link (next to Terms and Privacy) is a later, separate change, made only once /handicap is confirmed live (so the homepage never links to its "coming soon" screen), and the ads session is told first. Source: `frontend/src/pages/LandingPage.js`. |
+| `https://www.dogleg.io/handicap` | **built, ships after founder approval** (the Privacy Policy wording, then the SQL paste) | Signed out, no sign-up needed. Heading "Calculate your golf handicap" and a 2-3 sentence answer (score differentials from course rating and slope; your best recent ones). Search a course, pick the tees, type 3-5 recent rounds (up to 20; date and gross score) and tap "Calculate my handicap": "Your handicap estimate: 14.2" with the label "WHS-style estimate, not an official Handicap Index" right next to it, the note "An official index comes from a golf association.", how it was worked out and each round's differential. "Save these and keep it automatic" leads to sign-up, and the rounds carry over: after sign-in "Add your recent rounds" is filled in and the golfer taps Save (nothing is posted without that tap). One exception, stated under the button: a round played in the last 8 days counts in the estimate, but after sign-up it is posted with Add Round (it opens filled in, the golfer taps Save Round), like any new round, because "Add your recent rounds" only takes rounds from before then (so they notify nobody). The estimate equals the handicap the app shows once the same rounds are in (saved there, and posted with Add Round for any from the last 8 days). Page title "Golf Handicap Calculator (Free) \| Dogleg"; indexable. Until its SQL is pasted it says "The calculator is coming soon" (and still offers a free account), so don't send traffic before the app session says it's live. Source: `frontend/src/pages/HandicapPage.js`. |
 
 `dogleg.io` redirects to `www.dogleg.io`, so final URLs use `https://www.dogleg.io/`.
 
@@ -71,7 +71,10 @@ When /handicap goes live:
   founder's call, 2026-11-30. The ad copy rule above is unchanged.
 - No "calculator" until /handicap ships. After that, only in ads that land on
   /handicap.
-- Every claim must be visible on the page the ad lands on.
+- Every claim must be visible on the page the ad lands on. On /handicap
+  that means: free, no sign-up to calculate, an estimate from 3-5 recent
+  rounds, course rating and slope, "keep it automatic" after a free
+  account. It is an estimate, never "official".
 - The founder's rules apply to ads too:
   - no made-up social proof (no "join 10,000 golfers" unless it's true)
   - no vanity scarcity
@@ -83,14 +86,18 @@ When /handicap goes live:
 - **Sign-up** (conversion action 7643722212): the **primary** goal.
   - Fired by `trackSignUpIfNew` in `frontend/src/utils/adsConversion.js`, from a
     `useEffect` in `frontend/src/context/AuthContext.js`, once per new account.
-  - Keep it that way.
+  - Keep it that way. Sign-ups from /handicap fire it exactly the same way.
 - **First round** (`AW-17893516910/dRU9CIrOhcIdEO7MpdRC`): **secondary**, observe
   only.
   - Category "Page view", $1 value. Because it's secondary, it isn't counted in
     "Conversions" and doesn't affect bidding.
   - One per click, 90-day window, enhanced conversions off.
   - Fired once per golfer, when they post their first round, with the same
-    consent rules as Sign-up.
+    consent rules as Sign-up. Rounds saved with "Add your recent rounds"
+    count too (the first one saved is the golfer's first round).
+- **GA4 events for /handicap** (observe only): `handicap_page_view`,
+  `handicap_estimate_shown` (`rounds`), `handicap_save_click` (`rounds`), and
+  `recent_rounds_saved` (`count`) after sign-up.
 - **gclid:**
   - The app never strips it from the landing URL, so gtag's conversion linker
     reads it as usual.
@@ -123,11 +130,11 @@ When /handicap goes live:
 ### App changes that touch ads (dates are targets)
 | Change | When |
 |---|---|
-| Sign-up source tracking (the utm fields, the ad-click yes/no and invite tags) and the Privacy Policy update | Dec 1-3, once the founder approves the policy wording |
-| First round conversion wired in | with the sign-up source tracking |
+| Sign-up source tracking (the utm fields, the ad-click yes/no and invite tags) and the Privacy Policy update | live 2026-11-30 (the app side; the founder still pastes `database/growth_tracking.sql`) |
+| First round conversion wired in | live 2026-11-30 |
 | GA4 events for each sign-up step: `landing_cta`, `auth_view`, `signup_submit`, `email_confirmed`, `username_set` (shows where visitors drop off before signing up) | about Dec 7-9 |
-| "Add your recent rounds" in the welcome flow (a handicap straight away, without playing in winter) | about Dec 9-10 |
-| `/handicap` page | about Dec 10 |
+| "Add your recent rounds" in the welcome flow (a handicap straight away, without playing in winter) | built 2026-11-30; ships with /handicap |
+| `/handicap` page | built 2026-11-30; ships after founder approval (about Dec 10) |
 
 ---
 

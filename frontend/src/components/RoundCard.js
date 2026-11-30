@@ -2,8 +2,7 @@ import { Fragment, useState, useEffect, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getInitials } from '../utils/avatarUtils'
 import {
-  suggestStarters, commentPlaceholder, splitMentions, withReplyMention, isValidUsername,
-  COMMENT_MAX_LENGTH,
+  commentPlaceholder, splitMentions, withReplyMention, isValidUsername, COMMENT_MAX_LENGTH,
 } from '../utils/commentStarters'
 import { trackEvent } from '../utils/track'
 import { getDisplayName } from '../utils/courseNameUtils'
@@ -246,30 +245,19 @@ function CommentText({ text }) {
   ))
 }
 
-// The comments under a card, and the box to add one. To make that first
-// comment effortless on someone else's round:
-//  - one-tap starters ("Heater 🔥", "Great pic 📸", picked by
-//    utils/commentStarters.js) show while the box is in use, and on a
-//    friend's round nobody has commented on yet (never once a round has 3+
-//    comments). A tap puts the words in the box, ready to send or tweak: it
-//    never posts by itself, so the feed doesn't fill up with identical,
-//    bot-like comments.
+// The comments under a card, and the box to add one. Every comment is in the
+// golfer's own words: there are no pre-written one-tap comments.
 //  - the empty box asks by name: "Be the first to tell @mike how that 84 went"
 //  - each comment from someone else has Reply, which starts "@name " in the box
 //  - @names in comments link to that golfer's profile
 // The public view (readOnly) gets none of this: it shows the comments
 // exactly as before, with no box and no links. A guest (readOnly with
-// onGuestAction, see the top) gets the box and the starters back, still
-// with no links; onAddComment then only reports what they wanted to say.
+// onGuestAction, see the top) gets the box back, still with no links;
+// onAddComment then only reports what they wanted to say.
 function CommentsSection({ round, onAddComment, readOnly = false, guest = false, isOwn = false, currentUserId = null, authorUsername = null }) {
   const navigate = useNavigate()
   const [showAllComments, setShowAllComments] = useState(false)
   const [newComment, setNewComment] = useState('')
-  // The box has been focused. The starters then stay up until the golfer
-  // types or posts, rather than vanishing the moment the box loses focus:
-  // on phones the box loses focus before a tap on a chip lands, which
-  // would swallow the tap.
-  const [boxUsed, setBoxUsed] = useState(false)
   const inputRef = useRef(null)
   // Set by Reply, so the cursor lands after "@name " once the box updates
   const caretToEndRef = useRef(false)
@@ -293,20 +281,16 @@ function CommentsSection({ round, onAddComment, readOnly = false, guest = false,
   const hasBox = !readOnly || guest
   if (!hasBox && comments.length === 0) return null
 
-  const starters = !hasBox || isOwn ? [] : suggestStarters(round, { isOwn })
-  const showStarters = starters.length > 0 && newComment.trim() === '' && comments.length < 3 &&
-    (boxUsed || comments.length === 0)
   const placeholder = commentPlaceholder(round, { isOwn, authorUsername })
 
   // The parent pages save the comment and add it to the card. A parent that
   // reports failure by returning false gets the golfer's words back in the
-  // box (or the starters back) so nothing they wrote is silently lost.
+  // box so nothing they wrote is silently lost.
   const handleSubmit = async (e) => {
     e.preventDefault()
     const text = newComment
     if (!text.trim()) return
     setNewComment('')
-    setBoxUsed(false)
     let saved
     try {
       saved = await onAddComment(round.id, text)
@@ -315,18 +299,6 @@ function CommentsSection({ round, onAddComment, readOnly = false, guest = false,
       saved = false
     }
     if (saved === false) setNewComment(current => current || text)
-  }
-
-  // A starter goes into the box (ready to send or edit), with the keyboard
-  // up and the cursor at the end. focus() runs inside the tap, which phones
-  // need to open the keyboard.
-  const applyStarter = (text) => {
-    // Which starters get used (our own fixed words, nothing personal)
-    trackEvent('comment_starter', { starter: text })
-    caretToEndRef.current = true
-    setNewComment(`${text} `.slice(0, COMMENT_MAX_LENGTH))
-    setBoxUsed(true)
-    inputRef.current?.focus()
   }
 
   // Reply: "@name " in front of whatever is in the box, and the keyboard up.
@@ -398,21 +370,6 @@ function CommentsSection({ round, onAddComment, readOnly = false, guest = false,
           </p>
         )}
 
-        {showStarters && (
-          <div role="group" aria-label="Quick comments" className="flex flex-wrap gap-1.5 mb-2 animate-fade-in">
-            {starters.map(text => (
-              <button
-                key={text}
-                type="button"
-                onClick={() => applyStarter(text)}
-                className="inline-flex items-center h-8 px-3 rounded-full text-[13px] bg-white border border-gray-200 text-gray-700 hover:border-green-300 hover:bg-green-50 active:scale-95 transition"
-              >
-                {text}
-              </button>
-            ))}
-          </div>
-        )}
-
         {hasBox && (
           <form onSubmit={handleSubmit} className="flex gap-2">
             <div className="flex-1 relative">
@@ -421,7 +378,6 @@ function CommentsSection({ round, onAddComment, readOnly = false, guest = false,
                 type="text"
                 value={newComment}
                 onChange={(e) => setNewComment(e.target.value.slice(0, COMMENT_MAX_LENGTH))}
-                onFocus={() => setBoxUsed(true)}
                 placeholder={placeholder}
                 aria-label="Add a comment"
                 maxLength={COMMENT_MAX_LENGTH}

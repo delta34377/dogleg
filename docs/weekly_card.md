@@ -394,10 +394,9 @@ Then six one-line rules. The counts are rules.gallery_birdie and so on, and each
 10) MONDAY REVEAL and SHARE TEXT
 - See weekly_moment.
 
-11) COMMENT STARTERS
-- utils/commentStarters.js always includes one question chip: "Questions get answers, and an answer is what scores Back and Forth."
-- If none of the (at most 4) picks contains "?", the last pick (or a new 4th one) becomes "What was the highlight?". If that is already present, it becomes "How was the course?".
-- Chips still only fill the box.
+11) COMMENT STARTERS (removed)
+- Launched with one-tap comment chips under friends' rounds, always including a question ("What was the highlight?"), because an answer is what scores Back and Forth.
+- Removed after launch at the founder's request (November 2026): every comment is now typed by the golfer. Nothing in the card's scoring depended on the chips. The "Be the first to tell @mike how that 84 went" placeholder and Reply stay.
 
 12) ANALYTICS (trackEvent; no personal data)
 - card_sheet_open {from: 'chip' | 'feed', news (chip only: whether its dot was showing)}
@@ -471,11 +470,11 @@ PRINCIPLE: the cheapest path to the reward is real engagement, for three reasons
 - The solo holes cap at birdie and add up to at most −3. In the red (−4) and Lights out (−6) always need strokes from a together hole: other established golfers answering you or linking rounds, or an invitee's first round (the ace, which a brand-new account can give; see 3 for what that costs).
 - Every hole is capped and counts distinct people, so volume earns nothing.
 
-1. Tapping comment chips on 10 rounds
+1. Short comments on 10 rounds (written when one-tap comment chips existed; they have since been removed, and the limits below still hold for typed comments)
 - Gallery counts distinct friends, not comments or rounds, and tops out at birdie with 3 friends (−1).
-- Ten chip comments on one friend count as 1.
-- Chip taps alone can therefore never make a red card. The solo maximum is −3: a round with a photo, 3 friends cheered, 2 new golfers welcomed.
-- Back and Forth only scores when an established golfer chooses to answer. Unanswered chips score 0 there.
+- Ten comments on one friend count as 1.
+- Comments alone can therefore never make a red card. The solo maximum is −3: a round with a photo, 3 friends cheered, 2 new golfers welcomed.
+- Back and Forth only scores when an established golfer chooses to answer. Unanswered comments score 0 there.
 - "gg", "Wow" and emoji-only comments never score (the 6-letter rule).
 - The brief explicitly allows counting distinct friends' rounds. The genuinely cheap part (one-way kudos) is worth at most one stroke.
 
@@ -938,7 +937,7 @@ EDITS
   - useEffect listener for 'dogleg:card-progress' sets cardToast.
   - Render <ShellToast key="card" message={progressToastText(cardToast)} onDismiss=...> as the LAST option in the existing toast chain.
   - trackEvent('card_progress_toast').
-- utils/commentStarters.js: the question-chip guarantee, with commentStarters.test.js updated.
+- utils/commentStarters.js: the question-chip guarantee, with commentStarters.test.js updated. (Later removed along with all the comment chips; see 11).)
 
 DOCS
 - /home/user/dogleg/docs/ai_context.md: the Feed top, the new RPCs and cardService, the localStorage keys.
@@ -1005,7 +1004,7 @@ GRAFTED FROM THE OTHER DESIGNS
   - all tuning numbers in one function, recomputed lazily;
   - launch from history (the 4 weeks before launch, so nobody starts empty);
   - top status mathematically needs friends;
-  - the question chip, because questions get answers;
+  - the question chip, because questions get answers (later removed with all the comment chips);
   - permanent past-season titles.
 - Pins:
   - the established gate;

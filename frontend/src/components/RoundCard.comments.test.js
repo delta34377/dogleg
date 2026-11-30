@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import RoundCard from './RoundCard'
 
-// The comment box on a round card: one-tap starters, the "be the first"
-// placeholder, Reply, and @mention links (CommentsSection in RoundCard.js).
+// The comment box on a round card: the "be the first" placeholder, Reply,
+// and @mention links (CommentsSection in RoundCard.js). There are no
+// pre-written one-tap comments: every comment is typed by the golfer.
 
 const baseRound = {
   id: 'r1', user_id: 'mike-id', course_name: 'Pebble Beach Golf Links', club_name: 'Pebble Beach',
@@ -51,7 +52,14 @@ function StatefulCard({ initialRound, save }) {
   )
 }
 
+// The old one-tap comment chips ("Heater 🔥", "Nice round 👏", "What was the
+// highlight?"...) are gone; these find them if they ever come back
 const quickComments = () => screen.queryByRole('group', { name: 'Quick comments' })
+const OLD_CHIP_TEXT = /Heater 🔥|Who signed your card|Sandbagger alert|Nice round 👏|What was the highlight\?|How was the course\?|Great pic 📸|Career day 🐐|We've all been there|Solid round 💪/
+const expectNoChips = () => {
+  expect(quickComments()).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: OLD_CHIP_TEXT })).not.toBeInTheDocument()
+}
 const commentBox = () => screen.getByRole('textbox', { name: 'Add a comment' })
 
 let onAddComment
@@ -61,80 +69,48 @@ beforeEach(() => {
   onAddComment = jest.fn().mockResolvedValue(undefined)
 })
 
-describe('one-tap starters', () => {
-  test('a friend\'s round with no comments shows 3-4 chips picked for the round', () => {
-    renderCard()
-    const chips = within(quickComments()).getAllByRole('button')
-    expect(chips.length).toBeGreaterThanOrEqual(3)
-    expect(chips.length).toBeLessThanOrEqual(4)
-    // A heater, way better than usual
-    expect(within(quickComments()).getByRole('button', { name: 'Heater 🔥' })).toBeInTheDocument()
-    expect(within(quickComments()).getByRole('button', { name: '🚨 Sandbagger alert' })).toBeInTheDocument()
+describe('no pre-written comments', () => {
+  test('a friend\'s heater with a photo and nobody commenting yet: just the empty box', () => {
+    renderCard({ round: { photo_url: 'https://x/y.jpg', achievements: [{ type: 'personal_best', label: 'PB' }] } })
+    expectNoChips()
+    expect(commentBox()).toHaveValue('')
   })
 
-  test('tapping a chip puts it in the box, ready to send or edit; it never posts by itself', () => {
-    renderCard()
-    fireEvent.click(within(quickComments()).getByRole('button', { name: 'Heater 🔥' }))
-    expect(commentBox()).toHaveValue('Heater 🔥 ')
-    expect(commentBox()).toHaveFocus()
-    expect(quickComments()).not.toBeInTheDocument()
-    expect(onAddComment).not.toHaveBeenCalled()
-  })
-
-  test('the golfer can tweak it, then Post sends their version once', async () => {
-    const save = jest.fn().mockResolvedValue(true)
-    render(<StatefulCard initialRound={baseRound} save={save} />)
-    fireEvent.click(within(quickComments()).getByRole('button', { name: 'Heater 🔥' }))
-    fireEvent.change(commentBox(), { target: { value: 'Heater 🔥 what happened on 18?' } })
-    fireEvent.submit(commentBox())
-    expect(await screen.findByText('Heater 🔥 what happened on 18?')).toBeInTheDocument()
-    expect(save).toHaveBeenCalledTimes(1)
-    expect(save).toHaveBeenCalledWith('r1', 'Heater 🔥 what happened on 18?')
-  })
-
-  test('clearing the box brings the chips back', () => {
-    renderCard()
-    fireEvent.click(within(quickComments()).getByRole('button', { name: 'Heater 🔥' }))
-    fireEvent.change(commentBox(), { target: { value: '' } })
-    expect(quickComments()).toBeInTheDocument()
-  })
-
-  test('no chips once a round has 3 or more comments, even with the box focused', () => {
-    renderCard({ round: { comments: [comment({ id: 'a' }), comment({ id: 'b' }), comment({ id: 'c' })] } })
+  test('none while the box is focused, after it loses focus, or on a rough day', () => {
+    renderCard({ round: { comments: [comment()], dogleg_score: 2.1, strokes_vs_usual: -8 } })
     fireEvent.focus(commentBox())
-    expect(quickComments()).not.toBeInTheDocument()
-  })
-
-  test('on a round that already has comments they wait until the box is focused, and hide while typing', () => {
-    renderCard({ round: { comments: [comment()] } })
-    expect(quickComments()).not.toBeInTheDocument()
-
-    fireEvent.focus(commentBox())
-    expect(quickComments()).toBeInTheDocument()
-    // Still there after the box loses focus, so a tap on a chip isn't lost
+    expectNoChips()
     fireEvent.blur(commentBox())
-    expect(quickComments()).toBeInTheDocument()
-
-    fireEvent.change(commentBox(), { target: { value: 'my own words' } })
-    expect(quickComments()).not.toBeInTheDocument()
-    fireEvent.change(commentBox(), { target: { value: '' } })
-    expect(quickComments()).toBeInTheDocument()
+    expectNoChips()
   })
 
-  test('your own round never gets chips, even with the box focused', () => {
+  test('none on your own round', () => {
     renderCard({ round: { user_id: 'me' } })
-    expect(quickComments()).not.toBeInTheDocument()
     fireEvent.focus(commentBox())
-    expect(quickComments()).not.toBeInTheDocument()
+    expectNoChips()
     expect(commentBox()).toHaveAttribute('placeholder', 'Add a comment...')
   })
 
-  test('a rough round gets sympathy, not jokes', () => {
-    renderCard({ round: { dogleg_score: 2.1, strokes_vs_usual: -8 } })
-    const group = quickComments()
-    expect(within(group).getByRole('button', { name: "We've all been there 💀" })).toBeInTheDocument()
-    expect(within(group).queryByRole('button', { name: '🚨 Sandbagger alert' })).not.toBeInTheDocument()
-    expect(within(group).queryByRole('button', { name: 'Nice round 👏' })).not.toBeInTheDocument()
+  test('focusing the box posts nothing and sends no analytics', () => {
+    window.gtag = jest.fn()
+    try {
+      renderCard()
+      fireEvent.focus(commentBox())
+      expect(onAddComment).not.toHaveBeenCalled()
+      expect(window.gtag).not.toHaveBeenCalledWith('event', 'comment_starter', expect.anything())
+    } finally {
+      delete window.gtag
+    }
+  })
+
+  test('a typed comment is sent once, exactly as written', async () => {
+    const save = jest.fn().mockResolvedValue(true)
+    render(<StatefulCard initialRound={baseRound} save={save} />)
+    fireEvent.change(commentBox(), { target: { value: 'What happened on 18?' } })
+    fireEvent.submit(commentBox())
+    expect(await screen.findByText('What happened on 18?')).toBeInTheDocument()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith('r1', 'What happened on 18?')
   })
 })
 
@@ -181,8 +157,7 @@ describe('Reply', () => {
     expect(box).toHaveValue('@sam ')
     expect(box).toHaveFocus()
     expect(box.selectionStart).toBe('@sam '.length)
-    // The chips step aside for the reply
-    expect(quickComments()).not.toBeInTheDocument()
+    expectNoChips()
   })
 
   test('keeps a draft and never adds the same name twice', () => {
@@ -240,15 +215,4 @@ describe('the public read-only card is unchanged', () => {
     expect(quickComments()).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
-})
-
-test('the starters are counted (no personal details sent)', async () => {
-  window.gtag = jest.fn()
-  try {
-    renderCard()
-    fireEvent.click(within(quickComments()).getByRole('button', { name: 'Heater 🔥' }))
-    expect(window.gtag).toHaveBeenCalledWith('event', 'comment_starter', { starter: 'Heater 🔥' })
-  } finally {
-    delete window.gtag
-  }
 })

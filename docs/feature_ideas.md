@@ -26,8 +26,9 @@ posts, comments and photos per hour of work.
   90 for the first time. Send congrats 🎉"), other rounds to mutual follows.
   Never backdated, private or hidden rounds; one per friend per 12 hours.
 - **Conversation**: @mentions and "also commented" notifications, Reply on
-  every comment, comment starter chips that fill the box (never auto-post),
-  "Be the first to tell @mike how that 84 went".
+  every comment, "Be the first to tell @mike how that 84 went". (Comment
+  starter chips shipped too, then were removed at the founder's request:
+  no pre-written comments.)
 - **Photos and captions after posting**: card menu, a photo tile on your
   recent photo-less rounds, and a photo tile plus caption ideas right after
   posting.

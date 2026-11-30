@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import PrivacyPolicy from './PrivacyPolicy'
+import { FIRST_VISIT_KEY } from '../utils/firstVisit'
 
 // The page only uses navigate(), so a stand-in is enough (no router needed)
 const mockNavigate = jest.fn()
@@ -81,4 +82,51 @@ it('Back goes back when there is an earlier page in the app', () => {
   renderPage()
   fireEvent.click(screen.getByRole('button', { name: /back/i }))
   expect(mockNavigate).toHaveBeenCalledWith(-1)
+})
+
+it('covers Google Ads measurement and how you found Dogleg (growth tracking, 2026-11-30)', () => {
+  renderPage()
+  const text = document.body.textContent
+  expect(text).toMatch(/Last updated: November 30, 2026/)
+  // the sign-up and first-round tag that fires from utils/adsConversion.js
+  expect(text).toMatch(/when you create an account, and when you post your first round, the app tells Google Ads/)
+  expect(text).toMatch(/Google Ads \(measuring which of our ads bring sign-ups and first rounds\)/)
+  // the first-visit record (utils/firstVisit.js)
+  expect(text).toMatch(/1\.4 How You Found Dogleg/)
+  expect(text).toMatch(/the link, ad or website that brought you, and which friend invited you or whose shared round you opened/)
+  expect(text).toMatch(/only yes or no; we never keep the ad's click ID/)
+  expect(text).toMatch(/without anything after the "\?"/)
+  expect(text).toMatch(/or you had turned analytics off \(section 6\) before you signed up, we keep only which friend invited you/)
+  // turning it off later is not said to change what was already saved
+  expect(text).toMatch(/Turning analytics off after you have signed up doesn't change what was already saved with your account/)
+  expect(text).toMatch(/if you haven't signed up yet, keeps only which friend brought you/)
+  // where the visitor was is checked on the first visit, not where they live
+  expect(text).toMatch(/If you were in the European Economic Area \(EEA\), the UK or Switzerland when you first opened Dogleg in the browser you signed up in/)
+  expect(text).toMatch(/if you were in one of these places when you first opened Dogleg in the browser you signed up in, that is the only part/)
+  // the ads tag follows the advertising cookie setting, not the analytics one
+  expect(text).toMatch(/It follows the advertising cookie settings in section 6/)
+  expect(text).not.toMatch(/It follows the same cookie settings as Google Analytics/)
+  // the sign-up details copy doesn't stay for good
+  expect(text).toMatch(/a copy also goes into your account's sign-up details until it has been saved/)
+  expect(text).toMatch(/if there is no answer it treats you as being in the EEA/)
+  // browser storage is used for this now, so the old promise is gone
+  expect(text).not.toMatch(/we don't use them for tracking/)
+  expect(text).toMatch(/remembers there the friend's invite link or shared round you opened \(for up to 30 days\) and how you found Dogleg/)
+  // a shared round's link makes you follow the friend who shared it
+  expect(text).toMatch(/or sign up after opening a round a friend shared with you, you follow that friend/)
+  // a log-in only follows the friend for an invite link, not a shared round
+  expect(text).toMatch(/log in after opening a friend's invite link on that device, you follow that friend too/)
+  expect(text).not.toMatch(/log in after opening one of these links/)
+  expect(text).toMatch(/A link you get from the Share button while signed in also includes your username/)
+})
+
+it('turning analytics off trims a saved first-visit record to the friend tags', () => {
+  window.localStorage.setItem(FIRST_VISIT_KEY, JSON.stringify({
+    savedAt: 1,
+    record: { utm_source: 'reddit', ad_click: true, referrer_host: 'www.reddit.com', landing_path: '/', inviter: 'mike', eu_limited: false },
+  }))
+  renderPage()
+  fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
+  const saved = JSON.parse(window.localStorage.getItem(FIRST_VISIT_KEY))
+  expect(saved.record).toEqual({ inviter: 'mike', channel: null, via_round_code: null, eu_limited: true, source: 'invite' })
 })

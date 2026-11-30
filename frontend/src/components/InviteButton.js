@@ -3,7 +3,9 @@ import { useAuth } from '../context/AuthContext'
 import { buildInviteUrl, isValidInviteUsername, markInviteShared } from '../utils/invite'
 
 // "Invite friends": shares the signed-in golfer's invite link
-// (www.dogleg.io/join/<username>, see utils/invite.js).
+// (www.dogleg.io/join/<username>?ch=<channel>, see utils/invite.js). Every
+// screen passes its own channel (welcome, profile, search, feed, card,
+// recap, share, postround...), so we can see which places bring golfers in.
 //  - Phones (and browsers with a share sheet): the share sheet.
 //  - Otherwise, or if sharing fails: copies the link ("Link copied").
 //  - If copying is blocked too: shows the link in a box to copy by hand.
@@ -19,8 +21,9 @@ const VARIANT_CLASSES = {
   secondary: 'border border-gray-300 text-gray-700 bg-white hover:bg-gray-50',
 }
 
+// channel: where this button is (one of INVITE_CHANNELS in utils/invite.js)
 // onShared (optional): called after the link was shared or copied
-function InviteButton({ variant = 'primary', className = '', label = 'Invite friends', onShared }) {
+function InviteButton({ variant = 'primary', className = '', label = 'Invite friends', channel = null, onShared }) {
   const { profile } = useAuth()
   const username = profile?.username
   // 'idle' | 'copied' | 'manual' (copy it yourself from the box)
@@ -40,7 +43,7 @@ function InviteButton({ variant = 'primary', className = '', label = 'Invite fri
   }, [])
 
   if (!isValidInviteUsername(username)) return null
-  const url = buildInviteUrl(username)
+  const url = buildInviteUrl(username, channel)
 
   const showCopied = () => {
     setStatus('copied')

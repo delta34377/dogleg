@@ -2,12 +2,15 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import ScoreEntry from './ScoreEntry'
 import { roundsService, createRoundId } from '../services/roundsService'
 import { prepareRoundPhoto } from '../utils/roundPhoto'
+import { trackFirstRoundIfFirst } from '../utils/adsConversion'
 
 jest.mock('../services/roundsService', () => ({
   roundsService: { saveRound: jest.fn() },
   createRoundId: jest.fn(),
 }))
 jest.mock('../utils/roundPhoto', () => ({ prepareRoundPhoto: jest.fn() }))
+// The Google Ads "first round" conversion (utils/adsConversion.js has its own tests)
+jest.mock('../utils/adsConversion', () => ({ trackFirstRoundIfFirst: jest.fn() }))
 jest.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me' } }),
 }))
@@ -83,6 +86,27 @@ it('saves an 18-hole total with holes_declared 18, the session id and no fake pa
     holes: [],
     coursePars: null, // the course has no par data
   })
+})
+
+it('a saved round is handed to the first-round conversion (it decides whether it is the first)', async () => {
+  const firstRound = { id: 'session-round-id', total_score: 88, achievements: [{ type: 'first_round' }] }
+  roundsService.saveRound.mockResolvedValue({ data: firstRound, error: null })
+  const { onComplete } = await renderEntry()
+  type('Total', '88')
+  save()
+  await waitFor(() => expect(onComplete).toHaveBeenCalledWith(firstRound))
+  expect(trackFirstRoundIfFirst).toHaveBeenCalledTimes(1)
+  expect(trackFirstRoundIfFirst).toHaveBeenCalledWith(firstRound, 'me')
+})
+
+it('a refused save is not counted as a round', async () => {
+  roundsService.saveRound.mockResolvedValue({ data: null, error: { code: '23514', message: 'Score too high' } })
+  await renderEntry()
+  type('Total', '88')
+  save()
+  await waitFor(() => expect(roundsService.saveRound).toHaveBeenCalled())
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  expect(trackFirstRoundIfFirst).not.toHaveBeenCalled()
 })
 
 it('saves a back-nine Quick Score as total + back9 with holes_declared 9', async () => {

@@ -62,6 +62,14 @@ it('deletes existing Google Analytics cookies when opting out, and keeps others'
   expect(document.cookie).toMatch(/unrelated=keep-me/)
 })
 
+it('deletes the Google Ads cookies too when opting out', () => {
+  document.cookie = '_gcl_au=1.1.123.456; path=/'
+  document.cookie = 'galaxy=keep-me; path=/'
+  setAnalyticsOptOut(true)
+  expect(document.cookie).not.toMatch(/_gcl_au/)
+  expect(document.cookie).toMatch(/galaxy=keep-me/)
+})
+
 it('still works when gtag is missing (blocked by an ad blocker)', () => {
   delete window.gtag
   expect(() => setAnalyticsOptOut(true)).not.toThrow()

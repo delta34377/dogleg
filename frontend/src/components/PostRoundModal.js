@@ -6,6 +6,7 @@ import DoglegScoreChip, { formatStrokesVsUsual } from './DoglegScoreChip'
 import AchievementBadges from './AchievementBadges'
 import CaptionEditor from './CaptionEditor'
 import PartnerPicker from './PartnerPicker'
+import InviteButton from './InviteButton'
 import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPhotoPicker'
 import RoundPhoto from './RoundPhoto'
 import { useAuth } from '../context/AuthContext'
@@ -39,7 +40,8 @@ import { POST_ROUND_PARTNER_LINE, postRoundTeeLine, roundMayCount, rulesOf } fro
 // Dogleg get the round and an invite. Picked partners are saved on the way
 // out too. partnersReady is false while CourseSearch is still linking a round
 // logged from a tag (that tags the other golfer back), so the picker reads
-// the round's partners after that.
+// the round's partners after that. Under Share, "Invite friends" shares
+// the golfer's invite link (channel postround).
 //
 // The weekly card (docs/weekly_card.md) gets one line under the badges:
 // "⛳ Tee It Up: par on your weekly card. Add a photo for a birdie." It
@@ -562,6 +564,14 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
           >
             {leaving === 'share' ? 'Saving…' : 'Share'}
           </button>
+          {/* Bring the rest of the group onto Dogleg (nothing shows until
+              the golfer has a username). Above View round / Done, so it is
+              seen on the way to Done. */}
+          <InviteButton
+            variant="secondary"
+            channel="postround"
+            onShared={() => trackEvent('invite_share', { from: 'postround' })}
+          />
           <div className="flex gap-2">
             <button
               type="button"

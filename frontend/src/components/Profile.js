@@ -257,8 +257,8 @@ function Profile() {
             </div>
           </div>
 
-          {/* Share your invite link (www.dogleg.io/join/<username>) */}
-          <InviteButton className="mt-4 sm:max-w-xs" />
+          {/* Share your invite link (www.dogleg.io/join/<username>?ch=profile) */}
+          <InviteButton className="mt-4 sm:max-w-xs" channel="profile" />
           <ReferralBadge own className="mt-2" />
           {/* The year-in-review story; the Feed only has a banner for it in Dec-Jan */}
           <Link to="/recap" className="inline-block mt-2 text-sm font-medium text-green-700 hover:underline">

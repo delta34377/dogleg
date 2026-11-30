@@ -4,9 +4,15 @@ import './index.css';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import { initMonitoring } from './utils/monitoring';
+import { captureFirstVisit } from './utils/firstVisit';
 
 // Start error reporting first. Does nothing unless REACT_APP_SENTRY_DSN is set.
 initMonitoring();
+
+// How this visitor found Dogleg, on their first visit in this browser
+// (utils/firstVisit.js), read before anything can change the address. It
+// never throws and never delays the page.
+captureFirstVisit();
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(

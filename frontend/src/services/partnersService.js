@@ -3,6 +3,7 @@ import { isMissingFunction } from './growthService'
 import { roundsService } from './roundsService'
 import { getDisplayName } from '../utils/courseNameUtils'
 import { EARLIEST_DATE } from '../utils/scoreValidation'
+import { buildRoundShareUrl } from '../utils/invite'
 
 // "Who'd you play with?": playing partners on a round. The database side is
 // PART 6 of database/social_growth.sql (set_round_partners,
@@ -153,22 +154,11 @@ export function partnerLabel(partner) {
 
 // ---- Share text for friends who aren't on Dogleg ---------------------
 
-const PRODUCTION_ORIGIN = 'https://www.dogleg.io'
-
-function currentOrigin() {
-  try {
-    const origin = window.location.origin
-    if (typeof origin === 'string' && /^https?:\/\//.test(origin)) return origin
-  } catch {
-    // no window (never in the browser)
-  }
-  return PRODUCTION_ORIGIN
-}
-
-// The round's page, by its short code when it has one
-export function roundShareUrl(round) {
-  const code = round?.short_code || round?.id
-  return code ? `${currentOrigin()}/rounds/${encodeURIComponent(code)}` : null
+// The round's page, by its short code when it has one. options: { via,
+// channel } add the sharer (utils/invite.js buildRoundShareUrl), so a
+// friend who joins from it is credited to them.
+export function roundShareUrl(round, options = {}) {
+  return buildRoundShareUrl(round, options)
 }
 
 const UNKNOWN_COURSE_NAMES = ['', 'Unknown Course', 'Course Name N/A']

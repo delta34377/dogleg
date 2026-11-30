@@ -11,7 +11,9 @@
 // functions are unit-tested in roundPreview.test.js:
 //   cd frontend && node --test api/_lib/roundPreview.test.js
 
-const DEFAULT_HOST = 'dogleg.io'
+// Links in previews point to www.dogleg.io, the one address every shared
+// link uses (dogleg.io redirects there; src/utils/siteUrl.js)
+const DEFAULT_HOST = 'www.dogleg.io'
 const DEFAULT_TITLE = 'Dogleg.io - The Strava for Golf'
 const DEFAULT_DESCRIPTION = 'Track your golf on Dogleg: post rounds, follow friends and see how your game is trending.'
 const CALL_TO_ACTION = 'Track your golf on Dogleg'
@@ -37,9 +39,11 @@ function escapeHtml(value) {
 }
 
 // The site's host name for absolute links, from the request's Host header.
-// Only a plain host name (with an optional port) is accepted.
+// Only a plain host name (with an optional port) is accepted, and the bare
+// dogleg.io becomes www.dogleg.io.
 function safeHost(rawHost) {
   const host = String(rawHost || '').split(',')[0].trim().toLowerCase()
+  if (host === 'dogleg.io') return DEFAULT_HOST
   if (host.length > 0 && host.length <= 253 && /^[a-z0-9.-]+(:\d{1,5})?$/.test(host)) return host
   return DEFAULT_HOST
 }

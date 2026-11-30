@@ -37,3 +37,9 @@ database/social_growth.sql
 # round_partners.linked_at; no notifications.
 # After social_growth.sql: it reads referrals and round_partners.
 database/weekly_card.sql
+
+# Growth tracking: invite channels (referrals.channel, accept_invite(username,
+# channel)), the sign-up details invite (claim_signup_invite) and how each
+# golfer found Dogleg (signup_attribution, record_signup_attribution).
+# After social_growth.sql: it replaces accept_invite and adds to referrals.
+database/growth_tracking.sql

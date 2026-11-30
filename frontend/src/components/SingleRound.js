@@ -13,6 +13,7 @@ import ModalShell from './ModalShell'
 import { withMyReaction } from '../utils/reactions'
 import { isValidUsername, COMMENT_MAX_LENGTH } from '../utils/commentStarters'
 import { trackEvent } from '../utils/track'
+import { isValidInviteUsername, cleanInviteChannel, storePendingInvite } from '../utils/invite'
 import {
   storePendingAction,
   readPendingAction,
@@ -37,6 +38,30 @@ import {
 // they have an account, the app shell does it for them (applyPendingAction
 // and usePendingRoundAction below) and this page, if it's open on that
 // round, reloads to show it.
+//
+// A shared round's link names the golfer who shared it
+// (/rounds/<code>?via=<username>&ch=share, ShareModal.js). A signed-out
+// visitor who opens it has that golfer remembered as their inviter, the
+// same way an invite link does (InvitePage.js), so signing up from here
+// follows them and counts as their invite even without a tap. Unlike an
+// invite link, it only counts for a new account: someone who already had
+// one and just logs in here isn't made to follow the sharer.
+//
+// The share image prints the round's short code to type by hand
+// ("www.dogleg.io/rounds/UM6QVL"). Codes are upper case, so a code typed in
+// lower case that finds nothing is tried again in upper case.
+
+// A round's id (a UUID) rather than its short code
+const isRoundUuid = (code) => typeof code === 'string' && code.length === 36 && code.includes('-')
+
+// Short codes are upper case ("UM6QVL"). For a code with lower case letters
+// in it (typed by hand), the upper case one to try when it finds nothing;
+// otherwise null.
+export function upperCaseRetryCode(code) {
+  if (typeof code !== 'string' || !code || isRoundUuid(code)) return null
+  const upper = code.toUpperCase()
+  return upper !== code ? upper : null
+}
 
 const EMPTY_REACTIONS = {
   fire: 0, clap: 0, dart: 0, goat: 0,
@@ -362,6 +387,17 @@ function SingleRound() {
   const isPublicView = !user
   const isSignedIn = !!user
 
+  // Signed out with ?via=<username>: remember the sharer as this visitor's
+  // inviter (channel from ?ch=, else share). Anything that isn't a real
+  // username's shape is ignored.
+  const viaParams = new URLSearchParams(location.search)
+  const via = viaParams.get('via')
+  const viaChannel = cleanInviteChannel(viaParams.get('ch')) || 'share'
+  useEffect(() => {
+    if (user || !isValidInviteUsername(via)) return
+    storePendingInvite(via, { channel: viaChannel, fromRound: true })
+  }, [user, via, viaChannel])
+
   useEffect(() => {
     if (user) {
       loadSingleRound()
@@ -383,7 +419,7 @@ function SingleRound() {
     const onApplied = (event) => {
       const detail = event?.detail || {}
       if (!detail.roundId) return
-      if (detail.roundId === roundId || (detail.shortCode && detail.shortCode === roundId)) {
+      if (detail.roundId === roundId || (detail.shortCode && String(detail.shortCode).toUpperCase() === String(roundId).toUpperCase())) {
         quietReloadRef.current?.()
       }
     }
@@ -406,6 +442,12 @@ function SingleRound() {
         console.error('Could not load the public round:', error)
       } else {
         normalized = normalizePublicRound(data)
+        // A short code typed in lower case off a share image
+        const upper = upperCaseRetryCode(roundId)
+        if (!normalized && upper) {
+          const retry = await supabase.rpc('get_public_round', { p_code: upper })
+          if (!retry.error) normalized = normalizePublicRound(retry.data)
+        }
       }
     } catch (error) {
       console.error('Could not load the public round:', error)
@@ -423,11 +465,17 @@ function SingleRound() {
     if (!quiet) setIsLoading(true)
 
     // Check if roundId is a UUID or short_code
-    const isUUID = roundId.length === 36 && roundId.includes('-')
+    const isUUID = isRoundUuid(roundId)
 
-    const { data: roundData, error: roundError } = isUUID
+    let { data: roundData, error: roundError } = isUUID
       ? await roundsService.getRound(roundId)
       : await roundsService.getRoundByShortCode(roundId)
+
+    // A short code typed in lower case off a share image
+    const upper = upperCaseRetryCode(roundId)
+    if ((!roundData || roundError) && upper && loadId === loadIdRef.current) {
+      ({ data: roundData, error: roundError } = await roundsService.getRoundByShortCode(upper))
+    }
 
     if (loadId !== loadIdRef.current) return
 

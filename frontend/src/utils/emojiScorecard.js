@@ -5,7 +5,7 @@
 //   Dogleg · Bethpage Black · 84 (+12) · 🐶 7.8/10
 //   🟩🟨🟩🟦🟨🟩🟨🟥🟩
 //   🟩🟩🟨🟨🟩🟦🟩🟨🟩
-//   https://dogleg.io/rounds/ABC123
+//   https://www.dogleg.io/rounds/ABC123?via=mike&ch=share
 //
 // 🟦 birdie or better, 🟩 par, 🟨 bogey, 🟥 double bogey or worse, and ⬜ for
 // a hole we can't colour (no score on it, or no par on the card). Each nine

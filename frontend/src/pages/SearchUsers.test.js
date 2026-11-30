@@ -20,6 +20,10 @@ jest.mock('../services/followService', () => ({
 jest.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me' } }),
 }))
+// A stand-in that shows which channel its invite link would carry
+jest.mock('../components/InviteButton', () => ({ channel }) => (
+  <button type="button" data-channel={channel}>Invite friends</button>
+))
 
 const PAT = { id: 'pat', username: 'pat', full_name: 'Pat Putter', avatar_url: null, bio: null, location: 'Austin, TX', reason: 'Plays Pebble Beach Golf Links' }
 const FAN = { id: 'fan', username: 'fan', full_name: 'Fan Golfer', avatar_url: null, bio: null, location: null, reason: 'Follows you' }
@@ -99,6 +103,13 @@ test('with no one to suggest it points to inviting friends', async () => {
   expect(await screen.findByText('No golfers to suggest yet')).toBeInTheDocument()
   expect(screen.getByText(/Invite the friends you play with to join Dogleg/)).toBeInTheDocument()
   expect(followService.getFollowStatuses).not.toHaveBeenCalled()
+})
+
+test('its invite link says it came from Find golfers (?ch=search)', async () => {
+  searchService.getSuggestedUsers.mockResolvedValue({ data: [], error: null })
+  renderPage()
+  expect(await screen.findByText('No golfers to suggest yet')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Invite friends' })).toHaveAttribute('data-channel', 'search')
 })
 
 test('when the suggestions cannot be loaded it says so and can try again', async () => {

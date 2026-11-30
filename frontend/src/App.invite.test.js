@@ -95,3 +95,25 @@ test('a junk invite link goes to the landing page and saves nothing', async () =
   expect(window.location.pathname).toBe('/')
   expect(readPendingInvite()).toBeNull()
 })
+
+test('the short link printed in share images (/j/<username>/<code>) is the same invite', async () => {
+  window.history.replaceState(null, '', '/j/alex_fairway/r')
+  render(<App />)
+
+  expect(await screen.findByRole('heading', { name: 'Alex Fairway invited you to Dogleg' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Sign up free' })).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/j/alex_fairway/r')
+  expect(readPendingInvite()).toEqual({ username: 'alex_fairway', channel: 'recap', savedAt: expect.any(Number) })
+
+  // The public frame's own button: sign-up with the invite line, as for /join
+  fireEvent.click(screen.getByRole('button', { name: 'Sign up free' }))
+  expect(await screen.findByRole('button', { name: 'Create Account' })).toBeInTheDocument()
+  expect(screen.getByText('@alex_fairway invited you — create your free account to follow them.')).toBeInTheDocument()
+})
+
+test('an invite link with ?ch= keeps its channel', async () => {
+  window.history.replaceState(null, '', '/join/alex_fairway?ch=profile')
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Alex Fairway invited you to Dogleg' })
+  expect(readPendingInvite()?.channel).toBe('profile')
+})

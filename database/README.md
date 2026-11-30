@@ -21,6 +21,7 @@ changes, and you can fix the problem and run it again.
 | `security_hardening.sql` | Closes the "make yourself admin" hole and the other security gaps below. | Run for this release, **after** the two above. Safe to re-run. Re-run it after adding a column (see [The rule for new columns](#the-rule-for-new-columns)). |
 | `social_growth.sql` | Newsletter opt-in, the welcome screen's golfers to follow, invite tracking, friend/milestone/mention/reply notifications, "Played with" partner tags, the weekly Dogleg Cup and the year in review. See [The social growth release](#the-social-growth-release). | Run **after** `security_hardening.sql`, once the new app is live. Safe to re-run. |
 | `weekly_card.sql` | The Weekly Card: a six-hole social scorecard every week, avatar rings, the Card Book on profiles. See [The Weekly Card](#the-weekly-card). | Run **after** `social_growth.sql`, once the new app is live. Safe to re-run. |
+| `growth_tracking.sql` | Where every golfer came from: which part of the app an invite link was shared from, invites that survive confirming the email in another browser, and how each new golfer found Dogleg. See [Growth tracking](#growth-tracking-where-golfers-come-from). | Run **after** `social_growth.sql` (before or after `weekly_card.sql`, either is fine), once the new app is live. Safe to re-run. |
 | `repair_nine_hole_totals.sql` | Optional one-time repair: finds nine-hole rounds that were scored as 18 holes and lets you fix them one by one. Changes nothing until you call its fix function. | Optional, after the three above. Read its header. |
 | `stats_backfill.sql` | **Rewrites every user's history**: recomputes every round's stats and badges. | Only deliberately (read its warning). Not part of this release. |
 | `notifications_hardening.sql` | July 2026 fix for forged notifications. | Already applied. Safe to re-run. |
@@ -429,6 +430,124 @@ drop function if exists public.dogleg_comment_clock(), public.dogleg_round_keep_
   public.dogleg_partner_linked_at();
 alter table public.round_partners drop column if exists linked_at;
 ```
+
+## Growth tracking: where golfers come from
+
+`growth_tracking.sql` answers "where did this golfer come from?" for every
+new sign-up. It does three things:
+
+1. **Invite channels.** Every invite link the app makes now says where it
+   was shared from (`/join/mark?ch=recap`, or the short
+   `www.dogleg.io/j/mark/r` printed on the year-in-review image). The
+   `referrals` table gets a `channel` column. Only these values are ever
+   stored: `welcome`, `profile`, `search`, `feed`, `card`, `recap`,
+   `partner`, `share`, `postround`, `crew` (not used yet), `newsletter`.
+   Anything else is stored as empty. Invites recorded before this file have
+   no channel. `accept_invite(username)` keeps working exactly as before;
+   the new app calls `accept_invite(username, channel)`.
+2. **Invites that survive email confirmation.** Someone who signs up with
+   email often confirms it in another browser (the Gmail app, say), which
+   never saw the invite link. The sign-up form now saves the inviter in the
+   account's sign-up details, and `claim_signup_invite()` applies it with
+   exactly the same rules as an invite link, at most once per golfer.
+   Signing up from a friend's shared round (whose link now names the friend
+   who shared it) counts as that friend's invite too. (Only for a new
+   account: someone who already has one and logs in from that round page
+   doesn't follow the friend who shared it.)
+3. **How each golfer found Dogleg.** A new private table,
+   `signup_attribution`, one row per new golfer, written once by
+   `record_signup_attribution(...)`: the campaign tags on the link they
+   first opened (`utm_source` and friends), whether it was a Google ad
+   click (yes/no only), the website that sent them (its name only), the
+   page they landed on, and the friend tags (who invited them, from where,
+   whose round they opened). For visitors in the EEA, the UK and
+   Switzerland, and anyone who turned analytics off on the Privacy page,
+   only the friend tags are kept (`eu_limited` is true on those rows). Only
+   accounts created in the last 14 days are recorded, and only from a visit
+   the app saved before the account was made, so golfers who signed up
+   before the new app went live simply have no row. Nobody can read this
+   table from the app.
+
+It changes nothing else: no new notifications, no columns on profiles,
+rounds or comments, so you do **not** need to re-run
+`security_hardening.sql` afterwards.
+
+### Running it
+
+1. The app should be live already. Until this file is in, the app behaves
+   exactly as before: it tries the new functions, quietly gets "not found",
+   and carries on (invites are still recorded, just without a channel).
+2. `social_growth.sql` must be in first. If it isn't, the file stops with
+   "Run social_growth.sql first" and changes nothing.
+3. Paste **`growth_tracking.sql`** (the whole file) and Run. It takes a
+   second. It's one transaction: if anything fails, nothing changes. It
+   ends with a report: `invite channels`, `accept_invite`, `signup invite`,
+   `signup attribution` (with how many golfers are recorded so far) and
+   `done`. If it stops with "The invites table (referrals) was busy",
+   nothing was changed: run it again in a minute.
+4. Safe to paste again at any time. If you ever re-run `social_growth.sql`,
+   paste this file again after it (both versions of `accept_invite` keep
+   working in between, the old one just doesn't record the channel).
+
+### How to check it worked (read-only)
+
+```sql
+-- 1. The new column (1 row: channel)
+select column_name from information_schema.columns
+where table_schema = 'public' and table_name = 'referrals' and column_name = 'channel';
+
+-- 2. Both versions of accept_invite, plus the two new functions (4 rows)
+select oid::regprocedure from pg_proc
+where proname in ('accept_invite', 'claim_signup_invite', 'record_signup_attribution');
+
+-- 3. The app can't read the new table (both false)
+select has_table_privilege('authenticated', 'public.signup_attribution', 'SELECT') as app_can_read,
+       has_table_privilege('anon', 'public.signup_attribution', 'SELECT') as visitors_can_read;
+
+-- 4. After a few sign-ups: where new golfers came from
+select source, channel, count(*) from public.signup_attribution
+group by source, channel order by count(*) desc;
+
+-- 5. Which invite channels bring golfers in
+select coalesce(channel, '(none)') as channel, count(*) from public.referrals
+group by 1 order by 2 desc;
+```
+
+The functions need a signed-in user, so in the SQL editor they answer "Sign
+in first". To see it work, sign up a test account from an invite link in a
+private window, then run checks 4 and 5.
+
+One more check, in the browser rather than the SQL editor, once the new app
+is live: open **https://www.dogleg.io/api/geo**. It should show only
+`{"eea":false}` when you are in the US (or `{"eea":true}` from Europe). If it
+shows the Dogleg web page, an error, or nothing, tell a developer: until
+that is fixed, the app treats every visitor as being in Europe, so every new
+golfer is recorded with only the friend tags (source `unknown` in check 4).
+Privacy is safe either way; only the numbers are missing.
+
+### How to roll it back
+
+The app keeps working without this file (it goes back to recording invites
+without a channel). To remove it, two steps, in this order:
+
+1. Paste **`social_growth.sql`** again and Run. That puts the original
+   `accept_invite(username)` back (this file made it use a helper that the
+   next step removes).
+2. Then run:
+
+```sql
+drop function if exists public.accept_invite(text, text), public.claim_signup_invite(),
+  public.record_signup_attribution(jsonb), public.dogleg_accept_invite(text, text),
+  public.dogleg_invite_channel(text), public.dogleg_meta_username(jsonb),
+  public.dogleg_attr_text(jsonb, integer);
+drop table if exists public.signup_attribution;
+alter table public.referrals drop constraint if exists referrals_channel_check;
+alter table public.referrals drop column if exists channel;
+```
+
+Dropping the table deletes every "how they found Dogleg" row for good, and
+dropping the column deletes every invite's channel (the invites themselves
+stay).
 
 ## Run order for the November 2026 hardening release
 

@@ -23,7 +23,7 @@ jest.mock('../services/followService', () => ({
   followService: { getFollowCounts: jest.fn() },
 }))
 jest.mock('./AvatarUpload', () => () => <div data-testid="avatar">avatar</div>)
-jest.mock('./InviteButton', () => () => <button type="button">Invite friends</button>)
+jest.mock('./InviteButton', () => ({ channel }) => <button type="button" data-channel={channel}>Invite friends</button>)
 jest.mock('./NewsletterToggle', () => () => null)
 jest.mock('./ReferralBadge', () => () => null)
 
@@ -83,6 +83,8 @@ test('reads your own book (no id), and shows the ring, the chip, the title and t
   await renderProfile()
   expect(cardService.getCardBook).toHaveBeenCalledTimes(1)
   expect(cardService.getCardBook).toHaveBeenCalledWith()
+  // Your own profile's invite link says it came from there: ?ch=profile
+  expect(screen.getByRole('button', { name: 'Invite friends' })).toHaveAttribute('data-channel', 'profile')
 
   // The ring goes around the avatar, named for screen readers. It has no
   // hover tooltip here (the "change photo" pop-up renders inside it), so

@@ -4,8 +4,9 @@ import ShareModal from './ShareModal'
 // The share image is drawn on a <canvas>, which jsdom doesn't implement.
 // These tests swap in a canvas that records the text drawn on it, which is
 // enough to check the "(+14)" next to the score.
+let mockAuth = { user: null }
 jest.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: null }),
+  useAuth: () => mockAuth,
 }))
 
 let drawnText
@@ -25,6 +26,7 @@ function recordingContext() {
 }
 
 beforeEach(() => {
+  mockAuth = { user: null }
   drawnText = []
   jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => recordingContext())
   jest.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => 'data:image/png;base64,')
@@ -112,7 +114,7 @@ describe('Copy for group chat', () => {
       'Dogleg · @alex_fairway · Little Links · 86 (+14) · 🐶 6.1/10\n' +
       '🟩🟨🟩🟦🟥🟩🟨🟥🟨\n' +
       '🟨🟩🟨🟩🟥🟩🟩🟥🟥\n' +
-      'https://dogleg.io/rounds/ABC123'
+      `${window.location.origin}/rounds/ABC123`
     )
   })
 
@@ -123,7 +125,7 @@ describe('Copy for group chat', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy for group chat' }))
     await screen.findByText('Copied')
-    expect(writeText).toHaveBeenCalledWith('Dogleg · @alex_fairway · Little Links · 86 (+14)\nhttps://dogleg.io/rounds/ABC123')
+    expect(writeText).toHaveBeenCalledWith(`Dogleg · @alex_fairway · Little Links · 86 (+14)\n${window.location.origin}/rounds/ABC123`)
   })
 
   it('copying blocked: the text shows in a box to copy by hand', async () => {
@@ -142,5 +144,82 @@ describe('Copy for group chat', () => {
     render(<ShareModal round={holeByHole} username="alex_fairway" onClose={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Copy for group chat' }))
     expect(await screen.findByLabelText('Copy this into your group chat')).toBeInTheDocument()
+  })
+})
+
+describe('the round link names whoever shares it', () => {
+  const setClipboard = (clipboard) => {
+    Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true })
+  }
+
+  afterEach(() => {
+    delete navigator.clipboard
+    delete navigator.share
+  })
+
+  it('signed in: Copy Link gives /rounds/<code>?via=<you>&ch=share, even for a friend\'s round', async () => {
+    mockAuth = { user: { id: 'mike-id' }, profile: { id: 'mike-id', username: 'mike' } }
+    const writeText = jest.fn(() => Promise.resolve())
+    setClipboard({ writeText })
+    // user-1's round, shared by mike
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Link' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/rounds/ABC123?via=mike&ch=share`))
+  })
+
+  it('the group chat text carries the same link', async () => {
+    mockAuth = { user: { id: 'mike-id' }, profile: { id: 'mike-id', username: 'mike' } }
+    const writeText = jest.fn(() => Promise.resolve())
+    setClipboard({ writeText })
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy for group chat' }))
+    await screen.findByText('Copied')
+    expect(writeText.mock.calls[0][0]).toMatch(/\/rounds\/ABC123\?via=mike&ch=share$/)
+  })
+
+  it('signed out: the plain round link, and no Invite button', async () => {
+    const writeText = jest.fn(() => Promise.resolve())
+    setClipboard({ writeText })
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Link' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/rounds/ABC123`))
+    expect(screen.queryByRole('button', { name: 'Invite friends' })).not.toBeInTheDocument()
+  })
+
+  it('the share image prints the round\'s own short link', async () => {
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+    // (the logo doesn't load in tests, so this is the text-only header)
+    await waitFor(() => expect(drawnText).toContain('🏌️ www.dogleg.io/rounds/ABC123'))
+    expect(drawnText.join(' ')).not.toMatch(/via=/)
+  })
+
+  it('with the logo (as in the app), the header prints the same short link', async () => {
+    // This time images load
+    global.Image = class {
+      set src(value) {
+        this._src = value
+        setTimeout(() => this.onload && this.onload(), 0)
+      }
+      get src() { return this._src }
+    }
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+    await waitFor(() => expect(drawnText).toContain('www.dogleg.io/rounds/ABC123'))
+    expect(drawnText).not.toContain('dogleg.io')
+    expect(drawnText).not.toContain('🏌️ www.dogleg.io/rounds/ABC123')
+  })
+
+  it('signed in: an Invite friends button shares the invite link with channel share', async () => {
+    mockAuth = { user: { id: 'mike-id' }, profile: { id: 'mike-id', username: 'mike' } }
+    const share = jest.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Invite friends' }))
+    await waitFor(() => expect(share).toHaveBeenCalledWith(expect.objectContaining({
+      url: `${window.location.origin}/join/mike?ch=share`,
+    })))
   })
 })

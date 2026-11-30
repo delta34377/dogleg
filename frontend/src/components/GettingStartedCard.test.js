@@ -23,8 +23,8 @@ jest.mock('../services/cardService', () => ({
   cardService: { getWeeklyCard: jest.fn(), forgetCard: jest.fn() },
 }))
 // A stand-in for the share button: tapping it "shares" the invite link
-jest.mock('./InviteButton', () => ({ label, onShared }) => (
-  <button type="button" onClick={() => onShared?.('copy')}>{label}</button>
+jest.mock('./InviteButton', () => ({ label, onShared, channel }) => (
+  <button type="button" data-channel={channel} onClick={() => onShared?.('copy')}>{label}</button>
 ))
 
 let mockAuth
@@ -174,6 +174,8 @@ test("a comment on someone else's round ticks that step", async () => {
 test('sharing the invite link ticks "Invite a friend" and is remembered', async () => {
   renderCard()
   await title()
+  // (its invite link says it came from the Feed: ?ch=feed)
+  expect(screen.getByRole('button', { name: 'Invite' })).toHaveAttribute('data-channel', 'feed')
   fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
   expect(await title()).toHaveTextContent('2 of 6')
   expect(screen.getByText('Invite a friend')).toHaveClass('line-through')

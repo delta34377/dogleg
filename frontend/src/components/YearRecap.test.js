@@ -276,7 +276,7 @@ describe('sharing', () => {
     expect(files[0].type).toBe('image/png')
     expect(title).toBe('My 2026 on Dogleg')
     expect(text).toBe('My 2026 on Dogleg: 42 rounds, best round 79, 23 birdies, handicap down 3.1. '
-      + 'Track your golf with me on Dogleg: http://localhost/join/alex_fairway')
+      + 'Track your golf with me on Dogleg: http://localhost/join/alex_fairway?ch=recap')
     await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_share', { year: 2026, method: 'share' }))
   })
 
@@ -326,15 +326,17 @@ describe('sharing', () => {
 })
 
 describe('the share image', () => {
-  test('has the year, the headline numbers and the invite link, and no one else', async () => {
+  test('has the year, the headline numbers and the short invite link, and no one else', async () => {
     const recap = normalizeRecap(FULL)
-    await drawRecapImage({ recap, username: 'alex_fairway', inviteUrl: 'https://www.dogleg.io/join/alex_fairway', scale: 1 })
+    await drawRecapImage({ recap, username: 'alex_fairway', inviteUrl: 'https://www.dogleg.io/join/alex_fairway?ch=recap', scale: 1 })
 
     for (const text of ['MY 2026 ON DOGLEG', '@alex_fairway', '42', 'rounds', 'BEST ROUND', '79', '+7 vs par',
       'HANDICAP', '13.1', 'down 3.1 since Jan', 'BIRDIES', '23', 'BEST DOGLEG SCORE', '9.4',
-      '📍 Most played: Torrey Pines Golf Course (12)', 'Play along in 2027', 'dogleg.io/join/alex_fairway']) {
+      '📍 Most played: Torrey Pines Golf Course (12)', 'Play along in 2027', 'www.dogleg.io/j/alex_fairway/r']) {
       expect(drawnText).toContain(text)
     }
+    // People type the printed link by hand: no query string to lose
+    expect(drawnText.join(' ')).not.toMatch(/\?ch=|\/join\//)
     // Other golfers' names and the best round's course stay in the app
     expect(drawnText.join(' ')).not.toMatch(/mike|sam|Balboa/)
   })
@@ -343,7 +345,7 @@ describe('the share image', () => {
     const recap = normalizeRecap({ ...FULL, most_played_course: { ...FULL.most_played_course, private_only: true } })
     await drawRecapImage({ recap, username: 'alex_fairway', inviteUrl: null, scale: 1 })
     expect(drawnText.join(' ')).not.toMatch(/Torrey/)
-    expect(drawnText).toContain('dogleg.io')
+    expect(drawnText).toContain('www.dogleg.io')
   })
 
   test('six tiles at most, the most brag-worthy first', () => {

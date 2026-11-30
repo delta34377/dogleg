@@ -16,7 +16,7 @@ function readUsername(req) {
   const fromQuery = req.query && req.query.username
   if (typeof fromQuery === 'string') return fromQuery
   try {
-    return new URL(req.url || '', 'https://dogleg.io').searchParams.get('username') || ''
+    return new URL(req.url || '', 'https://www.dogleg.io').searchParams.get('username') || ''
   } catch {
     return ''
   }

@@ -178,7 +178,8 @@ it('adds friends who are not on Dogleg by name, then offers "Send Jake this roun
   fireEvent.click(screen.getByRole('button', { name: /Send Jake this round/ }))
   await waitFor(() => expect(navigator.share).toHaveBeenCalledTimes(1))
   const { text } = navigator.share.mock.calls[0][0]
-  expect(text).toMatch(/^I logged our round at Torrey Pines on Dogleg\. See the card and log your score: http.*\/rounds\/K7FX9M Join me: http.*\/join\/tiger$/)
+  // Both links name the sharer and say they came from here (channel partner)
+  expect(text).toMatch(/^I logged our round at Torrey Pines on Dogleg\. See the card and log your score: http.*\/rounds\/K7FX9M\?via=tiger&ch=partner Join me: http.*\/join\/tiger\?ch=partner$/)
   await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('partner_round_share', { method: 'share' }))
 })
 

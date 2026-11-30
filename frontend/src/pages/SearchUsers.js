@@ -281,7 +281,7 @@ function SearchUsers() {
         {/* Invite friends who aren't on Dogleg yet (hidden while searching) */}
         {!searchTerm && (
           <div className="mb-3 px-2 sm:px-0 sm:max-w-xs">
-            <InviteButton variant="secondary" />
+            <InviteButton variant="secondary" channel="search" />
           </div>
         )}
 

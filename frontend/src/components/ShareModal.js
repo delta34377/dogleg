@@ -4,7 +4,9 @@ import { useAuth } from '../context/AuthContext'
 import { calculateVsPar, cardFor } from '../utils/roundHelpers'
 import { buildGroupChatText, emojiGrid } from '../utils/emojiScorecard'
 import { isValidUsername } from '../utils/commentStarters'
+import { buildRoundShareUrl, printedRoundLink } from '../utils/invite'
 import { trackEvent } from '../utils/track'
+import InviteButton from './InviteButton'
 
 const COPIED_MS = 2000
 
@@ -80,7 +82,7 @@ export function buildShareText({ round, username, isOwn, shareUrl }) {
 }
 
 function ShareModal({ round, username, onClose }) {
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
   const [isGenerating, setIsGenerating] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
   const [previewUrl, setPreviewUrl] = useState(null)
@@ -99,7 +101,14 @@ function ShareModal({ round, username, onClose }) {
     }
   }, [])
   
-  const shareUrl = `https://dogleg.io/rounds/${round.short_code || round.id}`
+  // https://www.dogleg.io/rounds/<code>?via=<you>&ch=share: "via" is
+  // whoever is sharing (maybe not the round's owner), so a friend who signs
+  // up from the round's page follows them and the sign-up counts as theirs
+  // (SingleRound.js). Signed out: the plain link.
+  const shareUrl = buildRoundShareUrl(round, { via: profile?.username, channel: 'share' })
+    || `https://www.dogleg.io/rounds/${round.short_code || round.id}`
+  // The image prints the round's own short link (typed by hand, so no ?via)
+  const printedLink = printedRoundLink(round)
   const photoUrl = round.photo || round.photo_url
   // Whose round is this? (signed-out visitors on a shared link: never theirs)
   const isOwn = !!user && !!round.user_id && round.user_id === user.id
@@ -262,11 +271,11 @@ try {
   })
   ctx.drawImage(logoImg, 10, 8, 28, 28)
   ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, sans-serif'
-  ctx.fillText('dogleg.io', 38, 16)
+  ctx.fillText(printedLink, 38, 16, 360 - 38 - 12)
 } catch (e) {
   // Fallback if logo fails
   ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, sans-serif'
-  ctx.fillText('🏌️ dogleg.io', 16, 16)
+  ctx.fillText(`🏌️ ${printedLink}`, 16, 16, 360 - 16 - 12)
 }
     
     let currentY = 50 
@@ -506,7 +515,7 @@ try {
     }
     
     return canvas
-  }, [photoUrl, round, username])
+  }, [photoUrl, round, username, printedLink])
 
   // Generate preview on mount
   useEffect(() => {
@@ -717,6 +726,14 @@ try {
           <p className="text-xs text-center text-gray-500">
             {navigator.share ? 'Share directly to Instagram, Messages, and more' : 'Download image to share'}
           </p>
+
+          {/* Bring them onto Dogleg too (renders nothing signed out) */}
+          <InviteButton
+            variant="secondary"
+            className="pt-1"
+            channel="share"
+            onShared={() => trackEvent('invite_share', { from: 'share' })}
+          />
         </div>
     </ModalShell>
   )

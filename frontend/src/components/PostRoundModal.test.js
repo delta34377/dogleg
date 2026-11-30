@@ -188,4 +188,33 @@ describe('PostRoundModal', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(onClose).toHaveBeenCalled()
   })
+
+  it('has an Invite friends button that shares the invite link with channel postround', async () => {
+    const share = jest.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+    try {
+      await renderModal(savedRow())
+      fireEvent.click(screen.getByRole('button', { name: 'Invite friends' }))
+      await waitFor(() => expect(share).toHaveBeenCalledWith(expect.objectContaining({
+        url: `${window.location.origin}/join/tiger?ch=postround`,
+      })))
+    } finally {
+      delete navigator.share
+    }
+  })
+
+  it('the Invite button comes before View round and Done, so it is seen on the way to Done', async () => {
+    await renderModal(savedRow())
+    const names = screen.getAllByRole('button').map((button) => button.textContent.trim())
+    const at = (name) => names.indexOf(name)
+    expect(at('Invite friends')).toBeGreaterThan(at('Share'))
+    expect(at('Invite friends')).toBeLessThan(at('View round'))
+    expect(at('Invite friends')).toBeLessThan(at('Done'))
+  })
+
+  it('no username yet: no Invite button', async () => {
+    mockProfile = { username: null, handicap_index: null, handicap: null }
+    await renderModal(savedRow())
+    expect(screen.queryByRole('button', { name: 'Invite friends' })).not.toBeInTheDocument()
+  })
 })

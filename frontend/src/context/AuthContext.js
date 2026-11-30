@@ -5,6 +5,7 @@ import { getSafeRedirectPath, clearRedirectAfterLogin } from '../utils/safeRedir
 import { clearPendingAction, disarmPendingAction } from '../utils/pendingAction'
 import { trackSignUpIfNew } from '../utils/adsConversion'
 import { growthService } from '../services/growthService'
+import { signupTrackingMetadata, sendSignupAttribution } from '../utils/firstVisit'
 
 const AuthContext = createContext({})
 export const useAuth = () => useContext(AuthContext)
@@ -211,6 +212,20 @@ export const AuthProvider = ({ children }) => {
     growthService.claimSignupNewsletter().catch(() => {})
   }, [user?.id, profile?.id])
 
+  // How a new golfer found Dogleg (utils/firstVisit.js): stored once by the
+  // database (database/growth_tracking.sql) once they have a profile. Only
+  // accounts from the last 14 days; until that SQL exists it waits quietly.
+  // Once stored, the copy an email sign-up put in the sign-up details is
+  // removed. Once per user per page load, best effort.
+  const attributionSentRef = useRef(null)
+  useEffect(() => {
+    if (!user?.id || !profile?.id || attributionSentRef.current === user.id) return
+    attributionSentRef.current = user.id
+    sendSignupAttribution(user, (record) => growthService.recordSignupAttribution(record), Date.now(), {
+      forgetSignupCopy: () => growthService.forgetSignupFirstVisit(),
+    }).catch(() => {})
+  }, [user?.id, profile?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- Profile helpers (latest-only) ----
   const loadProfileLatest = async (userId) => {
     const seq = ++profileSeqRef.current
@@ -305,16 +320,28 @@ export const AuthProvider = ({ children }) => {
   // link (e.g. the shared round they came from). Supabase only honours it if
   // the URL is allowed under Auth -> URL Configuration -> Redirect URLs;
   // otherwise it falls back to the Site URL (the home page).
+  //
+  // The sign-up details also carry the invite this browser saved and how
+  // the visitor found Dogleg (signupTrackingMetadata: invited_by,
+  // invite_channel, first_visit), because the confirmation link may be
+  // opened in another browser that never saw either. The form's own
+  // fields (username, full name, newsletter box) always win.
   const signUp = async (email, password, metadata = {}, redirectPath = '/') => {
     const safePath = getSafeRedirectPath(redirectPath)
     const emailRedirectTo = safePath === '/'
       ? window.location.origin // unchanged for the home page
       : `${window.location.origin}${safePath}`
     try {
+      let tracking = {}
+      try {
+        tracking = signupTrackingMetadata()
+      } catch {
+        // never stops a sign-up
+      }
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: metadata, emailRedirectTo }
+        options: { data: { ...tracking, ...metadata }, emailRedirectTo }
       })
       return { data, error }
     } catch (error) {

@@ -24,7 +24,7 @@ jest.mock('../services/followService', () => ({
 jest.mock('./InvitePage', () => ({
   usePendingInviteFollow: () => [mockInvitedBy, () => {}],
 }))
-jest.mock('./InviteButton', () => () => <button type="button">Invite friends</button>)
+jest.mock('./InviteButton', () => ({ channel }) => <button type="button" data-channel={channel}>Invite friends</button>)
 
 let mockInvitedBy = null
 const NEW_USER = { id: 'me', created_at: new Date().toISOString(), user_metadata: {} }
@@ -76,6 +76,8 @@ test('the best eight start ticked, and one tap follows them all', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Follow 7 golfers' }))
 
   expect(await screen.findByRole('heading', { name: "Golf's better with your group" })).toBeInTheDocument()
+  // (its invite link says it came from the welcome screen: ?ch=welcome)
+  expect(screen.getByRole('button', { name: 'Invite friends' })).toHaveAttribute('data-channel', 'welcome')
   expect(followService.followUser).toHaveBeenCalledTimes(7)
   expect(followService.followUser).not.toHaveBeenCalledWith('g2')
 })

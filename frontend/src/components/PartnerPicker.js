@@ -335,8 +335,11 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
   const others = selected.filter((p) => !p.partner_id || !recentIds.has(p.partner_id))
 
   const savedNames = saved.filter((p) => !p.partner_id)
-  const inviteUrl = buildInviteUrl(profile?.username)
-  const shareText = partnerShareText({ place: roundPlace(round), roundUrl: roundShareUrl(round), inviteUrl })
+  // Both links say they came from here (channel partner), and the round's
+  // link names you, so a friend who joins from either one follows you
+  const inviteUrl = buildInviteUrl(profile?.username, 'partner')
+  const roundUrl = roundShareUrl(round, { via: profile?.username, channel: 'partner' })
+  const shareText = partnerShareText({ place: roundPlace(round), roundUrl, inviteUrl })
 
   return (
     <section aria-labelledby={headingId} className={`text-left ${className}`}>

@@ -4,6 +4,7 @@ import { roundsService, createRoundId } from '../services/roundsService'
 import { useAuth } from '../context/AuthContext'
 import getDisplayName from '../utils/courseNameUtils'
 import { prepareRoundPhoto } from '../utils/roundPhoto'
+import { trackFirstRoundIfFirst } from '../utils/adsConversion'
 import {
   EARLIEST_DATE,
   localDateString,
@@ -471,6 +472,9 @@ function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = nul
         return
       }
 
+      // Google Ads "first round" conversion (does nothing until its label
+      // is set in utils/adsConversion.js)
+      trackFirstRoundIfFirst(result.data, user.id)
       onComplete(result.data)
     } catch (error) {
       console.error('Unexpected error saving round:', error)

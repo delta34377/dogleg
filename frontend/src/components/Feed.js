@@ -672,6 +672,7 @@ const Feed = forwardRef(({ active = true }, ref) => {
             {/* Friends not on Dogleg yet? Send them your invite link */}
             <InviteButton
               variant="secondary"
+              channel="feed"
               onShared={() => {
                 markInviteShared(user?.id)
                 refreshChecklist()

@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getAnalyticsChoice, setAnalyticsOptOut } from '../utils/analyticsConsent'
+import { limitSavedFirstVisit } from '../utils/firstVisit'
 
 // Keep this page describing only what Dogleg actually does. If a feature
 // changes (new service, push notifications, self-serve account deletion...),
 // update the text here and the "Last updated" date.
-const LAST_UPDATED = 'November 29, 2026'
+const LAST_UPDATED = 'November 30, 2026'
 const CONTACT_EMAIL = 'hello@dogleg.io'
 
 function EmailLink() {
@@ -25,6 +26,8 @@ function AnalyticsCookieSetting() {
 
   const choose = (next) => {
     const saved = setAnalyticsOptOut(next === 'off')
+    // "How you found Dogleg" keeps only the friend tags from now on
+    if (next === 'off') limitSavedFirstVisit()
     setChoice(next)
     setNotSaved(!saved)
   }
@@ -44,7 +47,7 @@ function AnalyticsCookieSetting() {
       <fieldset>
         <legend className="font-semibold text-gray-900">Analytics cookies (Google Analytics)</legend>
         <p className="mt-1 mb-3 text-sm text-gray-700">
-          Your choice is saved in this browser only, so set it again on other devices or browsers.
+          Your choice is saved in this browser only, so set it again on other devices or browsers. Off also turns off Google's advertising cookies here and, if you haven't signed up yet, keeps only which friend brought you in "how you found Dogleg" (section 1.4).
         </p>
         <div className="flex gap-2">
           {options.map((option) => (
@@ -136,13 +139,14 @@ function PrivacyPolicy() {
               <li><strong>Golf data:</strong> the rounds you post: course, date, scores (including hole-by-hole scores if you enter them), any caption and photo you add, and the statistics we calculate from them, such as your handicap and Dogleg Scores.</li>
               <li><strong>Social activity:</strong> who you follow, who follows you, and the comments and reactions you post.</li>
               <li><strong>Newsletter choice:</strong> whether you want our newsletter (the optional box when you sign up, or the switch on your Profile page), and when and where you made that choice.</li>
-              <li><strong>Invites:</strong> if you joined from a friend's invite link, which friend invited you.</li>
+              <li><strong>Invites:</strong> if you joined from a friend's invite link, or from a round a friend shared with you, which friend it was and where in the app they shared the link from (for example their profile or their year in review).</li>
               <li><strong>Messages:</strong> anything you send us by email.</li>
             </ul>
 
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">1.2 Information Collected Automatically</h3>
             <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
               <li><strong>Usage information (Google Analytics):</strong> pages viewed, how you got to Dogleg, device and browser type, and approximate location (such as country or city). See section 6 for cookies and how to turn this off.</li>
+              <li><strong>Ad measurement (Google Ads):</strong> when you create an account, and when you post your first round, the app tells Google Ads that a sign-up or a first round happened, so we can see which of our ads bring golfers to Dogleg. It doesn't send your name, email address or anything about your round. It follows the advertising cookie settings in section 6: while those are off, Google gets only a basic, cookieless signal that a sign-up or first round happened.</li>
               <li><strong>Page-view counts (Vercel Web Analytics):</strong> anonymous counts of page visits, collected without cookies.</li>
               <li><strong>Error reports (Sentry):</strong> when something goes wrong in the app (for example, a crash), a report with technical details (such as the error, the page and your browser) and, if you are signed in, your account's random user ID. Reports never include your email address or name.</li>
               <li><strong>Server logs:</strong> our hosting providers keep standard technical logs of requests (such as IP address, time and the address requested) to run the Service and keep it secure.</li>
@@ -151,6 +155,17 @@ function PrivacyPolicy() {
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">1.3 Your Device's Location</h3>
             <p className="text-gray-700 mb-4">
               When you search for a course to add a round, you can choose to search for courses near you, and when you set up a new account you can choose to see golfers who play near you. Your browser will ask for permission first. Your device's location is then used only for that search (nearby courses, or golfers who have posted rounds at nearby courses); we don't save it to your account. You can say no and search by name instead, and you can turn off location access in your browser or device settings at any time.
+            </p>
+
+            <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">1.4 How You Found Dogleg</h3>
+            <p className="text-gray-700 mb-4">
+              The first time you open Dogleg in a browser, the app notes how you got here: the link, ad or website that brought you, and which friend invited you or whose shared round you opened. That means the campaign tags on the link you opened (the "utm" part, for example utm_source=newsletter), whether you came from a Google ad (only yes or no; we never keep the ad's click ID), the name of the website that sent you (for example www.reddit.com, never the page you were reading), the first page you opened (without anything after the "?"), and the friend's username and where in the app they shared the link from.
+            </p>
+            <p className="text-gray-700 mb-4">
+              This stays in your browser until you sign up. When you sign up, it is saved once with your account. With an email sign-up, a copy also goes into your account's sign-up details until it has been saved, so it still works if you confirm your email in a different browser or app. If you never sign up, it never leaves your browser. We use it to see which links, ads and invites bring golfers to Dogleg, and to credit the friend who invited you.
+            </p>
+            <p className="text-gray-700 mb-4">
+              If you were in the European Economic Area (EEA), the UK or Switzerland when you first opened Dogleg in the browser you signed up in, or you had turned analytics off (section 6) before you signed up, we keep only which friend invited you or whose round you opened, and where they shared it from, because that is needed to credit them. Nothing else is kept. Turning analytics off after you have signed up doesn't change what was already saved with your account (you can still ask us to delete it, see section 7). To tell whether you were in one of those places, the app asks our hosting provider (Vercel) a yes-or-no question, once, based on the country your connection came from. The app gets only the yes or no, never your IP address or country, and if there is no answer it treats you as being in the EEA.
             </p>
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">2. How We Use Your Information</h2>
@@ -162,6 +177,7 @@ function PrivacyPolicy() {
               <li>Send our newsletter, only if you opted in (you can turn it off at any time on your Profile page)</li>
               <li>Suggest golfers for you to follow, for example people who play near you or who are popular on Dogleg</li>
               <li>Understand how Dogleg is used so we can improve it (analytics)</li>
+              <li>See which of our links, ads and invites bring new golfers to Dogleg, and credit the friend who invited you (section 1.4)</li>
               <li>Find and fix bugs (error reports)</li>
               <li>Keep Dogleg safe: moderate content, enforce our Terms of Service, and prevent abuse</li>
               <li>Comply with the law</li>
@@ -177,7 +193,7 @@ function PrivacyPolicy() {
               If your account has a phone number, it is kept with your sign-in details, not in your profile, and is not shown to other users. Your newsletter choice is not shown to other users in the app.
             </p>
             <p className="text-gray-700 mb-4">
-              If you join from a friend's invite link, you follow that friend, and they are told you joined so they can follow you back (either of you can unfollow at any time). Other users can see how many golfers someone has brought to Dogleg, but not who.
+              If you join from a friend's invite link, or sign up after opening a round a friend shared with you, you follow that friend (like an invite link), and they are told you joined so they can follow you back (either of you can unfollow at any time). If you already have an account and log in after opening a friend's invite link on that device, you follow that friend too. Other users can see how many golfers someone has brought to Dogleg, but not who.
             </p>
             <p className="text-gray-700 mb-4">
               When you post a round, you can say who you played with: golfers who follow you on Dogleg, or just a friend's name. A golfer you tag is told and can log their own score from your round, and the tag shows on your round wherever the round can be seen. A tagged golfer can remove themselves from your round at any time. Your followers are told about your big moments (for example breaking 90 for the first time), and golfers you follow each other with are told when you post a round; private rounds are never announced.
@@ -185,7 +201,7 @@ function PrivacyPolicy() {
 
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">3.2 Anyone With a Round's Link</h3>
             <p className="text-gray-700 mb-4">
-              Each round has its own web page (for example, the link you get from the Share button). Anyone who has that link can open the page, even without a Dogleg account. It shows the round (course, date, score, scorecard and photo), your username, name and profile picture, how many reactions it has, and its comments with each commenter's username, name and profile picture. When a round's link is shared in a messaging or social app, that app may show a preview with the score, course and photo.
+              Each round has its own web page (for example, the link you get from the Share button). Anyone who has that link can open the page, even without a Dogleg account. It shows the round (course, date, score, scorecard and photo), your username, name and profile picture, how many reactions it has, and its comments with each commenter's username, name and profile picture. When a round's link is shared in a messaging or social app, that app may show a preview with the score, course and photo. A link you get from the Share button while signed in also includes your username, so whoever opens it can see who shared it, and a friend who joins Dogleg from it follows you.
             </p>
             <p className="text-gray-700 mb-4">
               We ask search engines not to list round pages in their search results, and the major search engines respect that request. It doesn't make a round private, though: anyone who has the link can still open the page and pass the link on, including anyone who finds it where it has been posted publicly.
@@ -205,8 +221,8 @@ function PrivacyPolicy() {
             </p>
             <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
               <li><strong>Supabase:</strong> hosts our database, user accounts and sign-in, and photo storage. Your account and everything you post is stored with Supabase.</li>
-              <li><strong>Vercel:</strong> hosts the Dogleg website and provides Vercel Web Analytics (cookieless page-view counts).</li>
-              <li><strong>Google:</strong> Google Sign-In (if you choose to use it) and Google Analytics.</li>
+              <li><strong>Vercel:</strong> hosts the Dogleg website, provides Vercel Web Analytics (cookieless page-view counts), and tells the app, as a yes or no, whether a visitor is in the EEA, the UK or Switzerland (section 1.4).</li>
+              <li><strong>Google:</strong> Google Sign-In (if you choose to use it), Google Analytics, and Google Ads (measuring which of our ads bring sign-ups and first rounds).</li>
               <li><strong>Sentry:</strong> error monitoring (crash reports, as described in section 1.2).</li>
               <li><strong>An email service:</strong> if we send a newsletter, the email addresses (and usernames) of the golfers who opted in are shared with the email service we use to send it, only to send the newsletter and handle unsubscribes.</li>
             </ul>
@@ -241,14 +257,15 @@ function PrivacyPolicy() {
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">6. Cookies, Browser Storage and Analytics</h2>
             <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
-              <li><strong>Essential browser storage:</strong> Dogleg keeps your sign-in session and a few app settings (such as your analytics choice below, and whether you dismissed the "add to home screen" tip) in your browser's local storage. The app needs these to work, and we don't use them for tracking.</li>
+              <li><strong>Browser storage:</strong> Dogleg keeps your sign-in session and a few app settings (such as your analytics choice below, and whether you dismissed the "add to home screen" tip) in your browser's local storage. The app needs these to work. Until you sign up, it also remembers there the friend's invite link or shared round you opened (for up to 30 days) and how you found Dogleg (section 1.4), so they can be saved with your account when you join. Once they have been saved, only a note that this is done stays in your browser.</li>
               <li>
-                <strong>Google Analytics cookies:</strong> Google Analytics sets cookies (named <code>_ga</code> and <code>_ga_…</code>) to tell visits apart and count returning visitors. We use Google's Consent Mode:
+                <strong>Google Analytics and Google Ads cookies:</strong> Google Analytics sets cookies (named <code>_ga</code> and <code>_ga_…</code>) to tell visits apart and count returning visitors, and Google Ads can set advertising cookies (named <code>_gcl_…</code>) to measure which ads bring sign-ups and first rounds. We use Google's Consent Mode:
                 <ul className="list-[circle] pl-6 mt-2 space-y-1">
-                  <li>In the European Economic Area (EEA), the UK and Switzerland, analytics and advertising cookies are <strong>off</strong> unless you turn them on below.</li>
+                  <li>In the European Economic Area (EEA), the UK and Switzerland, analytics and advertising cookies are <strong>off</strong>. You can turn analytics cookies on below.</li>
                   <li>Everywhere else they are <strong>on</strong> unless you turn them off below.</li>
-                  <li>While they are off, Google Analytics does not store or read cookies on your device. Google may still receive basic, cookieless information that a page was visited.</li>
-                  <li>Turning them off also deletes the Google Analytics cookies already stored for Dogleg in this browser.</li>
+                  <li>Turning analytics cookies on below allows analytics cookies only; advertising cookies stay as they were.</li>
+                  <li>While they are off, Google Analytics and Google Ads do not store or read cookies on your device. Google may still receive basic, cookieless information that a page was visited.</li>
+                  <li>Turning them off also deletes the Google Analytics and Google Ads cookies already stored for Dogleg in this browser.</li>
                 </ul>
               </li>
               <li><strong>Vercel Web Analytics:</strong> counts page views without using cookies.</li>
@@ -278,7 +295,7 @@ function PrivacyPolicy() {
 
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">7.2 EEA, UK and Swiss Residents</h3>
             <p className="text-gray-700 mb-4">
-              We use your information to provide the Service you signed up for (performance of our contract with you); for our legitimate interests in keeping Dogleg secure, fixing errors and understanding basic usage; and, for analytics cookies, with your consent, which you can withdraw at any time using the setting in section 6. You also have the right to complain to your local data protection authority.
+              We use your information to provide the Service you signed up for (performance of our contract with you); for our legitimate interests in keeping Dogleg secure, fixing errors, understanding basic usage, and crediting the friend who invited you (if you were in one of these places when you first opened Dogleg in the browser you signed up in, that is the only part of "how you found Dogleg" we keep, section 1.4); and, for analytics and advertising cookies, with your consent, which you can withdraw at any time using the setting in section 6. You also have the right to complain to your local data protection authority.
             </p>
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">8. Security</h2>

@@ -2,6 +2,8 @@ import { render, screen, waitFor, act } from '@testing-library/react'
 import { AuthProvider, useAuth } from './AuthContext'
 import { supabase } from '../services/supabase'
 import { storePendingAction, armPendingAction, readPendingAction, takePendingActionArmed } from '../utils/pendingAction'
+import { storePendingInvite } from '../utils/invite'
+import { FIRST_VISIT_KEY, resetFirstVisitForTests } from '../utils/firstVisit'
 
 // The real Supabase client needs environment settings. This stand-in covers
 // what AuthProvider calls when a new user signs in for the first time: the
@@ -13,8 +15,11 @@ jest.mock('../services/supabase', () => ({
       getSession: jest.fn(),
       getUser: jest.fn(),
       signOut: jest.fn(),
+      signUp: jest.fn(),
+      updateUser: jest.fn(),
     },
     from: jest.fn(),
+    rpc: jest.fn(),
   },
 }))
 
@@ -50,10 +55,15 @@ function ShowProfile() {
 }
 
 beforeEach(() => {
+  localStorage.clear()
+  resetFirstVisitForTests()
+  jest.spyOn(console, 'error').mockImplementation(() => {})
   mockProfilesTable()
   supabase.auth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: jest.fn() } } })
   supabase.auth.getSession.mockResolvedValue({ data: { session: { user: authUser, expires_at: null } } })
   supabase.auth.getUser.mockResolvedValue({ data: { user: authUser } })
+  supabase.auth.updateUser.mockReset()
+  supabase.auth.updateUser.mockResolvedValue({ data: {}, error: null })
 })
 
 it('creates the profile without copying the phone number into it (DEPLOY-1)', async () => {
@@ -91,4 +101,121 @@ it('signing out forgets a tap saved on a shared round, so it never goes out from
 
   expect(readPendingAction()).toBeNull()
   expect(takePendingActionArmed()).toBeNull()
+})
+
+// ---- Growth tracking (utils/firstVisit.js, database/growth_tracking.sql) ----
+
+// A first-visit record as captureFirstVisit saves it
+const saveFirstVisit = (record) => localStorage.setItem(FIRST_VISIT_KEY, JSON.stringify({ savedAt: Date.now(), record }))
+
+describe('email sign-up carries the invite and how they found Dogleg', () => {
+  function grabAuth() {
+    let auth
+    function Grab() {
+      auth = useAuth()
+      return null
+    }
+    render(<AuthProvider><Grab /></AuthProvider>)
+    return () => auth
+  }
+
+  it('puts the saved invite, its channel and the first-visit record in the sign-up details', async () => {
+    supabase.auth.signUp.mockResolvedValue({ data: {}, error: null })
+    storePendingInvite('mike', { channel: 'recap' })
+    saveFirstVisit({ utm_source: 'newsletter', ad_click: false, landing_path: '/j/mike/r', inviter: 'mike', channel: 'recap', eu_limited: false })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+
+    await act(() => auth().signUp('new@example.com', 'secret1', { username: 'newbie', full_name: 'New Bie', wants_newsletter: false }))
+
+    const { options } = supabase.auth.signUp.mock.calls[0][0]
+    expect(options.data).toEqual({
+      username: 'newbie',
+      full_name: 'New Bie',
+      wants_newsletter: false,
+      invited_by: 'mike',
+      invite_channel: 'recap',
+      first_visit: expect.objectContaining({ utm_source: 'newsletter', inviter: 'mike', channel: 'recap', landing_path: '/j/mike/r', source: 'invite' }),
+    })
+  })
+
+  it('the form\'s own fields always win', async () => {
+    supabase.auth.signUp.mockResolvedValue({ data: {}, error: null })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+    await act(() => auth().signUp('new@example.com', 'secret1', { username: 'newbie', invited_by: 'from_the_form' }))
+    expect(supabase.auth.signUp.mock.calls[0][0].options.data).toEqual({ username: 'newbie', invited_by: 'from_the_form' })
+  })
+
+  it('nothing saved: just the form\'s fields, as before', async () => {
+    supabase.auth.signUp.mockResolvedValue({ data: {}, error: null })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+    await act(() => auth().signUp('new@example.com', 'secret1', { username: 'newbie' }))
+    expect(supabase.auth.signUp.mock.calls[0][0].options.data).toEqual({ username: 'newbie' })
+  })
+})
+
+describe('after sign-in, how a new golfer found Dogleg is stored once', () => {
+  const newUser = { ...authUser, created_at: new Date().toISOString() }
+
+  it('sends the record with record_signup_attribution and then forgets it', async () => {
+    supabase.auth.getSession.mockResolvedValue({ data: { session: { user: newUser, expires_at: null } } })
+    supabase.rpc.mockImplementation((name) => Promise.resolve(name === 'record_signup_attribution'
+      ? { data: { status: 'recorded', source: 'campaign' }, error: null }
+      : { data: null, error: null }))
+    saveFirstVisit({ utm_source: 'reddit', ad_click: false, landing_path: '/', eu_limited: false })
+
+    render(<AuthProvider><ShowProfile /></AuthProvider>)
+    expect(await screen.findByText('profile for alex_fairway')).toBeInTheDocument()
+
+    await waitFor(() => expect(supabase.rpc).toHaveBeenCalledWith('record_signup_attribution', {
+      p_record: expect.objectContaining({ utm_source: 'reddit', source: 'campaign' }),
+    }))
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(FIRST_VISIT_KEY))).toEqual({ savedAt: expect.any(Number), sent: true }))
+    expect(supabase.rpc.mock.calls.filter(([name]) => name === 'record_signup_attribution')).toHaveLength(1)
+  })
+
+  it('an email sign-up\'s copy in the sign-up details is sent, then removed from there', async () => {
+    const emailUser = { ...newUser, user_metadata: { ...newUser.user_metadata, first_visit: { utm_source: 'newsletter', eu_limited: false } } }
+    supabase.auth.getSession.mockResolvedValue({ data: { session: { user: emailUser, expires_at: null } } })
+    supabase.rpc.mockImplementation((name) => Promise.resolve(name === 'record_signup_attribution'
+      ? { data: { status: 'recorded', source: 'campaign' }, error: null }
+      : { data: null, error: null }))
+
+    render(<AuthProvider><ShowProfile /></AuthProvider>)
+    expect(await screen.findByText('profile for alex_fairway')).toBeInTheDocument()
+    await waitFor(() => expect(supabase.auth.updateUser).toHaveBeenCalledWith({ data: { first_visit: null } }))
+    expect(supabase.rpc).toHaveBeenCalledWith('record_signup_attribution', {
+      p_record: expect.objectContaining({ utm_source: 'newsletter' }),
+    })
+    // only that key: the invite and the form's fields stay as they are
+    expect(supabase.auth.updateUser).toHaveBeenCalledTimes(1)
+  })
+
+  it('until the SQL is in: the call fails quietly and the record waits', async () => {
+    supabase.auth.getSession.mockResolvedValue({ data: { session: { user: newUser, expires_at: null } } })
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })
+    saveFirstVisit({ utm_source: 'reddit', ad_click: false, landing_path: '/', eu_limited: false })
+
+    render(<AuthProvider><ShowProfile /></AuthProvider>)
+    expect(await screen.findByText('profile for alex_fairway')).toBeInTheDocument()
+    await waitFor(() => expect(supabase.rpc).toHaveBeenCalledWith('record_signup_attribution', expect.anything()))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(JSON.parse(localStorage.getItem(FIRST_VISIT_KEY)).record.utm_source).toBe('reddit')
+    expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining('record_signup_attribution'), expect.anything())
+    expect(supabase.auth.updateUser).not.toHaveBeenCalled()
+  })
+
+  it('an account from before (over 14 days old) sends nothing', async () => {
+    const oldUser = { ...authUser, created_at: '2026-01-01T00:00:00Z' }
+    supabase.auth.getSession.mockResolvedValue({ data: { session: { user: oldUser, expires_at: null } } })
+    supabase.rpc.mockResolvedValue({ data: null, error: null })
+    saveFirstVisit({ utm_source: 'reddit', ad_click: false, landing_path: '/', eu_limited: false })
+
+    render(<AuthProvider><ShowProfile /></AuthProvider>)
+    expect(await screen.findByText('profile for alex_fairway')).toBeInTheDocument()
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(FIRST_VISIT_KEY)).sent).toBe(true))
+    expect(supabase.rpc).not.toHaveBeenCalledWith('record_signup_attribution', expect.anything())
+  })
 })

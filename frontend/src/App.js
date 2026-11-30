@@ -111,7 +111,7 @@ const YearRecap = lazyPage(() => import('./components/YearRecap'))
 // Pages that need an account. A signed-out visitor on one of these goes to
 // /login and is brought back afterwards. (Signed-out visitors may see "/",
 // the landing page; "/rounds/:roundId", a shared round; and
-// "/join/:username", a friend's invite link.)
+// "/join/:username" or "/j/:username/:code", a friend's invite link.)
 const SIGNED_IN_ONLY_PATHS = [
   '/add',
   '/my-rounds',
@@ -139,7 +139,8 @@ function AppLayout() {
     if (pathname === '/') return <LandingPage />
 
     // Shared round links and invite links work without an account
-    if (matchPath('/rounds/:roundId', pathname) || matchPath('/join/:username', pathname)) {
+    if (matchPath('/rounds/:roundId', pathname) || matchPath('/join/:username', pathname)
+        || matchPath('/j/:username/:code', pathname)) {
       return (
         <PublicShell>
           <Suspense fallback={<PageSpinner />}>
@@ -243,6 +244,8 @@ function App() {
               <Route path="recap" element={<YearRecap />} />
               {/* Invite link: a page for signed-out visitors, the inviter's profile otherwise */}
               <Route path="join/:username" element={<InvitePage />} />
+              {/* The short invite link printed in share images (code = channel) */}
+              <Route path="j/:username/:code" element={<InvitePage />} />
               <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>

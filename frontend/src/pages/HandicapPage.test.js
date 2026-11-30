@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
-import HandicapPage, { ESTIMATE_LABEL, PAGE_TITLE, PAGE_DESCRIPTION, explainEstimate } from './HandicapPage'
+import HandicapPage, { APP_LINE, ESTIMATE_LABEL, PAGE_TITLE, PAGE_DESCRIPTION, explainEstimate } from './HandicapPage'
 import { handicapService, checkHandicapPage } from '../services/handicapService'
 import { trackEvent } from '../utils/track'
 import { CARRY_KEY, addDays, latestRecentRoundDate } from '../utils/handicapRounds'
@@ -109,6 +109,25 @@ test('answers the search: its own title and description, the heading, and a shor
   expect(document.title).toBe('Dogleg.io - The Strava for Golf')
   expect(meta.getAttribute('content')).toBe('The Strava for golf')
   meta.remove()
+})
+
+test('says what Dogleg is, for visitors from the ads ("Free Golf Handicap App", "Track Every Golf Round")', async () => {
+  expect(APP_LINE).toBe('Dogleg is a free golf app: track every round, and your handicap updates itself each time you post one.')
+  const { unmount } = renderPage()
+  expect(screen.getByText(APP_LINE)).toBeInTheDocument()
+  // the rest of what the ads promise is on the page before calculating
+  expect(await screen.findByRole('group', { name: /^Round 1/ })).toBeInTheDocument()
+  expect(screen.getByText(/Enter 3 to 5 recent rounds/)).toBeInTheDocument()
+  expect(screen.getByText(/course rating, times 113, divided by the slope/)).toBeInTheDocument()
+  expect(screen.getByText(/^Free, no sign-up\./)).toBeInTheDocument()
+  expect(within(round(1)).getByLabelText('Course')).toBeInTheDocument()
+  unmount()
+
+  // a signed-in golfer already has the app: no pitch
+  mockAuth = { user: { id: 'me' } }
+  renderPage()
+  expect(await screen.findByRole('group', { name: /^Round 1/ })).toBeInTheDocument()
+  expect(screen.queryByText(APP_LINE)).not.toBeInTheDocument()
 })
 
 test('until handicap_page.sql is in: "coming soon", and still offers a free account', async () => {

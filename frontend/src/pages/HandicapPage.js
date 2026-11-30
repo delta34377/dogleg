@@ -36,7 +36,14 @@ import {
 //
 // Copy rules (docs/google_ads.md): the number is always labelled "WHS-style
 // estimate, not an official Handicap Index"; never "official handicap",
-// "USGA" or "GHIN" as a claim. The address is never changed here, so gclid
+// "USGA" or "GHIN" as a claim.
+//
+// The live "Handicap calculator" ads promise what this page shows
+// (docs/google_ads.md, "What the /handicap ads promise"): free, no sign-up
+// to calculate, 3-5 recent rounds, pick the course and tees, course rating
+// and slope, an estimate, "keep it automatic" with a free account, and
+// (APP_LINE, for signed-out visitors) a free golf app that tracks every
+// round. Change any of these only after the founder has had the ads edited. The address is never changed here, so gclid
 // and utm tags stay for Google's tag and the first-visit record
 // (utils/firstVisit.js), which notes the landing page itself.
 //
@@ -46,6 +53,10 @@ import {
 // "Calculate" says if it couldn't reach us.)
 
 export const PAGE_TITLE = 'Golf Handicap Calculator (Free) | Dogleg'
+// What Dogleg is, for a visitor from an ad (the ads say "Free Golf Handicap
+// App" and "Track Every Golf Round", so the page says so too)
+export const APP_LINE =
+  'Dogleg is a free golf app: track every round, and your handicap updates itself each time you post one.'
 export const PAGE_DESCRIPTION =
   'Free golf handicap calculator: enter your recent scores with the course and tees you played and get a WHS-style handicap estimate in seconds. No sign-up needed.'
 export const ESTIMATE_LABEL = 'WHS-style estimate, not an official Handicap Index'
@@ -288,6 +299,7 @@ function HandicapPage() {
         average of your best differentials from your recent rounds (the best 8 of your last 20; fewer
         when you have fewer rounds).{ready === false ? '' : ' Enter 3 to 5 recent rounds to see yours.'}
       </p>
+      {!user && <p className="text-sm text-gray-600 mt-2">{APP_LINE}</p>}
 
       {ready === null && <p className="mt-6 text-gray-500" role="status">Loading...</p>}
 

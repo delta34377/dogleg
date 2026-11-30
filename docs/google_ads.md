@@ -19,8 +19,18 @@ Neither changes the spend rules (below) without the founder.
   or URL suffix changes.
 
 ### The live campaign
-- **Campaign:** Search | Dogleg Core | US. It has one ad group, "Ad group 1",
-  which holds every keyword.
+- **Campaign:** Search | Dogleg Core | US. It has two ad groups (since about
+  13:30 UTC 2026-11-30):
+  - **"Handicap calculator"** lands on `https://www.dogleg.io/handicap`.
+    Keywords: golf handicap calculator, handicap calculator, calculate golf
+    handicap, how to calculate golf handicap, how to get a golf handicap,
+    golf handicap estimate, free golf handicap, golf handicap app, golf
+    handicap tracker. Last week's only converting keywords were handicap
+    searches, so this page now carries most paid sign-ups.
+  - **"Ad group 1"** lands on the homepage and keeps the score and stats
+    keywords. Its handicap keywords are paused. If /handicap clearly does
+    worse than the homepage at about 100 clicks (on active golfers per
+    click), Ads unpauses them.
 - **Bidding:** Maximize Clicks, $2.50 max CPC, $25/day budget.
   - Google may spend up to 2× on a day, and caps a month near 30.4× the daily
     budget (about $760).
@@ -58,10 +68,45 @@ Neither changes the spend rules (below) without the founder.
 
 `dogleg.io` redirects to `www.dogleg.io`, so final URLs use `https://www.dogleg.io/`.
 
-When /handicap goes live:
-- Ads moves the handicap keywords into their own ad group and points it there.
+When /handicap went live (2026-11-30):
+- Ads moved the handicap keywords into their own ad group pointing there.
 - The test runs about 100 clicks to each page.
 - Judge the two pages on **active golfers per click**, not sign-ups.
+
+#### What the /handicap ads promise (live 2026-11-30)
+The page must keep showing every one of these. Before a change that would
+make any of them untrue (for example the 3-5 round range, picking the course
+and tees, or "no sign-up to calculate"), tell the founder and the ads
+session, so the ad is edited first. `frontend/src/pages/HandicapPage.js`
+says so in its header, and `HandicapPage.test.js` checks the page text.
+
+- **Headlines:** Calculate Your Golf Handicap; Free Golf Handicap Calculator;
+  No Sign-Up Needed to Calculate; Handicap From 3-5 Rounds; Uses Course Rating
+  and Slope; Get Your Handicap Estimate; Free Golf Handicap Estimate; Keep It
+  Automatic for Free; Type Your Recent Scores; Pick Your Course and Tees; Your
+  Handicap Is Waiting; Golf Handicap Calculator; Track Every Golf Round; Free
+  Golf Handicap App; Handicap Calculator for Golf.
+- **Descriptions:**
+  - "Pick your course and tees, type 3-5 recent scores and get a free handicap
+    estimate."
+  - "No sign-up needed to calculate. Save your rounds to keep your handicap
+    automatic."
+  - "Uses course rating and slope for each round. A free account keeps it
+    updating."
+  - "Calculate free, then save your scores to a free Dogleg account to keep it
+    going."
+- **Where the page shows each one:**
+
+  | Promise | Where on the page |
+  |---|---|
+  | Calculate your golf handicap | the heading |
+  | Free, no sign-up to calculate | the note under the button |
+  | 3-5 rounds, recent scores | the intro, and the rows |
+  | Pick the course and tees | the rows |
+  | Course rating and slope | the intro |
+  | An estimate | the result |
+  | Keep it automatic with a free account | the result's "Save these and keep it automatic" and its note |
+  | A free golf app that tracks every round | the line under the intro (`APP_LINE`, signed-out visitors), added 2026-11-30 for "Track Every Golf Round" and "Free Golf Handicap App" |
 
 ### Copy rules
 - Never say "official", "USGA", "GHIN" or "Handicap Index" (the last is the

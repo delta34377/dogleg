@@ -72,9 +72,9 @@ posts, comments and photos per hour of work.
    invite; tell the inviter when their friend posts their first round ("Be
    the first to react 👏").
 3. **"Say hi to new golfers"**: a strip with up to 3 first rounds from the
-   last 48 hours that have few reactions, with a one-tap 👏 and a prefilled,
-   editable welcome comment. A first round met with silence is the biggest
-   leak in the funnel.
+   last 48 hours that have few reactions, with a one-tap 👏 and a comment
+   box the golfer types in (no pre-written text). A first round met with
+   silence is the biggest leak in the funnel.
 4. **Your welcome queue** (`/admin/welcome`): "5 minutes a day: make sure
    nobody's first round gets silence." New accounts, who invited them, their
    first round and its reactions, with Follow / 👏 / Comment buttons that you
@@ -126,6 +126,9 @@ posts, comments and photos per hour of work.
 - Auto-posting canned comments, bot or scheduled engagement (including from
   the founder's account), or made-up social proof ("photos get 2.4× more
   reactions" unless real data says so).
+- Pre-written or suggested comments of any kind (one-tap chips, prefilled
+  comment text), even ones that only fill the box: every comment is typed
+  by the golfer (founder's call, November 2026).
 - Shaming: "Blow-up of the week", bottom-of-the-board lists, public "off by
   15" guesses. Celebrate wins publicly, keep losses private.
 - Vanity scarcity ("Golfer #412", "588 founding spots left") and farmable

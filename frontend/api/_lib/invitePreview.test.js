@@ -66,10 +66,10 @@ test('a bad username gets the generic Dogleg preview and never reaches the page'
   }
 })
 
-test('a junk host falls back to dogleg.io', () => {
+test('a junk host falls back to www.dogleg.io', () => {
   const html = buildInvitePreviewHtml({ host: 'evil.com/"><script>', username: 'alex_fairway' })
-  assert.equal(metaContent(html, 'og:url'), 'https://dogleg.io/join/alex_fairway')
-  assert.equal(metaContent(html, 'og:image'), 'https://dogleg.io/og-image.png')
+  assert.equal(metaContent(html, 'og:url'), 'https://www.dogleg.io/join/alex_fairway')
+  assert.equal(metaContent(html, 'og:image'), 'https://www.dogleg.io/og-image.png')
   assert.ok(!html.includes('<script'))
 })
 
@@ -98,7 +98,7 @@ test('handler never fails: a bad or missing username gets the generic preview wi
   handler({ query: { username: '<script>' }, headers: {}, url: '/api/og/invite' }, bad)
   assert.equal(bad.statusCode, 200)
   assert.equal(metaContent(bad.body, 'og:title'), 'Dogleg.io - The Strava for Golf')
-  assert.equal(metaContent(bad.body, 'og:url'), 'https://dogleg.io/')
+  assert.equal(metaContent(bad.body, 'og:url'), 'https://www.dogleg.io/')
   assert.ok(!bad.body.includes('<script>'))
 
   // ?username=a&username=b arrives as an array
@@ -123,8 +123,15 @@ test('vercel.json sends preview bots on invite links to the invite preview', () 
   assert.equal(inviteRule.destination, '/api/og/invite?username=:username')
   assert.deepEqual(inviteRule.has, roundRule.has, 'same bot rule as round links')
 
-  // Order: round rule, invite rule, then the app for everything else
-  assert.deepEqual(config.rewrites.map((rule) => rule.source), ['/rounds/:code', '/join/:username', '/(.*)'])
+  // The short path printed in share images (/j/<username>/<code>) gets the
+  // same preview as /join/<username>
+  const shortRule = config.rewrites.find((rule) => rule.source === '/j/:username/:code')
+  assert.ok(shortRule, 'there is a rule for the short path')
+  assert.equal(shortRule.destination, '/api/og/invite?username=:username')
+  assert.deepEqual(shortRule.has, roundRule.has, 'same bot rule for the short path')
+
+  // Order: round rule, invite rules, then the app for everything else
+  assert.deepEqual(config.rewrites.map((rule) => rule.source), ['/rounds/:code', '/join/:username', '/j/:username/:code', '/(.*)'])
   assert.deepEqual(config.rewrites[config.rewrites.length - 1], { source: '/(.*)', destination: '/index.html' })
 
   const bot = new RegExp(`^${inviteRule.has[0].value}$`)
@@ -133,7 +140,7 @@ test('vercel.json sends preview bots on invite links to the invite preview', () 
   assert.ok(!bot.test('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'))
 })
 
-test('vercel.json sends X-Robots-Tag: noindex on invite pages, and only on round and invite pages', () => {
+test('vercel.json sends X-Robots-Tag: noindex on invite pages (both paths), and only on round and invite pages', () => {
   const config = require('../../vercel.json')
   const robotsRules = config.headers.filter((rule) =>
     rule.headers.some((h) => h.key.toLowerCase() === 'x-robots-tag'))
@@ -142,11 +149,16 @@ test('vercel.json sends X-Robots-Tag: noindex on invite pages, and only on round
   assert.equal(inviteRule.has, undefined, 'applies to every visitor, not only bots')
   assert.deepEqual(inviteRule.headers, [{ key: 'X-Robots-Tag', value: 'noindex' }])
 
+  const shortRule = robotsRules.find((rule) => rule.source === '/j/(.*)')
+  assert.ok(shortRule, 'there is a rule for /j/...')
+  assert.equal(shortRule.has, undefined, 'applies to every visitor, not only bots')
+  assert.deepEqual(shortRule.headers, [{ key: 'X-Robots-Tag', value: 'noindex' }])
+
   const noindexed = (path) => robotsRules.some((rule) => new RegExp(`^${rule.source}$`).test(path))
-  for (const path of ['/join/alex_fairway', '/rounds/UM6QVL']) {
+  for (const path of ['/join/alex_fairway', '/j/alex_fairway/r', '/rounds/UM6QVL']) {
     assert.ok(noindexed(path), `noindex on ${path}`)
   }
-  for (const path of ['/', '/feed', '/profile/alex_fairway', '/privacy', '/join', '/rounds']) {
+  for (const path of ['/', '/feed', '/profile/alex_fairway', '/privacy', '/join', '/rounds', '/j']) {
     assert.ok(!noindexed(path), `no noindex on ${path}`)
   }
 })

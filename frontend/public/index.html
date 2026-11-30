@@ -26,8 +26,8 @@
       property="og:description"
       content="An automatic handicap, a 0-10 Dogleg Score for every round, and a feed of your friends' golf. Post a round in 30 seconds."
     />
-    <meta property="og:url" content="https://dogleg.io/" />
-    <meta property="og:image" content="https://dogleg.io/og-image.png" />
+    <meta property="og:url" content="https://www.dogleg.io/" />
+    <meta property="og:image" content="https://www.dogleg.io/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="The Dogleg dog mascot holding a golf club, with the words: Dogleg, the Strava for golf" />
@@ -37,7 +37,7 @@
       name="twitter:description"
       content="An automatic handicap, a 0-10 Dogleg Score for every round, and a feed of your friends' golf. Post a round in 30 seconds."
     />
-    <meta name="twitter:image" content="https://dogleg.io/og-image.png" />
+    <meta name="twitter:image" content="https://www.dogleg.io/og-image.png" />
 
     <!--
       Google Analytics with Consent Mode v2.
@@ -73,7 +73,10 @@
         // Turned off on the Privacy page: off everywhere
         gtag('consent', 'default', CONSENT_DENIED);
       } else {
-        // EEA (EU + Iceland, Liechtenstein, Norway), UK and Switzerland
+        // EEA (EU + Iceland, Liechtenstein, Norway), UK and Switzerland,
+        // plus the parts of the EU with country codes of their own (French
+        // overseas regions, Saint-Martin, Aland). Same list as
+        // api/_lib/geo.js: keep the two in step.
         gtag('consent', 'default', {
           analytics_storage: 'denied',
           ad_storage: 'denied',
@@ -82,7 +85,8 @@
           region: [
             'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR',
             'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL',
-            'PT', 'RO', 'SE', 'SI', 'SK', 'IS', 'LI', 'NO', 'GB', 'CH'
+            'PT', 'RO', 'SE', 'SI', 'SK', 'IS', 'LI', 'NO', 'GB', 'CH',
+            'GF', 'GP', 'MQ', 'RE', 'YT', 'MF', 'AX'
           ]
         });
         // Everywhere else

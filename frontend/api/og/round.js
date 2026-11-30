@@ -23,7 +23,7 @@ function readCode(req) {
   const fromQuery = req.query && req.query.code
   if (typeof fromQuery === 'string') return fromQuery
   try {
-    return new URL(req.url || '', 'https://dogleg.io').searchParams.get('code') || ''
+    return new URL(req.url || '', 'https://www.dogleg.io').searchParams.get('code') || ''
   } catch {
     return ''
   }

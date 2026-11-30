@@ -3,6 +3,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import SingleRound from './SingleRound'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
+import { PENDING_INVITE_KEY } from '../utils/invite'
 
 // A signed-in user reacting on a single round page. (SingleRound.test.js
 // covers the signed-out public view.)
@@ -37,9 +38,9 @@ const ROUND = {
 const fire = () => screen.getByTitle('fire')
 const isMine = (button) => button.className.includes('bg-green-50')
 
-function renderRound() {
+function renderRound(path = '/rounds/ABC123') {
   return render(
-    <MemoryRouter initialEntries={['/rounds/ABC123']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
         <Route path="/rounds/:roundId" element={<SingleRound />} />
       </Routes>
@@ -59,6 +60,23 @@ beforeEach(() => {
 
 afterEach(() => {
   console.error.mockRestore()
+  localStorage.clear()
+})
+
+test('signed in, a friend\'s ?via= round link saves no invite (they are already on Dogleg)', async () => {
+  renderRound('/rounds/ABC123?via=sam_golf&ch=share')
+  expect(await screen.findByText('Pebble Creek')).toBeInTheDocument()
+  expect(localStorage.getItem(PENDING_INVITE_KEY)).toBeNull()
+})
+
+test('a short code typed in lower case still opens the round', async () => {
+  roundsService.getRoundByShortCode.mockImplementation((code) => Promise.resolve(code === 'ABC123'
+    ? { data: ROUND, error: null }
+    : { data: null, error: { code: 'PGRST116', message: 'no rows' } }))
+  renderRound('/rounds/abc123')
+  expect(await screen.findByText('Pebble Creek')).toBeInTheDocument()
+  expect(roundsService.getRoundByShortCode).toHaveBeenNthCalledWith(1, 'abc123')
+  expect(roundsService.getRoundByShortCode).toHaveBeenNthCalledWith(2, 'ABC123')
 })
 
 test('a tap saves the state the card asks for (add, then remove)', async () => {

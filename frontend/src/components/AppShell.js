@@ -157,7 +157,7 @@ function AppShell() {
 
   // Opened a friend's invite link before signing up? Follow them now that
   // the account has a username (this shell only shows after UsernameSetup).
-  const [invitedFollow, dismissInvitedFollow] = usePendingInviteFollow(user?.id, profile?.username)
+  const [invitedFollow, dismissInvitedFollow] = usePendingInviteFollow(user?.id, profile?.username, user?.user_metadata, user?.created_at)
 
   // Tapped 🔥 or wrote a comment on a shared round before having an account?
   // Send it now, and follow that golfer (see SingleRound.js).

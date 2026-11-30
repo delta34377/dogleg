@@ -152,3 +152,15 @@ test('unmounting while "Link copied" shows is harmless', async () => {
   expect(errors).not.toHaveBeenCalled()
   errors.mockRestore()
 })
+
+test('each screen passes its channel, which goes in the link as ?ch=', async () => {
+  const share = jest.fn().mockResolvedValue(undefined)
+  setNavigator('share', share)
+  const { rerender } = render(<InviteButton channel="profile" />)
+  await clickInvite()
+  expect(share).toHaveBeenLastCalledWith(expect.objectContaining({ url: `${INVITE_URL}?ch=profile` }))
+
+  rerender(<InviteButton channel="not_a_channel" />)
+  await clickInvite()
+  expect(share).toHaveBeenLastCalledWith(expect.objectContaining({ url: INVITE_URL }))
+})

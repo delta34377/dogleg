@@ -97,6 +97,18 @@ describe('arriving from an invite link', () => {
     expect(screen.getByText('@alex_fairway invited you — create your free account to follow them.')).toBeInTheDocument()
   })
 
+  test('the short /j/ link from a share image counts as the same invite', async () => {
+    storePendingInvite('alex_fairway', { channel: 'recap' })
+    renderLogin({ mode: 'signin', from: '/j/alex_fairway/r' })
+    expect(screen.getByText('Sign in to follow @alex_fairway.')).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('your@email.com'), { target: { value: 'pal@example.com' } })
+    fireEvent.change(screen.getByPlaceholderText('••••••••'), { target: { value: 'secret123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+    // the Feed, where the invite is applied (not back to /j/..., which
+    // would forget it for a signed-in user)
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/))
+  })
+
   test('no remembered invite (expired, storage blocked): no invite line', () => {
     renderLogin({ mode: 'signup', from: '/join/alex_fairway' })
     expect(screen.queryByText(/invited you/)).not.toBeInTheDocument()

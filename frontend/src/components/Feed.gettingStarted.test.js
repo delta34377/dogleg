@@ -34,8 +34,8 @@ jest.mock('./RoundCard', () => ({ round, onAddComment }) => (
     <button type="button" onClick={() => onAddComment(round.id, 'Nice round')}>Comment on {round.course_name}</button>
   </article>
 ))
-jest.mock('./InviteButton', () => ({ onShared }) => (
-  <button type="button" onClick={() => onShared?.('copy')}>Invite friends</button>
+jest.mock('./InviteButton', () => ({ onShared, channel }) => (
+  <button type="button" data-channel={channel} onClick={() => onShared?.('copy')}>Invite friends</button>
 ))
 jest.mock('../services/roundsService', () => ({
   roundsService: {
@@ -115,6 +115,8 @@ test('an empty Feed shows the card too, and sharing the invite there counts', as
   mountFeed()
   expect(await screen.findByText('No rounds in your feed yet')).toBeInTheDocument()
   expect(card()).toHaveTextContent('refresh 0')
+  // (its invite link says it came from the Feed: ?ch=feed)
+  expect(screen.getByRole('button', { name: 'Invite friends' })).toHaveAttribute('data-channel', 'feed')
 
   fireEvent.click(screen.getByRole('button', { name: 'Invite friends' }))
   expect(markInviteShared).toHaveBeenCalledWith('me')

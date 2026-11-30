@@ -8,6 +8,7 @@ jest.mock('./supabase', () => {
   return {
     supabase: {
       rpc: jest.fn(),
+      auth: { updateUser: jest.fn() },
       from: jest.fn(() => ({ select })),
       __query: { select, eq, maybeSingle },
     },
@@ -108,6 +109,62 @@ describe('invites', () => {
     supabase.rpc.mockResolvedValue({ data: { status: 'followed' }, error: null })
     expect(await growthService.acceptInvite('alex')).toEqual({ data: { status: 'followed' }, error: null })
     expect(supabase.rpc).toHaveBeenCalledWith('accept_invite', { p_inviter_username: 'alex' })
+  })
+
+  test('acceptInvite with a channel calls the two-part version', async () => {
+    supabase.rpc.mockResolvedValue({ data: { status: 'followed' }, error: null })
+    await growthService.acceptInvite('alex', 'recap')
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    expect(supabase.rpc).toHaveBeenCalledWith('accept_invite', { p_inviter_username: 'alex', p_channel: 'recap' })
+  })
+
+  test('acceptInvite: a channel that is not allowed is not sent', async () => {
+    supabase.rpc.mockResolvedValue({ data: { status: 'followed' }, error: null })
+    await growthService.acceptInvite('alex', 'tiktok')
+    expect(supabase.rpc).toHaveBeenCalledWith('accept_invite', { p_inviter_username: 'alex' })
+  })
+
+  test('acceptInvite: before growth_tracking.sql, the old version records the invite (quietly)', async () => {
+    supabase.rpc
+      .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.accept_invite(p_channel, p_inviter_username)' } })
+      .mockResolvedValueOnce({ data: { status: 'followed' }, error: null })
+    expect(await growthService.acceptInvite('alex', 'share')).toEqual({ data: { status: 'followed' }, error: null })
+    expect(supabase.rpc).toHaveBeenNthCalledWith(2, 'accept_invite', { p_inviter_username: 'alex' })
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  test('acceptInvite: a real failure of the two-part version is not retried as the old one', async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'This account cannot follow anyone' } })
+    const { error } = await growthService.acceptInvite('alex', 'share')
+    expect(error).toMatchObject({ code: '42501', missing: false })
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+  })
+
+  test('claimSignupInvite and recordSignupAttribution call their functions', async () => {
+    supabase.rpc.mockResolvedValue({ data: { status: 'none' }, error: null })
+    expect(await growthService.claimSignupInvite()).toEqual({ data: { status: 'none' }, error: null })
+    expect(supabase.rpc).toHaveBeenLastCalledWith('claim_signup_invite', undefined)
+    const record = { utm_source: 'reddit', eu_limited: false }
+    await growthService.recordSignupAttribution(record)
+    expect(supabase.rpc).toHaveBeenLastCalledWith('record_signup_attribution', { p_record: record })
+  })
+
+  test('claimSignupInvite and recordSignupAttribution: not installed yet means missing, quietly', async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: MISSING })
+    expect((await growthService.claimSignupInvite()).error.missing).toBe(true)
+    expect((await growthService.recordSignupAttribution({})).error.missing).toBe(true)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  test('forgetSignupFirstVisit removes only first_visit from the sign-up details, and never throws', async () => {
+    supabase.auth.updateUser.mockResolvedValue({ data: {}, error: null })
+    expect(await growthService.forgetSignupFirstVisit()).toEqual({ error: null })
+    expect(supabase.auth.updateUser).toHaveBeenLastCalledWith({ data: { first_visit: null } })
+
+    supabase.auth.updateUser.mockResolvedValue({ data: null, error: { message: 'offline' } })
+    expect((await growthService.forgetSignupFirstVisit()).error).toEqual({ message: 'offline' })
+    supabase.auth.updateUser.mockRejectedValue(new Error('network'))
+    expect((await growthService.forgetSignupFirstVisit()).error).toBeInstanceOf(Error)
   })
 
   test('getReferralStats: own (no argument) and someone else', async () => {

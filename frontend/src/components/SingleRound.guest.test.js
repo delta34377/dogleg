@@ -1,8 +1,9 @@
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import SingleRound from './SingleRound'
 import { supabase } from '../services/supabase'
 import { PENDING_ACTION_KEY, readPendingAction } from '../utils/pendingAction'
+import { PENDING_INVITE_KEY, readPendingInvite } from '../utils/invite'
 
 // "Intent first" on a shared round link, signed out: a tap on a reaction or
 // a posted comment is remembered for after sign-up, and a sheet asks the
@@ -181,4 +182,68 @@ test('storage blocked: the sheet still invites them, without promising to send i
   expect(within(sheet()).getByRole('heading', { name: 'Join Dogleg to send your 🔥 to @mike' })).toBeInTheDocument()
   expect(within(sheet()).getByText("It's free, and you'll come straight back to this round.")).toBeInTheDocument()
   expect(localStorage.getItem(PENDING_ACTION_KEY)).toBeNull()
+})
+
+// ---- A shared round's link names whoever shared it (?via=, ShareModal.js) ----
+
+test('?via= remembers the sharer as the inviter, even without a tap', async () => {
+  renderAt('/rounds/ABC123?via=sam_golf&ch=share')
+  await screen.findByText('Pebble Creek')
+  // (marked as from a round: it only counts if they make a new account)
+  expect(readPendingInvite()).toEqual({ username: 'sam_golf', channel: 'share', savedAt: expect.any(Number), fromRound: true })
+
+  // Joining from here goes back to this round; the app shell then applies
+  // the invite (InvitePage.applyPendingInvite)
+  fireEvent.click(screen.getByRole('button', { name: 'Join Dogleg to react and comment' }))
+  expect(loginState()).toEqual({ mode: 'signup', from: '/rounds/ABC123' })
+  expect(readPendingInvite()?.username).toBe('sam_golf')
+})
+
+test('?via= without a channel counts as share; ?ch=partner is kept', async () => {
+  const { unmount } = renderAt('/rounds/ABC123?via=sam_golf')
+  await screen.findByText('Pebble Creek')
+  expect(readPendingInvite()?.channel).toBe('share')
+  unmount()
+
+  localStorage.clear()
+  renderAt('/rounds/ABC123?via=sam_golf&ch=partner')
+  await screen.findByText('Pebble Creek')
+  expect(readPendingInvite()?.channel).toBe('partner')
+})
+
+test('?via= with something that is not a username saves nothing; a bad channel falls back to share', async () => {
+  const { unmount } = renderAt('/rounds/ABC123?via=%3Cscript%3E&ch=share')
+  await screen.findByText('Pebble Creek')
+  expect(localStorage.getItem(PENDING_INVITE_KEY)).toBeNull()
+  unmount()
+
+  renderAt('/rounds/ABC123?via=sam_golf&ch=tiktok')
+  await screen.findByText('Pebble Creek')
+  expect(readPendingInvite()?.channel).toBe('share')
+})
+
+test('no ?via=: no invite is saved', async () => {
+  renderAt('/rounds/ABC123')
+  await screen.findByText('Pebble Creek')
+  expect(localStorage.getItem(PENDING_INVITE_KEY)).toBeNull()
+})
+
+// ---- A short code typed by hand off the share image ----
+
+test('a short code typed in lower case still opens the round', async () => {
+  supabase.rpc.mockImplementation((name, args) => Promise.resolve(
+    args?.p_code === 'ABC123' ? { data: publicPayload, error: null } : { data: null, error: null }
+  ))
+  renderAt('/rounds/abc123')
+  expect(await screen.findByText('Pebble Creek')).toBeInTheDocument()
+  expect(supabase.rpc).toHaveBeenNthCalledWith(1, 'get_public_round', { p_code: 'abc123' })
+  expect(supabase.rpc).toHaveBeenNthCalledWith(2, 'get_public_round', { p_code: 'ABC123' })
+})
+
+test('a code that is already upper case is looked up once', async () => {
+  supabase.rpc.mockResolvedValue({ data: null, error: null })
+  renderAt('/rounds/NOPE99')
+  await waitFor(() => expect(supabase.rpc).toHaveBeenCalledTimes(1))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  expect(supabase.rpc).toHaveBeenCalledTimes(1)
 })

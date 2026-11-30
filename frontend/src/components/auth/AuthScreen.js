@@ -38,7 +38,9 @@ function AuthScreen({ onSuccess }) {
   // path on this same site is accepted (see utils/safeRedirect.js).
   const requestedFrom = getSafeRedirectPath(location.state?.from)
   const cameForRound = requestedFrom.startsWith('/rounds/')
-  const inviteMatch = matchPath('/join/:username', requestedFrom.split(/[?#]/)[0])
+  // (/j/<username>/<code> is the short invite link printed in share images)
+  const requestedPath = requestedFrom.split(/[?#]/)[0]
+  const inviteMatch = matchPath('/join/:username', requestedPath) || matchPath('/j/:username/:code', requestedPath)
   const cameForInvite = !!inviteMatch
 
   // The invite this browser opened, if any (see utils/invite.js)

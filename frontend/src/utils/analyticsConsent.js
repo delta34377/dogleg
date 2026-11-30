@@ -60,15 +60,16 @@ export function setAnalyticsOptOut(optOut) {
   return saved
 }
 
-// Consent Mode stops new cookies, but the ones Google Analytics already set
-// (_ga, _ga_XXXX, _gid, _gat...) stay until they expire. Delete them now.
+// Consent Mode stops new cookies, but the ones Google Analytics and Google
+// Ads already set (_ga, _ga_XXXX, _gid, _gat..., and the ads _gcl_au,
+// _gcl_aw...) stay until they expire. Delete them now.
 function clearGoogleAnalyticsCookies() {
   let names = []
   try {
     names = document.cookie
       .split(';')
       .map((part) => part.split('=')[0].trim())
-      .filter((name) => /^_g(a|id|at)/.test(name))
+      .filter((name) => /^_g(a|id|at|cl_)/.test(name))
   } catch {
     return
   }

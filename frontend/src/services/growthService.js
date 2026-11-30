@@ -1,7 +1,10 @@
 import { supabase } from './supabase'
+import { cleanInviteChannel } from '../utils/invite'
 
 // Newsletter choice, the welcome screen's starter follows, and invite
-// tracking. The database side is database/social_growth.sql.
+// tracking. The database side is database/social_growth.sql, plus
+// database/growth_tracking.sql for invite channels, the invite saved at
+// sign-up and how each golfer found Dogleg.
 //
 // That SQL is pasted into Supabase by hand, so for a while the live
 // database may not have these functions yet. Every call here resolves to
@@ -102,10 +105,48 @@ export const growthService = {
 
   // ---- Invites -------------------------------------------------------
 
-  // The signed-in (new) user opened @inviterUsername's invite link.
+  // The signed-in (new) user opened @inviterUsername's invite link, shared
+  // from channel (one of INVITE_CHANNELS in utils/invite.js, or null).
   // data: { status: 'followed' | 'already_recorded' | 'too_old' | 'not_found' | 'self', inviter }
-  async acceptInvite(inviterUsername) {
+  // With a channel this calls accept_invite(username, channel)
+  // (growth_tracking.sql); until that file is in, the old
+  // accept_invite(username) records the invite without its channel.
+  async acceptInvite(inviterUsername, channel = null) {
+    const ch = cleanInviteChannel(channel)
+    if (ch) {
+      const result = await callRpc('accept_invite', { p_inviter_username: inviterUsername, p_channel: ch })
+      if (!result.error?.missing) return result
+    }
     return callRpc('accept_invite', { p_inviter_username: inviterUsername })
+  },
+
+  // A browser with no saved invite (the email was confirmed somewhere
+  // else): apply the invite saved in this account's own sign-up details,
+  // with accept_invite's rules, at most once.
+  // data: { status: 'none' | 'expired' | 'already_recorded' | 'followed' | 'not_found' | 'self', inviter? }
+  async claimSignupInvite() {
+    return callRpc('claim_signup_invite')
+  },
+
+  // How this golfer found Dogleg (utils/firstVisit.js), stored once.
+  // data: { status: 'recorded' | 'already_recorded' | 'too_old' | 'invalid' | 'waiting', source? }
+  async recordSignupAttribution(record) {
+    return callRpc('record_signup_attribution', { p_record: record })
+  },
+
+  // The copy of that record an email sign-up keeps in the account's sign-up
+  // details (user metadata): removed once it has been stored, or will never
+  // be. Supabase deletes a key set to null and keeps the others. Best
+  // effort: resolves to { error } and never throws.
+  async forgetSignupFirstVisit() {
+    try {
+      const { error } = await supabase.auth.updateUser({ data: { first_visit: null } })
+      if (error) console.error('Could not tidy the sign-up details:', error)
+      return { error: error || null }
+    } catch (error) {
+      console.error('Could not tidy the sign-up details:', error)
+      return { error }
+    }
   },
 
   // { count } for anyone; also { recent: [...] } for your own account

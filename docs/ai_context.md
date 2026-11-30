@@ -1,7 +1,7 @@
 # Dogleg: technical briefing
 
 The one technical briefing for AI assistants and developers. Read it before
-changing code or SQL. Last checked against the code on 2026-11-29.
+changing code or SQL. Last checked against the code on 2026-11-30.
 
 Related docs: [readme.md](readme.md) (human overview),
 [project_status.md](project_status.md) (what's shipped, gaps, next steps),
@@ -45,9 +45,10 @@ copy should lead with stats. The "social-first, de-emphasize Strava" text in
   `src/services/`.
 - **Backend:** Supabase: Postgres, Auth (email/password and Google OAuth),
   Storage. There is no app server of our own.
-- **Hosting:** Vercel. `frontend/` holds `vercel.json` and the one serverless
-  function (`frontend/api/og/round.js`). Vercel Web Analytics
-  (`<Analytics />` in `App.js`).
+- **Hosting:** Vercel. `frontend/` holds `vercel.json` and the serverless
+  functions: `frontend/api/og/round.js` and `api/og/invite.js` (link
+  previews) and `api/geo.js` (is this visitor in the EEA/UK/CH? yes/no
+  only). Vercel Web Analytics (`<Analytics />` in `App.js`).
 - **Analytics:** Google Analytics with Consent Mode v2 (see
   [Analytics and error reporting](#analytics-and-error-reporting)).
 - **PWA:** a web manifest and an iOS "Add to Home Screen" prompt
@@ -66,8 +67,10 @@ frontend/                  React app; also the Vercel project
   src/context/AuthContext.js
   src/utils/               pure helpers, most with *.test.js next to them
   api/og/round.js          Vercel function: link previews for shared rounds
-  api/_lib/                its helpers and tests ("_" folders are not endpoints)
-  vercel.json              bot rewrite for link previews + SPA catch-all
+  api/og/invite.js         Vercel function: link previews for invite links (/join, /j)
+  api/geo.js               Vercel function: { eea: true|false } from Vercel's country header
+  api/_lib/                their helpers and tests ("_" folders are not endpoints)
+  vercel.json              bot rewrites for link previews + SPA catch-all
 database/                  SQL run by hand in Supabase; README.md explains how
 database/tests/            local Postgres test harness (run.sh)
 scripts/import-golf-data.js  one-off CSV import of clubs/courses/tees
@@ -91,13 +94,14 @@ picks the frame:
 | `/profile/:username` | `UserProfile` | someone else's profile, follow button, their Card Book (totals only) |
 | `/courses/:courseId` | `CoursePage` | leaderboard, `get_course_page` RPC |
 | `/search-users` | `SearchUsers` | find golfers to follow |
-| `/rounds/:roundId` | `SingleRound` | short code or round id. Signed in: inside `AppShell`. Signed out: `PublicShell` with read-only data from `get_public_round` |
+| `/rounds/:roundId` | `SingleRound` | short code or round id. Signed in: inside `AppShell`. Signed out: `PublicShell` with read-only data from `get_public_round`; a shared link's `?via=<username>&ch=share` saves the sharer as the visitor's pending invite |
 | `/login` | `AuthScreen` | returns you to the page you came from |
 | `/reset-password` | `ResetPassword` | |
 | `/terms`, `/privacy` | legal pages | the Privacy page has the analytics on/off switch |
 | `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds. If you already posted a round at that course within a day of that date, it first offers "Link my 88" (links that round instead) or "It's a different round", so the same game isn't logged twice |
 | `/recap` (`?year=YYYY`) | `YearRecap` | "Your 2026 on Dogleg": tap-through story and share image, `get_year_recap`; Feed banner Dec 1 – Jan 15 once `get_year_recap` answers with at least one round (`checkRecapReady`), link on Profile |
-| `/join/:username` | `InvitePage` | invite link: signed out, "x invited you" and the invite is remembered; signed in, the inviter's profile |
+| `/join/:username` (`?ch=<channel>`) | `InvitePage` | invite link: signed out, "x invited you" and the invite (and its channel) is remembered; signed in, the inviter's profile |
+| `/j/:username/:code` | `InvitePage` | the short invite link printed in share images (`r` = recap, `c` = card): the same page, the code is the channel. Same bot preview and noindex header as `/join` |
 | `/admin/*` | `AdminHub`: overview, `analytics`, `stats-engine`, `feed-algorithm`, `moderation`, `growth` | outside the shell; `ProtectedRoute` + `AdminGate`. `growth`: newsletter CSV, the opt-outs CSV (upload it to the email tool as unsubscribes before each send: a fresh import never removes anyone) and the "Dogleg picks" |
 
 - The four tabs (Feed, Add Round, Stats, My Rounds) are URLs, defined in
@@ -163,7 +167,7 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   choice, private to its owner; write only through `set_newsletter_opt_in` /
   `claim_signup_newsletter`; `profiles.wants_newsletter` is legacy and kept
   empty by a trigger), `referrals` (who invited whom, written by
-  `accept_invite`), `round_partners` ("Played with": Dogleg golfers or plain
+  `accept_invite`; `channel` from `growth_tracking.sql`), `round_partners` ("Played with": Dogleg golfers or plain
   names; write only through `set_round_partners` / `link_partner_round`,
   readable where the round is, by named columns only: `linked_at` isn't
   one of them).
@@ -197,7 +201,12 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   `get_newsletter_subscribers_admin`, `get_newsletter_optouts_admin`
   (golfers who switched it off in the app, and banned golfers),
   `get_onboarding_settings_admin`,
-  `set_featured_golfers_admin`. The frontend calls them through
+  `set_featured_golfers_admin`. From `growth_tracking.sql` (see [Where
+  golfers come from](#where-golfers-come-from)): `accept_invite(username,
+  channel)` (the app's call; the one-part `accept_invite(username)` still
+  works and delegates to the same rules), `claim_signup_invite()` and
+  `record_signup_attribution(record)`, plus the private table
+  `signup_attribution`. The frontend calls them through
   `growthService`, `partnersService`, `leaderboardService` and
   `recapService`, which treat a missing function (`PGRST202`/`42883`) as
   "feature not installed yet" and hide it.
@@ -431,7 +440,116 @@ the normal app. `api/og/round.js` reads `get_public_round` over the Supabase
 REST API and answers with Open Graph and Twitter tags for that round. On any
 problem it falls back to the generic Dogleg preview, always with status 200.
 The pure helpers are in `api/_lib/roundPreview.js`. Its course-name rules copy
-`src/utils/courseNameUtils.js`, so keep the two in step.
+`src/utils/courseNameUtils.js`, so keep the two in step. Invite links
+(`/join/:username` and the short `/j/:username/:code`) get the same bot
+rule, to `api/og/invite.js`, which never reads the database. Both send
+`X-Robots-Tag: noindex` on those paths. Preview URLs use `www.dogleg.io`
+(a bare `dogleg.io` Host becomes `www`), like `index.html`'s `og:url`.
+
+## Where golfers come from
+
+"Step 1a" of growth (November 2026): every sign-up records where it came
+from. Database side: `database/growth_tracking.sql` (after
+`social_growth.sql`; its README section has the checks and rollback).
+Until that file is pasted, every new call fails as a missing function and
+the app behaves exactly as before.
+
+- **One address.** Links made for sharing use `https://www.dogleg.io`
+  (`utils/siteUrl.js` `shareOrigin()`); off dogleg.io (localhost, a Vercel
+  preview) they use the current origin. Share IMAGES print
+  `www.dogleg.io/...` (`PRINTED_SITE`), since people type them by hand.
+- **Invite channels.** `buildInviteUrl(username, channel)` makes
+  `/join/<username>?ch=<channel>`; the channel must be one of
+  `INVITE_CHANNELS` in `utils/invite.js` (welcome, profile, search, feed,
+  card, recap, partner, share, postround, crew (reserved), newsletter), else
+  it is left out. The same list is in `growth_tracking.sql`
+  (`dogleg_invite_channel` and two CHECKs): change them together. Every
+  `InviteButton` passes `channel` (Welcome: welcome; Profile: profile;
+  Find golfers: search; Feed empty state and Getting started: feed; the
+  card's Bring a Friend hole and the Monday reveal share: card; year in
+  review: recap; "Who'd you play with?": partner; ShareModal: share;
+  PostRoundModal: postround). The pending invite is `{ username, channel,
+  savedAt }`; `InvitePage` reads `?ch` (or the `/j` code) and drops
+  anything not on the list. `applyPendingInvite` sends it as
+  `accept_invite(username, channel)` and falls back to the one-part call
+  while the two-part one is missing. (The two-part version has no default
+  on purpose: a default would make the one-part call ambiguous.)
+- **Short printed link.** `/j/<username>/<code>` (`SHORT_CHANNEL_CODES`:
+  `r` = recap, `c` = card), `printedInviteLink()`. The year-in-review
+  image prints `www.dogleg.io/j/<username>/r`. The Weekly Card's reveal
+  share is text only, so `c` isn't printed anywhere yet. `AuthScreen` treats
+  `/j/...` like `/join/...`; `InvitePage` sends sign-ups on as
+  `from: /join/<username>`.
+- **Shared rounds credit the sharer.** `buildRoundShareUrl(round, { via,
+  channel })` makes `/rounds/<code>?via=<sharer>&ch=share` (ShareModal;
+  the partner picker's round link uses `ch=partner`). `via` is whoever taps
+  Share, not always the owner. On the public round page a valid `?via`
+  saves a pending invite for the sharer (`SingleRound.js`, marked
+  `from: 'round'`), so signing up from there follows them even without a
+  tap. Unlike an invite link, `applyPendingInvite` just drops such an invite
+  for an account made before it was saved (an existing golfer logging in
+  there; `user.created_at` vs `savedAt`, one hour of clock leeway,
+  `CLOCK_GRACE_MS`). The round's share image prints
+  `printedRoundLink(round)` (`www.dogleg.io/rounds/<code>`); short codes are
+  upper case, so `SingleRound` retries a code typed in lower case in upper
+  case when it finds nothing (`upperCaseRetryCode`).
+- **Invites survive confirming email elsewhere.** `AuthContext.signUp`
+  adds `signupTrackingMetadata()` to the sign-up details (user metadata):
+  `invited_by`, `invite_channel`, `first_visit`; the form's own fields
+  win. When a signed-in browser has no pending invite, `applyPendingInvite`
+  calls `claim_signup_invite()` (only if the metadata holds a valid
+  username that isn't yours, once per user per browser:
+  `dogleg_signup_invite_claimed:<id>`). The database applies accept_invite's
+  rules from the caller's OWN `raw_user_meta_data`, treats it as untrusted,
+  answers `expired` after 30 days, and does nothing once a referral exists
+  (so an unfollow sticks). Google sign-in needs none of this: same browser.
+- **The first-visit record** (`utils/firstVisit.js`, captured once from
+  `src/index.js` before anything changes the address; key
+  `dogleg_first_visit`): `utm_source/medium/campaign/term/content` (trimmed,
+  100 characters), `ad_click` (gclid/gbraid/wbraid present: a boolean, never
+  the id), `referrer_host` (name only, never our own sites or the Supabase
+  host), `landing_path` (no query), and the friend tags `inviter`,
+  `channel`, `via_round_code` (from `/join`, `/j` or `/rounds/<code>?via=`).
+  Nothing at all is `source: 'direct'`. A page opened by a sign-in redirect
+  (`?code=`, `#access_token=`) is not captured.
+- **Consent.** Analytics turned off on the Privacy page, or a visitor in the
+  EEA/UK/CH: only the friend tags are kept (`eu_limited: true`). Location
+  comes from `api/geo.js` (`{ eea }` from `x-vercel-ip-country`; no IP, no
+  logging, `no-store`); no answer, an error or localhost counts as EEA. The
+  record is saved limited first and filled in only after `/api/geo` says
+  otherwise. Turning analytics off later trims it (`limitSavedFirstVisit`,
+  Privacy page) and limits what is sent, but doesn't change a row already
+  stored (the Privacy Policy says so). `api/_lib/geo.js`'s country list
+  is the same as Consent Mode's region list in `index.html` (EEA, UK, CH,
+  plus the EU places with their own country codes: GF, GP, MQ, RE, YT, MF,
+  AX); `api/_lib/geo.test.js` checks the two match.
+- **Stored once.** After sign-in with a profile, `AuthContext` calls
+  `sendSignupAttribution` → `record_signup_attribution(record)` (the
+  metadata copy first, else this browser's), only for accounts under 14
+  days old. This browser's record is used only if it was saved before the
+  account was made (`SIGNUP_CLOCK_GRACE_MS`, one hour of clock leeway); one
+  saved later (a golfer from before opening the app, or a second device) is
+  dropped, never sent. After a final answer the local record becomes `{
+  savedAt, sent: true }`, the golfer is marked done in this browser
+  (`dogleg_first_visit_sent:<id>`, per golfer, so a shared browser still
+  sends a new golfer's metadata copy), and the metadata copy is removed
+  (`growthService.forgetSignupFirstVisit`: `updateUser({ data: {
+  first_visit: null } })`, best effort; `invited_by` stays). The
+  database re-checks every field (types, allow-lists, lengths, host and path
+  shapes), works out `source` itself (round, invite, ad, campaign, website,
+  direct, or unknown for a limited record without friend tags), keeps only
+  friend tags on `eu_limited` rows (a CHECK enforces it), refuses accounts
+  over 14 days, and writes `signup_attribution` once (RLS on, no grants:
+  admins read it in the SQL editor). Golfers from before have no row.
+- **Google Ads.** `utils/adsConversion.js`: the sign-up conversion, and
+  `trackFirstRoundIfFirst` (called by `ScoreEntry` after a save; a round
+  with the `first_round` badge, once per golfer per browser). Its label
+  `FIRST_ROUND_CONVERSION` is the live "First round" action, which is
+  SECONDARY (observe only; Sign-up stays the only primary goal). An empty
+  label switches it off. Consent Mode applies to both. The ads side's rules
+  and the working agreement with the ads session are in
+  `docs/google_ads.md` ("App <-> Ads alignment"): tell the ads session
+  before changing the landing page, sign-up flow, URLs or these calls.
 
 ## Analytics and error reporting
 
@@ -443,10 +561,13 @@ The pure helpers are in `api/_lib/roundPreview.js`. Its course-name rules copy
   (`src/utils/analyticsConsent.js`) updates it. Both files use that key, so
   change them together.
 - **Vercel Web Analytics:** `<Analytics />` in `App.js`.
-- There is no first-party event or page-view tracking. The old
+- There is no first-party event or page-view tracking (the only
+  first-party record is "how you found Dogleg", stored once at sign-up: see
+  [Where golfers come from](#where-golfers-come-from)). The old
   `analyticsService.js` was never imported and has been deleted. Product
   events go to Google Analytics through `trackEvent` (`src/utils/track.js`):
-  e.g. `welcome_start`, `welcome_follow`, `welcome_done`, `invite_share`,
+  e.g. `welcome_start`, `welcome_follow`, `welcome_done`, `invite_share`
+  (`from`: welcome, getting_started, weekly_card, share, postround),
   `partners_saved`, `round_intent_saved`,
   `round_intent_sent`, `share_group_chat`, and the Weekly Card's
   `card_sheet_open` (`from`: `chip` or `feed`), `card_this_week_hide`,
@@ -491,8 +612,15 @@ The service key bypasses RLS. Never use it in the frontend.
     retry that hits `23505` counts as success.
   - `PGRST204`: an unknown column. Retry once without `holes_declared`.
 - **Things remembered in localStorage** (always in try/catch; a failure
-  just means "nothing saved"): `dogleg_pending_invite` (invite link,
-  30 days, `utils/invite.js`), `dogleg_pending_action` (a signed-out
+  just means "nothing saved"): `dogleg_pending_invite` (invite link or a
+  shared round's `?via`, `{ username, channel, savedAt }` plus `from:
+  'round'` for `?via`, 30 days,
+  `utils/invite.js`), `dogleg_first_visit` (how the visitor found Dogleg,
+  until it is sent; then only `{ savedAt, sent: true }`,
+  `utils/firstVisit.js`), `dogleg_first_visit_sent:<id>`,
+  `dogleg_signup_invite_claimed:<id>`,
+  `dogleg_signup_tracked_<id>` and `dogleg_first_round_tracked_<id>`
+  (`utils/adsConversion.js`), `dogleg_pending_action` (a signed-out
   visitor's reaction or comment on a shared round, 2 days, applied once after
   sign-in by `AppShell`, `utils/pendingAction.js`; forgotten on "Not now"
   and on sign-out), `dogleg_welcome_done:<id>`,

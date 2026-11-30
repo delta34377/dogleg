@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 
 ## Where things stand
 
@@ -67,6 +67,20 @@ feature just never appears.
   [database/README.md](../database/README.md), "The Weekly Card".
 - **Privacy Policy** updated (newsletter switch and email service, invites,
   location for nearby golfers).
+- **Where golfers come from** (2026-11-30, `database/growth_tracking.sql`,
+  paste it after `social_growth.sql`): every invite link says where it was
+  shared from (`?ch=`, or the short `www.dogleg.io/j/<username>/r` printed
+  on the year-in-review image), round share links name the sharer
+  (`?via=`) so a sign-up from a shared round follows and credits them,
+  invites survive confirming the email in another browser, and each new
+  golfer's first visit (campaign tags, ad click yes/no, referring site,
+  landing page, friend tags; friend tags only in the EEA/UK/CH or with
+  analytics off) is stored once in the private `signup_attribution` table.
+  Invite buttons on the share and post-round screens, links on
+  `www.dogleg.io`, and a first-round Google Ads conversion waiting for its
+  label. The Privacy Policy covers it; the founder approves that wording
+  before it goes live. Details: [ai_context.md](ai_context.md), "Where
+  golfers come from".
 
 The ranked list of what to build next is in
 [feature_ideas.md](feature_ideas.md).

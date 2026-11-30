@@ -287,6 +287,7 @@ function InviteStep({ onNext }) {
       </ul>
       <div className="mt-6 flex flex-col gap-2">
         <InviteButton
+          channel="welcome"
           onShared={() => trackEvent('invite_share', { from: 'welcome' })}
         />
         <button
@@ -349,7 +350,7 @@ function WelcomeFlow({ onDone }) {
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
   const [followedCount, setFollowedCount] = useState(0)
-  const [invitedBy] = usePendingInviteFollow(user?.id, profile?.username)
+  const [invitedBy] = usePendingInviteFollow(user?.id, profile?.username, user?.user_metadata, user?.created_at)
 
   useEffect(() => {
     trackEvent('welcome_start')

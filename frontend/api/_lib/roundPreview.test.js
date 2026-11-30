@@ -61,12 +61,13 @@ test('escapeHtml escapes every HTML-special character', () => {
 })
 
 test('safeHost keeps real host names and rejects junk', () => {
-  assert.equal(safeHost('dogleg.io'), 'dogleg.io')
+  assert.equal(safeHost('dogleg.io'), 'www.dogleg.io', 'the bare domain becomes www')
+  assert.equal(safeHost('www.dogleg.io'), 'www.dogleg.io')
   assert.equal(safeHost('Dogleg-Git-Main.vercel.app'), 'dogleg-git-main.vercel.app')
   assert.equal(safeHost('localhost:3000'), 'localhost:3000')
   assert.equal(safeHost('a.com, b.com'), 'a.com')
-  assert.equal(safeHost('evil.com/"><script>'), 'dogleg.io')
-  assert.equal(safeHost(undefined), 'dogleg.io')
+  assert.equal(safeHost('evil.com/"><script>'), 'www.dogleg.io')
+  assert.equal(safeHost(undefined), 'www.dogleg.io')
 })
 
 test('safeImageUrl only allows https links', () => {
@@ -109,12 +110,12 @@ test('buildRoundPreviewHtml fills in the Open Graph and Twitter tags', () => {
   const html = buildRoundPreviewHtml({ payload: samplePayload(), host: 'dogleg.io', code: 'UM6QVL' })
   assert.equal(metaContent(html, 'og:title'), 'alex_fairway shot 79 at Pebble Creek Golf Club')
   assert.match(metaContent(html, 'og:description'), /^Dogleg Score 8\.3\/10/)
-  assert.equal(metaContent(html, 'og:url'), 'https://dogleg.io/rounds/UM6QVL')
+  assert.equal(metaContent(html, 'og:url'), 'https://www.dogleg.io/rounds/UM6QVL')
   assert.equal(metaContent(html, 'og:type'), 'website')
   assert.equal(metaContent(html, 'og:image'), 'https://abc.supabase.co/storage/v1/object/public/round-photos/x.jpg')
   assert.equal(metaContent(html, 'twitter:card'), 'summary_large_image')
-  assert.match(html, /<link rel="canonical" href="https:\/\/dogleg\.io\/rounds\/UM6QVL">/)
-  assert.match(html, /<a href="https:\/\/dogleg\.io\/rounds\/UM6QVL">/)
+  assert.match(html, /<link rel="canonical" href="https:\/\/www\.dogleg\.io\/rounds\/UM6QVL">/)
+  assert.match(html, /<a href="https:\/\/www\.dogleg\.io\/rounds\/UM6QVL">/)
 })
 
 // DEPLOY-2: round pages are shared by link, not listed in search results
@@ -153,12 +154,12 @@ test('buildRoundPreviewHtml escapes user-controlled text', () => {
 test('buildGenericPreviewHtml says nothing about the round', () => {
   const html = buildGenericPreviewHtml({ host: 'dogleg.io', code: 'UM6QVL' })
   assert.equal(metaContent(html, 'og:title'), 'Dogleg.io - The Strava for Golf')
-  assert.equal(metaContent(html, 'og:image'), 'https://dogleg.io/og-image.png')
-  assert.equal(metaContent(html, 'og:url'), 'https://dogleg.io/rounds/UM6QVL')
+  assert.equal(metaContent(html, 'og:image'), 'https://www.dogleg.io/og-image.png')
+  assert.equal(metaContent(html, 'og:url'), 'https://www.dogleg.io/rounds/UM6QVL')
   assert.match(html, /noindex/)
 
   const bad = buildGenericPreviewHtml({ host: 'dogleg.io', code: '"><x' })
-  assert.equal(metaContent(bad, 'og:url'), 'https://dogleg.io/')
+  assert.equal(metaContent(bad, 'og:url'), 'https://www.dogleg.io/')
 })
 
 test('fetchPublicRound calls the RPC with the anon key and returns the result', async () => {
@@ -250,12 +251,12 @@ test('handler never fails: generic tags with 200 when the database is down', asy
   await handler({ headers: { 'x-forwarded-host': 'dogleg.io' }, url: '/api/og/round?code=UM6QVL' }, res)
   assert.equal(res.statusCode, 200)
   assert.equal(metaContent(res.body, 'og:title'), 'Dogleg.io - The Strava for Golf')
-  assert.equal(metaContent(res.body, 'og:url'), 'https://dogleg.io/rounds/UM6QVL')
+  assert.equal(metaContent(res.body, 'og:url'), 'https://www.dogleg.io/rounds/UM6QVL')
 
   const bad = fakeResponse()
   await handler({ query: { code: '<script>' }, headers: {}, url: '/api/og/round' }, bad)
   assert.equal(bad.statusCode, 200)
-  assert.equal(metaContent(bad.body, 'og:url'), 'https://dogleg.io/')
+  assert.equal(metaContent(bad.body, 'og:url'), 'https://www.dogleg.io/')
 })
 
 // vercel.json sends only link-preview bots to the preview function. Vercel
@@ -300,11 +301,11 @@ test('vercel.json bot rule matches preview bots and not people', () => {
 
   assert.equal(botRule.destination, '/api/og/round?code=:code')
   // The round bot rule comes first; the last rule keeps deep links like
-  // /profile/x working for people (the invite bot rule sits between them,
-  // see invitePreview.test.js)
+  // /profile/x working for people (the two invite bot rules sit between
+  // them, see invitePreview.test.js)
   assert.equal(config.rewrites[0], botRule)
   assert.deepEqual(spaFallback, { source: '/(.*)', destination: '/index.html' })
-  assert.equal(config.rewrites.length, 3)
+  assert.equal(config.rewrites.length, 4)
 })
 
 // DEPLOY-2: every response for /rounds/... (the app page people get, and the
@@ -316,8 +317,8 @@ test('vercel.json sends X-Robots-Tag: noindex on round pages', () => {
   assert.ok(Array.isArray(config.headers), 'vercel.json has a headers list')
   const robotsRules = config.headers.filter((rule) =>
     rule.headers.some((h) => h.key.toLowerCase() === 'x-robots-tag'))
-  // Round pages and invite pages (/join/..., see invitePreview.test.js)
-  assert.deepEqual(robotsRules.map((r) => r.source), ['/rounds/(.*)', '/join/(.*)'])
+  // Round pages and invite pages (/join/... and /j/..., see invitePreview.test.js)
+  assert.deepEqual(robotsRules.map((r) => r.source), ['/rounds/(.*)', '/join/(.*)', '/j/(.*)'])
   const rule = robotsRules.find((r) => r.source === '/rounds/(.*)')
   assert.equal(rule.has, undefined, 'applies to every visitor, not only bots')
   assert.deepEqual(rule.headers, [{ key: 'X-Robots-Tag', value: 'noindex' }])

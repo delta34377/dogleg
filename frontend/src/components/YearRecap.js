@@ -13,7 +13,8 @@ import {
 } from '../services/recapService'
 import { getDisplayName } from '../utils/courseNameUtils'
 import { parseLocalDate } from '../utils/dateFormat'
-import { buildInviteUrl } from '../utils/invite'
+import { buildInviteUrl, printedInviteLink } from '../utils/invite'
+import { PRINTED_SITE } from '../utils/siteUrl'
 import { lockBodyScroll } from '../utils/scrollLock'
 import { trackEvent } from '../utils/track'
 
@@ -326,6 +327,9 @@ function loadImage(src, timeoutMs = 3000) {
 
 // Draws the share image and returns the canvas. Throws if this browser
 // can't draw (the page then offers the invite link without the image).
+// The image prints the short invite link, www.dogleg.io/j/<username>/r:
+// people type it in by hand, which would lose a "?ch=recap", and the /r
+// keeps the channel in the path (utils/invite.js).
 export async function drawRecapImage({ recap, username, inviteUrl, scale = 3 }) {
   const canvas = document.createElement('canvas')
   canvas.width = IMG_W * scale
@@ -454,7 +458,7 @@ export async function drawRecapImage({ recap, username, inviteUrl, scale = 3 }) 
   ctx.font = font(600, 12)
   ctx.fillText(`Play along in ${recap.year + 1}`, 36, pillY + 11)
   ctx.fillStyle = '#14532d'
-  const inviteText = inviteUrl ? inviteUrl.replace(/^https?:\/\/(www\.)?/, '') : 'dogleg.io'
+  const inviteText = (inviteUrl && printedInviteLink(username, 'recap')) || PRINTED_SITE
   fitText(inviteText, 36, pillY + 29, 288, 18, 800)
 
   return canvas
@@ -528,7 +532,8 @@ function YearRecap() {
   const finishedRef = useRef(false)
 
   const username = profile?.username || null
-  const inviteUrl = buildInviteUrl(username)
+  // The link in the share text (the image prints the short one)
+  const inviteUrl = buildInviteUrl(username, 'recap')
   const recap = load.recap
 
   useEffect(() => {
@@ -699,7 +704,7 @@ function YearRecap() {
         <Link to="/add" className="mt-8 block w-full py-3 rounded-xl bg-white text-green-800 font-semibold hover:bg-green-50">
           Post a round
         </Link>
-        <InviteButton variant="secondary" className="mt-3" label="Invite your golf buddies" />
+        <InviteButton variant="secondary" className="mt-3" label="Invite your golf buddies" channel="recap" />
       </div>
     )
   } else if (onShareCard) {
@@ -732,6 +737,7 @@ function YearRecap() {
           variant="secondary"
           className="mt-2"
           label="Invite friends"
+          channel="recap"
           onShared={(method) => trackEvent('recap_invite', { year: recap.year, method })}
         />
         <button type="button" onClick={() => setIndex(0)} className="mt-4 text-sm font-medium text-green-100 underline underline-offset-4 hover:text-white">

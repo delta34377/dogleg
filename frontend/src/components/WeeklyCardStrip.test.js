@@ -20,8 +20,8 @@ jest.mock('../services/cardService', () => ({
 }))
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 // A stand-in for the share button: tapping it "shares" the invite link
-jest.mock('./InviteButton', () => ({ label, onShared }) => (
-  <button type="button" onClick={() => onShared?.('copy')}>{label}</button>
+jest.mock('./InviteButton', () => ({ label, onShared, channel }) => (
+  <button type="button" data-channel={channel} onClick={() => onShared?.('copy')}>{label}</button>
 ))
 
 let mockAuth
@@ -322,7 +322,9 @@ describe('expanded', () => {
   test('the friend hole shares your invite', async () => {
     localStorage.setItem(cardOpenKey('me'), '1')
     renderStrip()
-    fireEvent.click(await screen.findByRole('button', { name: 'Invite' }))
+    // (its invite link says it came from the card: ?ch=card)
+    expect(await screen.findByRole('button', { name: 'Invite' })).toHaveAttribute('data-channel', 'card')
+    fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
     expect(localStorage.getItem('dogleg_invite_shared:me')).toBe('1')
     expect(trackEvent).toHaveBeenCalledWith('card_hole_cta', { hole: 'friend' })
     expect(trackEvent).toHaveBeenCalledWith('invite_share', { from: 'weekly_card' })
@@ -499,7 +501,7 @@ describe('the Monday reveal', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Share card' }))
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
     const text = writeText.mock.calls[0][0]
-    expect(text).toBe(shareText({ lastWeek: reply.data.last_week, inviteUrl: `${window.location.origin}/join/mark` }))
+    expect(text).toBe(shareText({ lastWeek: reply.data.last_week, inviteUrl: `${window.location.origin}/join/mark?ch=card` }))
     expect(text.split('\n')[1]).toBe('⭕⚪🎯⬜⚪⛳')
     expect(trackEvent).toHaveBeenCalledWith('card_reveal_share', { tier: 'red' })
     expect(screen.getByRole('button', { name: "Dismiss last week's card" })).toBeInTheDocument()

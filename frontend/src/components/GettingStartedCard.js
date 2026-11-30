@@ -414,7 +414,7 @@ function GettingStartedCard({ refreshKey = 0 }) {
               <li key={step.key} className={rowClass}>
                 <StepMark />
                 <span className={labelClass}>{step.label}</span>
-                <InviteButton variant="secondary" label="Invite" className="flex-shrink-0" onShared={onInviteShared} />
+                <InviteButton variant="secondary" label="Invite" className="flex-shrink-0" channel="feed" onShared={onInviteShared} />
               </li>
             )
           }

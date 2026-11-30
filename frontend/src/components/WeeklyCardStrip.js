@@ -93,7 +93,7 @@ function HoleRow({ hole, card, onCta, onInviteShared }) {
   const { text, sub, cta } = holeStepText(hole, card)
   let action = null
   if (cta?.kind === 'invite') {
-    action = <InviteButton variant="secondary" label={cta.label} className={INVITE_PILL} onShared={onInviteShared} />
+    action = <InviteButton variant="secondary" label={cta.label} className={INVITE_PILL} channel="card" onShared={onInviteShared} />
   } else if (cta?.to) {
     action = (
       <Link to={cta.to} onClick={() => onCta(hole.key)} className={PILL}>
@@ -314,7 +314,7 @@ function WeeklyCardStrip({ mode = 'feed', refreshKey = 0, active = true }) {
     const share = async () => {
       if (shareBusyRef.current) return
       shareBusyRef.current = true
-      const text = shareText({ lastWeek: data.last_week, inviteUrl: buildInviteUrl(profile?.username) })
+      const text = shareText({ lastWeek: data.last_week, inviteUrl: buildInviteUrl(profile?.username, 'card') })
       try {
         if (typeof navigator.share === 'function') {
           try {

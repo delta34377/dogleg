@@ -67,6 +67,8 @@ When /handicap goes live:
 - Never say "official", "USGA", "GHIN" or "Handicap Index" (the last is the
   USGA's term). Dogleg's handicap is WHS-style, not an official index. "A real
   handicap" matches the landing page and is fine.
+- The homepage's own "📈 Automatic handicap index" (lower case) stays: the
+  founder's call, 2026-11-30. The ad copy rule above is unchanged.
 - No "calculator" until /handicap ships. After that, only in ads that land on
   /handicap.
 - Every claim must be visible on the page the ad lands on.

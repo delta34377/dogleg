@@ -21,10 +21,9 @@ jest.mock('../services/recapService', () => ({
   checkRecapReady: jest.fn(),
 }))
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
-jest.mock('./WeeklyCupCard', () => () => null)
-// The weekly card strip and its avatar rings have their own tests
-// (Feed.weeklyCard.test.js): here they stay out of the way
-jest.mock('./WeeklyCardStrip', () => () => null)
+// The "This week" card and the avatar rings have their own tests
+// (Feed.thisWeek.test.js, Feed.weeklyCard.test.js): here they stay out of the way
+jest.mock('./ThisWeekCard', () => () => null)
 jest.mock('../services/cardService', () => ({
   cardService: {
     getCardFlair: () => Promise.resolve({ data: {}, error: null }),

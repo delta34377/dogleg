@@ -3,6 +3,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import AppShell from './AppShell'
 import { supabase } from '../services/supabase'
 import { cardService, resetCardService } from '../services/cardService'
+import { resetWeeklyStores } from '../services/weeklyStore'
 import { trackEvent } from '../utils/track'
 import { CARD_PROGRESS_EVENT, MINUS } from '../utils/weeklyCard'
 
@@ -19,13 +20,11 @@ jest.mock('../context/AuthContext', () => ({
 }))
 // The real card service runs on a fake database
 jest.mock('../services/supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }))
-// A stand-in for the Feed. mockOnFeedMount plays its weekly card strip's
-// first read (null: the strip is hidden, e.g. behind Getting started).
-let mockOnFeedMount
+// A stand-in for the Feed. The weekly card is read by the top-bar chip
+// (WeeklyCardChip), which is the real one here.
 jest.mock('./Feed', () => {
-  const { forwardRef: mockForwardRef, useEffect: mockUseEffect } = jest.requireActual('react')
+  const { forwardRef: mockForwardRef } = jest.requireActual('react')
   return mockForwardRef(function MockFeed() {
-    mockUseEffect(() => { mockOnFeedMount?.() }, [])
     return <p>The Feed</p>
   })
 })
@@ -55,8 +54,11 @@ beforeEach(() => {
   // (jsdom has no scrolling; the shell scrolls every page but the Feed to the top)
   window.scrollTo = jest.fn()
   mockUser = { id: 'me', username: 'mark' }
-  mockOnFeedMount = null
   resetCardService()
+  resetWeeklyStores()
+  // The chip's read of the card never comes back, unless a test says
+  // otherwise: these tests are about the toast
+  supabase.rpc.mockImplementation(() => new Promise(() => {}))
 })
 
 const shellTree = (path) => (
@@ -173,8 +175,8 @@ describe('a different golfer on the same browser', () => {
   }
   // What the fake database answers, whoever asks
   let dbCard
-  const stripReads = () => cardService.getWeeklyCard({ remember: true })
   const galleryOf = (card) => card?.holes.find((h) => h.key === 'gallery')?.mark ?? null
+  const chip = () => screen.queryByRole('button', { name: /^Your weekly card/ })
 
   beforeEach(() => {
     dbCard = rawCard()
@@ -183,26 +185,30 @@ describe('a different golfer on the same browser', () => {
     ))
   })
 
-  // Golfer A on the Feed: the strip reads (and remembers) A's card. Then A
-  // signs out, which swaps the whole shell for the landing page.
+  // Golfer A: the top-bar chip reads (and remembers) A's card. Then A signs
+  // out, which swaps the whole shell for the landing page.
   async function golferAThenSignOut() {
-    mockOnFeedMount = stripReads
     const { unmount } = renderShell('/')
     await waitFor(() => expect(cardService.getRememberedCard()).not.toBeNull())
+    expect(await screen.findByRole('button', { name: /^Your weekly card/ })).toBeInTheDocument()
     unmount()
   }
 
   test("signing out and in as someone else (no reload): their comments are never measured against the last golfer's card", async () => {
+    dbCard = rawCard({ gallery: 'par' })
     await golferAThenSignOut()
 
-    // Golfer B signs in by email in the same tab. Their strip is hidden
-    // (Getting started), so it never reads B's card this session.
+    // Golfer B signs in by email in the same tab. B's own card is slow to
+    // come back.
+    let finish
+    supabase.rpc.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
     mockUser = { id: 'b', username: 'bea' }
-    mockOnFeedMount = null
     renderShell('/')
     expect(cardService.getRememberedCard()).toBeNull()
+    // ...and the top bar never shows A's card meanwhile
+    expect(chip()).not.toBeInTheDocument()
 
-    // B's card already has par on Tee It Up, and B posts a comment
+    // B posts a comment before their card is back: nothing to compare with
     dbCard = rawCard({ tee: 'par' })
     const heard = jest.fn()
     window.addEventListener(CARD_PROGRESS_EVENT, heard)
@@ -212,18 +218,22 @@ describe('a different golfer on the same browser', () => {
       window.removeEventListener(CARD_PROGRESS_EVENT, heard)
     }
 
-    // No "⛳ Par on Tee It Up" for a card B can't see anywhere
+    // No "⛳ Par on Tee It Up" measured against A's card
     expect(heard).not.toHaveBeenCalled()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    // (Only A's read ever reached the database)
-    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    // (A's read and B's, still on its way: the check never asked)
+    expect(supabase.rpc).toHaveBeenCalledTimes(2)
+
+    // B's own card arrives: B's chip
+    await act(async () => finish({ data: rawCard(), error: null }))
+    expect(await screen.findByRole('button', { name: 'Your weekly card: new this week, no holes yet' })).toBeInTheDocument()
   })
 
   test("the new golfer's own first read is the one remembered, so their own progress still shows", async () => {
     dbCard = rawCard({ gallery: 'par' })
     await golferAThenSignOut()
 
-    // B lands on the Feed: B's strip reads B's blank card as the shell shows
+    // B lands: the chip reads B's blank card as the shell shows
     mockUser = { id: 'b', username: 'bea' }
     dbCard = rawCard()
     renderShell('/')
@@ -234,16 +244,60 @@ describe('a different golfer on the same browser', () => {
     dbCard = rawCard({ gallery: 'par' })
     await act(async () => { await cardService.checkProgress() })
     expect(screen.getByRole('status')).toHaveTextContent('⛳ Par on Gallery · Your card: E thru 1')
+    // ...and B's chip shows it, with its dot
+    expect(chip()).toHaveAccessibleName('Your weekly card: even par thru 1 hole, new')
+  })
+
+  test('the same golfer signs out and back in (no reload): their card is read again and their toast still works', async () => {
+    dbCard = rawCard()
+    await golferAThenSignOut()
+    const readsOfCard = () => supabase.rpc.mock.calls.filter(([name]) => name === 'get_weekly_card').length
+    expect(readsOfCard()).toBe(1)
+
+    // A again, by email in the same tab
+    renderShell('/')
+    await waitFor(() => expect(readsOfCard()).toBe(2))
+    await waitFor(() => expect(cardService.getRememberedCard()).not.toBeNull())
+
+    dbCard = rawCard({ gallery: 'par' })
+    await act(async () => { await cardService.checkProgress() })
+    expect(screen.getByRole('status')).toHaveTextContent('⛳ Par on Gallery · Your card: E thru 1')
+  })
+
+  test("the last golfer's slow first read landing after the new golfer's failed one is never the new golfer's \"before\" card", async () => {
+    // A's first read is slow, and A signs out before it comes back
+    let finishA
+    supabase.rpc.mockImplementationOnce(() => new Promise((resolve) => { finishA = resolve }))
+    const { unmount } = renderShell('/')
+    await waitFor(() => expect(supabase.rpc).toHaveBeenCalledTimes(1))
+    unmount()
+
+    // B signs in; B's first read fails (a timeout); then A's late read lands
+    mockUser = { id: 'b', username: 'bea' }
+    supabase.rpc.mockImplementationOnce(async () => ({ data: null, error: { code: '57014', message: 'timeout' } }))
+    renderShell('/')
+    await waitFor(() => expect(supabase.rpc).toHaveBeenCalledTimes(2))
+    await act(async () => finishA({ data: rawCard({ gallery: 'par' }), error: null }))
+    expect(cardService.getRememberedCard()).toBeNull()
+    expect(chip()).not.toBeInTheDocument()
+
+    // B comments; B's own card (tee par) has nothing new against A's
+    dbCard = rawCard({ tee: 'par' })
+    await act(async () => { await cardService.checkProgress() })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   test('a different golfer while the shell stays up: the last card is forgotten too', async () => {
-    mockOnFeedMount = stripReads
+    dbCard = rawCard({ gallery: 'par' })
     const { rerender } = renderShell('/')
     await waitFor(() => expect(cardService.getRememberedCard()).not.toBeNull())
 
     mockUser = { id: 'b', username: 'bea' }
-    mockOnFeedMount = null
+    dbCard = rawCard()
     rerender(shellTree('/'))
     expect(cardService.getRememberedCard()).toBeNull()
+    // B's own read is the one remembered
+    await waitFor(() => expect(cardService.getRememberedCard()).not.toBeNull())
+    expect(galleryOf(cardService.getRememberedCard())).toBeNull()
   })
 })

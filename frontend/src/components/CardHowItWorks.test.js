@@ -87,10 +87,24 @@ describe('the sign line', () => {
 test('the sheet draws the paragraphs and the lines, and closes', () => {
   const onClose = jest.fn()
   render(<CardHowItWorks card={card({ gallery_birdie: 1, sign_needed_winter: 2 })} onClose={onClose} />)
-  const sheet = screen.getByRole('dialog')
+  // A dialog named by its title, with focus moved into it
+  const sheet = screen.getByRole('dialog', { name: HOWTO_TITLE })
+  expect(sheet).toHaveFocus()
   expect(within(sheet).getByText(HOWTO_TITLE)).toBeInTheDocument()
   expect(within(sheet).getByText("Play 3 holes to sign this week's card (fewer under winter rules, Dec–Feb).")).toBeInTheDocument()
   expect(within(sheet).getByText("comment on 1 friend's round (birdie).")).toBeInTheDocument()
   fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
   expect(onClose).toHaveBeenCalled()
+})
+
+test('closing it puts focus back where it was; the page scrolls again', () => {
+  const opener = document.createElement('button')
+  document.body.appendChild(opener)
+  opener.focus()
+  const { unmount } = render(<CardHowItWorks card={card()} onClose={() => {}} />)
+  expect(document.body.style.overflow).toBe('hidden')
+  unmount()
+  expect(opener).toHaveFocus()
+  expect(document.body.style.overflow).toBe('')
+  opener.remove()
 })

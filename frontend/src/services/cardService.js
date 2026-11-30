@@ -35,9 +35,10 @@ const isUuid = (value) => typeof value === 'string' && UUID_PATTERN.test(value)
 
 // Set once a call finds the functions missing (see the top)
 let featureMissing = false
-// The newest card read this session, once the Feed strip has read one
-// (getWeeklyCard with remember: true), so checkProgress can tell whether a
-// comment just improved a hole
+// The newest card read this session, once the shared read (the top-bar
+// chip's, services/weeklyStore.js) has read one (getWeeklyCard with
+// remember: true), so checkProgress can tell whether a comment just
+// improved a hole
 let lastCard = null
 // Every read of the card gets the next number; lastCard came from read
 // number lastCardRead, so a slow older read can't replace a newer card
@@ -47,7 +48,7 @@ let lastCardRead = 0
 let lastCheckAt = 0
 // The read number of the newest check that has come back and been
 // announced. A slower, older check that lands after it says nothing: the
-// newer one already redrew the strip and showed any toast, and the older
+// newer one already redrew the chip and showed any toast, and the older
 // card would put a hole just earned back to blank.
 let lastCheckRead = 0
 // Bumped by forgetCard, so a check that was already on its way when the
@@ -423,22 +424,28 @@ async function readWeeklyCard(timeZone) {
 export const cardService = {
   // This week's card for the signed-in golfer, worked out live (and last
   // week's finished card settled on the way). data: the card, or null when
-  // the feature is off. remember: true keeps it for checkProgress (the Feed
-  // strip does this). A one-off read (the post-round screen) never starts
-  // the checks, but once the strip has read the card, every newer read
-  // replaces the remembered one. Otherwise a comment made after posting a
+  // the feature is off. remember: true keeps it for checkProgress (the
+  // shared read in services/weeklyStore.js does this). A one-off read (the
+  // post-round screen) never starts the checks, but once the card has been
+  // remembered, every newer read replaces the remembered one. Otherwise a comment made after posting a
   // round would be measured against the card from before the round, and
   // its toast would announce the round's Tee It Up mark a second time
   // (and hide the hole the comment really improved).
-  // A one-off read that was on its way when the golfer signed out is never
-  // kept. The strip's own read is kept even then: AppShell forgets the card
-  // just after the new golfer's strip has started its first read (a child's
-  // effects run first), and that read has to be the one remembered.
+  // A read that was on its way when the golfer signed out (or another
+  // golfer signed in) is never kept: the shared read forgets the last
+  // golfer's card (forgetCard) before the new golfer's first read starts,
+  // so the last golfer's card can't become the new golfer's "before" card.
+  // A one-off read that is kept also announces 'dogleg:card-updated' (with
+  // the newest card read so far), so the top-bar chip and its sheet show the
+  // round just posted straight away.
   async getWeeklyCard({ timeZone = browserTimeZone(), remember = false } = {}) {
     const asked = generation
     const read = ++reads
     const reply = await readWeeklyCard(timeZone)
-    if (!reply.error && (remember || (lastCard && asked === generation))) keepCard(reply.data, read)
+    if (!reply.error && asked === generation && (remember || lastCard)) {
+      keepCard(reply.data, read)
+      if (!remember) announce(CARD_UPDATED_EVENT, lastCard)
+    }
     return reply
   },
 
@@ -470,11 +477,13 @@ export const cardService = {
   // Called after the golfer posts a comment (fire and forget): reads the
   // card again and tells the app what changed.
   //   'dogleg:card-updated'  every time, with the newest card read so far
-  //                          (the strip redraws)
+  //                          (the chip, the sheet and the Feed's
+  //                          "This week" card redraw)
   //   'dogleg:card-progress' only when a hole's mark actually improved
   //                          (AppShell shows the toast)
-  // Does nothing until the Feed strip has read the card this session, while
-  // the feature is missing, or within 3 seconds of the last check. A slow
+  // Does nothing until the card has been read this session (the top-bar
+  // chip reads it when the app opens), while the feature is missing, or
+  // within 3 seconds of the last check. A slow
   // check that comes back after a newer one says nothing at all.
   // Resolves to the progress (progressDelta) or null; never throws.
   async checkProgress() {
@@ -488,28 +497,30 @@ export const cardService = {
     const { data, error } = await readWeeklyCard(undefined)
     if (error || asked !== generation) return null
     // A newer check already came back (this one was slow): it has redrawn
-    // the strip and shown the toast, so this older answer says nothing
+    // the chip and shown the toast, so this older answer says nothing
     if (read < lastCheckRead) return null
     lastCheckRead = read
     keepCard(data, read)
-    // The strip always gets the newest card read so far: when a newer read
-    // (the strip's own re-read) came back first, that one, never this
+    // The app always gets the newest card read so far: when a newer read
+    // (the Feed's own re-read) came back first, that one, never this
     // older answer
     announce(CARD_UPDATED_EVENT, lastCard)
     // (The toast still compares this answer with the card from before the
-    // comment, even when the strip's re-read came back first: that re-read
+    // comment, even when the Feed's re-read came back first: that re-read
     // doesn't show a toast)
     const delta = data ? progressDelta(prev, data) : null
     if (delta) announce(CARD_PROGRESS_EVENT, delta)
     return delta
   },
 
-  // The newest card read this session (null until the strip has read one)
+  // The newest card read this session (null until one has been remembered)
   getRememberedCard() {
     return lastCard
   },
 
-  // A different golfer signed in on this browser: forget the last one's card
+  // A different golfer signed in on this browser, or the app shell closed
+  // (services/weeklyStore.js calls this before the next golfer's first
+  // read): forget the last one's card, and drop any read still on its way
   forgetCard() {
     lastCard = null
     lastCardRead = 0

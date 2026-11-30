@@ -50,7 +50,8 @@ posts, comments and photos per hour of work.
   a blank six-hole social scorecard every Monday (post a round, cheer
   friends, get answered, welcome a new golfer, play with a Dogleg friend,
   bring a friend in), scored like golf with no bogeys and never by golf
-  score. A slim strip above the Cup on the Feed, a Monday reveal with a
+  score. A ⛳ chip in the top bar opening a "This week" sheet, a compact
+  "This week" card after the 4th round on the Feed, a Monday reveal with a
   Wordle-style share ending in your invite link, a red (−4) or gold (−6)
   ring on your round-card and profile avatar all next week, and a Card Book
   on profiles (bag tags, card PR, season titles). Eagles need company, so

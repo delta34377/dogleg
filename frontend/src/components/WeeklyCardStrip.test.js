@@ -3,12 +3,16 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import WeeklyCardStrip from './WeeklyCardStrip'
 import { GETTING_STARTED_EVENT } from './GettingStartedCard'
 import { cardService } from '../services/cardService'
+import { resetWeeklyStores } from '../services/weeklyStore'
 import { trackEvent } from '../utils/track'
 import { CARD_UPDATED_EVENT, MINUS, cardIntroKey, cardOpenKey, cardRevealKey, shareText } from '../utils/weeklyCard'
 
-// The Feed's weekly card strip. The service is a fake (its own tests are in
-// services/cardService.test.js); each test hands the strip a card, checked
-// by the real normalizeWeeklyCard, and looks at what a golfer would see.
+// The weekly card strip in its feed mode (collapsible, gated by Getting
+// started; nothing draws it on the Feed now, but it still works). Its sheet
+// mode, inside the "This week" sheet, is tested in WeeklySheet.test.js. The
+// service is a fake (its own tests are in services/cardService.test.js);
+// each test hands the strip a card, checked by the real
+// normalizeWeeklyCard, and looks at what a golfer would see.
 jest.mock('../services/supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }))
 jest.mock('../services/cardService', () => ({
   ...jest.requireActual('../services/cardService'),
@@ -105,6 +109,8 @@ function setNavigator(name, value) {
 }
 
 beforeEach(() => {
+  // (the shared copy of the card lives for the whole page: start each test afresh)
+  resetWeeklyStores()
   mockAuth = { user: { id: 'me' }, profile: { id: 'me', username: 'mark' } }
   localStorage.clear()
   // Most tests are past the one-time intro

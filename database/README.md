@@ -260,12 +260,15 @@ where tgname in ('trg_dogleg_comment_clock', 'trg_dogleg_round_keep_created', 't
 ```
 
 The functions need a signed-in user, so in the SQL editor they answer "Sign
-in first". Check them in the app: the "Your weekly card" strip above the Cup
-on the Feed, and the Card Book on your profile.
+in first". Check them in the app: the ⛳ chip in the top bar (tap it for the
+"This week" sheet), the "This week" card after the 4th round on the Feed,
+and the Card Book on your profile.
 
 ### The kill switch
 
-Hides the strip, the rings and the Card Book everywhere, at once. Nothing is
+Hides the ⛳ chip, the card in the "This week" sheet and the card's line on
+the Feed's "This week" card (the Cup's line stays), the rings and the Card
+Book everywhere, at once. Nothing is
 deleted, and turning it back on brings everything back.
 
 To switch it **off**, run only this line:

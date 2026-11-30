@@ -1,32 +1,44 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { leaderboardService, browserTimeZone } from '../services/leaderboardService'
+import { loadWeeklyCup, useWeeklyCup } from '../services/weeklyStore'
 import { getDoglegTier } from './DoglegScoreChip'
 import { getInitials } from '../utils/avatarUtils'
 import { getDisplayName } from '../utils/courseNameUtils'
 import { trackEvent } from '../utils/track'
 
-// "🏆 This week's Dogleg Cup": a small weekly leaderboard near the top of the
-// Feed, of you and the golfers you follow. The best Dogleg Score of the week
-// wins, and the Dogleg Score measures a round against your own usual golf,
-// so a 20-handicap's good day beats a scratch golfer's ordinary one. That
-// gives everyone a reason to post this week's rounds, and a reason to look
-// at (and comment on) the round that's leading.
+// "🏆 This week's Dogleg Cup": a small weekly leaderboard of you and the
+// golfers you follow. The best Dogleg Score of the week wins, and the Dogleg
+// Score measures a round against your own usual golf, so a 20-handicap's
+// good day beats a scratch golfer's ordinary one. That gives everyone a
+// reason to post this week's rounds, and a reason to look at (and comment
+// on) the round that's leading.
 //
 // Shows the top 5 (you highlighted, and your own row added at the bottom if
 // you're further down), last week's winner, and one line on where you stand.
 // Following nobody: a nudge to find golfers instead. Nobody has played yet:
 // "Post one and take the lead".
 //
-// Data: leaderboardService.getWeeklyCup (get_weekly_cup in
-// database/social_growth.sql), read when the card first shows and again
-// whenever the Feed refreshes (Feed passes a new refreshKey: a re-tap of the
-// Feed tab, coming back from another page, e.g. after posting a round). The
-// card renders nothing while the database doesn't have the function yet, or
-// if the first read fails.
+// Where it shows: in full inside the "This week" sheet (mode="sheet",
+// components/WeeklySheet.js: always open, no collapse), under the weekly
+// card. The Feed itself only has a one-line summary of it, on its "This
+// week" card (ThisWeekCard.js, using cupFeedParts below). mode="feed" (the
+// default) is the card that used to sit at the top of the Feed: nothing
+// draws it there any more, but it still works, collapsible as before (its
+// weekly_cup_toggle event can't fire now). In the sheet every link and
+// button is at least 32px tall (a phone's bottom sheet).
 //
-// Collapsing it is remembered in this browser only (localStorage, per user):
+// Data: the shared copy of this week's board (services/weeklyStore.js,
+// leaderboardService.getWeeklyCup, get_weekly_cup in
+// database/social_growth.sql). The sheet reads it again each time it opens;
+// the "This week" card reads it when it first shows and whenever the Feed
+// refreshes (a re-tap of the Feed tab, coming back from another page, e.g.
+// after posting a round), and so does the feed mode here (refreshKey). The
+// card renders nothing while the database doesn't have the function yet, or
+// if the first read fails. A failed refresh keeps the board already there.
+//
+// Collapsing it (feed mode only) is remembered in this browser only
+// (localStorage, per user):
 //   dogleg_weekly_cup_collapsed:<userId>  '1' while it's collapsed
 
 export const TOP_ROWS = 5
@@ -134,6 +146,38 @@ export function collapsedSummary(cup) {
   return leader ? `${cupName(leader)} leads with ${formatCupScore(leader.best_score)}` : ''
 }
 
+// The Cup in one line, after "🏆 Dogleg Cup: " on the Feed's "This week"
+// card, in three parts so the leader's name can be cut short on its own
+// (a username can be 20 letters) while "leads" always shows:
+//   { before: "you're 3rd · ", name: '@mike', after: ' leads' }
+//   { before: '', name: '@sam', after: ' leads with 8.4/10' }
+//   { before: 'no rounds yet this week', name: null, after: '' }
+// (the empty-state lines are short enough for one line on a 360px phone)
+export function cupFeedParts(cup) {
+  const plain = (before) => ({ before, name: null, after: '' })
+  if (!cup) return plain('')
+  if (cup.field_size === 0) return plain('follow a few golfers to play')
+  if (cup.players === 0) {
+    const line = collapsedSummary(cup)
+    return plain(line.charAt(0).toLowerCase() + line.slice(1))
+  }
+  const leader = cup.leaders?.[0]
+  const leaderName = leader ? (leader.username ? `@${leader.username}` : cupName(leader)) : null
+  if (cup.me) {
+    if (cup.me.rank === 1) return plain(cup.players > 1 ? `you're leading · ${cup.players} playing` : "you're the only one on the board")
+    return leaderName
+      ? { before: `you're ${ordinal(cup.me.rank)} · `, name: leaderName, after: ' leads' }
+      : plain(`you're ${ordinal(cup.me.rank)} of ${cup.players}`)
+  }
+  return leader ? { before: '', name: leaderName, after: ` leads with ${formatCupScore(leader.best_score)}` } : plain('')
+}
+
+// The same line as one string: "you're 3rd · @mike leads"
+export function cupFeedLine(cup) {
+  const { before, name, after } = cupFeedParts(cup)
+  return `${before}${name || ''}${after}`
+}
+
 export const roundPath = (row) => {
   const id = row?.short_code || row?.round_id
   return id ? `/rounds/${encodeURIComponent(id)}` : null
@@ -215,18 +259,18 @@ const Chevron = ({ open }) => (
 
 const ctaClass = 'inline-block px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700'
 
-function WeeklyCupCard({ refreshKey = 0 }) {
+// mode: 'feed' (collapsible, re-reads on refreshKey) or 'sheet' (inside the
+// "This week" sheet: always open, reads the board again when it opens)
+function WeeklyCupCard({ mode = 'feed', refreshKey = 0 }) {
+  const sheet = mode === 'sheet'
   const { user } = useAuth()
   const userId = user?.id || null
-  // { userId, data }: the board and whose it is, so a different account
-  // signing in on this browser never sees the last one's board
-  const [cup, setCup] = useState(null)
-  const [collapsed, setCollapsed] = useState(() => readCupCollapsed(userId))
-  // The database doesn't have get_weekly_cup yet: stop asking until a reload
-  const missingRef = useRef(false)
-  const loadIdRef = useRef(0)
+  const { status, cup: data } = useWeeklyCup(userId)
+  const [collapsedChoice, setCollapsed] = useState(() => readCupCollapsed(userId))
+  const collapsed = !sheet && collapsedChoice
   const titleId = useId()
   const bodyId = useId()
+  const Heading = sheet ? 'h3' : 'h2'
 
   // A different account signed in on this browser: its own collapsed choice
   const userIdRef = useRef(userId)
@@ -236,28 +280,14 @@ function WeeklyCupCard({ refreshKey = 0 }) {
     setCollapsed(readCupCollapsed(userId))
   }, [userId])
 
-  // First read, and again on every Feed refresh. A failed refresh keeps the
-  // board already on screen; only a newer read may replace it.
+  // Feed mode: the first read, and again on every Feed refresh. The sheet:
+  // a fresh board each time it opens (the one already there shows meanwhile).
   useEffect(() => {
-    if (!userId || missingRef.current) return undefined
-    let cancelled = false
-    const loadId = ++loadIdRef.current
-    leaderboardService.getWeeklyCup({ timeZone: browserTimeZone() }).then(({ data, error }) => {
-      if (cancelled || loadId !== loadIdRef.current) return
-      if (error) {
-        if (error.missing) {
-          missingRef.current = true
-          setCup(null)
-        }
-        return
-      }
-      setCup(data ? { userId, data } : null)
-    })
-    return () => { cancelled = true }
-  }, [userId, refreshKey])
+    if (!userId) return
+    loadWeeklyCup(userId, sheet ? { force: true } : { key: refreshKey })
+  }, [userId, refreshKey, sheet])
 
-  const data = cup && cup.userId === userId ? cup.data : null
-  if (!data) return null
+  if (status !== 'ready' || !data) return null
 
   const toggle = () => {
     const next = !collapsed
@@ -277,30 +307,34 @@ function WeeklyCupCard({ refreshKey = 0 }) {
 
   return (
     <section
-      className="mb-3 sm:mb-4 bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4"
+      className={sheet
+        ? 'px-4 pt-3 pb-4 border-t border-gray-100'
+        : 'mb-3 sm:mb-4 bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4'}
       aria-labelledby={titleId}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id={titleId} className="text-sm font-semibold text-gray-900">
+          <Heading id={titleId} className="text-sm font-semibold text-gray-900">
             <span aria-hidden="true">🏆 </span>This week's Dogleg Cup
             <span className="font-normal text-gray-500"> · {cupEndsLabel(data.ends_at)}</span>
-          </h2>
+          </Heading>
           {/* (the fairness line may wrap on a small phone; it's the point) */}
           <p className={`text-xs text-gray-500 mt-0.5 ${collapsed ? 'truncate' : ''}`}>
             {collapsed ? collapsedSummary(data) : FAIRNESS_LINE}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={!collapsed}
-          aria-controls={collapsed ? undefined : bodyId}
-          aria-label={collapsed ? "Show this week's Dogleg Cup" : "Hide this week's Dogleg Cup"}
-          className="-mr-1 -mt-1 p-2 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 flex-shrink-0"
-        >
-          <Chevron open={!collapsed} />
-        </button>
+        {!sheet && (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={!collapsed}
+            aria-controls={collapsed ? undefined : bodyId}
+            aria-label={collapsed ? "Show this week's Dogleg Cup" : "Hide this week's Dogleg Cup"}
+            className="-mr-1 -mt-1 p-2 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 flex-shrink-0"
+          >
+            <Chevron open={!collapsed} />
+          </button>
+        )}
       </div>
 
       {!collapsed && (
@@ -354,7 +388,7 @@ function WeeklyCupCard({ refreshKey = 0 }) {
                     <Link
                       to="/add"
                       onClick={() => trackEvent('weekly_cup_cta', { action: 'add_round', from: 'board' })}
-                      className="flex-shrink-0 px-3 py-1.5 text-xs font-medium text-green-700 bg-green-50 rounded-lg hover:bg-green-100"
+                      className="flex-shrink-0 inline-flex items-center min-h-[32px] px-3 py-1.5 text-xs font-medium text-green-700 bg-green-50 rounded-lg hover:bg-green-100"
                     >
                       Add Round
                     </Link>
@@ -365,12 +399,12 @@ function WeeklyCupCard({ refreshKey = 0 }) {
           )}
 
           {lastWeek && (
-            <p className="mt-2 pt-2 border-t border-gray-100 text-xs text-gray-500">
+            <p className={`mt-2 border-t border-gray-100 text-xs text-gray-500 ${lastWeekPath ? 'pt-0.5' : 'pt-2'}`}>
               {lastWeekPath ? (
                 <Link
                   to={lastWeekPath}
                   onClick={() => trackEvent('weekly_cup_open_round', { rank: 1, is_me: !!lastWeek.is_me, last_week: true })}
-                  className="hover:text-green-700 hover:underline"
+                  className="inline-flex items-center min-h-[32px] hover:text-green-700 hover:underline"
                 >
                   {lastWeekLine(lastWeek)}
                 </Link>

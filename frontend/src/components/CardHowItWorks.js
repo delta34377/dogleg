@@ -1,12 +1,19 @@
+import { useId } from 'react'
 import ModalShell from './ModalShell'
 import { formatToPar, rulesOf } from '../utils/weeklyCard'
 
-// "How your weekly card works": the sheet behind the Feed strip's "How the
-// card works" link. The copy is the spec's (docs/weekly_card.md, "Where it
-// shows, and the copy"). Every number in it comes from this week's card
-// (card.rules, see rulesOf), so when the founder tunes a bar in
-// dogleg_card_rules() the sheet says the same as the strip. Without a card
-// it uses the default rules.
+// "How your weekly card works": the pop-up behind the weekly card's "How
+// the card works" link (it opens on top of the "This week" sheet). The copy
+// is the spec's (docs/weekly_card.md, "Where it shows, and the copy").
+// Every number in it comes from this week's card (card.rules, see
+// rulesOf), so when the founder tunes a bar in dogleg_card_rules() it says
+// the same as the card. Without a card it uses the default rules.
+//
+// It's a dialog named by its title. Focus moves into it when it opens and
+// back to "How the card works" when it closes; inside the sheet, the
+// sheet keeps Tab inside it while it's on top (WeeklySheet.js), and it's
+// marked as part of the sheet (data-weekly-sheet), so leaving the Feed
+// doesn't mistake it for one of the Feed's own pop-ups.
 
 export const HOWTO_TITLE = 'How your weekly card works'
 
@@ -112,12 +119,20 @@ export function howtoRules(card) {
   ]
 }
 
-function CardHowItWorks({ card = null, onClose }) {
+// inSheet: opened from the "This week" sheet (WeeklyCardStrip's sheet mode)
+function CardHowItWorks({ card = null, onClose, inSheet = false }) {
+  const titleId = useId()
   return (
-    <ModalShell onClose={onClose} maxWidth="max-w-sm">
+    <ModalShell
+      onClose={onClose}
+      maxWidth="max-w-sm"
+      labelledBy={titleId}
+      focusOnOpen
+      panelProps={inSheet ? { 'data-weekly-sheet': '' } : undefined}
+    >
       <div className="p-5">
         <div className="flex items-center justify-between gap-3 mb-2">
-          <h3 className="font-bold text-gray-900">{HOWTO_TITLE}</h3>
+          <h3 id={titleId} className="font-bold text-gray-900">{HOWTO_TITLE}</h3>
           <button
             type="button"
             onClick={onClose}

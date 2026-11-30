@@ -314,36 +314,58 @@ the parameter), and the popular threshold isn't saved. A golfer who follows
 fewer than 5 people also gets every public round of the last 30 days
 (reason `'Recent on Dogleg'`), in every mode, so a new account never opens an
 empty feed (`discoveryLabel` in `Feed.js` maps the reasons to chips). The
-Feed's top holds, in order: the year-recap banner (Dec 1 – Jan 15),
-`GettingStartedCard` (accounts under 30 days), `WeeklyCardStrip` (the Weekly
-Card: hidden while the Getting started card is showing, shown at once when
-that card is hidden or finished, which it announces as
-`dogleg:getting-started`; and the Monday reveal of last week's card Monday
-to Wednesday) and `WeeklyCupCard`. The strip and the Cup are in the
-non-empty Feed only, and both re-read on the Feed's refreshes. Each page
+Feed's top holds, in order: the year-recap banner (Dec 1 – Jan 15) and
+`GettingStartedCard` (accounts under 30 days); then it starts with rounds.
+The Weekly Card and the Dogleg Cup live in three places that always show
+the same card (one shared copy per golfer, `services/weeklyStore.js`): a
+"⛳ −2" chip in `AppShell`'s top bar on every page (`WeeklyCardChip`; red
+when the card is in the red, gold for Lights out, a dot when last week's
+result is waiting or the card improved since the sheet last showed it; not
+hidden by Getting started), the "This week" sheet it opens
+(`WeeklySheet`: `WeeklyCardStrip` and `WeeklyCupCard` in their
+`mode="sheet"`, always open, never gated; a bottom sheet on phones, a
+centred pop-up from md; closes on Escape, backdrop, × and any page change),
+and one compact "This week" card after the 4th round of the non-empty Feed
+(`ThisWeekCard`: "⛳ Your card: −1 thru 2 · 1 more signs it" or, Monday to
+Wednesday, last week's result, or "⛳ New: a weekly card · how it works"
+before the golfer has ever opened it, then "🏆 Dogleg Cup: you're 3rd ·
+@mike leads"; it opens the same sheet, its × hides it for the week, and it waits
+while the Getting started card is showing, shown at once when that card is
+hidden or finished, which it announces as `dogleg:getting-started`). The
+card is read once when the top bar first shows and again on each Feed
+refresh; the Cup when the "This week" card first shows, on each Feed
+refresh, and when the sheet opens. A sign-out (the shell closing) forgets
+both copies and cardService's remembered card, so a late read of the last
+golfer's is never kept. On phones the top bar hides the "Dogleg.io"
+wordmark (the logo stays; under 350px on detail pages the back arrow stands
+in for it) so it fits 320px. The sheet, "How the card works" and every
+other pop-up share one counted scroll lock (`utils/scrollLock.js`). Each page
 of rounds also makes one `get_card_flair` call (`cardService.getCardFlair`,
 every author on the page, you included) and puts `card_flair` on each
 round, which `RoundCard` draws as a red or gold ring around the author
 avatar (`CardRing`; nowhere else on the card). The
 profiles show the same ring, a "−4 last week" chip and the season title on
 one row under the name, and the Card Book (`CardBook.js`, `id="card-book"`;
-`/profile#card-book` scrolls to it; the strip's "Your Card Book →" shows
+`/profile#card-book` scrolls to it; the card's "Your Card Book →" shows
 only once the golfer has a signed card, since the profile doesn't draw an
 empty book). After your own comment (Feed or SingleRound),
 `cardService.checkProgress()` re-reads the card and fires the window events
-`dogleg:card-updated` (the strip redraws, always with the newest card read;
+`dogleg:card-updated` (the chip, the sheet and the "This week" card
+redraw, always with the newest card read;
 a slow check that comes back after a newer one says nothing) and, if a
 hole's mark went up, `dogleg:card-progress` (AppShell's lowest-priority
 toast, "⛳ Birdie on Gallery · Your card: −2 thru 3"). It compares against
-the newest card read this session: the strip's read starts it, and every
-later read replaces it (the post-round screen's too, so a comment after
-posting a round never re-announces the round's Tee It Up mark). AppShell
-forgets it whenever the signed-in user changes (an email sign-out and
-sign-in doesn't reload the page), so with no strip read this session there is no toast. The post-round
+the newest card read this session: the chip's first read starts it, and
+every later read replaces it (the post-round screen's too, which also
+redraws the chip, so a comment after posting a round never re-announces the
+round's Tee It Up mark). AppShell forgets it whenever the signed-in user
+changes (an email sign-out and sign-in doesn't reload the page), and forgets
+the shared card and Cup when it closes, so a new golfer never sees the last
+one's card. The post-round
 screen adds a Tee It Up line under the badges and a Playing Partners line
 under "Who'd you play with?", both only for a round that can count
 (`roundMayCount`). Every number in the card's copy (the strip, its rows, the
-How-it-works sheet) comes from `get_weekly_card` (`rules`, each hole's `n`
+How-it-works sheet, the chip, the "This week" card) comes from `get_weekly_card` (`rules`, each hole's `n`
 and `next.need`), so tuning `dogleg_card_rules()` shows up in the app.
 `rules` carries `sign_needed`, `red_at`, `lights_out_at` and every hole's
 bars (`gallery_birdie` ... `partners_eagle`); `DEFAULT_RULES` only fills
@@ -427,10 +449,15 @@ The pure helpers are in `api/_lib/roundPreview.js`. Its course-name rules copy
   e.g. `welcome_start`, `welcome_follow`, `welcome_done`, `invite_share`,
   `comment_starter`, `partners_saved`, `round_intent_saved`,
   `round_intent_sent`, `share_group_chat`, and the Weekly Card's
-  `card_strip_toggle`, `card_hole_cta`, `card_howto_open`,
-  `card_reveal_shown`, `card_reveal_share`, `card_reveal_dismiss`,
-  `card_progress_toast`. Never pass names, emails or other personal details
-  as parameters.
+  `card_sheet_open` (`from`: `chip` or `feed`), `card_this_week_hide`,
+  `card_hole_cta`, `card_howto_open`, `card_reveal_shown` (once per golfer
+  and week on each page load, from the Feed's "This week" line or the
+  sheet, whichever shows it first), `card_reveal_share`,
+  `card_reveal_dismiss`, `card_progress_toast`, and the Cup's
+  `weekly_cup_open_round`, `weekly_cup_cta`. (`card_strip_toggle` and
+  `weekly_cup_toggle` belong to the strip's and the Cup's feed modes, which
+  nothing draws any more, so they can't fire.) Never pass names, emails or
+  other personal details as parameters.
 - **Errors:** `ErrorBoundary` wraps the whole app (`src/index.js`) and each
   page in the shell, and shows Reload / Go home. **Sentry** is optional. It
   loads lazily only when `REACT_APP_SENTRY_DSN` is set
@@ -470,10 +497,14 @@ The service key bypasses RLS. Never use it in the frontend.
   sign-in by `AppShell`, `utils/pendingAction.js`; forgotten on "Not now"
   and on sign-out), `dogleg_welcome_done:<id>`,
   `dogleg_getting_started:<id>`, `dogleg_invite_shared:<id>`, and the
-  Weekly Card's `dogleg_weekly_card_open:<id>` (`'1'` while the strip is
-  expanded), `dogleg_weekly_card_reveal:<id>` (the `week_start` of the
-  Monday reveal you dismissed) and `dogleg_weekly_card_intro:<id>` (`'1'`
-  once the one-time intro has shown). The saved tap
+  Weekly Card's `dogleg_weekly_card_open:<id>` (`'1'` while the feed-mode
+  strip is expanded; nothing draws that strip now),
+  `dogleg_weekly_card_reveal:<id>` (the `week_start` of the Monday reveal
+  you dismissed), `dogleg_weekly_card_intro:<id>` (`'1'`
+  once the one-time intro has shown), `dogleg_weekly_card_seen:<id>` (JSON:
+  what the "This week" sheet last showed this week, for the chip's dot) and
+  `dogleg_this_week_hidden:<id>` (when the Feed's "This week" card hidden
+  with its × shows again), plus the Cup's `dogleg_weekly_cup_collapsed:<id>`. The saved tap
   is sent without asking only when the sign-in started from that round in
   the same tab (`AuthScreen` sets `dogleg_pending_action_armed` in
   sessionStorage); any other sign-in on that browser gets "Send 🔥 to

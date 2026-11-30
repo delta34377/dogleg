@@ -3,7 +3,7 @@ import { holeByNumber } from '../utils/weeklyCard'
 // One hole of the weekly card, drawn the way a golf scorecard marks a
 // score: the hole number, plain for par, circled for a birdie, double
 // circled for an eagle (amber for the friend hole's hole-in-one), and faint
-// while the hole is still blank. Used at 18px in the Feed strip's collapsed
+// while the hole is still blank. Used at 18px in the weekly card's summary
 // row and at 24px in its expanded rows (docs/weekly_card.md).
 //
 // Screen readers hear "Hole 2, Gallery: birdie" instead of a bare number.

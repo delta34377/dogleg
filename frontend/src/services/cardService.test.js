@@ -471,6 +471,18 @@ describe('checkProgress', () => {
     expect(progress).toEqual([delta])
   })
 
+  test('a one-off read that is kept tells the app (the top-bar chip shows the round just posted)', async () => {
+    replies.get_weekly_card = { data: withGallery(null), error: null }
+    await cardService.getWeeklyCard({ remember: true })
+    // (the remembered read itself says nothing: its reader already has it)
+    expect(updated).toEqual([])
+
+    replies.get_weekly_card = { data: withGallery('par'), error: null }
+    await cardService.getWeeklyCard()
+    expect(updated).toHaveLength(1)
+    expect(updated[0].holes[1].mark).toBe('par')
+  })
+
   test('after a one-off read, a comment that changed nothing: no toast', async () => {
     const withTee = (mark) => rawCard({
       holes: rawCard().holes.map((h) => (h.key === 'tee' ? { ...h, mark } : h)),
@@ -585,6 +597,25 @@ describe('checkProgress', () => {
     finish({ data: withGallery('par'), error: null })
     await slow
     expect(cardService.getRememberedCard().holes[1].mark).toBe('birdie')
+  })
+
+  test("the last golfer's shared read landing late is never kept: it can't become the next golfer's \"before\" card", async () => {
+    // A's first read is slow; A signs out and B signs in (the shared copy
+    // forgets the card before B's read starts); B's read fails
+    let finishA
+    supabase.rpc.mockImplementationOnce(() => new Promise((resolve) => { finishA = resolve }))
+    const slowA = cardService.getWeeklyCard({ remember: true })
+    cardService.forgetCard()
+    replies.get_weekly_card = { data: null, error: { code: '57014', message: 'timeout' } }
+    await cardService.getWeeklyCard({ remember: true })
+
+    // A's card lands now: not remembered, so B's comments start no checks
+    finishA({ data: withGallery('par'), error: null })
+    await slowA
+    expect(cardService.getRememberedCard()).toBeNull()
+    replies.get_weekly_card = { data: withGallery('par'), error: null }
+    expect(await cardService.checkProgress()).toBeNull()
+    expect(progress).toEqual([])
   })
 
   test('a failed re-read keeps the remembered card and says nothing', async () => {

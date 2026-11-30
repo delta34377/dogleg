@@ -1,33 +1,37 @@
 import { createRef } from 'react'
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import Feed from './Feed'
+import { WeeklySheetProvider } from './WeeklySheet'
 import { roundsService } from '../services/roundsService'
 import { statsService } from '../services/statsService'
 import { followService } from '../services/followService'
 import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettingsService'
 import { cardService } from '../services/cardService'
+import { leaderboardService } from '../services/leaderboardService'
+import { resetWeeklyStores } from '../services/weeklyStore'
 import { cardIntroKey } from '../utils/weeklyCard'
 
-// The Weekly Card in the Feed (docs/weekly_card.md): the strip between the
-// Getting started card and the Dogleg Cup, one ring call per page of
-// rounds, the rings on the round cards, and a progress check after your own
-// comment. The strip and the round cards are the real ones; the card
-// service is a fake (its own tests are in services/cardService.test.js, the
-// strip's in WeeklyCardStrip.test.js).
+// The Weekly Card in the Feed (docs/weekly_card.md): the Feed starts with
+// rounds (no card or Cup above them), the card is read once and again on
+// every Feed refresh (the shared copy behind the top-bar chip, its sheet and
+// the "This week" card), one ring call per page of rounds, the rings on the
+// round cards, and a progress check after your own comment. The "This week"
+// card and the round cards are the real ones; the card service is a fake
+// (its own tests are in services/cardService.test.js, the "This week"
+// card's place in the list in Feed.thisWeek.test.js).
 
 jest.mock('../services/supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }))
 jest.mock('../services/cardService', () => ({
   ...jest.requireActual('../services/cardService'),
   cardService: { getWeeklyCard: jest.fn(), getCardFlair: jest.fn(), checkProgress: jest.fn(), forgetCard: jest.fn() },
 }))
-// Stand-ins for the Cup and the checklist (their helpers stay real: the
-// strip uses them)
-jest.mock('./WeeklyCupCard', () => ({
-  ...jest.requireActual('./WeeklyCupCard'),
-  __esModule: true,
-  default: ({ refreshKey }) => <section data-testid="weekly-cup">cup {refreshKey}</section>,
+jest.mock('../services/leaderboardService', () => ({
+  leaderboardService: { getWeeklyCup: jest.fn() },
+  browserTimeZone: () => 'America/New_York',
 }))
+// A stand-in for the checklist (its helpers stay real: the "This week"
+// card uses them)
 jest.mock('./GettingStartedCard', () => ({
   ...jest.requireActual('./GettingStartedCard'),
   __esModule: true,
@@ -35,7 +39,10 @@ jest.mock('./GettingStartedCard', () => ({
   markInviteShared: jest.fn(),
 }))
 jest.mock('./EmptyFeedSuggestions', () => () => null)
-jest.mock('./InviteButton', () => ({ label = 'Invite friends' }) => <button type="button">{label}</button>)
+// (tapping it "shares" the invite: the Feed refreshes the checklist)
+jest.mock('./InviteButton', () => ({ label = 'Invite friends', onShared }) => (
+  <button type="button" onClick={() => onShared?.('copy')}>{label}</button>
+))
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 jest.mock('../services/roundsService', () => ({
   roundsService: {
@@ -69,8 +76,8 @@ const { normalizeWeeklyCard } = jest.requireActual('../services/cardService')
 const DAY = 24 * 60 * 60 * 1000
 const HOLE_KEYS = ['tee', 'gallery', 'answers', 'welcome', 'partners', 'friend']
 
-// get_weekly_card's answer: par on Tee It Up, nothing else yet
-const cardReply = () => ({
+// get_weekly_card's answer: par on Tee It Up, nothing else yet (or `marks`)
+const cardReply = (marks = { tee: 'par' }) => ({
   data: normalizeWeeklyCard({
     enabled: true,
     week_start: '2026-11-30',
@@ -78,9 +85,9 @@ const cardReply = () => ({
     tz: 'America/New_York',
     winter: true,
     rules: { sign_needed: 2, red_at: -4, lights_out_at: -6 },
-    holes: HOLE_KEYS.map((key) => ({ key, mark: key === 'tee' ? 'par' : null, n: key === 'tee' ? 1 : 0, who: [] })),
-    thru: 1,
-    to_par: 0,
+    holes: HOLE_KEYS.map((key) => ({ key, mark: marks[key] || null, n: marks[key] ? 1 : 0, who: [] })),
+    thru: Object.keys(marks).length,
+    to_par: Object.values(marks).reduce((sum, mark) => sum + ({ par: 0, birdie: -1 }[mark] || 0), 0),
     signed: false,
     tier: null,
     last_week: null,
@@ -117,22 +124,26 @@ function renderFeed(props = {}) {
   const ref = createRef()
   const tree = (p) => (
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <Feed ref={ref} {...p} />
+      <WeeklySheetProvider>
+        <Feed ref={ref} {...p} />
+      </WeeklySheetProvider>
     </MemoryRouter>
   )
   const utils = render(tree(props))
   return { ref, rerenderWith: (p) => utils.rerender(tree(p)) }
 }
 
-const strip = () => screen.queryByRole('heading', { name: /Your weekly card/ })
+const thisWeek = () => screen.queryByRole('region', { name: 'This week' })
+const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 // (Create React App resets every mock before each test, so the fake answers
 // are set up here.)
 beforeEach(() => {
+  resetWeeklyStores()
   mockAuth = { user: { id: ME }, profile: { id: ME, username: 'mark' } }
   localStorage.clear()
-  // Past the strip's one-time intro
+  // Past the card's one-time intro
   localStorage.setItem(cardIntroKey(ME), '1')
   roundsService.getFeedWithDiscovery.mockResolvedValue(page(makeRound(1, MIKE), makeRound(2, ME)))
   roundsService.getReactions.mockResolvedValue({ data: [] })
@@ -149,32 +160,47 @@ beforeEach(() => {
   cardService.getWeeklyCard.mockResolvedValue(cardReply())
   cardService.getCardFlair.mockResolvedValue({ data: { [MIKE]: { tier: 'red', to_par: -4 } }, error: null })
   cardService.checkProgress.mockResolvedValue(null)
+  leaderboardService.getWeeklyCup.mockResolvedValue(missing)
   window.scrollTo = jest.fn()
 })
 
-test('the strip sits between the Getting started card and the Cup, above the rounds', async () => {
+test('the Feed starts with rounds: no weekly card and no Cup above the first round', async () => {
   renderFeed()
   expect(await screen.findByText('Course 1')).toBeInTheDocument()
-  expect(await screen.findByRole('heading', { name: /Your weekly card/ })).toBeInTheDocument()
+  const region = await screen.findByRole('region', { name: 'This week' })
 
-  const firstRound = screen.getAllByRole('article')[0]
-  expect(follows(screen.getByTestId('getting-started'), strip())).toBe(true)
-  expect(follows(strip(), screen.getByTestId('weekly-cup'))).toBe(true)
-  expect(follows(screen.getByTestId('weekly-cup'), firstRound)).toBe(true)
-  // The strip reads the card once, remembered for the progress check
+  const rounds = screen.getAllByRole('article')
+  expect(follows(screen.getByTestId('getting-started'), rounds[0])).toBe(true)
+  // (fewer than 4 rounds: the "This week" card comes after the last one)
+  expect(follows(rounds[1], region)).toBe(true)
+  expect(within(region).getByRole('button', { name: /Your card: E thru 1/ })).toBeInTheDocument()
+  // The old strip and the Cup card are gone from the top of the Feed
+  expect(screen.queryByRole('heading', { name: /Your weekly card/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: /Dogleg Cup/ })).not.toBeInTheDocument()
+  // The card is read once, remembered for the progress check
   expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(1)
   expect(cardService.getWeeklyCard).toHaveBeenCalledWith({ remember: true })
 })
 
-test('a Feed refresh re-reads the card, without remounting the strip', async () => {
+test('a Feed refresh re-reads the card once, and the "This week" card shows the new one', async () => {
   const { ref } = renderFeed()
-  const before = await screen.findByRole('heading', { name: /Your weekly card/ })
+  expect(await screen.findByRole('button', { name: /Your card: E thru 1/ })).toBeInTheDocument()
 
+  cardService.getWeeklyCard.mockResolvedValue(cardReply({ tee: 'par', gallery: 'birdie' }))
   await act(async () => ref.current.refresh())
 
+  expect(await screen.findByRole('button', { name: /Your card: −1 thru 2/ })).toBeInTheDocument()
+  expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(2)
+})
+
+test('coming back to the Feed from another page re-reads the card', async () => {
+  const { rerenderWith } = renderFeed({ active: true })
+  expect(await screen.findByRole('button', { name: /Your card: E thru 1/ })).toBeInTheDocument()
+  expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(1)
+
+  rerenderWith({ active: false })
+  rerenderWith({ active: true })
   await waitFor(() => expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(2))
-  expect(strip()).toBe(before)
-  expect(screen.getByTestId('weekly-cup')).toHaveTextContent('cup 1')
 })
 
 test('one ring call per page, for every golfer on it (you included), and the rings reach the cards', async () => {
@@ -204,18 +230,18 @@ test('one ring call per page, for every golfer on it (you included), and the rin
   expect(screen.getAllByTitle(RED_RING)).toHaveLength(1)
 })
 
-test('the card SQL not installed yet: no strip, no rings, and the Feed works as before', async () => {
+test('the card SQL not installed yet: no card, no rings, and the Feed works as before', async () => {
   cardService.getWeeklyCard.mockResolvedValue(missing)
   cardService.getCardFlair.mockResolvedValue({ data: {}, error: { missing: true } })
 
   renderFeed()
   expect(await screen.findByText('Course 1')).toBeInTheDocument()
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  await flush()
 
-  expect(strip()).not.toBeInTheDocument()
+  // (the Cup isn't installed here either: no "This week" card at all)
+  expect(thisWeek()).not.toBeInTheDocument()
   expect(screen.queryByTitle(RED_RING)).not.toBeInTheDocument()
   expect(screen.getByText('Course 2')).toBeInTheDocument()
-  expect(screen.getByTestId('weekly-cup')).toBeInTheDocument()
 })
 
 test('a ring call that fails outright never breaks the Feed', async () => {
@@ -232,24 +258,36 @@ test('a ring call that fails outright never breaks the Feed', async () => {
   expect(screen.queryByTitle(RED_RING)).not.toBeInTheDocument()
 })
 
-test('an empty Feed has no strip', async () => {
+test('an empty Feed has no "This week" card', async () => {
   roundsService.getFeedWithDiscovery.mockResolvedValue(page())
   renderFeed()
   expect(await screen.findByText('No rounds in your feed yet')).toBeInTheDocument()
-  // (The strip may read the card while the first page is still loading,
-  // like the Cup; it is just never drawn in the empty Feed.)
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-  expect(strip()).not.toBeInTheDocument()
+  await flush()
+  expect(thisWeek()).not.toBeInTheDocument()
 })
 
-test('a new golfer with the Getting started card up sees only that card at the top', async () => {
+test("the empty Feed doesn't re-read the card on its own refreshes (only while the list is on screen)", async () => {
+  roundsService.getFeedWithDiscovery.mockResolvedValue(page())
+  renderFeed()
+  expect(await screen.findByText('No rounds in your feed yet')).toBeInTheDocument()
+  await flush()
+  expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(1)
+
+  // Sharing the invite from the empty Feed refreshes the checklist, not the card
+  fireEvent.click(screen.getByRole('button', { name: 'Invite friends' }))
+  await flush()
+  expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(1)
+})
+
+test('a new golfer with the Getting started card up: no "This week" card, but the card is still read (for the top-bar chip)', async () => {
   mockAuth = { user: { id: ME, created_at: new Date(Date.now() - 2 * DAY).toISOString() }, profile: { id: ME, username: 'mark' } }
   renderFeed()
   expect(await screen.findByText('Course 1')).toBeInTheDocument()
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  await flush()
 
   expect(screen.getByTestId('getting-started')).toBeInTheDocument()
-  expect(strip()).not.toBeInTheDocument()
+  expect(thisWeek()).not.toBeInTheDocument()
+  expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(1)
 })
 
 test('your own comment asks the card whether a hole improved; a failed one does not', async () => {
@@ -268,23 +306,4 @@ test('your own comment asks the card whether a hole improved; a failed one does 
   await waitFor(() => expect(roundsService.saveComment).toHaveBeenCalledTimes(2))
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   expect(cardService.checkProgress).toHaveBeenCalledTimes(1)
-})
-
-test("leaving the Feed closes the strip's \"How the card works\" sheet, so it can't cover the next page", async () => {
-  const { rerenderWith } = renderFeed({ active: true })
-  expect(await screen.findByText('Course 1')).toBeInTheDocument()
-  // (The strip starts collapsed: open it to reach the footer)
-  fireEvent.click(await screen.findByRole('button', { name: 'Show your weekly card' }))
-  fireEvent.click(screen.getByRole('button', { name: 'How the card works' }))
-  expect(screen.getByRole('dialog')).toBeInTheDocument()
-  expect(document.body.style.overflow).toBe('hidden')
-
-  // The phone's Back button: the app shell keeps the Feed mounted but
-  // hidden. The sheet is a portal into <body>, outside the hidden Feed.
-  rerenderWith({ active: false })
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(document.body.style.overflow).toBe('')
-  // (The strip itself stays, with no new read: back on the Feed it's as it was)
-  expect(strip()).toBeInTheDocument()
-  expect(cardService.getWeeklyCard).toHaveBeenCalledTimes(1)
 })

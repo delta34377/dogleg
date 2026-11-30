@@ -36,9 +36,10 @@ const COMMENTS_TO_CHECK = 50
 export const gettingStartedKey = (userId) => `dogleg_getting_started:${userId}`
 
 // Announced (on window, detail: { userId, state }) when the card stores
-// 'dismissed' or 'done', so the weekly card strip, which stays hidden while
-// this checklist is up, shows straight away rather than at the next Feed
-// re-render. (Writing localStorage in this tab fires no event of its own.)
+// 'dismissed' or 'done', so the Feed's "This week" card, which stays hidden
+// while this checklist is up, shows straight away rather than at the next
+// Feed re-render. (Writing localStorage in this tab fires no event of its
+// own.)
 export const GETTING_STARTED_EVENT = 'dogleg:getting-started'
 
 function readStorage(key) {

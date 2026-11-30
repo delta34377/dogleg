@@ -1,9 +1,10 @@
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import WeeklyCupCard, {
-  cupEndsLabel, ordinal, cupBoard, lastWeekLine, standingLine, collapsedSummary, cupCollapsedKey,
+  cupEndsLabel, ordinal, cupBoard, lastWeekLine, standingLine, collapsedSummary, cupCollapsedKey, cupFeedLine, cupFeedParts,
 } from './WeeklyCupCard'
 import { leaderboardService } from '../services/leaderboardService'
+import { resetWeeklyStores } from '../services/weeklyStore'
 import { trackEvent } from '../utils/track'
 
 // The Feed's weekly Dogleg Cup card. The service is a fake (its own tests
@@ -79,6 +80,8 @@ const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 const boardRows = () => within(board()).getAllByRole('link')
 
 beforeEach(() => {
+  // (the shared copy of the board lives for the whole page: start each test afresh)
+  resetWeeklyStores()
   mockUser = { id: 'me' }
   localStorage.clear()
   leaderboardService.getWeeklyCup.mockResolvedValue({ data: cup(), error: null })
@@ -270,7 +273,66 @@ test('still works when localStorage is blocked', async () => {
   }
 })
 
+describe('in the "This week" sheet (mode="sheet")', () => {
+  test('always open, with no collapse button, even when the feed card was left collapsed', async () => {
+    localStorage.setItem(cupCollapsedKey('me'), '1')
+    renderCard({ mode: 'sheet' })
+    expect(await screen.findByRole('list', { name: "This week's leaders" })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /This week's Dogleg Cup/, level: 3 })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /this week's Dogleg Cup/ })).not.toBeInTheDocument()
+    expect(screen.getByText('Best Dogleg Score wins, so every handicap has a shot.')).toBeInTheDocument()
+    expect(screen.getByText("You're 2nd, 0.4 off the lead. One good round could do it.")).toBeInTheDocument()
+  })
+
+  test('reads a fresh board each time it opens, showing the one already there meanwhile', async () => {
+    const { unmount } = renderCard({ mode: 'sheet' })
+    expect(await screen.findByText('Golfer 1')).toBeInTheDocument()
+    unmount()
+
+    let finish
+    leaderboardService.getWeeklyCup.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    renderCard({ mode: 'sheet' })
+    // (the board from the last opening while the new one is on its way)
+    expect(screen.getByText('Golfer 1')).toBeInTheDocument()
+    await waitFor(() => expect(leaderboardService.getWeeklyCup).toHaveBeenCalledTimes(2))
+    await act(async () => finish({ data: cup({ players: 7, myRank: 1 }), error: null }))
+    expect(screen.getByText("You're leading the Cup. Hold on to it.")).toBeInTheDocument()
+  })
+
+  test('its rows still open the round, and are counted', async () => {
+    renderCard({ mode: 'sheet' })
+    const rows = await screen.findAllByRole('link', { name: /Open the round/ })
+    fireEvent.click(rows[0])
+    expect(screen.getByTestId('location')).toHaveTextContent('/rounds/C1')
+    expect(trackEvent).toHaveBeenCalledWith('weekly_cup_open_round', { rank: 1, is_me: false })
+  })
+})
+
 describe('the small helpers', () => {
+  test('cupFeedLine: the Cup in one line for the Feed\'s "This week" card', () => {
+    expect(cupFeedLine(cup({ players: 7, myRank: 3 }))).toBe("you're 3rd · @golfer1 leads")
+    expect(cupFeedLine(cup({ players: 7, myRank: 1 }))).toBe("you're leading · 7 playing")
+    expect(cupFeedLine(cup({ players: 1, myRank: 1 }))).toBe("you're the only one on the board")
+    expect(cupFeedLine(cup({ players: 3, myRank: null }))).toBe('@golfer1 leads with 9.1/10')
+    // The Cup's own empty-state lines
+    expect(cupFeedLine(cup({ players: 0 }))).toBe('no rounds yet this week')
+    expect(cupFeedLine(cup({ fieldSize: 0 }))).toBe('follow a few golfers to play')
+    // A leader with no username goes by their name
+    const noName = cup({ players: 4, myRank: 2 })
+    noName.leaders[0] = { ...noName.leaders[0], username: null }
+    expect(cupFeedLine(noName)).toBe("you're 2nd · Golfer 1 leads")
+    expect(cupFeedLine(null)).toBe('')
+  })
+
+  test("cupFeedParts: the leader's name on its own, so it can be cut short while \"leads\" stays", () => {
+    expect(cupFeedParts(cup({ players: 7, myRank: 3 }))).toEqual({ before: "you're 3rd · ", name: '@golfer1', after: ' leads' })
+    expect(cupFeedParts(cup({ players: 3, myRank: null }))).toEqual({ before: '', name: '@golfer1', after: ' leads with 9.1/10' })
+    // No name in the line: all of it is one part
+    expect(cupFeedParts(cup({ players: 0 }))).toEqual({ before: 'no rounds yet this week', name: null, after: '' })
+    expect(cupFeedParts(cup({ players: 7, myRank: 1 }))).toEqual({ before: "you're leading · 7 playing", name: null, after: '' })
+    expect(cupFeedParts(null)).toEqual({ before: '', name: null, after: '' })
+  })
+
   // Next Monday 00:00 local time: the week ends late on Sunday Dec 6, 2026
   const endsAt = new Date(2026, 11, 7, 0, 0, 0).toISOString()
 

@@ -14,6 +14,7 @@ import {
 import { getDisplayName } from '../utils/courseNameUtils'
 import { parseLocalDate } from '../utils/dateFormat'
 import { buildInviteUrl } from '../utils/invite'
+import { lockBodyScroll } from '../utils/scrollLock'
 import { trackEvent } from '../utils/track'
 
 // "Your 2026 on Dogleg" (/recap): the golfer's year in review as a
@@ -560,10 +561,9 @@ function YearRecap() {
 
   // The page sits over the app: the page under it must not scroll
   useEffect(() => {
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const unlock = lockBodyScroll()
     frameRef.current?.focus()
-    return () => { document.body.style.overflow = previous }
+    return unlock
   }, [])
 
   // Draw the share image as soon as the numbers arrive, so it's ready by

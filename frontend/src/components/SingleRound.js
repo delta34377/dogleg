@@ -535,7 +535,8 @@ function SingleRound() {
 
     // Did that comment improve a hole on this week's card? Fire and forget:
     // AppShell shows a small toast if it did. (It never throws, and does
-    // nothing until the Feed's card strip has read the card this session.)
+    // nothing until the card has been read this session: the top-bar chip
+    // reads it when the app opens.)
     cardService.checkProgress()
 
     if (!error && data) {

@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 ## Where things stand
 
@@ -12,6 +12,21 @@ Last updated: 2026-11-30
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
+- **iPhone "A problem repeatedly occurred" on /admin (2026-12-01):** this
+  appeared after /admin was left open for about an hour. It was not
+  reproduced in Chromium (cold loads with an expired token, resume after an
+  hour, an hour left open, every token-refresh outcome), so the likeliest
+  cause is iOS ending the page's process when the phone woke.
+  The wake-up path was hardened anyway:
+  - with a saved sign-in, the app now waits up to 10 s (was 2 s) for the
+    token renewal, instead of bouncing through /login;
+  - a token refresh with an unchanged user keeps the same user object, so
+    pages don't re-render.
+
+  The second change also removes a runaway loop on /profile that needs the
+  phone's clock about an hour ahead, or a JWT expiry of 90 s or less. Tests
+  are in `AuthContext.resume.test.js`. If it happens again, note the app the
+  link was opened from and the iOS version, and try Safari itself.
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.

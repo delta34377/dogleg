@@ -11,6 +11,57 @@ import { CARRY_METADATA_KEY, carryOverSignupData, clearCarryOver, staleCarryMeta
 const AuthContext = createContext({})
 export const useAuth = () => useContext(AuthContext)
 
+// How long the app waits for Supabase to say who is signed in before it
+// stops waiting and shows the page as signed out (so it never hangs on the
+// spinner). A browser that has a saved sign-in waits longer: when a phone
+// wakes after an hour, or iOS reloads a tab it closed in the background,
+// the saved access token has run out and getting a new one can take a few
+// seconds while the network comes back. After 2 seconds a signed-in golfer
+// was sent to the login page and then straight back once the new token
+// arrived.
+export const SESSION_CHECK_WAIT_MS = 2000
+export const SAVED_SESSION_CHECK_WAIT_MS = 10000
+
+// Does this browser hold a saved sign-in (one with a refresh token)?
+// Supabase keeps it in localStorage under its storage key
+// (sb-<project>-auth-token). Never throws.
+export function hasSavedSession() {
+  try {
+    const storageKey = supabase.auth?.storageKey
+    const keys = []
+    if (typeof storageKey === 'string' && storageKey) {
+      keys.push(storageKey)
+    } else {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (/^sb-.+-auth-token$/.test(key || '')) keys.push(key)
+      }
+    }
+    return keys.some((key) => {
+      const saved = JSON.parse(localStorage.getItem(key) || 'null')
+      const session = saved?.currentSession || saved
+      return typeof session?.refresh_token === 'string' && session.refresh_token !== ''
+    })
+  } catch {
+    return false
+  }
+}
+
+// The same signed-in user with the same details. Supabase hands over a new
+// copy of the user with every auth event, including the token refresh and
+// the "signed in" it repeats each time the tab comes back into view; keeping
+// the copy we already have means those don't re-render every page or re-run
+// effects that depend on the user.
+function sameUser(a, b) {
+  if (a === b) return true
+  if (!a || !b) return false
+  try {
+    return JSON.stringify(a) === JSON.stringify(b)
+  } catch {
+    return false
+  }
+}
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
@@ -32,6 +83,9 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     mountedRef.current = true
 
+    // The user object to keep: the one we have when nothing changed
+    const keepUser = (next) => (sameUser(userRef.current, next) ? userRef.current : next)
+
     let resolved = false
     const resolveLoadingOnce = () => {
       if (!resolved && mountedRef.current) {
@@ -47,8 +101,9 @@ export const AuthProvider = ({ children }) => {
       // NEW: Store token expiry time
       sessionExpRef.current = session?.expires_at ?? null
       
-      // Keep user object fresh for TOKEN_REFRESHED too
-      const nextUser = session?.user ?? null
+      // Keep user object fresh for TOKEN_REFRESHED too (a new object only
+      // when something about the user changed)
+      const nextUser = keepUser(session?.user ?? null)
       setUser(nextUser)
       userRef.current = nextUser  // Keep ref in sync
 
@@ -79,7 +134,11 @@ export const AuthProvider = ({ children }) => {
     })
 
     // 2) Seed state with current session (and also resolve loading)
-    const timeoutId = setTimeout(resolveLoadingOnce, 2000) // fallback so we never hang
+    // Fallback so we never hang; longer while a saved sign-in is renewed
+    const timeoutId = setTimeout(
+      resolveLoadingOnce,
+      hasSavedSession() ? SAVED_SESSION_CHECK_WAIT_MS : SESSION_CHECK_WAIT_MS
+    )
     supabase.auth.getSession()
       .then(({ data: { session } }) => {
         if (!mountedRef.current) return
@@ -87,7 +146,7 @@ export const AuthProvider = ({ children }) => {
         // NEW: Store token expiry time
         sessionExpRef.current = session?.expires_at ?? null
         
-        const nextUser = session?.user ?? null
+        const nextUser = keepUser(session?.user ?? null)
         setUser(nextUser)
         userRef.current = nextUser  // Keep ref in sync
 
@@ -144,7 +203,7 @@ export const AuthProvider = ({ children }) => {
         const localUser = session?.user
         if (localUser) {
           setUser(prev => prev || localUser) // don't overwrite a non-null user
-          userRef.current = localUser  // Keep ref in sync
+          userRef.current = userRef.current || localUser  // Keep ref in sync (same rule)
           const uid = localUser.id
           if (uid && uid !== lastUserIdRef.current) {
             lastUserIdRef.current = uid

@@ -1,5 +1,7 @@
 # 💡 Dogleg — Feature Ideas Backlog
 
+> **December 2026:** the current growth plan, ranked loops and the "Claim your round" spec are in [growth_plan.md](growth_plan.md). It supersedes the order below where they differ (claim links, push, crew links).
+
 ## 🚀 Social growth roadmap (November 29, 2026)
 
 Made from a structured brainstorm: eight angles (viral loops, habit

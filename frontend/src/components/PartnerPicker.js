@@ -19,8 +19,12 @@ import { claimService, claimsKnownInstalled } from '../services/claimService'
 //    tag someone who follows you, or who tagged you before, so nobody can
 //    be tagged by a stranger; anyone else can be added by name)
 //  - "+ Add a friend who's not on Dogleg": just a name
-// Save sends the list to set_round_partners, which tells newly tagged
-// golfers "<you> played with you at <course>. Log your score from the round".
+// Adding someone (a chip, a search pick, or a name) saves at once: the list
+// goes to set_round_partners, which tells newly tagged golfers "<you>
+// played with you at <course>. Log your score from the round", and a name's
+// claim link shows straight away. Taking someone off waits for "Save
+// changes" (taking off a friend who claimed their name also undoes the
+// follow their claim made, so a stray tap on × shouldn't do it alone).
 // Friends saved by name who aren't on Dogleg then get claim links
 // (ClaimLinks.js): one link for the group chat and one per name, each shared
 // as the link alone, with whether each name has opened, claimed or removed
@@ -37,7 +41,8 @@ import { claimService, claimsKnownInstalled } from '../services/claimService'
 //   round's partners (CourseSearch linking a round logged from a tag); the
 //   picker waits, then reads them.
 // ref: { needsSave(), save() } so the modal's Done / View round can save a
-//   picked list on the way out, like the caption.
+//   change still waiting (someone taken off, or a save that failed) on the
+//   way out, like the caption.
 // note: an optional extra line under the heading (PostRoundModal passes the
 //   weekly card's Playing Partners line). Not shown for a private round.
 
@@ -256,15 +261,16 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
     setSelected(list)
   }, [roundId])
 
-  const save = async () => {
+  // Saves the given list (the one on screen, or the one an add just made)
+  const saveList = async (list) => {
     if (status !== 'ready' || savingRef.current) return false
-    if (!dirty) return true
-    const signature = signatureOf(selected)
+    if (signatureOf(list) === signatureOf(saved)) return true
+    const signature = signatureOf(list)
     savingRef.current = true
     setSaving(true)
     setError(null)
-    const partnerIds = selected.filter((p) => p.partner_id).map((p) => p.partner_id)
-    const names = selected.filter((p) => !p.partner_id).map((p) => p.partner_name)
+    const partnerIds = list.filter((p) => p.partner_id).map((p) => p.partner_id)
+    const names = list.filter((p) => !p.partner_id).map((p) => p.partner_name)
     // The golfers shown on the saved list and taken off now. The database
     // needs them only once it has claim links (a claimed friend taken off,
     // with their name typed again), so they aren't sent when it's known not
@@ -292,6 +298,8 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
     return true
   }
 
+  const save = () => saveList(selected)
+
   useImperativeHandle(ref, () => ({
     needsSave: () => dirty && !savingRef.current && failedSignatureRef.current !== signatureOf(selected),
     save,
@@ -307,12 +315,21 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
     setJustSaved(false)
   }
 
+  // Adding someone saves at once (their claim link, or their tag, is ready
+  // straight away). Taking someone off waits for "Save changes": taking off
+  // a friend who claimed their name also undoes the follow their claim made,
+  // so a stray tap on × shouldn't do that by itself.
+  const addAndSave = (next) => {
+    change(next)
+    saveList(next)
+  }
+
   const toggleGolfer = (golfer) => {
     if (saving) return
     if (isPicked(golfer.id)) {
       change(selected.filter((p) => p.partner_id !== golfer.id))
     } else if (!full) {
-      change([...selected, asPartner(golfer)])
+      addAndSave([...selected, asPartner(golfer)])
     }
   }
 
@@ -327,7 +344,7 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
     const name = cleanPartnerName(raw).slice(0, PARTNER_NAME_MAX).trim()
     if (!name || saving || full) return false
     if (!selected.some((p) => !p.partner_id && sameName(p.partner_name, name))) {
-      change([...selected, asNamedPartner(name)])
+      addAndSave([...selected, asNamedPartner(name)])
     }
     return true
   }
@@ -533,7 +550,7 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
           disabled={saving}
           className="mt-3 w-full py-2.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-semibold disabled:opacity-60"
         >
-          {saving ? 'Saving…' : selected.length === 0 ? 'Save' : `Tag ${selected.length === 1 ? partnerLabel(selected[0]) : `${selected.length} playing partners`}`}
+          {saving ? 'Saving…' : error ? 'Try again' : 'Save changes'}
         </button>
       ) : justSaved && (
         <p role="status" className="mt-2 text-xs font-medium text-green-700">

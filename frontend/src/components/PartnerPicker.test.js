@@ -60,7 +60,7 @@ const renderPicker = async (props = {}) => {
   return { ...view, ref }
 }
 
-// A chip in the "Playing partners" row (not the Save button, which can say "Tag @mike" too)
+// A chip in the "Playing partners" row
 const chip = (name) => within(screen.getByRole('group', { name: 'Playing partners' })).getByRole('button', { name })
 
 beforeEach(() => {
@@ -115,26 +115,29 @@ it('waits until ready, then starts from the partners already on the round', asyn
   expect(ref.current.needsSave()).toBe(false)
 })
 
-it('recent chips tag golfers with one tap, and Save sends them', async () => {
+it('recent chips tag golfers with one tap, saved at once; taking one off waits for Save changes', async () => {
   const { ref } = await renderPicker()
   expect(chip('@mike')).toHaveAttribute('aria-pressed', 'false')
 
+  // One tap tags and saves: no second button to press
   fireEvent.click(chip('@mike'))
   expect(chip('@mike')).toHaveAttribute('aria-pressed', 'true')
-  expect(ref.current.needsSave()).toBe(true)
-
-  fireEvent.click(screen.getByRole('button', { name: 'Tag @mike' }))
   await screen.findByText(/✓ Saved/)
   expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [MIKE], names: [] })
   expect(screen.getByText(/Tagged golfers can add their score/)).toBeInTheDocument()
   expect(ref.current.needsSave()).toBe(false)
+  expect(screen.queryByRole('button', { name: /^Tag / })).not.toBeInTheDocument()
   // Counts only, never who
   expect(trackEvent).toHaveBeenCalledWith('partners_saved', { source: 'post_round', golfers: 1, names: 0 })
 
-  // Tapping again takes them off
+  // Tapping again takes them off, but only once Save changes is tapped
   fireEvent.click(chip('@mike'))
   expect(chip('@mike')).toHaveAttribute('aria-pressed', 'false')
-  expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  expect(ref.current.needsSave()).toBe(true)
+  expect(partnersService.setRoundPartners).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(partnersService.setRoundPartners).toHaveBeenLastCalledWith(R1, expect.objectContaining({ partnerIds: [], names: [] })))
+  await screen.findByText(/✓ Saved/)
 })
 
 it('searches the golfers who follow you (never yourself, never people who only you follow)', async () => {
@@ -150,16 +153,14 @@ it('searches the golfers who follow you (never yourself, never people who only y
   expect(within(results).getAllByRole('button')).toHaveLength(1)
   fireEvent.click(within(results).getByRole('button', { name: /@sam/ }))
 
-  // Picked: a removable chip, the search cleared
+  // Picked: a removable chip, the search cleared, and saved at once
   expect(search).toHaveValue('')
   expect(screen.getByRole('button', { name: 'Remove @sam' })).toBeInTheDocument()
+  await screen.findByText(/✓ Saved/)
+  expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [SAM], names: [] })
 
   fireEvent.change(search, { target: { value: 'tig' } })
   expect(await screen.findByText(/None of your followers match that/)).toBeInTheDocument()
-
-  fireEvent.click(screen.getByRole('button', { name: 'Tag @sam' }))
-  await screen.findByText(/✓ Saved/)
-  expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [SAM], names: [] })
 })
 
 it('adds friends who are not on Dogleg by name, then offers "Send Jake this round"', async () => {
@@ -172,18 +173,17 @@ it('adds friends who are not on Dogleg by name, then offers "Send Jake this roun
   fireEvent.change(box, { target: { value: '  Jake  ' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add' }))
   expect(screen.getByRole('button', { name: 'Remove Jake' })).toBeInTheDocument()
+  // Add saves at once, so Jake's share button is there straight away
+  expect(await screen.findByRole('button', { name: /Send Jake this round/ })).toBeInTheDocument()
+  expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [], names: ['Jake'] })
+  expect(screen.queryByRole('button', { name: /^Tag / })).not.toBeInTheDocument()
 
-  // The same name twice is one partner
+  // The same name twice is one partner (and nothing new to save)
   fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
   fireEvent.change(screen.getByRole('textbox', { name: "Friend's name" }), { target: { value: 'jake' } })
   fireEvent.click(screen.getByRole('button', { name: 'Add' }))
   expect(screen.getAllByRole('button', { name: /Remove/ })).toHaveLength(1)
-
-  // Nothing to send before it's saved (the card wouldn't show Jake yet)
-  expect(screen.queryByRole('button', { name: /Send Jake this round/ })).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Tag Jake' }))
-  expect(await screen.findByRole('button', { name: /Send Jake this round/ })).toBeInTheDocument()
-  expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [], names: ['Jake'] })
+  expect(partnersService.setRoundPartners).toHaveBeenCalledTimes(1)
 
   fireEvent.click(screen.getByRole('button', { name: /Send Jake this round/ }))
   await waitFor(() => expect(navigator.share).toHaveBeenCalledTimes(1))
@@ -210,16 +210,18 @@ it('shows the database\'s reason when a save is refused, and leaving doesn\'t re
     error: { code: '22023', message: 'You can tag golfers you follow or who follow you. Follow jen to tag them.' },
   })
   const { ref } = await renderPicker()
+  // The tap saves at once, and the database says no
   fireEvent.click(chip('@jen'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Follow jen to tag them.')
+  // Leaving doesn't try the same list again
+  expect(ref.current.needsSave()).toBe(false)
   let saved
   await act(async () => { saved = await ref.current.save() })
   expect(saved).toBe(false)
-  expect(screen.getByRole('alert')).toHaveTextContent('Follow jen to tag them.')
-  expect(ref.current.needsSave()).toBe(false)
 
-  // Any other failure gets the friendly line
+  // Any other failure gets the friendly line, and the button retries
   partnersService.setRoundPartners.mockResolvedValue({ data: null, error: { code: '08006', message: 'connection lost' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Tag @jen' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't save who you played with. Try again.")
 })
 

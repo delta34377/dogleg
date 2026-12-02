@@ -325,8 +325,8 @@ describe('inside the picker', () => {
     expect(claimService.getMyClaimLinks).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
     fireEvent.change(screen.getByLabelText("Friend's name"), { target: { value: 'Sam' } })
+    // Add saves at once (no second button)
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Tag 3 playing partners' }))
     await settle()
     expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [], names: ['Jake', 'Dave', 'Sam'] })
     expect(claimService.getMyClaimLinks).toHaveBeenCalledTimes(2)
@@ -358,7 +358,6 @@ describe('inside the picker', () => {
     fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
     fireEvent.change(screen.getByLabelText("Friend's name"), { target: { value: 'Tom' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Tag 3 playing partners' }))
     await settle()
     expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [SAM_ID], names: ['Dave', 'Tom'] })
   })
@@ -369,8 +368,9 @@ describe('inside the picker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove @eve' }))
     fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
     fireEvent.change(screen.getByLabelText("Friend's name"), { target: { value: 'Jake' } })
+    // Taking eve off waited; adding Jake saves both in one go
+    expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Tag 2 playing partners' }))
     await settle()
     expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [], names: ['Dave', 'Jake'], droppedIds: [SAM_ID] })
   })
@@ -381,7 +381,7 @@ describe('inside the picker', () => {
       mockCurrent = [golferRow(SAM_ID, 'sam'), nameRow('Dave')]
       await renderPicker()
       fireEvent.click(screen.getByRole('button', { name: 'Remove @sam' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Tag Dave' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
       await settle()
       expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [], names: ['Dave'] })
     } finally {

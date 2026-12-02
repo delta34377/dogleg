@@ -55,7 +55,7 @@
       "destination": "/api/og/invite?username=:username"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!static/).*)",
       "destination": "/index.html"
     }
   ]

@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 ## Where things stand
 
@@ -27,6 +27,47 @@ Last updated: 2026-12-01
   phone's clock about an hour ahead, or a JWT expiry of 90 s or less. Tests
   are in `AuthContext.resume.test.js`. If it happens again, note the app the
   link was opened from and the iOS version, and try Safari itself.
+- **iPhone white screen after a long time away (2026-12-02, not merged
+  yet):** after another hour away, the installed app (home-screen icon)
+  showed a pure white screen. Every screen the app can draw has colour or
+  text, so pure white means its code never started: when iOS reloaded
+  /admin after throwing the page out of memory, the page, `main.css` or
+  `main.js` did not arrive or failed. One cause was reproduced exactly: a
+  missing `main.js` after a deploy came back as a web page (Vercel's
+  catch-all) and ran as code. The fix, in two pull requests:
+  - **PR A:** a boot guard in `public/index.html` shows a grey "Loading
+    Dogleg…" screen and, if the app doesn't start, a card with Try again
+    and a code (E1-E5); in the installed app it also retries by itself
+    (at most 3 automatic reloads in a row, 15/30/60 s apart, never
+    offline; a slow start is never thrown away by a quick app switch). `ErrorBoundary`
+    now also catches thrown `undefined`/`null`, and errors past every
+    boundary show the card (E5). `vercel.json` answers a missing `/static` file with a 404.
+  - **PR B (ship as soon as PR A is confirmed live):** a small service
+    worker, in the installed iPhone app only, so the app opens from the
+    phone's own copy when the network is slow (3 s) or gone. Page loads
+    still go to the server first, so right after a deploy a slow launch
+    can open the previous version; it reloads into the new one when it
+    next needs an old page file (another tab), otherwise at the next
+    launch. **So database changes must keep working with the previous
+    frontend for at least one deploy** (no renaming or removing an RPC,
+    column or parameter the live app still calls).
+    Kill switch: `REACT_APP_SW_OFF=1` and a redeploy (phones drop the
+    worker the next time they open the app with signal); never delete
+    `src/service-worker.js`.
+
+  Runbook, codes and kill switch: [ai_context.md](ai_context.md#when-the-app-doesnt-open-boot-guard-and-service-worker).
+  If it happens again, a screenshot of the card's code says which step
+  failed. Pure white for up to about 12 s can also be a slow or stuck
+  `main.css` (nothing, the splash included, can be drawn before it
+  arrives); pure white for well over 12 s means the page itself never
+  arrived, or WebKit is not drawing. Still to do by hand (list in the
+  runbook, "Checks by hand"): on the PR A preview, `/`, `/admin`,
+  `/handicap?gclid=x` and `/rounds/x` must still return the page and a
+  missing `/static/js/main.00000000.js` must be a 404 (a hard gate before
+  merging); then a real iPhone (Airplane Mode relaunch, photo and avatar
+  uploads and Google sign-in with the worker on, a device with Screen
+  Time "Limit Adult Websites" on, and the grey splash and card on real
+  WebKit with `main.js` blocked).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
@@ -312,15 +353,19 @@ These come from the branch's commit messages (`git log 76adfc1..`):
 - **Admin "restricted by email":** admin is `profiles.is_admin`, and the
   hard-coded email was removed.
 - **"Auth not yet implemented", "works offline", "offline-first":** auth is
-  live. There is no service worker, so nothing works offline.
+  live. The app is not offline-first: only the installed iPhone app has a
+  service worker (since December 2026), and it only keeps a copy of the
+  app's own code so the app can open with a slow or missing connection.
+  Data still needs the network.
 - **"Rounds can be public or private", "users control who can follow
   them":** the database hides private rounds, but the app has no control to
   make a round private. There are no follow approvals.
 - **"De-emphasize the Strava angle":** superseded in July 2026. Dogleg is
   stats-first.
 - **Older tech claims:**
-  - Vite, Zustand, Workbox: wrong. The app uses Create React App, has no
-    state library and no service worker.
+  - Vite, Zustand: wrong. The app uses Create React App and has no state
+    library. Workbox is used only for the installed iPhone app's small
+    service worker (December 2026), through Create React App's build.
   - "3-tab navigation": there are 4 tabs.
   - The reactions column is called `reaction_type`, not `emoji`.
   - Photos are re-encoded to at most 1 MB, not "target 4.9 MB".

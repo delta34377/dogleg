@@ -131,8 +131,9 @@ test('vercel.json sends preview bots on invite links to the invite preview', () 
   assert.deepEqual(shortRule.has, roundRule.has, 'same bot rule for the short path')
 
   // Order: round rule, invite rules, then the app for everything else
-  assert.deepEqual(config.rewrites.map((rule) => rule.source), ['/rounds/:code', '/join/:username', '/j/:username/:code', '/(.*)'])
-  assert.deepEqual(config.rewrites[config.rewrites.length - 1], { source: '/(.*)', destination: '/index.html' })
+  // (except /static/: a missing code file gets a 404, see vercelConfig.test.js)
+  assert.deepEqual(config.rewrites.map((rule) => rule.source), ['/rounds/:code', '/join/:username', '/j/:username/:code', '/((?!static/).*)'])
+  assert.deepEqual(config.rewrites[config.rewrites.length - 1], { source: '/((?!static/).*)', destination: '/index.html' })
 
   const bot = new RegExp(`^${inviteRule.has[0].value}$`)
   assert.ok(bot.test('WhatsApp/2.23.20.0 A'))

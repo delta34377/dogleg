@@ -27,8 +27,9 @@ Last updated: 2026-12-02
   phone's clock about an hour ahead, or a JWT expiry of 90 s or less. Tests
   are in `AuthContext.resume.test.js`. If it happens again, note the app the
   link was opened from and the iOS version, and try Safari itself.
-- **iPhone white screen after a long time away (2026-12-02; PR A live as
-  PR #21, PR B is the next PR):** after another hour away, the installed app (home-screen icon)
+- **iPhone white screen after a long time away (2026-12-02; both parts
+  live: PR A as #21, PR B as #22; the founder's real-iPhone check is
+  pending):** after another hour away, the installed app (home-screen icon)
   showed a pure white screen. Every screen the app can draw has colour or
   text, so pure white means its code never started: when iOS reloaded
   /admin after throwing the page out of memory, the page, `main.css` or
@@ -42,7 +43,7 @@ Last updated: 2026-12-02
     offline; a slow start is never thrown away by a quick app switch). `ErrorBoundary`
     now also catches thrown `undefined`/`null`, and errors past every
     boundary show the card (E5). `vercel.json` answers a missing `/static` file with a 404.
-  - **PR B (ship as soon as PR A is confirmed live):** a small service
+  - **PR B:** a small service
     worker, in the installed iPhone app only, so the app opens from the
     phone's own copy when the network is slow (3 s) or gone. Page loads
     still go to the server first, so right after a deploy a slow launch

@@ -106,7 +106,8 @@ afterEach(() => {
 
 it("opens the score form filled in from the friend's round, then links the two once saved", async () => {
   await renderAt(`/add?with=${R1}`)
-  expect(partnersService.loadTaggedRound).toHaveBeenCalledWith(R1, 'me')
+  // (no score: only a claim link brings one)
+  expect(partnersService.loadTaggedRound).toHaveBeenCalledWith(R1, 'me', { score: null })
 
   // The banner, and the course, tees, date and nine from mike's round
   expect(screen.getByText("Logging your score from @mike's round at Torrey Pines")).toBeInTheDocument()

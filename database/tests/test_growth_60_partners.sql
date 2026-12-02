@@ -547,7 +547,10 @@ SELECT tests.assert_eq(
 
 -- ----------------------------------------------------------------------------
 -- 9. At most 3 "played with you" a day from the same golfer
+--    (rounds from this week: since December 2026 an older round tags its
+--    partners without telling them, see test_claim_40_partner_rules.sql)
 -- ----------------------------------------------------------------------------
+SELECT to_char(current_date - 2, 'YYYY-MM-DD') || 'T00:00:00' AS two_days_ago \gset
 SELECT tests.login_as(:'chatty');
 SET ROLE authenticated;
 DO $$
@@ -557,7 +560,7 @@ BEGIN
   FOR i IN 1..4 LOOP
     rid := (tests.api_insert('public.rounds', jsonb_build_object(
       'user_id', tests.user_id('chatty@partner.test'), 'total_score', 90 + i,
-      'played_at', '2026-08-0' || i || 'T00:00:00')) ->> 'id')::uuid;
+      'played_at', to_char(current_date - i, 'YYYY-MM-DD') || 'T00:00:00')) ->> 'id')::uuid;
     PERFORM public.set_round_partners(rid, ARRAY[tests.user_id('quiet@partner.test')], NULL);
   END LOOP;
 END $$;
@@ -578,7 +581,7 @@ SELECT id AS rc2 FROM public.rounds WHERE user_id = :'chatty' AND total_score = 
 SELECT tests.login_as(:'quiet');
 SET ROLE authenticated;
 SELECT tests.api_insert('public.rounds', jsonb_build_object('user_id', :'quiet', 'total_score', 100,
-  'played_at', '2026-08-02T00:00:00')) ->> 'id' AS rq \gset
+  'played_at', :'two_days_ago')) ->> 'id' AS rq \gset
 SELECT public.link_partner_round(:'rc2', :'rq');
 RESET ROLE;
 SELECT tests.assert_eq((SELECT partner_round_id FROM public.round_partners WHERE round_id = :'rq' AND partner_id = :'chatty'),
@@ -620,7 +623,7 @@ SELECT tests.login_as(:'chatty');
 SET ROLE authenticated;
 SELECT public.remove_me_from_round(:'rq');             -- chatty leaves quiet's round
 SELECT tests.api_insert('public.rounds', jsonb_build_object('user_id', :'chatty', 'total_score', 95,
-  'played_at', '2026-08-02T00:00:00')) ->> 'id' AS rc5 \gset
+  'played_at', :'two_days_ago')) ->> 'id' AS rc5 \gset
 SELECT public.set_round_partners(:'rc5', ARRAY[:'quiet']::uuid[], NULL);
 SELECT tests.login_as(:'quiet');
 SELECT tests.assert_false((public.link_partner_round(:'rc5', :'rq') ->> 'tagged_back')::boolean,
@@ -677,13 +680,13 @@ SELECT tests.assert_eq((SELECT count(*) FROM public.round_partners), :'tags_befo
 SELECT tests.assert_eq((SELECT partner_round_id FROM public.round_partners WHERE id = :'sam_row'), :'rs2'::uuid,
   '...with their links');
 SELECT tests.assert_true(
-  has_function_privilege('authenticated', 'public.set_round_partners(uuid, uuid[], text[])', 'EXECUTE')
+  has_function_privilege('authenticated', 'public.set_round_partners(uuid, uuid[], text[], uuid[])', 'EXECUTE')
   AND has_function_privilege('authenticated', 'public.link_partner_round(uuid, uuid)', 'EXECUTE')
   AND has_function_privilege('authenticated', 'public.get_round_partners(uuid[])', 'EXECUTE')
   AND has_function_privilege('authenticated', 'public.get_recent_partners(integer)', 'EXECUTE'),
   'signed-in golfers can call the four functions');
 SELECT tests.assert_false(
-  has_function_privilege('anon', 'public.set_round_partners(uuid, uuid[], text[])', 'EXECUTE')
+  has_function_privilege('anon', 'public.set_round_partners(uuid, uuid[], text[], uuid[])', 'EXECUTE')
   OR has_function_privilege('anon', 'public.link_partner_round(uuid, uuid)', 'EXECUTE')
   OR has_function_privilege('anon', 'public.get_round_partners(uuid[])', 'EXECUTE')
   OR has_function_privilege('anon', 'public.get_recent_partners(integer)', 'EXECUTE'),

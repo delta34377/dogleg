@@ -23,6 +23,8 @@ changes, and you can fix the problem and run it again.
 | `weekly_card.sql` | The Weekly Card: a six-hole social scorecard every week, avatar rings, the Card Book on profiles. See [The Weekly Card](#the-weekly-card). | Run **after** `social_growth.sql`, once the new app is live. Safe to re-run. |
 | `growth_tracking.sql` | Where every golfer came from: which part of the app an invite link was shared from, invites that survive confirming the email in another browser, and how each new golfer found Dogleg. See [Growth tracking](#growth-tracking-where-golfers-come-from). | Run **after** `social_growth.sql` (before or after `weekly_card.sql`, either is fine), once the new app is live. Safe to re-run. |
 | `handicap_page.sql` | The handicap calculator page (`www.dogleg.io/handicap`): an estimate from a few typed rounds that saves nothing, plus course and tee lookup for signed-out visitors. Also switches on "Add your recent rounds" in the app. See [The handicap calculator](#the-handicap-calculator-december-2026). | Run **last**, after the December versions of `social_growth.sql` and `weekly_card.sql` (it checks). Safe to re-run. |
+| `claim_links.sql` | "Claim your round": the claim links a golfer sends the friends he typed by name in "Who'd you play with?", the public claim page's data, claiming a name, "Remove my name", and a switch for each kind of notification (Profile, Notifications). See [Claim your round](#claim-your-round-december-2026). | Run **last**, after the December versions of `social_growth.sql`, `weekly_card.sql` and `growth_tracking.sql` (it checks). Safe to re-run. |
+| `scoreboard/` | Read-only reports the founder (or a weekly agent) runs in the SQL editor: `baseline.sql`, `growth_snapshot.sql` and `claims.sql` (the claim funnel). Counts only; they change nothing. | Any time. |
 | `repair_nine_hole_totals.sql` | Optional one-time repair: finds nine-hole rounds that were scored as 18 holes and lets you fix them one by one. Changes nothing until you call its fix function. | Optional, after the three above. Read its header. |
 | `stats_backfill.sql` | **Rewrites every user's history**: recomputes every round's stats and badges. | Only deliberately (read its warning). Not part of this release. |
 | `notifications_hardening.sql` | July 2026 fix for forged notifications. | Already applied. Safe to re-run. |
@@ -169,7 +171,8 @@ drop policy if exists dogleg_partner_notifications_visible on public.notificatio
 drop trigger if exists trg_dogleg_capture_profile_newsletter on public.profiles;
 
 -- "Played with" (deletes every partner tag)
-drop function if exists public.set_round_partners(uuid, uuid[], text[]),
+drop function if exists public.set_round_partners(uuid, uuid[], text[], uuid[]),
+  public.set_round_partners(uuid, uuid[], text[]),
   public.link_partner_round(uuid, uuid), public.get_round_partners(uuid[]),
   public.get_recent_partners(integer), public.remove_me_from_round(uuid);
 drop table if exists public.round_partners, public.round_partner_removals;
@@ -446,8 +449,10 @@ new sign-up. It does three things:
    `www.dogleg.io/j/mark/r` printed on the year-in-review image). The
    `referrals` table gets a `channel` column. Only these values are ever
    stored: `welcome`, `profile`, `search`, `feed`, `card`, `recap`,
-   `partner`, `share`, `postround`, `crew` (not used yet), `newsletter`.
-   Anything else is stored as empty. Invites recorded before this file have
+   `partner`, `share`, `postround`, `crew` (not used yet), `newsletter`,
+   and (since December 2026) `claim`: a friend's claim link, see [Claim
+   your round](#claim-your-round-december-2026). Anything else is stored as
+   empty. Invites recorded before this file have
    no channel. `accept_invite(username)` keeps working exactly as before;
    the new app calls `accept_invite(username, channel)`.
 2. **Invites that survive email confirmation.** Someone who signs up with
@@ -690,6 +695,319 @@ old rules anyway, FIRST drop the handicap functions as above (otherwise
 rounds would take new golfers' Welcome Committee places), then paste the
 November versions of `social_growth.sql` and `weekly_card.sql` from git,
 then `growth_tracking.sql` again.
+
+## Claim your round (December 2026)
+
+The plan is `docs/growth_plan.md` section 6. In short:
+
+1. **Claim links.** Mike posts a round and types "Jake" and "Dave" in
+   "Who'd you play with?". Under the names he gets **Send to the group
+   chat** (one link for everyone) and **Jake's link** / **Dave's link**.
+   Each is `www.dogleg.io/c/<12 letters>`, shared as the link alone (no
+   message is written for him). Next to each name he sees Not opened,
+   Opened (that name's own link), Claimed by @jake, or "Dave's name was
+   removed from this round". When the group link has been opened he sees
+   "Group link opened" once (the group link holds every name, so it can't
+   say which friend opened it).
+2. **The claim page.** Jake opens the link, taps his name, types his
+   score and taps **Claim my round**. Not on Dogleg yet? He signs up (or
+   signs in) first; the claim waits in his browser, and in his sign-up
+   details for an email confirmed in another app. Then his name on Mike's
+   round becomes his account, he and Mike follow each other, and Add
+   Round opens filled in with Mike's course, tees, date and Jake's score.
+   **Nothing posts until Jake taps Save Round.** Then Mike hears once,
+   through the existing "jake logged their score from your round: 91".
+   A claim itself sends no notification of any kind.
+3. **Remove my name.** Anyone on the link can take a typed name off the
+   round, without an account. The name can't be typed on that round again
+   (it is kept, in small letters, with that round only, for that reason).
+4. **Notification switches.** Profile now has a **Notifications** section:
+   Reactions, Comments, Replies and mentions, New followers, Playing
+   partners, Friends' rounds, and Mute all. The database itself skips a
+   switched-off kind, whatever would have written it.
+
+The rules the database keeps:
+- Links work only for a public round posted within 7 days of playing it,
+  and stop 30 days after the round. Never for a private or hidden round,
+  or a banned golfer's.
+- The claim page shows the course, the date, the tees, the names still
+  waiting, the usernames who already claimed, and **the poster's own
+  score only**. Never anyone else's score, email or account id. Every
+  problem (old, private, hidden, unknown, switched off) shows the same
+  "This link has expired or the round isn't available any more."
+- At most 5 claims a day per golfer. A claim that was taken off again
+  (by the golfer, or by the claimer themselves) still counts for 24 hours,
+  so taking yourself off doesn't free up another claim. A new account (30 days or newer) that
+  claims is recorded as brought in by the round's golfer (`referrals`,
+  channel `claim`). Only a claim writes that channel: no link can (the
+  claim page's "See the round" link is an ordinary friend's invite,
+  channel `partner`), so the scoreboard's claim numbers count real claims
+  only. By default claims do **not** count on Weekly Card hole 6 (see the
+  choices below).
+- A claimed friend stays on the round even if Mike saves his partner list
+  from a screen that loaded before the claim (it still says "Jake"): the
+  database remembers which name was claimed and keeps that golfer instead
+  of adding "Jake" again.
+- **Taking a claimer off.** If the wrong person claimed "Jake", Mike sees
+  "Claimed by @eve" and taps the × on her chip. He can type "Jake" again
+  in the same save: the app tells the database which golfers he took off
+  (`p_dropped` on `set_round_partners`), so eve goes and "Jake" comes back
+  with a new link. Eve can't claim a name on that round again (the same
+  group link can't put her back or make Mike follow her again; this is
+  kept in `round_claim_blocks`, ids only). Mike can still tag her himself.
+  If the claim made Mike follow eve (he didn't already), that follow is
+  taken back with her. Eve's own follow of Mike stays; she can unfollow.
+  A follow Mike already had before the claim is left alone.
+- A list that has both the claimer and the name "Jake" adds a second
+  friend called Jake.
+- A golfer who claimed a name and then takes themselves off the round
+  ("Remove me") leaves that name off the round too, as if they had tapped
+  "Remove my name", and the follow back the claim made for the round's
+  golfer goes too (as when the golfer takes them off).
+- Dogleg stores only the typed first name, never a phone number, email or
+  contact of someone who isn't on Dogleg.
+- "x played with you" and "x logged their score from your round" now go
+  out only for a round played in the last 7 days and posted within 7 days
+  of playing it (`social_growth.sql`). Tagging an older round still tags
+  and links; it just tells nobody. One consequence: a friend who claims
+  and posts more than 7 days after the round links quietly, so the poster
+  isn't told.
+
+### Running it
+
+1. **Approve the Privacy Policy text, then merge the app.** The new
+   Privacy Policy goes live with the app, before the SQL. It already
+   describes claim links and Profile → Notifications, which only appear
+   once `claim_links.sql` is in, so paste step 2 the same day as the
+   merge. Until `claim_links.sql` is in, the new app behaves exactly as
+   today: the picker still shows "Send Jake this
+   round", there is no "Tag your group" in the card menu and no
+   Notifications section on Profile, and `/c/...` links say "unavailable"
+   (nobody has one yet). The browser's console shows a few "Failed to
+   load resource" 404s (the app asking for `get_public_claim`,
+   `get_my_claim_links` and `notification_prefs`, once per page load);
+   that is expected until step 2, and nobody sees anything. Also waiting
+   for `claim_links.sql`: a reaction or comment tapped on a shared round
+   before signing up with email will survive confirming the email in
+   another browser (kept in the sign-up details; the app always asks
+   before sending it). The app adds it to the sign-up details only once
+   the database has claim links, so it goes live with them.
+2. Paste these four files, in this order, each the whole file, then Run
+   (each is one transaction: if anything fails, nothing changes; each is
+   safe to paste again):
+   1. **`social_growth.sql`** (changed): the 7-day rule,
+      `round_name_removals`, `round_claim_blocks`, and `set_round_partners`
+      takes a fourth, optional part (`p_dropped`, the golfers taken off in
+      that edit). The older three-part version is dropped first, so only
+      one is left; today's app still works with it. Ends with its usual
+      report and `done`. **Right after this step, check partner saving
+      once:** in the app, open one of your rounds, change its "Played
+      with" list and save. If it saves, all is well. (A phone with an
+      older copy of the app open keeps working too; it reloads the new
+      app on its next start.)
+   2. **`weekly_card.sql`** (changed): claims don't count on hole 6 unless
+      the founder switches them on. Ends with `done`.
+   3. **`growth_tracking.sql`** (changed): lets `referrals` store the
+      `claim` channel (only a claim writes it; links can't).
+      Re-pasting `social_growth.sql` in step 1 put back the old one-part
+      `accept_invite`, so this step is needed anyway. Ends with `done`.
+   4. **`claim_links.sql`** (new). It first checks that steps 1-3 are in
+      and stops, changing nothing, with "Paste the latest ... first" if
+      one is missing. It ends with a small report whose **last line is
+      `claims | ok`**. Above it: `claim columns`, `notification switches`,
+      `claim links`, `switched-off notifications`, `claims switch` (on)
+      and `founder choices` (mutual follow: yes; claims on Weekly Card
+      hole 6: no; previews show: usernames).
+   If a step stops with "... was busy; run this file again in a minute",
+   nothing was changed: run it again.
+3. You do **not** need to re-run `security_hardening.sql` or
+   `handicap_page.sql` afterwards: no new columns on profiles, rounds or
+   comments, and `claim_links.sql` locks its own internal functions.
+
+### Before it goes live (founder checklist)
+
+- **Approve the Privacy Policy wording before the app is merged** (it
+  goes live with the app): the "Names your playing partners type."
+  paragraph, including what is kept after "Remove my name" (or when a
+  claimer takes themselves off), that a claimer the golfer took off can't
+  claim on that round again, and that the golfer sees whether each link
+  was opened; the claim sentence under "Invites" in section 1; the
+  Notifications sentence in section 4; and the browser storage and
+  sign-up details sentences in section 6 (which mention the score typed
+  on the claim page). It is in `frontend/src/pages/PrivacyPolicy.js`,
+  marked FOUNDER APPROVAL NEEDED. If you switch mutual follow off, change
+  "you and that golfer follow each other" there too.
+- **Decide mutual follow knowing this:** anyone holding the group link
+  (forwarded, or posted somewhere public) can claim a typed name. With
+  mutual follow on, the round's golfer then follows that person, which
+  also lets them tag the golfer on their own rounds. The golfer sees
+  "Claimed by @username" and can take them off the round (tap × on their
+  chip; typing the name again in the same save is fine). They then can't
+  claim on that round again, and the follow their claim made for him is
+  taken back, so he no longer follows them and they can't tag him any
+  more (unless he follows or tags them himself). Until he notices, they
+  can. Switching mutual follow off (one line, below) closes that.
+- **Supabase Auth redirect URLs:** Supabase dashboard → Authentication →
+  URL Configuration → Redirect URLs must allow
+  `https://www.dogleg.io/c/**` (or a wildcard that covers it; `/rounds/**`
+  already works, so there may be one). Otherwise the email confirmation
+  link opens the home page instead of the claim page. The claim is still
+  applied there, so this is polish, not a break.
+- **A test claim** with a second account: post a round with a typed name,
+  send yourself the link, claim it from a private window with a new
+  account, post the round, and check you got exactly one notification.
+- **By hand on a real iPhone and a real Android phone** (not possible in
+  the test harness): the iMessage and WhatsApp link previews, email
+  confirmation in the Gmail app, and sign-up inside Instagram's browser.
+- **Go-live blocker: tap a claim link inside WhatsApp** on both phones
+  before telling anyone about claim links. The link preview rule in
+  `vercel.json` treats anything that calls itself "WhatsApp" as a preview
+  bot, while the app treats WhatsApp as a person's in-app browser. Both
+  can't be right. If WhatsApp's own browser says "WhatsApp" too, a person
+  gets the preview page instead of the app, and its "Claim your round on
+  Dogleg" link just reloads it (a loop). `/rounds/...` and `/join/...`
+  links already work this way today. If it happens, turn claim links off
+  with the kill switch (below) and tell Claude: the fix is a small change
+  to the `vercel.json` rule.
+- **Google Analytics sees claim links.** Page views in Google Analytics
+  include the address, so `/c/<12 letters>` shows up there (Vercel's page
+  counts get just `/c`). Only you can see it, and links stop working 30
+  days after the round. The Google tag in `public/index.html` was left
+  alone on purpose (the ads set-up). The claimer's score is not in any
+  address: the Add Round page a claim opens carries it in the page's
+  history state, so no analytics tool sees it.
+
+### How to check it worked (read-only)
+
+```sql
+-- 1. The functions the app calls, and who may call them (6 rows):
+--    get_public_claim and remove_partner_name: visitors true;
+--    the other four: visitors false, golfers true
+select p.oid::regprocedure,
+       has_function_privilege('anon', p.oid, 'EXECUTE') as visitors_can_call,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') as golfers_can_call
+from pg_proc p
+where p.pronamespace = 'public'::regnamespace
+  and p.proname in ('get_my_claim_links', 'get_public_claim', 'claim_partner_spot',
+                    'claim_signup_claim', 'remove_partner_name', 'set_notification_pref');
+
+-- 2. The app can't read the claim links or the removed names (all false)
+select has_column_privilege('authenticated', 'public.round_partners', 'claim_token', 'SELECT') as golfers_read_links,
+       has_column_privilege('anon', 'public.round_partners', 'claim_token', 'SELECT') as visitors_read_links,
+       has_table_privilege('authenticated', 'public.round_claim_links', 'SELECT') as golfers_read_group_links,
+       has_table_privilege('authenticated', 'public.round_name_removals', 'SELECT') as golfers_read_removed,
+       has_table_privilege('authenticated', 'public.round_claim_blocks', 'SELECT') as golfers_read_blocks;
+
+-- 3. The notification switch check is on (1 row)
+select tgname from pg_trigger
+where tgrelid = 'public.notifications'::regclass and tgname = 'trg_dogleg_notification_prefs';
+
+-- 4. The switches (1 row)
+select value from public.app_settings where key = 'claims';
+
+-- 5. A link that doesn't exist says unavailable (1 row: {"status": "unavailable"})
+select public.get_public_claim('abcdefghjkmn');
+```
+
+The other functions need a signed-in golfer, so in the SQL editor they
+answer "Sign in first". The test claim above is the real check.
+
+### The kill switch and the founder's three choices
+
+Each is one line in the SQL editor. None needs a re-paste or an app
+change, and re-pasting `claim_links.sql` never changes them.
+
+- **Kill switch** (every claim link shows "unavailable" and the picker
+  shows no claim buttons; nothing is deleted):
+  ```sql
+  update public.app_settings set value = jsonb_set(value, '{enabled}', 'false') where key = 'claims';
+  ```
+  (`'true'` turns it back on.)
+- **Mutual follow when a friend claims** (default: yes). To make the
+  friend follow you without you following them back:
+  ```sql
+  update public.app_settings set value = jsonb_set(value, '{mutual_follow}', 'false') where key = 'claims';
+  ```
+  The claim page's line under the button changes by itself to "You'll
+  follow mike".
+- **Claims count on Weekly Card hole 6, Bring a Friend** (default: no). To
+  count them from now on:
+  ```sql
+  update public.app_settings set value = jsonb_set(value, '{count_on_weekly_card}', 'true') where key = 'claims';
+  ```
+- **The name previews and the claim page show** (default: the username).
+  To show first names instead:
+  ```sql
+  update public.app_settings set value = jsonb_set(value, '{poster_name}', '"first_name"') where key = 'claims';
+  ```
+  (`'"username"'` puts it back.) In-app text, like the Add Round banner,
+  always uses @usernames.
+
+Notification switches have no kill switch of their own: a golfer's choice
+is theirs. To see how many golfers switched something off, run
+`database/scoreboard/claims.sql` (below).
+
+### The weekly numbers
+
+`database/scoreboard/claims.sql` is the counts-only scoreboard for
+`docs/growth_plan.md` section 4. Paste it into the SQL editor and Run (it
+changes nothing; one table comes back, ending with "End of report"). It
+shows the switches, the north star (active groups), the funnel (tag rate,
+open rate, claim rate, claim to post, "Remove my name") since launch and
+for the last 7 days, coming back and first-round answers, K_claim, the
+source mix, ad activation, unconfirmed accounts, the guardrails (claims
+undone, muted notifications) and totals, each next to its target. Never a
+name, username, email, link or id. Shares and page views are only in
+Google Analytics (events `claim_link_share`, `claim_page_view`).
+
+### How to roll it back
+
+**First choice: the kill switch** above. It stops every link at once and
+keeps everything, so it can be turned back on.
+
+To remove the claim links and notification switches completely (the app
+goes back to "Send Jake this round" and hides the rest on its next page
+load). Run it when few people are using the app: dropping the columns
+briefly holds up partner tagging.
+
+```sql
+begin;
+drop trigger if exists trg_dogleg_notification_prefs on public.notifications;
+drop function if exists public.get_my_claim_links(uuid), public.get_public_claim(text, boolean),
+  public.claim_partner_spot(text, uuid), public.claim_signup_claim(), public.remove_partner_name(text, uuid),
+  public.set_notification_pref(text, boolean), public.dogleg_notification_allowed(),
+  public.dogleg_claim_spot(text, uuid), public.dogleg_claim_lookup(text), public.dogleg_claim_token(),
+  public.dogleg_claim_eligible(public.rounds), public.dogleg_claim_reason(public.rounds),
+  public.dogleg_claim_poster_name(public.profiles), public.dogleg_claims_flag(text, boolean),
+  public.dogleg_claims_on();
+drop table if exists public.round_claim_links, public.notification_prefs;
+alter table public.round_partners
+  drop constraint if exists round_partners_claim_token_shape,
+  drop column if exists claim_token, drop column if exists first_opened_at, drop column if exists claimed_at,
+  drop column if exists claimed_name;
+delete from public.app_settings where key = 'claims';
+commit;
+```
+
+What stays, on purpose:
+- **Claimed names stay** as ordinary partner tags (the golfer is on the
+  round), and the follows and `claim` referrals they made stay.
+- **Keep `round_name_removals` and `round_claim_blocks`** (and the
+  December `social_growth.sql`): `set_round_partners` uses both tables, so
+  dropping either would break every partner save. Names taken off stay
+  off. (It also looks for the claimed name, but in a way that simply finds
+  nothing once the column is gone.)
+- The 7-day rule for partner notifications and the hole-6 filter stay.
+  They are harmless without claim links (with the `claims` row gone,
+  claims simply don't count on hole 6). To go back to the November
+  partner rules anyway, first run
+  `drop function if exists public.set_round_partners(uuid, uuid[], text[], uuid[]);`
+  (the November file adds its own three-part version, and the app can't
+  call either while both exist), then paste the November versions of
+  `social_growth.sql`, `weekly_card.sql` and `growth_tracking.sql` from
+  git, in that order, after the block above.
+- Switched-off notifications go with `notification_prefs`: everyone gets
+  every kind again.
 
 ## Run order for the November 2026 hardening release
 

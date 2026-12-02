@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { followService } from '../services/followService'
 import {
@@ -8,6 +8,8 @@ import {
 import { buildInviteUrl } from '../utils/invite'
 import { getInitials } from '../utils/avatarUtils'
 import { trackEvent } from '../utils/track'
+import ClaimLinks from './ClaimLinks'
+import { claimService, claimsKnownInstalled } from '../services/claimService'
 
 // "👥 Who'd you play with?" on the screen you see right after posting a
 // round (PostRoundModal). Golf is a group game, so this is where one posted
@@ -19,8 +21,12 @@ import { trackEvent } from '../utils/track'
 //  - "+ Add a friend who's not on Dogleg": just a name
 // Save sends the list to set_round_partners, which tells newly tagged
 // golfers "<you> played with you at <course>. Log your score from the round".
-// Each saved friend who isn't on Dogleg then gets "Send Jake this round": the
-// share sheet with the round's link and your invite link.
+// Friends saved by name who aren't on Dogleg then get claim links
+// (ClaimLinks.js): one link for the group chat and one per name, each shared
+// as the link alone, with whether each name has opened, claimed or removed
+// theirs. Until the database has claim links (database/claim_links.sql),
+// each saved name gets "Send Jake this round" instead, exactly as before:
+// the share sheet with the round's link and your invite link.
 //
 // Renders nothing when the database doesn't have playing partners yet, or the
 // round's current partners couldn't be read (saving a list without knowing
@@ -200,9 +206,15 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
   // The list whose save just failed: leaving with it doesn't try again
   const failedSignatureRef = useRef(null)
   const [justSaved, setJustSaved] = useState(false)
+  // Bumped after each save, so the claim links are read again
+  const [claimRefreshKey, setClaimRefreshKey] = useState(0)
 
   useEffect(() => {
     if (!ready || !isUuid(roundId)) return undefined
+    // Find out once per page load whether the database has claim links, so
+    // the claim section shows the right thing straight after a save (one
+    // shared check; until it answers, the section shows today's buttons)
+    if (claimsKnownInstalled() === null) claimService.claimsInstalled()
     let cancelled = false
     ;(async () => {
       const [current, recentReply] = await Promise.all([
@@ -228,6 +240,21 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
 
   const dirty = status === 'ready' && signatureOf(selected) !== signatureOf(saved)
   const full = selected.length >= MAX_PARTNERS
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
+
+  // Back in the app (from the group chat, say) with claim links installed:
+  // read the round's partners again, unless a change is waiting to be saved,
+  // so a name claimed meanwhile shows as that golfer (and a later save keeps
+  // them)
+  const rereadPartners = useCallback(async () => {
+    if (!isUuid(roundId) || dirtyRef.current || savingRef.current) return
+    const current = await partnersService.getRoundPartners([roundId])
+    if (current.error || dirtyRef.current || savingRef.current) return
+    const list = current.data[roundId] || []
+    setSaved(list)
+    setSelected(list)
+  }, [roundId])
 
   const save = async () => {
     if (status !== 'ready' || savingRef.current) return false
@@ -238,7 +265,15 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
     setError(null)
     const partnerIds = selected.filter((p) => p.partner_id).map((p) => p.partner_id)
     const names = selected.filter((p) => !p.partner_id).map((p) => p.partner_name)
-    const { data, error: saveError } = await partnersService.setRoundPartners(roundId, { partnerIds, names })
+    // The golfers shown on the saved list and taken off now. The database
+    // needs them only once it has claim links (a claimed friend taken off,
+    // with their name typed again), so they aren't sent when it's known not
+    // to have them.
+    const droppedIds = claimsKnownInstalled() === false ? [] : saved
+      .filter((p) => p.partner_id && !partnerIds.includes(p.partner_id))
+      .map((p) => p.partner_id)
+    const { data, error: saveError } = await partnersService.setRoundPartners(
+      roundId, droppedIds.length > 0 ? { partnerIds, names, droppedIds } : { partnerIds, names })
     savingRef.current = false
     setSaving(false)
     if (saveError) {
@@ -252,6 +287,7 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
     setSaved(data)
     setSelected(data)
     setJustSaved(true)
+    setClaimRefreshKey((n) => n + 1)
     onSaved?.(data)
     return true
   }
@@ -505,13 +541,22 @@ const PartnerPicker = forwardRef(function PartnerPicker({ round, ready = true, s
         </p>
       )}
 
-      {/* Friends who aren't on Dogleg: send them the round and your invite */}
-      {savedNames.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {savedNames.map((partner) => (
-            <SendRoundButton key={partner.partner_name.toLowerCase()} name={partner.partner_name} text={shareText} />
-          ))}
-        </div>
+      {/* Friends who aren't on Dogleg: their claim links (before the
+          database has those, "Send Jake this round" as before) */}
+      {saved.length > 0 && (
+        <ClaimLinks
+          round={round}
+          savedNames={savedNames}
+          refreshKey={claimRefreshKey}
+          onComeBack={rereadPartners}
+          legacy={savedNames.length > 0 ? (
+            <div className="mt-3 space-y-2">
+              {savedNames.map((partner) => (
+                <SendRoundButton key={partner.partner_name.toLowerCase()} name={partner.partner_name} text={shareText} />
+              ))}
+            </div>
+          ) : null}
+        />
       )}
     </section>
   )

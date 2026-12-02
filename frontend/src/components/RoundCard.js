@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useRef } from 'react'
+import { Fragment, lazy, useState, useEffect, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getInitials } from '../utils/avatarUtils'
 import {
@@ -21,6 +21,12 @@ import { partnersService } from '../services/partnersService'
 import CaptionEditor from './CaptionEditor'
 import { useRoundPhotoUpload, AddPhotoTile, PHOTO_STATUS_TEXT } from './RoundPhotoPicker'
 import RoundPhoto from './RoundPhoto'
+import { useClaimsInstalled } from './useClaimsInstalled'
+import OptionalChunk from './OptionalChunk'
+
+// "Tag your group" (with the whole partner picker) is downloaded only when
+// a golfer opens it from the menu, so the landing pages don't carry it
+const TagGroupSheet = lazy(() => import('./TagGroupSheet'))
 
 // The one round card. Feed, MyRounds, SingleRound, and UserProfile used to
 // each carry a hand-copied version of this markup ("EXACT SAME AS X"); they
@@ -46,7 +52,9 @@ import RoundPhoto from './RoundPhoto'
 // dashed "add a photo" tile on recent rounds without one). The card saves
 // it, then hands the page the changed fields, in both spellings
 // ({ photo_url, photo } or { caption, comment }), to merge into its copy of
-// the round so the card updates in place.
+// the round so the card updates in place. Once claim links are in the
+// database (database/claim_links.sql), the menu also has "👥 Tag your
+// group" (TagGroupSheet.js), which hands back { partners }.
 //
 // round.partners (optional, from partnersService.getRoundPartners; the list
 // pages load them in one batch): who the golfer played with, shown as
@@ -570,6 +578,10 @@ function RoundCard({
   // Photo and caption editing, only on your own rounds in the signed-in app
   const isOwn = round.user_id === currentUserId
   const canEdit = !readOnly && !!currentUserId && isOwn && typeof onRoundUpdated === 'function'
+  // "Tag your group": only once claim links are in the database (one check
+  // per page load, shared by every card)
+  const canTagGroup = useClaimsInstalled(canEdit)
+  const [tagGroupOpen, setTagGroupOpen] = useState(false)
 
   const photoUpload = useRoundPhotoUpload({
     roundId: round.id,
@@ -777,6 +789,15 @@ function RoundCard({
                       >
                         <span aria-hidden="true">💬 </span>{note ? 'Edit caption' : 'Add caption'}
                       </button>
+                      {canTagGroup && (
+                        <button
+                          type="button"
+                          onClick={menuAction(() => setTagGroupOpen(true))}
+                          className="w-full text-left px-4 py-3 text-sm text-gray-800 hover:bg-gray-50 transition-colors border-t border-gray-100"
+                        >
+                          <span aria-hidden="true">👥 </span>Tag your group
+                        </button>
+                      )}
                     </>
                   )}
                   {onDelete && (
@@ -943,6 +964,16 @@ function RoundCard({
           authorUsername={author?.username || round.profiles?.username || null}
         />
       </div>
+
+      {tagGroupOpen && canTagGroup && (
+        <OptionalChunk onFailed={() => setTagGroupOpen(false)}>
+          <TagGroupSheet
+            round={round}
+            onSaved={(list) => onRoundUpdated?.(round.id, { partners: list })}
+            onClose={() => setTagGroupOpen(false)}
+          />
+        </OptionalChunk>
+      )}
     </article>
   )
 }

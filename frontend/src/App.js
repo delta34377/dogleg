@@ -23,6 +23,7 @@ import SingleRound from './components/SingleRound'
 import InvitePage from './components/InvitePage'
 import LandingPage from './pages/LandingPage'
 import { Analytics } from '@vercel/analytics/react'
+import { hideClaimToken } from './utils/analyticsPath'
 
 // ---- Code splitting ----
 // These pages are downloaded only when someone opens them, so a first-time
@@ -111,12 +112,15 @@ const YearRecap = lazyPage(() => import('./components/YearRecap'))
 // searches) and "Add your recent rounds" (/recent-rounds)
 const HandicapPage = lazyPage(() => import('./pages/HandicapPage'))
 const RecentRounds = lazyPage(() => import('./components/RecentRounds'))
+// "Claim your round" (/c/:token): the link a golfer sends the friends they
+// tagged by name
+const ClaimPage = lazyPage(() => import('./components/ClaimPage'))
 
 // Pages that need an account. A signed-out visitor on one of these goes to
 // /login and is brought back afterwards. (Signed-out visitors may see "/",
 // the landing page; "/rounds/:roundId", a shared round; "/join/:username"
-// or "/j/:username/:code", a friend's invite link; and "/handicap", the
-// handicap calculator.)
+// or "/j/:username/:code", a friend's invite link; "/c/:token", a friend's
+// claim link; and "/handicap", the handicap calculator.)
 const SIGNED_IN_ONLY_PATHS = [
   '/add',
   '/my-rounds',
@@ -144,10 +148,11 @@ function AppLayout() {
   if (!user) {
     if (pathname === '/') return <LandingPage />
 
-    // Shared round links, invite links and the handicap calculator work
-    // without an account
+    // Shared round links, invite links, claim links and the handicap
+    // calculator work without an account
     if (matchPath('/rounds/:roundId', pathname) || matchPath('/join/:username', pathname)
-        || matchPath('/j/:username/:code', pathname) || matchPath('/handicap', pathname)) {
+        || matchPath('/j/:username/:code', pathname) || matchPath('/handicap', pathname)
+        || matchPath('/c/:token', pathname)) {
       return (
         <PublicShell>
           <Suspense fallback={<PageSpinner />}>
@@ -257,11 +262,14 @@ function App() {
               <Route path="handicap" element={<HandicapPage />} />
               {/* "Add your recent rounds" (from the welcome screen and the Stats tab) */}
               <Route path="recent-rounds" element={<RecentRounds />} />
+              {/* A friend's claim link: signed out in the public frame, signed in inside the shell */}
+              <Route path="c/:token" element={<RemountOnPathChange><ClaimPage /></RemountOnPathChange>} />
               <Route path="*" element={<NotFound />} />
             </Route>
           </Routes>
         </Suspense>
-        <Analytics />
+        {/* Page views; a claim link (/c/<token>) is counted as just /c */}
+        <Analytics beforeSend={hideClaimToken} />
       </AuthProvider>
     </Router>
   )

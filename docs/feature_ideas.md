@@ -92,7 +92,10 @@ posts, comments and photos per hour of work.
    Home Screen.
 8. **Claim links** (partner tagging, part 2): type a buddy's name and score;
    he gets "your 91 at Rancho Park is waiting on Dogleg. Claim it and start
-   your handicap".
+   your handicap". *(Built differently as "Claim your round" v1, December
+   2026, on the branch: the friend types his own score, because a forwarded
+   link must never show a non-user's score. See
+   [growth_plan.md](growth_plan.md) section 6.)*
 9. **Crew board**: three podiums on the Cup (best Dogleg Score, most rounds,
    most friends' rounds commented on), "@mark just passed you", and a
    Monday results image for the group chat.

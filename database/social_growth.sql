@@ -50,6 +50,18 @@
 --      the round →", and when they do, the two rounds are linked ("Played
 --      with sam (88)"). Table public.round_partners; set_round_partners,
 --      link_partner_round, get_round_partners, get_recent_partners.
+--      (December 2026) Those messages go out only for a round played in
+--      the last 7 days and posted within 7 days of playing it; older or
+--      typed-in-later rounds are still tagged and linked, quietly. When
+--      "logged their score" goes out, the "x posted a round" note about the
+--      same round is taken back, so it is one message, not two. A friend's
+--      name taken off a round from its claim link (claim_links.sql) can't
+--      be typed on that round again (public.round_name_removals). A friend
+--      who claimed their name stays on the round when an app that loaded
+--      the list before the claim saves it with the typed name. A friend who
+--      claimed a name and was then taken off the round by its golfer can't
+--      claim a name on that round again (public.round_claim_blocks); one
+--      who took themselves off it leaves their name off it too.
 --   7. THE DOGLEG CUP: get_weekly_cup(time zone), this week's board of you
 --      and the golfers you follow, by best Dogleg Score, plus last week's
 --      winner.
@@ -135,6 +147,10 @@ END $types$;
 
 -- One place that writes a notification for this file's features. Never
 -- raises: a failed notification is logged as a warning and skipped.
+-- Returns true only when a notification was really written. (Since
+-- claim_links.sql, a golfer can switch a kind of notification off in
+-- Profile; the notifications table then quietly skips it, and this says
+-- false.)
 CREATE OR REPLACE FUNCTION public.dogleg_notify(
   p_user_id uuid, p_type text, p_actor_id uuid, p_message text,
   p_round_id uuid DEFAULT NULL, p_comment_id uuid DEFAULT NULL)
@@ -148,7 +164,7 @@ BEGIN
   END IF;
   INSERT INTO public.notifications (user_id, type, actor_id, round_id, comment_id, message)
   VALUES (p_user_id, p_type, p_actor_id, p_round_id, p_comment_id, p_message);
-  RETURN true;
+  RETURN FOUND;
 EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'dogleg_notify: % notification for % skipped: %', p_type, p_user_id, SQLERRM;
   RETURN false;
@@ -1304,16 +1320,33 @@ VALUES ('comment notifications', 'on: @mentions and replies (hidden again if the
 --     so the go-ahead has to come from the person being tagged. Newly
 --     tagged golfers hear "mark played with you at Torrey Pines. Log your
 --     score from the round →" (at most 3 of those a day from the same
---     golfer).
+--     golfer). Only for a round played in the last 7 days that was posted
+--     within 7 days of playing it (December 2026): tagging friends on a
+--     round from weeks ago still tags them, but nobody is told. A friend's
+--     name that was taken off the round from its claim link ("Remove my
+--     name", claim_links.sql) is quietly left off: never put back, and
+--     never an error. A friend who claimed their name from a claim link
+--     is a golfer on the round; a list that still sends their typed name
+--     (an app that loaded it before the claim) keeps them on. The app says
+--     which golfers the golfer took off in this edit (p_dropped), so
+--     taking a claimed friend off and typing that name again does take
+--     them off. A golfer who claimed a name and is taken off the round
+--     this way can't claim a name on that round again (round_claim_blocks).
 --   * remove_me_from_round(round): a tagged golfer takes themselves off
 --     someone else's round (their "played with you" notification goes too),
---     and that round's golfer can't put them back on it.
+--     and that round's golfer can't put them back on it. If they had
+--     claimed a typed name, that name stays off the round too.
 --   * link_partner_round(their round, my round): a tagged golfer has logged
 --     their own round of that game. The two rounds point at each other, the
 --     golfer who tagged them is tagged back, and hears once: "sam logged
 --     their score from your round: 88". When two golfers simply tag each
 --     other on rounds played the same day, set_round_partners links them in
 --     the same way (and sends that message instead of "log your score").
+--     The same 7-day rule: a round logged more than 7 days after playing it
+--     (or played more than 7 days ago) links, but tells nobody. When the
+--     message does go out, the "x posted a round" (or big-moment)
+--     notification about that same round is taken back from that golfer,
+--     so they hear about it once.
 --   * get_round_partners(round ids): the partners of up to 100 rounds, for
 --     the round cards. get_recent_partners(): who you played with lately,
 --     for the "Played with" picker.
@@ -1381,6 +1414,39 @@ CREATE TABLE IF NOT EXISTS public.round_partner_removals (
 );
 ALTER TABLE public.round_partner_removals ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.round_partner_removals FROM PUBLIC, anon, authenticated;
+
+-- Friends' names taken off a round from its claim link ("Remove my name",
+-- claim_links.sql), in small letters, so the round's golfer can't simply
+-- type that name on it again (set_round_partners leaves it off). Only the
+-- name is kept, never anything else about the person. It lives here, not in
+-- claim_links.sql, because set_round_partners reads it. Nobody reads or
+-- writes it directly; only the functions use it.
+CREATE TABLE IF NOT EXISTS public.round_name_removals (
+  round_id   uuid NOT NULL REFERENCES public.rounds (id) ON DELETE CASCADE,
+  name_lower text NOT NULL CHECK (name_lower = lower(name_lower) AND char_length(name_lower) BETWEEN 1 AND 40),
+  removed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (round_id, name_lower)
+);
+ALTER TABLE public.round_name_removals ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.round_name_removals FROM PUBLIC, anon, authenticated;
+
+-- Golfers who claimed a friend's name from a claim link and then came off
+-- the round: the round's golfer took them off ("that wasn't Jake"), or
+-- they took themselves off. They can't claim a name on that round again
+-- (claim_links.sql reads this), so the round's golfer isn't made to follow
+-- them again, and the rows count toward their 5 claims a day (created_at).
+-- The round's golfer can still tag them himself. Only ids, never anything
+-- else. It lives here, not in claim_links.sql, because set_round_partners
+-- and remove_me_from_round write it. Nobody reads or writes it directly;
+-- only the functions use it.
+CREATE TABLE IF NOT EXISTS public.round_claim_blocks (
+  round_id   uuid NOT NULL REFERENCES public.rounds (id) ON DELETE CASCADE,
+  partner_id uuid NOT NULL REFERENCES public.profiles (id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (round_id, partner_id)
+);
+ALTER TABLE public.round_claim_blocks ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.round_claim_blocks FROM PUBLIC, anon, authenticated;
 
 -- A 'partner_tag' notification points at a round ("mark played with you at
 -- ...", "sam logged their score from your round: 88"). Like the four kinds
@@ -1481,11 +1547,26 @@ $$;
 --          characters, a golfer who can't be tagged (banned, unknown, no
 --          username), a golfer who doesn't follow you (and hasn't tagged
 --          you), or Dogleg golfers on a private round
--- A golfer who took themselves off this round (remove_me_from_round) is
+-- A golfer who took themselves off this round (remove_me_from_round), and a
+-- friend's name taken off it from its claim link (round_name_removals), are
 -- quietly left off it: never put back, and never an error, so an app
--- showing an older list can still save the rest.
+-- showing an older list can still save the rest. A friend who claimed
+-- their name from a claim link stays on when an older list still sends
+-- that name (the name isn't added again).
+-- p_dropped (optional): the golfers the app showed on the list and the
+-- golfer took off in this edit. They are never kept for the reason above,
+-- so "take @eve off and type Jake again" takes eve off and adds the name
+-- Jake. A golfer who claimed a name and is taken off (either way) can't
+-- claim a name on this round again (round_claim_blocks).
+-- Newly tagged golfers are told only when the round was played in the last
+-- 7 days and posted within 7 days of playing it; otherwise they are tagged
+-- (and linked) without a notification.
+-- (December 2026: p_dropped is new. The older three-part version is dropped
+-- first, so the app's call can only mean this one.)
+DROP FUNCTION IF EXISTS public.set_round_partners(uuid, uuid[], text[]);
 CREATE OR REPLACE FUNCTION public.set_round_partners(
-  p_round_id uuid, p_partner_ids uuid[] DEFAULT NULL, p_names text[] DEFAULT NULL)
+  p_round_id uuid, p_partner_ids uuid[] DEFAULT NULL, p_names text[] DEFAULT NULL,
+  p_dropped uuid[] DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public
@@ -1504,6 +1585,8 @@ DECLARE
   v_score text;
   v_their_row uuid;
   v_their_round uuid;
+  v_notify boolean;      -- tell newly tagged golfers? (the 7-day rule)
+  v_kept uuid[];         -- golfers who claimed a name the list still sends
 BEGIN
   IF uid IS NULL THEN
     RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
@@ -1522,6 +1605,14 @@ BEGIN
     RAISE EXCEPTION 'You can only tag playing partners on your own rounds' USING ERRCODE = '42501';
   END IF;
 
+  -- The 7-day rule: tell newly tagged golfers only about a round posted
+  -- within 7 days of playing it AND played in the last 7 days. Tagging
+  -- someone on last month's round (or on a round typed in weeks later)
+  -- still tags them; it just doesn't ping them.
+  v_notify := rnd.played_at IS NOT NULL
+    AND NOT coalesce(public.dogleg_round_backdated(rnd.played_at::date, coalesce(rnd.created_at, now())), true)
+    AND NOT coalesce(public.dogleg_round_backdated(rnd.played_at::date, now()), true);
+
   SELECT coalesce(array_agg(DISTINCT t.x), ARRAY[]::uuid[]) INTO v_ids
   FROM unnest(coalesce(p_partner_ids, ARRAY[]::uuid[])) AS t(x)
   WHERE t.x IS NOT NULL AND t.x <> uid
@@ -1529,7 +1620,9 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM public.round_partner_removals x
                     WHERE x.round_id = p_round_id AND x.partner_id = t.x);
 
-  -- Names on one line, trimmed, blanks dropped, the first spelling of each kept
+  -- Names on one line, trimmed, blanks dropped, the first spelling of each
+  -- kept. A name taken off this round from its claim link ("Remove my
+  -- name") stays off, whatever the letter case.
   WITH cleaned AS (
     SELECT btrim(regexp_replace(t.n, '[[:space:][:cntrl:]]+', ' ', 'g')) AS nm, t.ord
     FROM unnest(coalesce(p_names, ARRAY[]::text[])) WITH ORDINALITY AS t(n, ord)
@@ -1540,13 +1633,45 @@ BEGIN
                    FROM (SELECT DISTINCT ON (lower(c.nm)) c.nm, c.ord
                          FROM cleaned c
                          WHERE c.nm <> ''
+                           AND NOT EXISTS (SELECT 1 FROM public.round_name_removals x
+                                           WHERE x.round_id = p_round_id AND x.name_lower = lower(c.nm))
                          ORDER BY lower(c.nm), c.ord) d), ARRAY[]::text[])
     INTO v_long, v_names;
 
   IF v_long IS NOT NULL THEN
     RAISE EXCEPTION 'Names can be up to 40 characters (%…)', left(v_long, 40) USING ERRCODE = '22023';
   END IF;
-  IF cardinality(v_ids) + cardinality(v_names) > 7 THEN
+
+  -- A friend who claimed their name from a claim link (claim_links.sql) is
+  -- a golfer on this round now. An app that loaded the list before the
+  -- claim still sends the typed name ("Jake"), not the golfer: that golfer
+  -- stays on the round and "Jake" isn't added again. Leaving the name (and
+  -- the golfer) off the list still takes them off. Not when the list
+  -- already has that golfer (then "Jake" is a second friend called Jake),
+  -- nor when the app says the golfer took them off in this edit
+  -- (p_dropped: "that wasn't Jake", then Jake typed again). The claim
+  -- columns are read through to_jsonb: they only exist once
+  -- claim_links.sql has run (before that, nothing is claimed and this
+  -- finds nobody).
+  SELECT coalesce(array_agg(rp.partner_id), ARRAY[]::uuid[]) INTO v_kept
+  FROM public.round_partners rp
+  WHERE rp.round_id = p_round_id
+    AND rp.partner_id IS NOT NULL
+    AND NOT (rp.partner_id = ANY (v_ids))
+    AND NOT (rp.partner_id = ANY (coalesce(p_dropped, ARRAY[]::uuid[])))
+    AND to_jsonb(rp) ->> 'claimed_at' IS NOT NULL
+    AND lower(to_jsonb(rp) ->> 'claimed_name') = ANY (SELECT lower(n) FROM unnest(v_names) AS n);
+  IF cardinality(v_kept) > 0 THEN
+    SELECT coalesce(array_agg(t.n ORDER BY t.ord), ARRAY[]::text[]) INTO v_names
+    FROM unnest(v_names) WITH ORDINALITY AS t(n, ord)
+    WHERE NOT EXISTS (SELECT 1 FROM public.round_partners rp
+                      WHERE rp.round_id = p_round_id
+                        AND rp.partner_id = ANY (v_kept)
+                        AND lower(to_jsonb(rp) ->> 'claimed_name') = lower(t.n));
+  END IF;
+
+  IF cardinality(v_ids) + cardinality(v_names)
+     + (SELECT count(*) FROM unnest(v_kept) AS k(x) WHERE NOT (k.x = ANY (v_ids))) > 7 THEN
     RAISE EXCEPTION 'You can tag up to 7 playing partners on a round' USING ERRCODE = '22023';
   END IF;
   IF coalesce(rnd.is_private, false) AND cardinality(v_ids) > 0 THEN
@@ -1578,13 +1703,29 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- Partners taken off the list, and their "played with you" notification
+  -- Partners taken off the list, and their "played with you" notification.
+  -- A golfer who had claimed a name from a claim link can't claim one on
+  -- this round again (otherwise the same link would put them straight
+  -- back, and make the round's golfer follow them again), and if the claim
+  -- made you follow them, you don't any more.
   WITH gone AS (
     DELETE FROM public.round_partners rp
     WHERE rp.round_id = p_round_id
-      AND CASE WHEN rp.partner_id IS NOT NULL THEN NOT (rp.partner_id = ANY (v_ids))
+      AND CASE WHEN rp.partner_id IS NOT NULL THEN NOT (rp.partner_id = ANY (v_ids || v_kept))
                ELSE NOT (lower(rp.partner_name) = ANY (SELECT lower(n) FROM unnest(v_names) AS n)) END
-    RETURNING rp.partner_id
+    RETURNING rp.partner_id,
+              (to_jsonb(rp) ->> 'claimed_at') IS NOT NULL AS was_claimed,
+              coalesce((to_jsonb(rp) ->> 'claim_followed_back')::boolean, false) AS followed_back
+  ), blocked AS (
+    INSERT INTO public.round_claim_blocks (round_id, partner_id)
+    SELECT p_round_id, g.partner_id FROM gone g
+    WHERE g.partner_id IS NOT NULL AND g.was_claimed
+    ON CONFLICT (round_id, partner_id) DO NOTHING
+  ), unfollowed AS (
+    DELETE FROM public.follows f
+    USING gone g
+    WHERE g.partner_id IS NOT NULL AND g.was_claimed AND g.followed_back
+      AND f.follower_id = uid AND f.following_id = g.partner_id
   )
   DELETE FROM public.notifications n
   USING gone g
@@ -1635,15 +1776,23 @@ BEGIN
 
     IF v_their_round IS NOT NULL THEN
       UPDATE public.round_partners SET partner_round_id = p_round_id WHERE id = v_their_row;
-      IF NOT EXISTS (SELECT 1 FROM public.notifications n
-                     WHERE n.user_id = v_pid AND n.actor_id = uid
-                       AND n.type = 'partner_tag' AND n.round_id = p_round_id) THEN
-        PERFORM public.dogleg_notify(v_pid, 'partner_tag', uid,
-          me.username || ' logged their score from your round' || coalesce(': ' || v_score, ''), p_round_id);
+      IF v_notify
+         AND NOT EXISTS (SELECT 1 FROM public.notifications n
+                         WHERE n.user_id = v_pid AND n.actor_id = uid
+                           AND n.type = 'partner_tag' AND n.round_id = p_round_id) THEN
+        IF public.dogleg_notify(v_pid, 'partner_tag', uid,
+             me.username || ' logged their score from your round' || coalesce(': ' || v_score, ''), p_round_id) THEN
+          -- They hear about this round once: the "x posted a round" (or
+          -- big-moment) note about it goes
+          DELETE FROM public.notifications
+          WHERE user_id = v_pid AND actor_id = uid
+            AND type IN ('friend_round', 'milestone') AND round_id = p_round_id;
+        END IF;
       END IF;
-    ELSIF NOT EXISTS (SELECT 1 FROM public.notifications n
-                      WHERE n.user_id = v_pid AND n.actor_id = uid
-                        AND n.type = 'partner_tag' AND n.round_id = p_round_id)
+    ELSIF v_notify
+          AND NOT EXISTS (SELECT 1 FROM public.notifications n
+                          WHERE n.user_id = v_pid AND n.actor_id = uid
+                            AND n.type = 'partner_tag' AND n.round_id = p_round_id)
           -- Someone who keeps posting rounds can't keep pinging the same golfer
           AND (SELECT count(*) FROM public.notifications n
                WHERE n.user_id = v_pid AND n.actor_id = uid
@@ -1662,9 +1811,13 @@ $$;
 -- their new round): link the two rounds, tag the golfer who tagged them on
 -- their round too (unless it already has 7 partners, or that golfer took
 -- themselves off it with remove_me_from_round), and tell that golfer,
--- the first time only. Returns { status: linked | already_linked |
--- relinked, tagged_back: true/false, partners: get_round_partners for both
--- rounds }.
+-- the first time only, and only when your round was played in the last 7
+-- days and posted within 7 days of playing it. When that message goes out,
+-- your "x posted a round" (or big-moment) notification about the same
+-- round is taken back from them, so they hear about it once (a golfer who
+-- switched off "Playing partners" keeps it).
+-- Returns { status: linked | already_linked | relinked, tagged_back:
+-- true/false, partners: get_round_partners for both rounds }.
 -- Errors: 42501 not signed in, banned, not your round, or you weren't
 -- tagged on that round; 22023 your round is private (or no username);
 -- P0002 the round you were tagged on is no longer available.
@@ -1682,6 +1835,7 @@ DECLARE
   v_prev uuid;
   v_back boolean := false;
   v_score text;
+  v_notify boolean;   -- tell them? (the 7-day rule, as in set_round_partners)
 BEGIN
   IF uid IS NULL THEN
     RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
@@ -1740,14 +1894,28 @@ BEGIN
     v_back := true;
   END IF;
 
-  IF v_prev IS NULL AND NOT EXISTS (
+  -- Only about a round played in the last 7 days and posted within 7 days
+  -- of playing it (linking still happens either way)
+  v_notify := mine.played_at IS NOT NULL
+    AND NOT coalesce(public.dogleg_round_backdated(mine.played_at::date, coalesce(mine.created_at, now())), true)
+    AND NOT coalesce(public.dogleg_round_backdated(mine.played_at::date, now()), true);
+
+  IF v_prev IS NULL AND v_notify AND NOT EXISTS (
        SELECT 1 FROM public.notifications n
        WHERE n.user_id = theirs.user_id AND n.actor_id = uid
          AND n.type = 'partner_tag' AND n.round_id = p_my_round_id) THEN
     v_score := mine.total_score::text
                || CASE WHEN coalesce(mine.holes_played, mine.holes_declared) = 9 THEN ' (9 holes)' ELSE '' END;
-    PERFORM public.dogleg_notify(theirs.user_id, 'partner_tag', uid,
-      me.username || ' logged their score from your round' || coalesce(': ' || v_score, ''), p_my_round_id);
+    IF public.dogleg_notify(theirs.user_id, 'partner_tag', uid,
+         me.username || ' logged their score from your round' || coalesce(': ' || v_score, ''), p_my_round_id) THEN
+      -- One notification about this round, not two: the "x posted a round"
+      -- (or big-moment) note it already sent them goes. Only after the
+      -- message really went out, so a golfer who switched off "Playing
+      -- partners" still hears about the round.
+      DELETE FROM public.notifications
+      WHERE user_id = theirs.user_id AND actor_id = uid
+        AND type IN ('friend_round', 'milestone') AND round_id = p_my_round_id;
+    END IF;
   END IF;
 
   RETURN jsonb_build_object(
@@ -1763,8 +1931,12 @@ $$;
 -- partner and don't want to be (you weren't there, or don't know them).
 -- Removes your tag, unlinks your own round of that game from it, takes back
 -- your "played with you" notification, and makes sure the round's golfer
--- can't tag you on it again (set_round_partners leaves you off). Your own
--- rounds aren't changed otherwise (you can edit those yourself).
+-- can't tag you on it again (set_round_partners leaves you off). If you had
+-- claimed a friend's typed name on it from a claim link, that name stays
+-- off the round too, like "Remove my name", the claim still counts toward
+-- your 5 a day (round_claim_blocks), and if the claim made the round's
+-- golfer follow you, he doesn't any more. Your own rounds aren't changed
+-- otherwise (you can edit those yourself).
 -- Returns { status: removed | not_tagged }. Errors: 42501 not signed in.
 -- Works whatever the round's state (private, hidden, a banned golfer's), and
 -- for banned accounts too: it only ever removes the caller.
@@ -1776,22 +1948,57 @@ AS $$
 DECLARE
   uid uuid := auth.uid();
   removed int := 0;
+  v_claimed_name text;
+  v_was_claimed boolean;
+  v_followed_back boolean;
+  v_poster uuid;
 BEGIN
   IF uid IS NULL THEN
     RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
   END IF;
 
-  DELETE FROM public.round_partners
-  WHERE round_id = p_round_id AND partner_id = uid;
-  GET DIAGNOSTICS removed = ROW_COUNT;
+  -- (the claim columns are read through to_jsonb: they only exist once
+  -- claim_links.sql has run)
+  WITH gone AS (
+    DELETE FROM public.round_partners rp
+    WHERE rp.round_id = p_round_id AND rp.partner_id = uid
+    RETURNING nullif(btrim(to_jsonb(rp) ->> 'claimed_name'), '') AS claimed_name,
+              (to_jsonb(rp) ->> 'claimed_at') IS NOT NULL AS was_claimed,
+              coalesce((to_jsonb(rp) ->> 'claim_followed_back')::boolean, false) AS followed_back
+  )
+  SELECT count(*), max(g.claimed_name), bool_or(g.was_claimed), bool_or(g.followed_back)
+    INTO removed, v_claimed_name, v_was_claimed, v_followed_back
+  FROM gone g;
   IF removed = 0 THEN
     RETURN jsonb_build_object('status', 'not_tagged');
+  END IF;
+
+  -- A claim taken back: it still counts toward the 5 claims a day, and the
+  -- follow back the claim made for the round's golfer goes
+  IF coalesce(v_was_claimed, false) THEN
+    INSERT INTO public.round_claim_blocks (round_id, partner_id)
+    VALUES (p_round_id, uid)
+    ON CONFLICT (round_id, partner_id) DO NOTHING;
+    IF coalesce(v_followed_back, false) THEN
+      SELECT r.user_id INTO v_poster FROM public.rounds r WHERE r.id = p_round_id;
+      DELETE FROM public.follows
+      WHERE follower_id = v_poster AND following_id = uid;
+    END IF;
   END IF;
 
   -- Never put back on this round
   INSERT INTO public.round_partner_removals (round_id, partner_id)
   VALUES (p_round_id, uid)
   ON CONFLICT (round_id, partner_id) DO NOTHING;
+
+  -- A typed name they had claimed ("Jake") stays off the round too, as if
+  -- they had tapped "Remove my name": an older list, or the name typed
+  -- again, doesn't put it back with a new claim link
+  IF v_claimed_name IS NOT NULL AND char_length(v_claimed_name) <= 40 THEN
+    INSERT INTO public.round_name_removals (round_id, name_lower)
+    VALUES (p_round_id, lower(v_claimed_name))
+    ON CONFLICT (round_id, name_lower) DO NOTHING;
+  END IF;
 
   -- Your round no longer claims to be the same game as theirs
   UPDATE public.round_partners
@@ -2388,7 +2595,7 @@ REVOKE EXECUTE ON FUNCTION public.get_newsletter_optouts_admin(timestamptz) FROM
 REVOKE EXECUTE ON FUNCTION public.get_onboarding_settings_admin() FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.set_featured_golfers_admin(text[]) FROM PUBLIC, anon;
 -- PART 6 and 7: signed-in golfers only
-REVOKE EXECUTE ON FUNCTION public.set_round_partners(uuid, uuid[], text[]) FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION public.set_round_partners(uuid, uuid[], text[], uuid[]) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.link_partner_round(uuid, uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.remove_me_from_round(uuid) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.get_round_partners(uuid[]) FROM PUBLIC, anon;
@@ -2402,7 +2609,7 @@ GRANT EXECUTE ON FUNCTION public.claim_signup_newsletter() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_starter_follows(double precision, double precision, integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.accept_invite(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_referral_stats(uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.set_round_partners(uuid, uuid[], text[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_round_partners(uuid, uuid[], text[], uuid[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.link_partner_round(uuid, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.remove_me_from_round(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_round_partners(uuid[]) TO authenticated;

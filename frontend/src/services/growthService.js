@@ -149,6 +149,21 @@ export const growthService = {
     }
   },
 
+  // The reaction or comment an email sign-up kept in the account's sign-up
+  // details (pending_action, utils/pendingAction.js): removed once this
+  // browser has picked it up. Best effort: resolves to { error } and never
+  // throws.
+  async forgetSignupPendingAction() {
+    try {
+      const { error } = await supabase.auth.updateUser({ data: { pending_action: null } })
+      if (error) console.error('Could not tidy the sign-up details:', error)
+      return { error: error || null }
+    } catch (error) {
+      console.error('Could not tidy the sign-up details:', error)
+      return { error }
+    }
+  },
+
   // { count } for anyone; also { recent: [...] } for your own account
   async getReferralStats(userId = null) {
     const { data, error } = await callRpc('get_referral_stats', userId ? { p_user_id: userId } : {})

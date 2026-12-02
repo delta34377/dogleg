@@ -57,6 +57,13 @@
 --   where key = 'weekly_card';
 --   ('true' turns it back on.)
 --
+-- CLAIMS ON HOLE 6 (December 2026). A friend who joins by claiming their
+--   name on your round (claim_links.sql) does NOT count on Bring a Friend.
+--   To make claims count from now on, run this one line (after
+--   claim_links.sql):
+--     update public.app_settings set value = jsonb_set(value, '{count_on_weekly_card}', 'true')
+--     where key = 'claims';
+--
 -- TUNING NUMBERS
 --   Every threshold (how many holes sign a card, the red and Lights out
 --   bars, the title counts, how many friends make a birdie, ...) lives in
@@ -167,6 +174,23 @@ SET search_path = public
 AS $$
   SELECT NOT coalesce((SELECT lower(btrim(s.value ->> 'enabled')) IN ('false', 'f', '0', 'no', 'off')
                        FROM public.app_settings s WHERE s.key = 'weekly_card'), false)
+$$;
+
+-- Does this referral count on hole 6 (Bring a Friend)? Every channel does,
+-- except "claim" (a friend who claimed their name on a round you posted,
+-- claim_links.sql): those count only when app_settings 'claims' says
+-- count_on_weekly_card is clearly true. A missing row or key, or anything
+-- that isn't a clear "true", means they don't. Never raises on a typo.
+-- p_channel is the referral's channel (referrals.channel), read as text so
+-- this file works whether or not growth_tracking.sql has added the column.
+CREATE OR REPLACE FUNCTION public.dogleg_card_counts_referral(p_channel text)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = public
+AS $$
+  SELECT p_channel IS DISTINCT FROM 'claim'
+         OR coalesce((SELECT lower(btrim(s.value ->> 'count_on_weekly_card')) IN ('true', 't', '1', 'yes', 'on')
+                      FROM public.app_settings s WHERE s.key = 'claims'), false)
 $$;
 
 -- The first week that may be scored from history (backfill_from), as a
@@ -863,12 +887,16 @@ BEGIN
     --   aces once, ever (any other stored card's ace_ids, struck cards
     --   included: also a later week that someone else's read stored first).
     --   Banned invitees never count. Sharing your link scores nothing.
+    --   A friend who joined by claiming their name on your round (a
+    --   "claim" referral, claim_links.sql) doesn't count unless the
+    --   founder's switch says so (dogleg_card_counts_referral).
     SELECT count(*) INTO v_joined
     FROM public.referrals rf
     JOIN public.profiles ip ON ip.id = rf.invitee_id
     WHERE rf.inviter_id = p_user
       AND rf.created_at >= v_from AND rf.created_at < v_to
-      AND NOT coalesce(ip.is_banned, false);
+      AND NOT coalesce(ip.is_banned, false)
+      AND public.dogleg_card_counts_referral(to_jsonb(rf) ->> 'channel');
 
     SELECT coalesce(array_agg(x.invitee_id ORDER BY x.at, x.invitee_id), '{}') INTO v_aces
     FROM (
@@ -886,6 +914,7 @@ BEGIN
       WHERE rf.inviter_id = p_user
         AND rf.created_at >= v_from - v_ace_days AND rf.created_at < v_to
         AND NOT coalesce(ip.is_banned, false)
+        AND public.dogleg_card_counts_referral(to_jsonb(rf) ->> 'channel')
         AND fr.created_at >= v_from AND fr.created_at < v_to
         AND fr.created_at >= rf.created_at
         AND fr.created_at <= rf.created_at + v_ace_days

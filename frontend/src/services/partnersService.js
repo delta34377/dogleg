@@ -57,14 +57,16 @@ function describeError(error, missing) {
   }
 }
 
-async function callRpc(name, args) {
+// rememberMissing: false for a call with a newer part an older database may
+// not know (a "missing" answer then only means "try without it")
+async function callRpc(name, args, { rememberMissing = true } = {}) {
   if (featureMissing) return { data: null, error: missingReply() }
   try {
     const { data, error } = await supabase.rpc(name, args)
     if (error) {
       const missing = isMissingFunction(error)
-      if (missing) featureMissing = true
-      else console.error(`${name} failed:`, error)
+      if (missing && rememberMissing) featureMissing = true
+      else if (!missing) console.error(`${name} failed:`, error)
       return { data: null, error: describeError(error, missing) }
     }
     return { data: data ?? null, error: null }
@@ -194,7 +196,9 @@ const dateOnly = (value) => {
 // What the Add Round page fills in from the round you were tagged on: the
 // course (in the shape CourseSearch's results use), the tees, the date, and
 // 9 or 18 holes (and which nine). null when the round has no course.
-export function prefillFromRound(round) {
+// options.score: your own score, when you typed it on a friend's claim link
+// (a whole number from 1 to 200; anything else is left out).
+export function prefillFromRound(round, { score = null } = {}) {
   if (!round || !round.course_id) return null
   const declared = Number(round.holes_declared ?? round.holes_played)
   const holes = declared === 9 || declared === 18 ? declared : null
@@ -213,6 +217,7 @@ export function prefillFromRound(round) {
     holes,
     // A nine with only a back-nine score was the back nine
     nineSide: holes === 9 && hasBack && !hasFront ? 'back' : 'front',
+    score: Number.isInteger(score) && score >= 1 && score <= 200 ? score : null,
   }
 }
 
@@ -240,16 +245,27 @@ export const partnersService = {
   // Replace the partners on your own round: partnerIds are Dogleg golfers
   // (people you follow or who follow you), names are friends who aren't on
   // Dogleg. Newly tagged golfers are notified by the database.
+  // droppedIds: golfers the list showed and the golfer took off in this
+  // edit. The database needs them for one case: a friend who claimed
+  // "Jake" from a claim link, taken off with Jake typed again ("that
+  // wasn't Jake"). Without them it would keep that golfer, because an app
+  // that loaded the list before the claim also sends "Jake". A database
+  // from before December 2026 doesn't know droppedIds and answers
+  // "missing": then the list is saved without them, as before.
   // data: the round's partners as saved. error.message is written for the
   // golfer when error.code is 22023 or 42501.
-  async setRoundPartners(roundId, { partnerIds = [], names = [] } = {}) {
+  async setRoundPartners(roundId, { partnerIds = [], names = [], droppedIds = [] } = {}) {
     const ids = [...new Set((Array.isArray(partnerIds) ? partnerIds : []).filter(isUuid))]
     const cleanNames = (Array.isArray(names) ? names : []).map(cleanPartnerName).filter(Boolean)
-    const { data, error } = await callRpc('set_round_partners', {
-      p_round_id: roundId,
-      p_partner_ids: ids,
-      p_names: cleanNames,
-    })
+    const dropped = [...new Set((Array.isArray(droppedIds) ? droppedIds : []).filter(isUuid))]
+      .filter((id) => !ids.includes(id))
+    const args = { p_round_id: roundId, p_partner_ids: ids, p_names: cleanNames }
+    let reply = null
+    if (dropped.length > 0) {
+      reply = await callRpc('set_round_partners', { ...args, p_dropped: dropped }, { rememberMissing: false })
+      if (reply.error?.missing) reply = null
+    }
+    const { data, error } = reply || await callRpc('set_round_partners', args)
     if (error) return { data: null, error }
     return { data: normalizeMap(data)[roundId] || [], error: null }
   },
@@ -312,7 +328,8 @@ export const partnersService = {
   //   'invalid' (not a round id), 'missing' (the SQL isn't installed),
   //   'unavailable' (gone, private, or not loaded), 'own' (your round),
   //   'no_course' (nothing to fill in)
-  async loadTaggedRound(roundId, userId) {
+  // options.score: your own score from a friend's claim link, filled in too
+  async loadTaggedRound(roundId, userId, { score = null } = {}) {
     if (!isUuid(roundId) || !userId) return { data: null, reason: 'invalid' }
 
     let roundReply
@@ -336,7 +353,7 @@ export const partnersService = {
     if (!mine) return { data: { round }, reason: 'not_tagged' }
     if (mine.partner_round_id) return { data: { round, myRoundId: mine.partner_round_id }, reason: 'already_linked' }
 
-    const prefill = prefillFromRound(round)
+    const prefill = prefillFromRound(round, { score })
     if (!prefill) return { data: null, reason: 'no_course' }
     const data = { round, tagger: round.profiles || null, place: roundPlace(round), prefill }
 

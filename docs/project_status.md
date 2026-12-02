@@ -69,9 +69,144 @@ Last updated: 2026-12-02
   uploads and Google sign-in with the worker on, a device with Screen
   Time "Limit Adult Websites" on, and the grey splash and card on real
   WebKit with `main.js` blocked).
+- **Claim your round v1 (2026-12-02):** built on the branch, not merged,
+  SQL not pasted. Founder steps (privacy wording, a Supabase redirect URL,
+  the paste order, three yes/no defaults): [below](#claim-your-round-v1-2026-12-02-built-on-the-branch-not-live).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
+
+## Claim your round v1 (2026-12-02, built on the branch, not live)
+
+Built on `claude/sleepy-carson-xx3ek6` from
+[growth_plan.md](growth_plan.md) section 6 (section 6.11 lists where the
+build differs from the spec). Not merged, and none of its SQL is pasted.
+
+**What it does.** Mike types "Jake" and "Dave" in "Who'd you play with?"
+and sends one link to his group chat (or each friend their own link),
+shared as the link alone. Jake opens `www.dogleg.io/c/<link>`, taps his
+name, types his score and taps "Claim my round"; signs up or in if he
+needs to; then Add Round opens filled in with Mike's course, tees, date
+and Jake's score. Nothing posts until Jake taps Save Round. Mike hears
+once, through the existing "jake logged their score from your round: 91".
+A claim itself notifies nobody. Dave can tap "Remove my name" without an
+account. Mike sees each name's state (Not opened, Opened, Claimed by
+@jake, taken off) and whether the group link was opened. Also built:
+- "👥 Tag your group" in your own round card's menu, to tag (and get
+  links for) a round you posted earlier;
+- **Profile → Notifications:** switches for Reactions, Comments, Replies
+  and mentions, New followers, Playing partners, Friends' rounds and Mute
+  all, enforced by the database for every kind of notification;
+- the link preview in chat apps ("mike logged your round at Rancho Park"),
+  never with a score;
+- partner notifications ("played with you", "logged their score") now go
+  out only for a round played in the last 7 days and posted within 7 days
+  of playing it;
+- the counts-only weekly scoreboard, `database/scoreboard/claims.sql`
+  (growth plan section 4).
+
+**Until the SQL is pasted the app behaves exactly as today** (the picker
+still shows "Send Jake this round"; no Tag your group, no Notifications
+section; a sign-up sends the same details as today). The only difference
+is invisible: a few "Failed to load resource" 404s in the browser console
+while the app checks whether the claim functions exist. Also waiting for
+the SQL: a reaction or comment tapped on a shared round before an email
+sign-up will survive confirming the email in another browser (kept in the
+sign-up details; the app always asks before sending it). The app adds it
+to the sign-up details only once `claim_links.sql` is in, so it goes live
+with the claim links and the privacy wording.
+
+**Founder steps to go live** (details, checks and rollback:
+[database/README.md](../database/README.md), "Claim your round"):
+1. Approve the Privacy Policy wording (`PrivacyPolicy.js`, marked FOUNDER
+   APPROVAL NEEDED): the "Names your playing partners type." paragraph
+   (growth plan 6.7, plus "and the usernames of golfers who already
+   claimed theirs", since the group page shows them, and two sentences on
+   what is kept after "Remove my name" and on the poster seeing whether
+   each link was opened, plus what happens when a claimer is taken off),
+   the claim sentence under "Invites" in section 1, the Notifications
+   sentence in section 4 and the browser storage and sign-up details
+   sentences in section 6. It goes live with the app (step 3), before the
+   SQL, so approve it first and paste the SQL (step 4) the same day.
+2. Supabase → Authentication → URL Configuration → Redirect URLs: allow
+   `https://www.dogleg.io/c/**`.
+3. Merge the app.
+4. Paste, in this order, each whole file: `social_growth.sql`,
+   `weekly_card.sql`, `growth_tracking.sql` (all three changed), then
+   `claim_links.sql` (new). The last report line must be `claims | ok`.
+5. A test claim with a second account, then the checks by hand on an
+   iPhone and an Android phone (iMessage and WhatsApp previews, email
+   confirmation in the Gmail app, sign-up inside Instagram's browser).
+   **Go-live blocker:** a claim link tapped inside WhatsApp must open the
+   app, not the preview page. If it opens the preview page, switch claims
+   off with the kill switch below until `vercel.json` is fixed.
+
+**The three founder choices** (built with the recommended defaults; each
+is one line in the SQL editor, no re-paste, no app change):
+- Mutual follow when a friend claims: **yes**. To turn it off:
+  `update public.app_settings set value = jsonb_set(value, '{mutual_follow}', 'false') where key = 'claims';`
+  Worth knowing when deciding: anyone holding the group link can claim a
+  typed name, and with mutual follow on the poster then follows them
+  (which also lets them tag the poster). The poster sees "Claimed by
+  @username" and can take them off (and type the name again in the same
+  save). They then can't claim on that round again, so the link can't make
+  the poster follow them a second time; the first follow stays until the
+  poster unfollows them.
+- Claims count on Weekly Card hole 6 (Bring a Friend): **no**. To count
+  them: `update public.app_settings set value = jsonb_set(value, '{count_on_weekly_card}', 'true') where key = 'claims';`
+- Previews and the claim page show the poster's **username**. For first
+  names: `update public.app_settings set value = jsonb_set(value, '{poster_name}', '"first_name"') where key = 'claims';`
+- Kill switch (every link "unavailable", nothing deleted):
+  `update public.app_settings set value = jsonb_set(value, '{enabled}', 'false') where key = 'claims';`
+
+**Known limits** (say so to the founder):
+- The 7-day rule also covers a claim: a friend who claims and posts more
+  than 7 days after the round (links work for 30 days) links quietly, and
+  the poster isn't told.
+- Google Analytics sees `/c/<link>` page addresses (the Google tag setup
+  was left alone because of the ads rules). Vercel Analytics and the
+  first-visit record keep only `/c`. The claimer's score is in no
+  address (it travels in the page's history state).
+- Anyone holding a group link can claim any typed name, or take every
+  typed name off, without limit beyond 5 claims a day per golfer (a
+  claim taken off again still counts for 24 hours). If the poster takes a
+  wrong claimer off, the follow back the claim made for him goes too. The
+  scoreboard's guardrail rows are the check. The poster's chip says
+  "Dave's name was removed from this round" (not that the friend did it),
+  and a taken-off name can't be typed on that round again. The group link
+  can't be changed for a new one, and the poster can't put a removed name
+  back.
+- In WhatsApp's own browser, a claim link may open the preview page
+  instead of the app if WhatsApp says "WhatsApp" in its browser's name
+  (the preview rule in `vercel.json` matches it). `/rounds/` and
+  `/join/` links already work that way. Check on real phones.
+- `claim_signup_claim` removes the claim from the sign-up details itself
+  if Supabase lets the database do that; if not, it carries on (the app
+  removes it too). Only production can tell.
+- An "already on Dogleg" golfer with an old username that doesn't follow
+  today's username rules (3-20 letters, digits or _) can't be shown on a
+  claim page; the app's username screen has always enforced the rule.
+
+**Checks run on the branch:** the full SQL suite in all 12 column-type
+variants (71 of 71 files in each, including seven new claim test files and
+the new scoreboard test); a real end-to-end of the claim flow in the
+local test database, with the app's own code reading those exact replies;
+Jest (122 suites, 1,840 tests), ESLint (no errors), the production build,
+and the link-preview tests (60). After the review fixes the README's
+rollback block was run again on a scratch copy (the columns go, partner
+saves still work, `claim_links.sql` pastes again cleanly). After the
+second review: taking a wrong claimer off now sticks (new
+`test_claim_70_taken_off.sql`), the sign-up details never carry a claim
+older than a day, Profile → Notifications no longer flashes before the
+SQL is in, and the first download is about 5 kB smaller again ("Tag your
+group" and Notifications load only when shown). After the third review
+(all three reviewers: ship): taking a claimer off (or the claimer taking
+themselves off) also takes back the follow the claim made for the poster,
+a claim taken off still counts toward 5 a day, the claimer's score moved
+out of the Add Round address into the page's history state, a new
+claimer's "Add your recent rounds" no longer opens the welcome screens,
+opening your own link signed out no longer shows "expired", and two sign-in
+screen lines were fixed.
 
 ## Baseline (2026-11-30, from `database/scoreboard/baseline.sql`)
 
@@ -411,6 +546,10 @@ These come from the branch's commit messages (`git log 76adfc1..`):
    0a. The handicap calculator: approve its Privacy Policy wording, tell the
    ads session, then paste the four files in the order database/README.md
    gives ("The handicap calculator") and do its checks.
+   0b. Claim your round v1: the founder steps in [Claim your round
+   v1](#claim-your-round-v1-2026-12-02-built-on-the-branch-not-live)
+   (privacy wording, redirect URL, merge, four SQL files, a test claim),
+   then run `database/scoreboard/claims.sql` weekly.
 
 1. Run the November SQL in production and do its checks
    ([database/README.md](../database/README.md)), then merge this branch to

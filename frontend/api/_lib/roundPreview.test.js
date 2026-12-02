@@ -301,12 +301,13 @@ test('vercel.json bot rule matches preview bots and not people', () => {
 
   assert.equal(botRule.destination, '/api/og/round?code=:code')
   // The round bot rule comes first; the last rule keeps deep links like
-  // /profile/x working for people (the two invite bot rules sit between
-  // them, see invitePreview.test.js)
+  // /profile/x working for people (the two invite bot rules and the claim
+  // link rule sit between them, see invitePreview.test.js and
+  // claimPreview.test.js)
   assert.equal(config.rewrites[0], botRule)
   // (everything but /static/: a missing code file gets a 404, see vercelConfig.test.js)
   assert.deepEqual(spaFallback, { source: '/((?!static/).*)', destination: '/index.html' })
-  assert.equal(config.rewrites.length, 4)
+  assert.equal(config.rewrites.length, 5)
 })
 
 // DEPLOY-2: every response for /rounds/... (the app page people get, and the
@@ -318,8 +319,9 @@ test('vercel.json sends X-Robots-Tag: noindex on round pages', () => {
   assert.ok(Array.isArray(config.headers), 'vercel.json has a headers list')
   const robotsRules = config.headers.filter((rule) =>
     rule.headers.some((h) => h.key.toLowerCase() === 'x-robots-tag'))
-  // Round pages and invite pages (/join/... and /j/..., see invitePreview.test.js)
-  assert.deepEqual(robotsRules.map((r) => r.source), ['/rounds/(.*)', '/join/(.*)', '/j/(.*)'])
+  // Round pages, invite pages (/join/... and /j/..., see invitePreview.test.js)
+  // and claim links (/c/..., see claimPreview.test.js)
+  assert.deepEqual(robotsRules.map((r) => r.source), ['/rounds/(.*)', '/join/(.*)', '/j/(.*)', '/c/(.*)'])
   const rule = robotsRules.find((r) => r.source === '/rounds/(.*)')
   assert.equal(rule.has, undefined, 'applies to every visitor, not only bots')
   assert.deepEqual(rule.headers, [{ key: 'X-Robots-Tag', value: 'noindex' }])

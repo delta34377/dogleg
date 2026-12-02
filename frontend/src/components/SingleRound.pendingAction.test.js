@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { applyPendingAction, usePendingRoundAction } from './SingleRound'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
+import { growthService } from '../services/growthService'
 import {
   PENDING_ACTION_KEY,
   PENDING_ACTION_APPLIED_EVENT,
@@ -17,6 +18,10 @@ import {
 // whole trip through the real app.)
 
 jest.mock('../services/supabase', () => ({ supabase: { rpc: jest.fn() } }))
+jest.mock('../services/growthService', () => ({
+  ...jest.requireActual('../services/growthService'),
+  growthService: { forgetSignupPendingAction: jest.fn() },
+}))
 jest.mock('../services/roundsService', () => ({
   roundsService: {
     getRound: jest.fn(),
@@ -308,6 +313,46 @@ describe('usePendingRoundAction', () => {
     expect(await screen.findByText('sent:fire')).toBeInTheDocument()
     await waitFor(() => expect(roundsService.saveReaction).toHaveBeenCalledTimes(1))
     expect(followService.followUser).toHaveBeenCalledTimes(1)
+  })
+
+  // An email sign-up confirmed in another browser: the tap comes in the
+  // sign-up details (pending_action), and is always asked about first
+  function ProbeWithDetails({ details }) {
+    const [result, , answer] = usePendingRoundAction('me-id', 'new_golfer', details)
+    return (
+      <>
+        <p>{result ? `${result.status}:${result.reaction}` : 'nothing yet'}</p>
+        <button type="button" onClick={answer.send}>Send</button>
+      </>
+    )
+  }
+
+  test('a tap from the sign-up details is put back, asked about first, and removed from the details', async () => {
+    growthService.forgetSignupPendingAction.mockResolvedValue({ error: null })
+    const details = { pending_action: { kind: 'reaction', roundId: ROUND_ID, reaction: 'fire', author: 'mike', savedAt: Date.now() - 60 * 1000 } }
+    render(<StrictMode><ProbeWithDetails details={details} /></StrictMode>)
+    expect(await screen.findByText('confirm:fire')).toBeInTheDocument()
+    expect(roundsService.saveReaction).not.toHaveBeenCalled()
+    expect(growthService.forgetSignupPendingAction).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('sent:fire')).toBeInTheDocument()
+    expect(roundsService.saveReaction).toHaveBeenCalledTimes(1)
+  })
+
+  test('an expired tap in the sign-up details is just removed from them', async () => {
+    growthService.forgetSignupPendingAction.mockResolvedValue({ error: null })
+    const details = { pending_action: { kind: 'reaction', roundId: ROUND_ID, reaction: 'fire', author: 'mike', savedAt: Date.now() - 3 * 24 * 60 * 60 * 1000 } }
+    render(<ProbeWithDetails details={details} />)
+    await waitFor(() => expect(growthService.forgetSignupPendingAction).toHaveBeenCalledTimes(1))
+    expect(screen.getByText('nothing yet')).toBeInTheDocument()
+    expect(roundsService.getRound).not.toHaveBeenCalled()
+  })
+
+  test('no tap in the sign-up details: they are left alone', async () => {
+    render(<ProbeWithDetails details={{ first_visit: {} }} />)
+    expect(await screen.findByText('nothing yet')).toBeInTheDocument()
+    expect(growthService.forgetSignupPendingAction).not.toHaveBeenCalled()
   })
 
   test('nothing to report when the round is gone', async () => {

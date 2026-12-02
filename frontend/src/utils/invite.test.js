@@ -54,6 +54,11 @@ describe('channels', () => {
     for (const channel of INVITE_CHANNELS) expect(cleanInviteChannel(channel)).toBe(channel)
   })
 
+  test('"claim" is never a link channel: only a real claim records it (in the database)', () => {
+    expect(INVITE_CHANNELS).not.toContain('claim')
+    expect(cleanInviteChannel('claim')).toBeNull()
+  })
+
   test('anything else is dropped', () => {
     for (const bad of ['', 'Recap', ' recap', 'recap?', '<script>', 'tiktok', 'r', null, undefined, 42, ['recap'], {}]) {
       expect(cleanInviteChannel(bad)).toBeNull()

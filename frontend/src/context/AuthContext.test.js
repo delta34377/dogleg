@@ -5,6 +5,8 @@ import { storePendingAction, armPendingAction, readPendingAction, takePendingAct
 import { storePendingInvite } from '../utils/invite'
 import { FIRST_VISIT_KEY, resetFirstVisitForTests } from '../utils/firstVisit'
 import { CARRY_KEY } from '../utils/handicapRounds'
+import { storePendingClaim, readPendingClaim, armPendingClaim, peekPendingClaimArmed } from '../utils/pendingClaim'
+import { setClaimsInstalled } from '../utils/claimsInstalled'
 
 // The real Supabase client needs environment settings. This stand-in covers
 // what AuthProvider calls when a new user signs in for the first time: the
@@ -104,6 +106,22 @@ it('signing out forgets a tap saved on a shared round, so it never goes out from
   expect(takePendingActionArmed()).toBeNull()
 })
 
+it('signing out forgets a round being claimed from a claim link (not for whoever signs in next)', async () => {
+  supabase.auth.signOut.mockResolvedValue({ error: null })
+  let auth
+  function Grab() {
+    auth = useAuth()
+    return null
+  }
+  render(<AuthProvider><Grab /></AuthProvider>)
+  await waitFor(() => expect(auth).toBeTruthy())
+  storePendingClaim({ token: 'k7fx9mqa2bcd', rowId: '11111111-1111-4111-8111-111111111111', score: 91, poster: 'mike' })
+  armPendingClaim(readPendingClaim())
+  await act(() => auth.signOut())
+  expect(readPendingClaim()).toBeNull()
+  expect(peekPendingClaimArmed()).toBeNull()
+})
+
 it('signing out forgets rounds waiting from the handicap calculator', async () => {
   supabase.auth.signOut.mockResolvedValue({ error: null })
   localStorage.setItem(CARRY_KEY, JSON.stringify({ savedAt: Date.now(), rounds: [{ c: 'c1', t: 't1', d: '2026-10-01', s: 88, h: 18 }] }))
@@ -196,6 +214,36 @@ describe('email sign-up carries the invite and how they found Dogleg', () => {
       username: 'newbie',
       handicap_rounds: [{ c: 'c1', t: 't1', d: '2026-10-01', s: 88, h: 18 }],
     })
+  })
+
+  it('a round being claimed and a saved tap go in the sign-up details, and the confirm link opens the claim page', async () => {
+    supabase.auth.signUp.mockResolvedValue({ data: {}, error: null })
+    // (the saved tap rides along only once the database has claim links)
+    setClaimsInstalled(true)
+    storePendingClaim({ token: 'k7fx9mqa2bcd', rowId: '11111111-1111-4111-8111-111111111111', score: 91, poster: 'mike' })
+    // An invite from the claim's own poster is left out (credited once, by the claim)
+    storePendingInvite('mike', { channel: 'partner', fromRound: true })
+    storePendingAction({ kind: 'reaction', roundId: '6f1c1a52-6a0e-4c43-9d4e-2b4f8f0a9c11', reaction: 'fire', author: 'mike' })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+    await act(() => auth().signUp('new@example.com', 'secret1', { username: 'jake_g' }, '/c/k7fx9mqa2bcd'))
+    const { options } = supabase.auth.signUp.mock.calls[0][0]
+    expect(options.data).toEqual({
+      username: 'jake_g',
+      pending_claim: { token: 'k7fx9mqa2bcd', row_id: '11111111-1111-4111-8111-111111111111', score: 91 },
+      pending_action: expect.objectContaining({ kind: 'reaction', reaction: 'fire', author: 'mike' }),
+    })
+    expect(options.emailRedirectTo).toBe(`${window.location.origin}/c/k7fx9mqa2bcd`)
+    setClaimsInstalled(null)
+  })
+
+  it('before claim_links.sql is in, a saved tap is not added to the sign-up details (exactly as before)', async () => {
+    supabase.auth.signUp.mockResolvedValue({ data: {}, error: null })
+    storePendingAction({ kind: 'reaction', roundId: '6f1c1a52-6a0e-4c43-9d4e-2b4f8f0a9c11', reaction: 'fire', author: 'mike' })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+    await act(() => auth().signUp('new@example.com', 'secret1', { username: 'jen' }, '/rounds/ABC123'))
+    expect(supabase.auth.signUp.mock.calls[0][0].options.data).toEqual({ username: 'jen' })
   })
 
   it('nothing saved: just the form\'s fields, as before', async () => {

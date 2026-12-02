@@ -225,6 +225,7 @@ function UserProfile() {
           return {
             id: round.id,
             short_code: round.short_code, // share links use the short code when there is one
+            is_private: round.is_private === true, // "Tag your group" (TagGroupSheet.js): names only
             course_id: round.course_id,
             course_name: round.course_name,
             club_name: round.club_name,

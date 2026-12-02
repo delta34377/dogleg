@@ -104,11 +104,12 @@ picks the frame:
 | `/login` | `AuthScreen` | returns you to the page you came from |
 | `/reset-password` | `ResetPassword` | |
 | `/terms`, `/privacy` | legal pages | the Privacy page has the analytics on/off switch |
-| `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds. If you already posted a round at that course within a day of that date, it first offers "Link my 88" (links that round instead) or "It's a different round", so the same game isn't logged twice |
+| `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds. If you already posted a round at that course within a day of that date, it first offers "Link my 88" (links that round instead) or "It's a different round", so the same game isn't logged twice. `&claim=1` (score in the history state, `{ claimScore }`; an older `&score=` is still read): opened by a claim, with the claimer's score filled in and the banner "Your round from @mike's scorecard. Check it and tap Save Round." |
 | `/recap` (`?year=YYYY`) | `YearRecap` | "Your 2026 on Dogleg": tap-through story and share image, `get_year_recap`; Feed banner Dec 1 – Jan 15 once `get_year_recap` answers with at least one round (`checkRecapReady`), link on Profile |
 | `/join/:username` (`?ch=<channel>`) | `InvitePage` | invite link: signed out, "x invited you" and the invite (and its channel) is remembered; signed in, the inviter's profile |
 | `/handicap` | `HandicapPage` (`src/pages/`) | the handicap calculator, the Google Ads landing page for handicap searches. Public: signed out in `PublicShell`, signed in inside the shell. "Coming soon" until `handicap_page.sql` is in. See [Handicap calculator and recent rounds](#handicap-calculator-and-recent-rounds) |
 | `/recent-rounds` | `RecentRounds` | "Add your recent rounds": a few rounds from earlier in the year, saved on Save, then the new handicap index. Signed-in only; its entry points (welcome screen, Stats tab) are hidden and the page itself says "coming soon" until `handicap_page.sql` is in |
+| `/c/:token` | `ClaimPage` | "Claim your round": the link a golfer sends the friends they typed by name. Public (signed out in `PublicShell`, signed in inside the shell), lazy-loaded, never in `SIGNED_IN_ONLY_PATHS`. Bots get `/api/og/claim`; noindex. See [Claim your round](#claim-your-round) |
 | `/j/:username/:code` | `InvitePage` | the short invite link printed in share images (`r` = recap, `c` = card): the same page, the code is the channel. Same bot preview and noindex header as `/join` |
 | `/admin/*` | `AdminHub`: overview, `analytics`, `stats-engine`, `feed-algorithm`, `moderation`, `growth` | outside the shell; `ProtectedRoute` + `AdminGate`. `growth`: newsletter CSV, the opt-outs CSV (upload it to the email tool as unsubscribes before each send: a fresh import never removes anyone) and the "Dogleg picks" |
 
@@ -129,9 +130,11 @@ picks the frame:
   February, `RECENT_ROUNDS_MONTHS` in `utils/handicapRounds.js`, and always,
   first, when the golfer brings rounds from `/handicap`; only once
   `handicap_page.sql` is in). The page underneath (e.g. a shared round)
-  shows after it. Exception: a new golfer who opens `/recent-rounds` with
+  shows after it. Exceptions: a new golfer who opens `/recent-rounds` with
   calculator rounds waiting sees that page first, and the welcome screen on
-  the next page they open.
+  the next page they open; the same while a claim is under way (on `/c/...`,
+  on `/add?claim=1` and while they stay on `/add`, or with a claim the shell
+  is about to apply: `pendingClaimWaiting`).
 - Pages are code-split with `React.lazy`. If a chunk is missing after a
   deploy, `lazyPage()` reloads the page once.
 
@@ -183,8 +186,12 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   empty by a trigger), `referrals` (who invited whom, written by
   `accept_invite`; `channel` from `growth_tracking.sql`), `round_partners` ("Played with": Dogleg golfers or plain
   names; write only through `set_round_partners` / `link_partner_round`,
-  readable where the round is, by named columns only: `linked_at` isn't
-  one of them).
+  readable where the round is, by named columns only: `linked_at` and the
+  claim columns `claim_token`, `first_opened_at`, `claimed_at`,
+  `claimed_name` aren't among them), `round_name_removals` (typed names taken off a round from
+  its claim link; read by `set_round_partners`, so it lives here, not in
+  `claim_links.sql`). Partner notifications follow the 7-day rule (see
+  [Claim your round](#claim-your-round)).
 - **Weekly Card tables (`weekly_card.sql`):** `weekly_cards` (one frozen row
   per golfer per finished week, unsigned weeks included but never shown;
   `voided` strikes one), `weekly_card_state` (each golfer's locked time
@@ -477,8 +484,14 @@ problem it falls back to the generic Dogleg preview, always with status 200.
 The pure helpers are in `api/_lib/roundPreview.js`. Its course-name rules copy
 `src/utils/courseNameUtils.js`, so keep the two in step. Invite links
 (`/join/:username` and the short `/j/:username/:code`) get the same bot
-rule, to `api/og/invite.js`, which never reads the database. Both send
-`X-Robots-Tag: noindex` on those paths. Preview URLs use `www.dogleg.io`
+rule, to `api/og/invite.js`, which never reads the database. Claim links
+(`/c/:token`) go to `api/og/claim.js` (helpers in `api/_lib/claimPreview.js`,
+which reuses `roundPreview.js`'s `renderPage` and its escaping): it calls
+`get_public_claim` with the token only (never `p_count_open`, so a preview
+never counts as an open), always uses the stock `/og-image.png`, never
+shows a score or any name but a per-name link's own, and is cached for 60
+seconds (both found and unavailable) so the kill switch reaches previews
+quickly. All of them send `X-Robots-Tag: noindex` on those paths. Preview URLs use `www.dogleg.io`
 (a bare `dogleg.io` Host becomes `www`), like `index.html`'s `og:url`.
 
 ## Where golfers come from
@@ -496,7 +509,8 @@ the app behaves exactly as before.
 - **Invite channels.** `buildInviteUrl(username, channel)` makes
   `/join/<username>?ch=<channel>`; the channel must be one of
   `INVITE_CHANNELS` in `utils/invite.js` (welcome, profile, search, feed,
-  card, recap, partner, share, postround, crew (reserved), newsletter), else
+  card, recap, partner, share, postround, crew (reserved), newsletter,
+  claim (the claim page's "See the round" link)), else
   it is left out. The same list is in `growth_tracking.sql`
   (`dogleg_invite_channel` and two CHECKs): change them together. Every
   `InviteButton` passes `channel` (Welcome: welcome; Profile: profile;
@@ -530,8 +544,9 @@ the app behaves exactly as before.
   case when it finds nothing (`upperCaseRetryCode`).
 - **Invites survive confirming email elsewhere.** `AuthContext.signUp`
   adds `signupTrackingMetadata()` to the sign-up details (user metadata):
-  `invited_by`, `invite_channel`, `first_visit`; the form's own fields
-  win. When a signed-in browser has no pending invite, `applyPendingInvite`
+  `invited_by`, `invite_channel`, `first_visit`, and since December 2026
+  `pending_claim` and `pending_action` (see [Claim your
+  round](#claim-your-round)); the form's own fields win. When a signed-in browser has no pending invite, `applyPendingInvite`
   calls `claim_signup_invite()` (only if the metadata holds a valid
   username that isn't yours, once per user per browser:
   `dogleg_signup_invite_claimed:<id>`). The database applies accept_invite's
@@ -545,6 +560,8 @@ the app behaves exactly as before.
   the id), `referrer_host` (name only, never our own sites or the Supabase
   host), `landing_path` (no query), and the friend tags `inviter`,
   `channel`, `via_round_code` (from `/join`, `/j` or `/rounds/<code>?via=`).
+  A claim link landing (`/c/<token>`) is stored as just `/c`: the token
+  never goes into the record.
   Nothing at all is `source: 'direct'`. A page opened by a sign-in redirect
   (`?code=`, `#access_token=`) is not captured.
 - **Consent.** Analytics turned off on the Privacy page, or a visitor in the
@@ -662,6 +679,270 @@ show on 'ready').
   engine's own functions, the same order). A golfer with older rounds or a
   manual handicap sees the engine's real number after saving.
 
+## Claim your round
+
+December 2026, built on the branch, not live yet
+([growth_plan.md](growth_plan.md) section 6; 6.11 lists where the build
+differs from the spec). Database: `database/claim_links.sql`, pasted last,
+after the December `social_growth.sql`, `weekly_card.sql` and
+`growth_tracking.sql` (it checks; order, checks, kill switch and rollback
+in [database/README.md](../database/README.md), "Claim your round"). Until
+it is in, every new call fails as a missing function and the app behaves
+exactly as before.
+
+**The flow.** Mike saves "Jake" and "Dave" in "Who'd you play with?"
+(`PartnerPicker`). `ClaimLinks` calls `get_my_claim_links(round)`, which
+makes one group link (`round_claim_links`) and one link per name
+(`round_partners.claim_token`) the first time. Mike shares
+`www.dogleg.io/c/<token>` with `shareLinkOnly` (`navigator.share({ url })`
+only, else the clipboard, else a box to copy by hand: never any text). Jake
+opens `/c/<token>` (`ClaimPage`), which calls `get_public_claim(token,
+p_count_open => true)`, picks his name, types his score and taps "Claim my
+round". Signed in, `claim_partner_spot(token, row)` runs at once; signed
+out, the claim is saved (below) and he signs in or up. Then the app opens
+`/add?with=<Mike's round id>&claim=1` with `{ claimScore: 91 }` in the
+history state (never in the address, so analytics never sees it);
+`loadTaggedRound` builds the course, tees and date (Jake is now a tagged
+golfer on Mike's round) and the score comes from that state. Nothing posts until Save Round; then the
+usual `link_partner_round` sends Mike the one `partner_tag` ("jake logged
+their score from your round: 91") and deletes Jake's `friend_round` /
+`milestone` note about the same round. Dave can tap "Remove my name"
+(`remove_partner_name`, no account needed).
+
+**Database** (`claim_links.sql`; every function `SECURITY DEFINER`,
+`search_path = public`):
+- **Tables and columns.** `round_partners` + `claim_token` (12 characters
+  from `abcdefghjkmnpqrstuvwxyz23456789`, about 59 bits, from
+  `gen_random_uuid()` bytes; CHECK on the shape, unique), `first_opened_at`,
+  `claimed_at`, `claimed_name` (the typed name that was claimed; no grant:
+  the app can't read any of them).
+  `round_claim_links(round_id PK, token, created_at, first_opened_at)` and
+  `round_name_removals(round_id, name_lower, removed_at)` (that one is in
+  `social_growth.sql`): RLS on, no grants. `notification_prefs(user_id,
+  type, off, updated_at)`: a golfer can SELECT their own rows; writes only
+  through `set_notification_pref`.
+- **Switches:** `app_settings` key `claims` = `{"enabled": true,
+  "mutual_follow": true, "count_on_weekly_card": false, "poster_name":
+  "username"}`, written once (re-runs never touch it). Read by
+  `dogleg_claims_on()`, `dogleg_claims_flag(key, default)`,
+  `dogleg_claim_poster_name(profile)`, and by `weekly_card.sql`'s
+  `dogleg_card_counts_referral(channel)` for hole 6. A typo never raises.
+- **Which rounds:** `dogleg_claim_reason(round)` is NULL when a round's
+  links work, else the first of `off` (kill switch), `unavailable`
+  (hidden, no date, banned poster, no username), `private`, `old` (posted
+  more than 7 days after play, by `dogleg_round_backdated`, or played 30+
+  days ago).
+- **`get_my_claim_links(p_round_id)`** (signed in, your own visible round,
+  else 42501): `{ eligible, reason, group_token, group_opened, rows: [{
+  row_id, name, token, opened, claimed_username, removed }] }`. Mints
+  links only when eligible. `opened` = that name's OWN link was opened by
+  someone (`group_opened` is the group link; the app shows "Group link
+  opened" once and no per-name chip for names whose own link wasn't
+  opened). Claimed rows have `name: null` and
+  `claimed_username`; removed names have `row_id`/`token` null, the name in
+  lower case and `removed: true`. Names saved together come back A to Z.
+- **`get_public_claim(p_token, p_count_open default false)`** (anon and
+  signed in; VOLATILE, so PostgREST must call it with POST, which
+  `supabase.rpc` does): `{ status: 'ok', kind: 'group'|'name',
+  mutual_follow, round: { code, place, played_on, tee_name, holes,
+  score_min, score_max }, poster: { username, name, avatar_url, score },
+  slots: [{ row_id, name }], claimed: [usernames], viewer: null | {
+  is_poster, on_round } }`. Every failure is exactly `{"status":
+  "unavailable"}`, and so is a link with nothing left on it (no slot and
+  nobody claimed). Never another score, an account id, an email or a
+  token. `p_count_open` stamps `first_opened_at` once, never for the
+  poster.
+- **`claim_partner_spot(p_token, p_row_id)`** (signed in): 42501 (signed
+  out, banned, your own round), 22023 (no username), P0002 (link unusable,
+  name not the link's, you took yourself off that round before, or the
+  round's golfer took you off it after a claim: `round_claim_blocks`), else
+  `{ status: 'already_claimed', claimed_username }`, `{ status: 'on_round'
+  }`, `{ status: 'daily_cap' }` (6th claim in 24 hours), or `{ status:
+  'claimed', already, round_id, code, poster: { username, name },
+  new_account, referral }`. A per-golfer advisory lock, the round `FOR
+  SHARE` and the row `FOR UPDATE`: of two simultaneous claims one wins; a
+  retry by the same golfer answers `already: true`. Effects: the row
+  becomes the golfer (`partner_name` NULL and kept in `claimed_name`,
+  token kept), follows (both ways
+  unless `mutual_follow` is off), the follow notes it caused and any
+  `invite_joined` from the claimer (last day) are deleted, and an account
+  30 days old or newer gets a `referrals` row with channel `claim`. Only
+  this writes that channel: `dogleg_invite_channel` leaves `claim` out, so
+  `accept_invite` and `signup_attribution` never store it, and the
+  scoreboard's claim counts are real claims. **No notification of any
+  kind.**
+- **`claim_signup_claim()`** (signed in): the same from the sign-up details'
+  `pending_claim { token, row_id, score }` (untrusted, re-checked), then
+  removes it there (inside its own error guard; the app removes it too).
+  Answers `none`, `expired` (account over 30 days), `unavailable`, or the
+  claim's answer, always with `score`.
+- **`remove_partner_name(p_token, p_row_id)`** (anon too): `{ status:
+  'removed' | 'unavailable' }`; deletes the row and records the name in
+  `round_name_removals`, so `set_round_partners` never puts it back.
+- **`set_notification_pref(p_type, p_on)`** (signed in): `{ off: [types] }`.
+  Types: the known notification types plus `all`; 22023 for anything else.
+- **Enforced for every notification:** a BEFORE INSERT trigger on
+  `notifications` (`trg_dogleg_notification_prefs` →
+  `dogleg_notification_allowed()`) skips a switched-off type (or
+  everything, with `all`), whatever writes it (`create_notification`,
+  `dogleg_notify`, `dogleg_round_social`, direct inserts). It never raises.
+  `dogleg_notify` now returns whether a row was really written.
+- **Claims survive an out-of-date partner list** (`social_growth.sql`):
+  when `set_round_partners` gets a typed name equal (any case) to a
+  claimed row's `claimed_name` (read through `to_jsonb`, so it works
+  before `claim_links.sql`), it keeps that golfer row (token, claim,
+  `partner_round_id`) and drops the name. Not when the list also has that
+  golfer's id (then the name is a second friend and is added), nor when
+  the golfer is in the new optional `p_dropped uuid[]` (the golfers the
+  app showed and the user took off in this edit: "remove @eve, type Jake
+  again" is one save). A list with neither the golfer nor the name still
+  takes them off. The 7-partner limit counts them once. The file drops
+  the old three-part `set_round_partners(uuid, uuid[], text[])` before
+  creating the four-part one (two versions would make PostgREST's call
+  ambiguous); the grant is on `(uuid, uuid[], text[], uuid[])`.
+- **Taking a claimer off** (`social_growth.sql`): when `set_round_partners`
+  deletes a golfer row that had `claimed_at`, it records `(round_id,
+  partner_id)` in `round_claim_blocks` (RLS on, no grants, ids only);
+  `dogleg_claim_spot` refuses that golfer on that round (P0002), so the
+  same group link can't put them back or force the mutual follow again.
+  Only claims are blocked: the round's golfer can still tag them.
+  `remove_me_from_round` on a claimed row also records the `claimed_name`
+  in `round_name_removals` (like "Remove my name").
+- **The 7-day rule** (`social_growth.sql`): `set_round_partners` and
+  `link_partner_round` send `partner_tag` only for a round played in the
+  last 7 days and posted within 7 days of play (tagging and linking still
+  happen). When "logged their score" really goes out, the duplicate
+  `friend_round` / `milestone` note about that round is deleted (so a
+  golfer who muted Playing partners keeps the friend_round).
+- **Locking:** internal helpers are `dogleg_*` with no grants. No public
+  RPC is named `dogleg_*`: a re-run of `security_hardening.sql` revokes
+  every `dogleg_*` function.
+
+**Frontend:**
+- `services/claimService.js`: the RPC wrappers (`getPublicClaim`,
+  `getMyClaimLinks`, `claimSpot`, `claimSignupClaim`, `removeName`,
+  `forgetSignupClaim`, `claimsInstalled`) and defensive normalizers. Each
+  resolves `{ data, error }` and never throws; `error.missing` (PGRST202,
+  42883, 404, 42P01, PGRST205) is remembered until reload. The database's
+  own message is shown only for P0002, 42501 and 22023. `claimsInstalled()`
+  asks `get_public_claim('')` once per page load. What the page load knows
+  so far (true / false / null) is in `utils/claimsInstalled.js`
+  (`claimsKnownInstalled()`, no imports, so boot-time code can read it).
+- **Pending claim** (`utils/pendingClaim.js`): localStorage
+  `dogleg_pending_claim` = `{ token, rowId, score, poster, savedAt }`, 30
+  days, one at a time, every access in try/catch. Applied only when armed
+  in this tab (sessionStorage `dogleg_pending_claim_armed`, set by the
+  claim page before Google sign-in and by `AuthScreen` on submit) or when
+  the account was made after it was saved, so another person signing in on
+  a shared computer never gets it (and the "made after" rule only covers an
+  account made within a day of saving). Closing the sign-up sheet and signing
+  out forget it. An email sign-up also carries `pending_claim` in the
+  sign-up details (`signupTrackingMetadata`), applied by
+  `claim_signup_claim` in another browser, but only a claim saved in the
+  last day (`pendingClaimForSignup`, the same day as the local rule; the
+  database only checks the account's age). The token lives in
+  `utils/claimToken.js` so boot-time code doesn't load the Supabase client.
+- `components/usePendingClaim.js`: the app shell's hook (called **before**
+  the invite hook, so it can hold back a pending invite from the same
+  poster, who is credited once, by the claim; when the claim doesn't go
+  through, the invite is put back exactly as saved and applied with
+  `applyPendingInvite`). The claim page no longer clears that invite; an
+  email sign-up leaves it out of the sign-up details only while a claim
+  from the same poster goes with it. It applies the claim, opens Add
+  Round, and shows a toast for `already_claimed`, `on_round`, `daily_cap`,
+  `unavailable`/`expired` or a failure. `ClaimPage` shows "Saving your
+  round…" meanwhile and listens for `dogleg:pending-claim-done`.
+- `ClaimPage.js` (`/c/:token`): states loading, unavailable, pick your
+  name, per-name intro, score (limits from the reply), sign-up sheet ("Already
+  on Dogleg? Sign in" first; Google hidden inside Instagram, Facebook,
+  Messenger, TikTok and WhatsApp, `utils/inAppBrowser.js`, with the line
+  "Signed up with Google? Open this page in Safari or Chrome (in most apps:
+  tap ••• and choose Open in browser)."; the same on `/login` from a claim
+  link; a "Not now" button closes it), poster view (the group link: share
+  it to the group chat; a name's own link: "This is Jake's own link. Send
+  it to Jake." / "Send Jake this link"; with nothing left to claim, the
+  claimed list), already on this round (plus "To log your score from it,
+  tap See the round."), a banned account's "This account can't claim
+  rounds", already
+  claimed, all claimed, daily cap, Remove my name (confirm, done). "See the
+  round" goes to `/rounds/<code>?via=<poster>&ch=partner` (never `claim`).
+  The open and `claim_page_view` count once per link per page load (signing
+  in swaps the shell and shows the page again).
+- `ClaimLinks.js` inside `PartnerPicker`: the hint, "Send to the group
+  chat", "Or send one person their own link", `{name}'s link`, and a chip
+  per name ("Opened" = that name's own link; "Group link opened" once;
+  "{Name}'s name was removed from this round"). Before the SQL exists it
+  shows the old "Send Jake this round" (with its canned text) unchanged,
+  and also while the first answer is pending or failed in a page load
+  where no claim call has worked yet (PartnerPicker asks
+  `claimsInstalled()` on mount so that is usually known). Re-read after each save and when the
+  page becomes visible again (the poster back from the group chat); the
+  picker then also re-reads the partners so a name claimed meanwhile is a
+  golfer chip and a re-save keeps them.
+- `TagGroupSheet.js`: "👥 Tag your group" in your own card's menu (only
+  once `claimsInstalled()`, through `useClaimsInstalled.js`; under the old
+  SQL, tagging an old round there would still notify). `RoundCard` loads
+  it with `React.lazy` inside `OptionalChunk.js` (Suspense with no
+  fallback, and an error guard that closes the sheet if the download
+  fails), so the picker isn't in the first download. `PartnerPicker`
+  sends the golfers taken off since the last save as `droppedIds`
+  (`p_dropped`) unless the page load knows claims are missing;
+  `partnersService.setRoundPartners` retries without them if the database
+  answers "missing" (without marking partners missing).
+- `NotificationSettings.js` on Profile: the switches (Reactions, Comments,
+  Replies and mentions → reply + mention, New followers → follow +
+  invite_joined, Playing partners → partner_tag, Friends' rounds →
+  friend_round + milestone, Mute all → all). Renders nothing until the
+  first read succeeds (not while loading, not when the table is missing,
+  and after a failed first read only when `claimsKnownInstalled()` is
+  true). While Mute all is on, every other switch reads as off. Loaded
+  lazily from `Profile` (inside `OptionalChunk`).
+- `ProtectedRoute` holds the welcome screen back while a claim is under
+  way; `CourseSearch` shows the claim banner, prefills the score and sends
+  `claim_post_done` (also `{ existing: true }` when the claimer links a
+  round they had already posted); `PostRoundModal` (`fromClaim`) offers "Played earlier
+  this year? Add your recent rounds →" once that page is ready.
+- **Pending reaction or comment through sign-up** (goes live with
+  `claim_links.sql`: `signupTrackingMetadata` adds it only when
+  `claimsKnownInstalled()` is true, and `AuthScreen` asks
+  `claimsInstalled()` on mount when a tap is saved): an email sign-up also carries `pending_action`;
+  `usePendingRoundAction` puts it back in the new browser (never armed, so
+  the shell always asks "Send 🔥 to @mike?") and removes it from the
+  sign-up details (`growthService.forgetSignupPendingAction`).
+
+**Guardrails** (the founder's rules): shares send the link only; no
+pre-written comments; no fake social proof or scarcity (the page shows only
+real names and claims); no points to farm (claims don't count on hole 6 by
+default, 5 claims a day); never a losing score (only the poster's own
+score, never a claimer's; previews never show a score); no notification
+floods (a claim adds none, the 7-day rule, dedup, the existing cap of 3
+"played with you" a day, and every type can be switched off); never a
+contact of a non-user (only the typed first name); the Privacy Policy
+paragraph waits for the founder's approval. `trackSignUpIfNew` and gclid
+handling are untouched.
+
+**Metrics:** `database/scoreboard/claims.sql` (counts only, read-only; the
+weekly run) for the funnel, K_claim and guardrails; Google Analytics events
+for shares and page views (listed under
+[Analytics and error reporting](#analytics-and-error-reporting)).
+
+**Keep in step when changing:**
+- the token alphabet: `src/utils/claimToken.js`, `api/_lib/claimPreview.js`
+  and `claim_links.sql`;
+- the notification types: `NOTIFICATION_PREF_TYPES`
+  (`services/notificationsService.js`), the `notification_prefs` CHECK and
+  `set_notification_pref` in `claim_links.sql`, and `social_growth.sql`'s
+  known types;
+- the invite channels: `INVITE_CHANNELS` and the three lists in
+  `growth_tracking.sql`.
+
+**Tests:** `database/tests/test_claim_10..70_*.sql` (links, claims,
+concurrency through `dblink`, partner rules, notification switches,
+sign-up details, hole 6 and re-runs, taking a claimer off) and
+`test_scoreboard_20_claims.sql`;
+Jest files next to each component and util; `api/_lib/claimPreview.test.js`
+and `vercelConfig.test.js` for the preview and the rewrite order.
+
 ## Analytics and error reporting
 
 - **Google Analytics** with Consent Mode v2 is set up in
@@ -671,7 +952,7 @@ show on 'ready').
   off everywhere, `'0'` = analytics on), and the Privacy page's switch
   (`src/utils/analyticsConsent.js`) updates it. Both files use that key, so
   change them together.
-- **Vercel Web Analytics:** `<Analytics />` in `App.js`.
+- **Vercel Web Analytics:** `<Analytics beforeSend={hideClaimToken} />` in `App.js` (a claim link `/c/<token>` is counted as `/c`, and an older `/add?...&claim=1&score=91` is sent without `score`, `utils/analyticsPath.js`; Google Analytics still sees `/c/<token>`; the score is no longer in any address).
 - There is no first-party event or page-view tracking (the only
   first-party record is "how you found Dogleg", stored once at sign-up: see
   [Where golfers come from](#where-golfers-come-from)). The old
@@ -689,7 +970,13 @@ show on 'ready').
   `weekly_cup_open_round`, `weekly_cup_cta`, and the handicap calculator's
   `handicap_page_view`, `handicap_estimate_shown` (`rounds`),
   `handicap_save_click` (`rounds`) and `recent_rounds_saved` (`count`)
-  (`welcome_done`'s `choice` can be `recent_rounds`). (`card_strip_toggle` and
+  (`welcome_done`'s `choice` can be `recent_rounds`), and the claim links'
+  `claim_link_share` (`kind`, `method`), `claim_page_view` (`kind`),
+  `claim_name_pick`, `claim_signup_start` (`method`), `claim_done`
+  (`new_account`), `claim_post_done`, `claim_name_removed` and
+  `notif_pref_change` (`type`, `on`). Page views of `/c/<token>` do reach
+  Google Analytics and Vercel Analytics with the token in the address (the
+  gtag setup was left alone for the ads rules). (`card_strip_toggle` and
   `weekly_cup_toggle` belong to the strip's and the Cup's feed modes, which
   nothing draws any more, so they can't fire.) Never pass names, emails or
   other personal details as parameters.

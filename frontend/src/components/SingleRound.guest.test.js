@@ -222,6 +222,12 @@ test('?via= with something that is not a username saves nothing; a bad channel f
   expect(readPendingInvite()?.channel).toBe('share')
 })
 
+test('?ch=claim is not a link channel (only a real claim records "claim"): it counts as share', async () => {
+  renderAt('/rounds/ABC123?via=sam_golf&ch=claim')
+  await screen.findByText('Pebble Creek')
+  expect(readPendingInvite()?.channel).toBe('share')
+})
+
 test('no ?via=: no invite is saved', async () => {
   renderAt('/rounds/ABC123')
   await screen.findByText('Pebble Creek')

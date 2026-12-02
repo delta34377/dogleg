@@ -159,11 +159,13 @@ function describeRound(payload) {
 }
 
 // The shared HTML skeleton. Every value is escaped here, in one place.
-function renderPage({ title, description, url, image, imageIsDefault, noindex }) {
+// Also used by claimPreview.js (claim links), with its own linkText.
+function renderPage({ title, description, url, image, imageIsDefault, noindex, linkText = 'See this round on Dogleg' }) {
   const t = escapeHtml(title)
   const d = escapeHtml(description)
   const u = escapeHtml(url)
   const i = escapeHtml(image)
+  const l = escapeHtml(linkText)
   const imageSize = imageIsDefault
     ? '\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">'
     : ''
@@ -191,7 +193,7 @@ function renderPage({ title, description, url, image, imageIsDefault, noindex })
 <body>
 <h1>${t}</h1>
 <p>${d}</p>
-<p><a href="${u}">See this round on Dogleg</a></p>
+<p><a href="${u}">${l}</a></p>
 </body>
 </html>
 `
@@ -277,8 +279,10 @@ async function fetchPublicRound(code, {
 }
 
 module.exports = {
+  DEFAULT_DESCRIPTION,
   isValidCode,
   escapeHtml,
+  renderPage,
   safeHost,
   safeImageUrl,
   getCourseDisplayName,

@@ -25,6 +25,28 @@ function PartnerRoundNotice({ tagger, place }) {
   )
 }
 
+// "Your round from @mike's scorecard": the banner on the score form when it was
+// filled in from a friend's claim link (your own score included)
+function ClaimRoundNotice({ tagger }) {
+  const whose = tagger?.username ? `@${tagger.username}'s` : "your friend's"
+  return (
+    <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-green-900">
+      <p className="text-sm font-semibold">
+        <span aria-hidden="true">🤝 </span>Your round from {whose} scorecard. Check it and tap Save Round.
+      </p>
+    </div>
+  )
+}
+
+// A claim's score (the page's history state { claimScore: 91 }, or an
+// older address's &score=91): a whole number from 1 to 200, else null
+export function readClaimScore(value) {
+  if (typeof value === 'number') return Number.isInteger(value) && value >= 1 && value <= 200 ? value : null
+  if (typeof value !== 'string' || !/^\d{1,3}$/.test(value)) return null
+  const score = Number(value)
+  return score >= 1 && score <= 200 ? score : null
+}
+
 // Tagged on a game you had already posted yourself: link that round
 // instead of logging the same holes a second time (which would count twice
 // in your handicap, stats, the Dogleg Cup and the feed)
@@ -100,12 +122,23 @@ export function readRecentRound(state) {
 // round from the handicap calculator played in the last 8 days (router
 // state recentRound: { course, teeId, date, holes, score }; see
 // readRecentRound): such a round is posted like any new one.
+// A claim from a friend's claim link opens /add?with=<their round
+// id>&claim=1, with { claimScore: 91 } in the history state
+// (usePendingClaim.js, ClaimPage.js): the same form, with your score filled
+// in too and its own banner.
 function CourseSearch() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const withRoundId = searchParams.get('with')
+  // Opened by a claim from a friend's claim link, with your score
+  const fromClaim = searchParams.get('claim') === '1'
+  // (in the page's history state; an older address may still carry
+  // &score=, which is read too)
+  const claimScore = fromClaim
+    ? (readClaimScore(location.state?.claimScore) ?? readClaimScore(searchParams.get('score')))
+    : null
   const [activeTab, setActiveTab] = useState('name')
   const [nameSearch, setNameSearch] = useState('')
   const [locationSearch, setLocationSearch] = useState('')
@@ -117,9 +150,12 @@ function CourseSearch() {
   const [showScoreEntry, setShowScoreEntry] = useState(false)
   // The round just saved (with its server-computed stats) for the payoff screen
   const [postedRound, setPostedRound] = useState(null)
+  // That round was logged from a friend's claim link
+  const [postedFromClaim, setPostedFromClaim] = useState(false)
 
   // Logging your score from a round you were tagged on:
-  // { taggedRoundId, tagger, place, prefill } (see partnersService.loadTaggedRound)
+  // { taggedRoundId, tagger, place, prefill, fromClaim } (see
+  // partnersService.loadTaggedRound)
   const [partnerContext, setPartnerContext] = useState(null)
   // null, 'loading' while that round is read, or 'unavailable' (can't be used)
   const [withStatus, setWithStatus] = useState(null)
@@ -147,11 +183,14 @@ function CourseSearch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Drop ?with= from the address (replacing, so Back doesn't reopen it)
+  // Drop ?with= (and a claim's ?claim=1&score=) from the address
+  // (replacing, so Back doesn't reopen it)
   const forgetWithParam = () => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
       next.delete('with')
+      next.delete('claim')
+      next.delete('score')
       return next
     }, { replace: true })
   }
@@ -161,18 +200,18 @@ function CourseSearch() {
     const requestId = ++withRequestRef.current
     setWithStatus('loading')
     setOwnRoundChoice(null)
-    partnersService.loadTaggedRound(withRoundId, user.id).then(({ data, reason }) => {
+    partnersService.loadTaggedRound(withRoundId, user.id, { score: claimScore }).then(({ data, reason }) => {
       if (requestId !== withRequestRef.current) return
       if (!reason) {
         setWithStatus(null)
-        openPrefilledForm(data)
+        openPrefilledForm({ ...data, fromClaim })
         return
       }
       if (reason === 'has_own_round') {
         // Ask first: link the round already posted, or log a new one
         setWithStatus(null)
         setLinkError('')
-        setOwnRoundChoice(data)
+        setOwnRoundChoice({ ...data, fromClaim })
         return
       }
       forgetWithParam()
@@ -200,6 +239,7 @@ function CourseSearch() {
       tagger: data.tagger,
       place: data.place,
       prefill: data.prefill,
+      fromClaim: data.fromClaim === true,
     })
     setSelectedCourse(data.prefill.course)
     setShowScoreEntry(true)
@@ -233,6 +273,8 @@ function CourseSearch() {
       return
     }
     trackEvent('partner_round_linked', { status: data.status, existing: true })
+    // From a claim link: linking the round they already posted is their post
+    if (choice.fromClaim) trackEvent('claim_post_done', { existing: true })
     setOwnRoundChoice(null)
     forgetWithParam()
     navigate(`/rounds/${encodeURIComponent(choice.round.short_code || choice.round.id)}`, { replace: true })
@@ -253,9 +295,11 @@ function CourseSearch() {
     setShowScoreEntry(false)
     setSelectedCourse(null)
     setRecentRound(null)
+    setPostedFromClaim(context?.fromClaim === true)
     if (context) {
       setPartnerContext(null)
       forgetWithParam()
+      if (context.fromClaim) trackEvent('claim_post_done')
       setLinking(true)
       partnersService.linkPartnerRound(context.taggedRoundId, round.id).then(({ data, error }) => {
         trackEvent('partner_round_linked', { status: error ? 'failed' : data.status })
@@ -803,7 +847,11 @@ function CourseSearch() {
         key={partnerContext ? `with-${partnerContext.taggedRoundId}` : recentRound ? 'recent' : 'search'}
         course={selectedCourse}
         prefill={partnerContext?.prefill || recentRound?.prefill}
-        notice={partnerContext ? <PartnerRoundNotice tagger={partnerContext.tagger} place={partnerContext.place} /> : null}
+        notice={partnerContext
+          ? (partnerContext.fromClaim
+            ? <ClaimRoundNotice tagger={partnerContext.tagger} />
+            : <PartnerRoundNotice tagger={partnerContext.tagger} place={partnerContext.place} />)
+          : null}
         onComplete={handleRoundSaved}
         onCancel={closeScoreEntry}
       />
@@ -814,7 +862,7 @@ function CourseSearch() {
       {/* After saving: View round and Done navigate away; closing stays here
           so the golfer can add another round */}
       {postedRound && (
-        <PostRoundModal round={postedRound} partnersReady={!linking} onClose={() => setPostedRound(null)} />
+        <PostRoundModal round={postedRound} partnersReady={!linking} fromClaim={postedFromClaim} onClose={() => setPostedRound(null)} />
       )}
     </div>
   )

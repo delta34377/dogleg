@@ -13,6 +13,7 @@ import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
 import { roundsService } from '../services/roundsService'
 import { cardService } from '../services/cardService'
+import { isHandicapPageReady } from '../services/handicapService'
 import { getDisplayName } from '../utils/courseNameUtils'
 import { calculateVsPar, getScoreColor } from '../utils/roundHelpers'
 import { formatHandicap } from '../utils/handicap'
@@ -42,6 +43,10 @@ import { POST_ROUND_PARTNER_LINE, postRoundTeeLine, roundMayCount, rulesOf } fro
 // logged from a tag (that tags the other golfer back), so the picker reads
 // the round's partners after that. Under Share, "Invite friends" shares
 // the golfer's invite link (channel postround).
+//
+// A round logged from a friend's claim link (fromClaim) is often a new
+// golfer's first: under the picker they also get "Played earlier this year?
+// Add your recent rounds →" (once that page's database side is in).
 //
 // The weekly card (docs/weekly_card.md) gets one line under the badges:
 // "⛳ Tee It Up: par on your weekly card. Add a photo for a birdie." It
@@ -145,7 +150,7 @@ function StrokesVsUsual({ value }) {
   )
 }
 
-function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
+function PostRoundModal({ round: savedRound, onClose, partnersReady = true, fromClaim = false }) {
   const navigate = useNavigate()
   const { user, profile, loadProfile } = useAuth()
   const [round, setRound] = useState(savedRound)
@@ -156,6 +161,18 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
   const panelRef = useRef(null)
   // PartnerPicker's { needsSave(), save() }
   const partnersRef = useRef(null)
+
+  // "Add your recent rounds" for a round logged from a claim link (only
+  // once that page is ready in the database)
+  const [offerRecentRounds, setOfferRecentRounds] = useState(false)
+  useEffect(() => {
+    if (!fromClaim) return undefined
+    let cancelled = false
+    Promise.resolve(isHandicapPageReady()).then((ready) => {
+      if (!cancelled && ready === true) setOfferRecentRounds(true)
+    }, () => {})
+    return () => { cancelled = true }
+  }, [fromClaim])
 
   // This week's card (null until it's read, and whenever it can't be)
   const [weeklyCard, setWeeklyCard] = useState(null)
@@ -484,6 +501,21 @@ function PostRoundModal({ round: savedRound, onClose, partnersReady = true }) {
           className="mt-5"
           note={partnerNote}
         />
+
+        {/* Logged from a friend's claim link: the rest of this year's
+            rounds next (keeps a typed caption and an uploading photo) */}
+        {offerRecentRounds && (
+          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => leave('/recent-rounds', 'recent')}
+              disabled={!!leaving}
+              className="w-full min-h-[44px] text-sm font-medium text-green-800 hover:underline disabled:opacity-60"
+            >
+              {leaving === 'recent' ? 'Saving…' : 'Played earlier this year? Add your recent rounds →'}
+            </button>
+          </div>
+        )}
 
         {/* Make it a post worth stopping for: a photo and a caption */}
         {offerPhoto && <input {...photoUpload.inputProps} />}

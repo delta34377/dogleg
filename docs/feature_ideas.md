@@ -140,8 +140,14 @@ posts, comments and photos per hour of work.
   opt-out, and never fires for backdated, private or hidden rounds.
 - Pre-ticked marketing consent. The newsletter box stays unticked; activity
   emails would get their own switch.
-- A caching service worker (it would break the app's reload-after-deploy
-  recovery); push needs only push/notificationclick handlers.
+- A cache-first service worker, or one for every visitor. The worker added
+  in December 2026 is deliberately narrow: installed iPhone app only,
+  page loads go to the server first (the stored copy is used only after 3 s
+  or a failure), and only this build's own files are stored. That keeps
+  reload-after-deploy working: an old page's missing file gets a 404 and
+  `importWithRecovery` reloads it into the new version. Don't add runtime
+  caching of Supabase, `/api` or images (personal data). Push would need
+  only push/notificationclick handlers added to `src/service-worker.js`.
 
 ---
 

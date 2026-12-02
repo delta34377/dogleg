@@ -159,7 +159,7 @@ it('covers claim links and the notification switches ("Claim your round", 2026-1
   // (the two data points a verifier found undisclosed)
   expect(text).toMatch(/When a name is removed, or a golfer who claimed it takes themselves off the round, Dogleg keeps the name \(in small letters\) with that round only, so it can't be added to that round again, and the golfer sees that it was taken off\./)
   // ...and a claimer the golfer took off can't come back through the link
-  expect(text).toMatch(/If the golfer takes you off their round after you claimed a name on it, Dogleg notes that with that round only, so the claim link can't put you back on it\./)
+  expect(text).toMatch(/If you come off a round after claiming a name on it \(the golfer takes you off, or you take yourself off\), Dogleg notes that with that round only, so the claim link can't put you back on it, and the follow your claim made for the golfer is undone unless you are still on another of their rounds\./)
   // A claim that brought you to Dogleg is an invite too (referrals, channel claim)
   expect(text).toMatch(/If you joined by claiming your name on a friend's round \(a claim link\), which friend's round it was\./)
   expect(text).toMatch(/The golfer can also see whether each claim link they sent has been opened \(not by whom\)\./)

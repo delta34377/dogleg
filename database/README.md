@@ -174,8 +174,10 @@ drop trigger if exists trg_dogleg_capture_profile_newsletter on public.profiles;
 drop function if exists public.set_round_partners(uuid, uuid[], text[], uuid[]),
   public.set_round_partners(uuid, uuid[], text[]),
   public.link_partner_round(uuid, uuid), public.get_round_partners(uuid[]),
-  public.get_recent_partners(integer), public.remove_me_from_round(uuid);
-drop table if exists public.round_partners, public.round_partner_removals;
+  public.get_recent_partners(integer), public.remove_me_from_round(uuid),
+  public.dogleg_undo_claim_follow(uuid, uuid, timestamptz);
+drop table if exists public.round_partners, public.round_partner_removals,
+  public.round_claim_blocks, public.round_name_removals;
 
 -- The Cup and the year in review (the app hides their cards)
 drop function if exists public.get_weekly_cup(text), public.get_year_recap(integer);
@@ -736,8 +738,9 @@ The rules the database keeps:
   problem (old, private, hidden, unknown, switched off) shows the same
   "This link has expired or the round isn't available any more."
 - At most 5 claims a day per golfer. A claim that was taken off again
-  (by the golfer, or by the claimer themselves) still counts for 24 hours,
-  so taking yourself off doesn't free up another claim. A new account (30 days or newer) that
+  (by the golfer, or by the claimer themselves) still counts for 24 hours
+  after it was taken off, so taking yourself off doesn't free up another
+  claim. A new account (30 days or newer) that
   claims is recorded as brought in by the round's golfer (`referrals`,
   channel `claim`). Only a claim writes that channel: no link can (the
   claim page's "See the round" link is an ordinary friend's invite,
@@ -756,14 +759,22 @@ The rules the database keeps:
   group link can't put her back or make Mike follow her again; this is
   kept in `round_claim_blocks`, ids only). Mike can still tag her himself.
   If the claim made Mike follow eve (he didn't already), that follow is
-  taken back with her. Eve's own follow of Mike stays; she can unfollow.
-  A follow Mike already had before the claim is left alone.
+  taken back with her, unless she is still on another of his rounds
+  (then it goes when she comes off the last one). Eve's own follow of
+  Mike stays; she can unfollow. A follow Mike already had before the
+  claim, or made again himself afterwards, is left alone. Any removal of
+  a claimer counts as "not them": if Mike takes the real Jake off a round
+  Jake didn't play, the follow the claim made goes too (Mike can follow
+  him again). If Mike deletes the round instead, nothing is undone. Eve's
+  own round, if she posted one from the claim, still lists Mike until she
+  edits it or taps Remove me on it.
 - A list that has both the claimer and the name "Jake" adds a second
   friend called Jake.
 - A golfer who claimed a name and then takes themselves off the round
   ("Remove me") leaves that name off the round too, as if they had tapped
   "Remove my name", and the follow back the claim made for the round's
-  golfer goes too (as when the golfer takes them off).
+  golfer goes too (as when the golfer takes them off, and with the same
+  exceptions).
 - Dogleg stores only the typed first name, never a phone number, email or
   contact of someone who isn't on Dogleg.
 - "x played with you" and "x logged their score from your round" now go
@@ -894,6 +905,8 @@ where p.pronamespace = 'public'::regnamespace
 -- 2. The app can't read the claim links or the removed names (all false)
 select has_column_privilege('authenticated', 'public.round_partners', 'claim_token', 'SELECT') as golfers_read_links,
        has_column_privilege('anon', 'public.round_partners', 'claim_token', 'SELECT') as visitors_read_links,
+       has_column_privilege('authenticated', 'public.round_partners', 'claimed_name', 'SELECT') as golfers_read_claimed_name,
+       has_column_privilege('authenticated', 'public.round_partners', 'claim_followed_back', 'SELECT') as golfers_read_follow_note,
        has_table_privilege('authenticated', 'public.round_claim_links', 'SELECT') as golfers_read_group_links,
        has_table_privilege('authenticated', 'public.round_name_removals', 'SELECT') as golfers_read_removed,
        has_table_privilege('authenticated', 'public.round_claim_blocks', 'SELECT') as golfers_read_blocks;
@@ -984,7 +997,7 @@ drop table if exists public.round_claim_links, public.notification_prefs;
 alter table public.round_partners
   drop constraint if exists round_partners_claim_token_shape,
   drop column if exists claim_token, drop column if exists first_opened_at, drop column if exists claimed_at,
-  drop column if exists claimed_name;
+  drop column if exists claimed_name, drop column if exists claim_followed_back;
 delete from public.app_settings where key = 'claims';
 commit;
 ```

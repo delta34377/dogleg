@@ -188,7 +188,7 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   names; write only through `set_round_partners` / `link_partner_round`,
   readable where the round is, by named columns only: `linked_at` and the
   claim columns `claim_token`, `first_opened_at`, `claimed_at`,
-  `claimed_name` aren't among them), `round_name_removals` (typed names taken off a round from
+  `claimed_name`, `claim_followed_back` aren't among them), `round_name_removals` (typed names taken off a round from
   its claim link; read by `set_round_partners`, so it lives here, not in
   `claim_links.sql`). Partner notifications follow the 7-day rule (see
   [Claim your round](#claim-your-round)).
@@ -714,8 +714,9 @@ their score from your round: 91") and deletes Jake's `friend_round` /
 - **Tables and columns.** `round_partners` + `claim_token` (12 characters
   from `abcdefghjkmnpqrstuvwxyz23456789`, about 59 bits, from
   `gen_random_uuid()` bytes; CHECK on the shape, unique), `first_opened_at`,
-  `claimed_at`, `claimed_name` (the typed name that was claimed; no grant:
-  the app can't read any of them).
+  `claimed_at`, `claimed_name` (the typed name that was claimed),
+  `claim_followed_back` (the claim made the poster follow the claimer; no
+  grant: the app can't read any of them).
   `round_claim_links(round_id PK, token, created_at, first_opened_at)` and
   `round_name_removals(round_id, name_lower, removed_at)` (that one is in
   `social_growth.sql`): RLS on, no grants. `notification_prefs(user_id,
@@ -757,7 +758,8 @@ their score from your round: 91") and deletes Jake's `friend_round` /
   name not the link's, you took yourself off that round before, or the
   round's golfer took you off it after a claim: `round_claim_blocks`), else
   `{ status: 'already_claimed', claimed_username }`, `{ status: 'on_round'
-  }`, `{ status: 'daily_cap' }` (6th claim in 24 hours), or `{ status:
+  }`, `{ status: 'daily_cap' }` (5 claims in 24 hours already: claimed rows plus
+  `round_claim_blocks` rows created in the last 24 hours), or `{ status:
   'claimed', already, round_id, code, poster: { username, name },
   new_account, referral }`. A per-golfer advisory lock, the round `FOR
   SHARE` and the row `FOR UPDATE`: of two simultaneous claims one wins; a
@@ -807,7 +809,17 @@ their score from your round: 91") and deletes Jake's `friend_round` /
   same group link can't put them back or force the mutual follow again.
   Only claims are blocked: the round's golfer can still tag them.
   `remove_me_from_round` on a claimed row also records the `claimed_name`
-  in `round_name_removals` (like "Remove my name").
+  in `round_name_removals` (like "Remove my name") and writes
+  `round_claim_blocks` too (so it counts toward the daily cap). Both paths
+  then call `dogleg_undo_claim_follow(poster, claimer, claimed_at)` when
+  the row had `claim_followed_back`: if the claimer is still on another of
+  the poster's rounds the follow stays (and a remaining claimed row takes
+  over the flag); otherwise poster -> claimer is deleted unless the
+  follow's `created_at` is after the claim (the poster followed again
+  himself). Both paths, and `dogleg_claim_spot`, take the per-claimer
+  advisory lock (`hashtextextended('dogleg_claim:' || claimer, 0)`;
+  `set_round_partners` takes it for the round's claimers, sorted, before
+  the round's `FOR UPDATE`).
 - **The 7-day rule** (`social_growth.sql`): `set_round_partners` and
   `link_partner_round` send `partner_tag` only for a round played in the
   last 7 days and posted within 7 days of play (tagging and linking still
@@ -850,15 +862,18 @@ their score from your round: 91") and deletes Jake's `friend_round` /
   email sign-up leaves it out of the sign-up details only while a claim
   from the same poster goes with it. It applies the claim, opens Add
   Round, and shows a toast for `already_claimed`, `on_round`, `daily_cap`,
-  `unavailable`/`expired` or a failure. `ClaimPage` shows "Saving your
+  `banned`, `unavailable`/`expired` or a failure (your own round: no
+  toast). The score travels as `{ claimScore }` history state, never in
+  the address. `ClaimPage` shows "Saving your
   round…" meanwhile and listens for `dogleg:pending-claim-done`.
 - `ClaimPage.js` (`/c/:token`): states loading, unavailable, pick your
   name, per-name intro, score (limits from the reply), sign-up sheet ("Already
   on Dogleg? Sign in" first; Google hidden inside Instagram, Facebook,
   Messenger, TikTok and WhatsApp, `utils/inAppBrowser.js`, with the line
   "Signed up with Google? Open this page in Safari or Chrome (in most apps:
-  tap ••• and choose Open in browser)."; the same on `/login` from a claim
-  link; a "Not now" button closes it), poster view (the group link: share
+  tap ••• and choose Open in browser)."; on `/login` from a claim link:
+  "Signed up with Google? Go back to the claim link and open it in Safari
+  or Chrome (…)"; a "Not now" button closes it), poster view (the group link: share
   it to the group chat; a name's own link: "This is Jake's own link. Send
   it to Jake." / "Send Jake this link"; with nothing left to claim, the
   claimed list), already on this round (plus "To log your score from it,

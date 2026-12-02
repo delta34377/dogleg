@@ -262,6 +262,7 @@ No comment text anywhere, and every share sends the URL only. Placeholders:
   - `claim_token text`, with a unique partial index: 12 characters from `abcdefghjkmnpqrstuvwxyz23456789` (about 59 bits), drawn from `gen_random_uuid()` bytes.
   - `first_opened_at timestamptz` and `claimed_at timestamptz`.
   - (as built) `claimed_name text`: the typed name that was claimed, so an out-of-date partner list that still sends it keeps the claimed golfer.
+  - (as built) `claim_followed_back boolean`: the claim made the poster follow the claimer, so that follow can be undone if the claimer comes off.
   - None of them go into the column grant (social_growth.sql:1351).
 - **`round_claim_links`** (`round_id` PK referencing rounds with cascade delete, `token` unique, `created_at`, `first_opened_at`) and **`round_name_removals`** (`round_id`, `name_lower`, `removed_at`). Both have RLS on and every privilege revoked from anon and authenticated.
 - **`notification_prefs`** (`user_id`, `type`, `off`; primary key on user and type). Types are the known types plus `all`. Under RLS a golfer sees only his own rows, which he changes with `set_notification_pref(p_type, p_on)`. A **BEFORE INSERT trigger on `notifications`** returns NULL for muted types. That covers every path: dogleg_notify, the notifications_hardening triggers, friend_round and milestone.
@@ -282,7 +283,7 @@ No comment text anywhere, and every share sends the URL only. Placeholders:
       - rows already claimed;
       - the poster (42501);
       - anyone already on the round or listed in `round_partner_removals`;
-      - a 6th claim in 24 hours.
+      - a 6th claim in 24 hours (claims taken off again in that time still count).
     - **Then:**
       - Sets `partner_id = uid`, `partner_name = NULL`, `claimed_at = now()`, which keeps the golfer_or_name CHECK true.
       - Adds the follow from the claimer to the poster, plus the follow back if `mutual_follow` is on. It deletes the follow notes, using the pattern at growth_tracking.sql:199.
@@ -417,7 +418,9 @@ this spec, and why:
 - `claim_partner_spot` returns the round id, not a prefill: once the
   claimer is on the round, Add Round fills in course, tees, date and holes
   from it, and the score comes from the claimer's own browser or sign-up
-  details. The score is never stored in the database.
+  details. The score is never stored in a database table (an email
+  sign-up keeps it in the account's sign-up details until it is applied,
+  as the Privacy Policy says).
 - The post-round "Add your recent rounds" card is new: it shows only after
   a claim, and only once `handicap_page.sql` is in. The picker was already
   directly under the score.
@@ -434,7 +437,10 @@ this spec, and why:
   claimed can't claim on that round again (`round_claim_blocks`), so the
   same group link can't make Mike follow them again. A list with both the
   claimer and "Jake" adds a second Jake. A claimer who takes themselves
-  off leaves the name off the round, like "Remove my name".
+  off leaves the name off the round, like "Remove my name". Either way the
+  follow the claim made for Mike is undone, unless the claimer is still on
+  another of his rounds or Mike followed them again himself, and the
+  claim still counts toward the claimer's 5 a day.
 - A link with nothing left on it (every name removed, none claimed) is
   "unavailable" in the database too, and a preview asks people to tap
   only when a name is still waiting.
@@ -451,9 +457,10 @@ this spec, and why:
 - "Tag your group" (with the picker) and Profile → Notifications are
   downloaded only when shown, so the landing pages don't carry them.
 - Inside Instagram, Facebook, TikTok and WhatsApp, where Google sign-in is
-  hidden, the sheet and the sign-in screen say "Signed up with Google?
-  Open this page in Safari or Chrome (in most apps: tap ••• and choose
-  Open in browser)."
+  hidden, the sheet says "Signed up with Google? Open this page in Safari
+  or Chrome (in most apps: tap ••• and choose Open in browser)." and the
+  sign-in screen says "Signed up with Google? Go back to the claim link
+  and open it in Safari or Chrome (…)"
 - Names saved together come back A to Z, not in typed order.
 - A claim also deletes an "x joined from your invite" note from the
   claimer to the poster (the page's "See the round" link is an invite link

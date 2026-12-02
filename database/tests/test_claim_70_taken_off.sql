@@ -18,8 +18,9 @@
 -- * A claimer who takes themselves off (remove_me_from_round) leaves the
 --   name off the round too, like "Remove my name".
 -- * Either way, the follow back the claim made for the round's golfer is
---   taken back (a follow he already had stays), and the claim still counts
---   toward the claimer's 5 claims a day.
+--   taken back (a follow he already had, or made again himself, stays; so
+--   does the follow while the claimer is still on another of his rounds),
+--   and the claim still counts toward the claimer's 5 claims a day.
 -- * social_growth.sql keeps exactly one set_round_partners (an older
 --   three-part one is dropped), the app's older call (three named parts)
 --   still works, and re-runs keep the blocks.
@@ -303,6 +304,105 @@ SELECT tests.assert_eq((SELECT count(*) FROM public.round_claim_blocks WHERE rou
   '(kay is off and blocked)');
 SELECT tests.assert_eq((SELECT count(*) FROM public.follows WHERE follower_id = :'mike' AND following_id = :'kay'), 1::bigint,
   'mike already followed kay before her claim: he still does');
+
+
+-- ----------------------------------------------------------------------------
+-- 5d. The same friend claimed names on two of the poster's rounds
+-- ----------------------------------------------------------------------------
+-- Coming off one round keeps the follow (the other claim still stands);
+-- coming off the last one takes it back. Both ways: Remove me, and the
+-- round's golfer taking them off.
+SELECT pg_temp.golfer('moe@off.test', now() - interval '1 hour') AS moe \gset
+SELECT pg_temp.golfer('tom@off.test', now() - interval '1 hour') AS tom \gset
+SELECT tests.login_as(:'mike');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', :'base'::jsonb || '{"total_score": 141}'::jsonb) ->> 'id' AS m1 \gset
+SELECT tests.api_insert('public.rounds', :'base'::jsonb || '{"total_score": 142}'::jsonb) ->> 'id' AS m2 \gset
+SELECT tests.api_insert('public.rounds', :'base'::jsonb || '{"total_score": 143}'::jsonb) ->> 'id' AS t1 \gset
+SELECT tests.api_insert('public.rounds', :'base'::jsonb || '{"total_score": 144}'::jsonb) ->> 'id' AS t2 \gset
+SELECT public.set_round_partners(:'m1', NULL, ARRAY['Moe']) IS NOT NULL;
+SELECT public.set_round_partners(:'m2', NULL, ARRAY['Moe']) IS NOT NULL;
+SELECT public.set_round_partners(:'t1', NULL, ARRAY['Tom']) IS NOT NULL;
+SELECT public.set_round_partners(:'t2', NULL, ARRAY['Tom']) IS NOT NULL;
+SELECT public.get_my_claim_links(:'m1') ->> 'group_token' AS gm1 \gset
+SELECT public.get_my_claim_links(:'m2') ->> 'group_token' AS gm2 \gset
+SELECT public.get_my_claim_links(:'t1') ->> 'group_token' AS gt1 \gset
+SELECT public.get_my_claim_links(:'t2') ->> 'group_token' AS gt2 \gset
+RESET ROLE;
+SELECT id AS m1_row FROM public.round_partners WHERE round_id = :'m1' AND partner_name = 'Moe' \gset
+SELECT id AS m2_row FROM public.round_partners WHERE round_id = :'m2' AND partner_name = 'Moe' \gset
+SELECT id AS t1_row FROM public.round_partners WHERE round_id = :'t1' AND partner_name = 'Tom' \gset
+SELECT id AS t2_row FROM public.round_partners WHERE round_id = :'t2' AND partner_name = 'Tom' \gset
+SELECT tests.login_as(:'moe');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.claim_partner_spot(:'gm1', :'m1_row') ->> 'status', 'claimed', '(moe claims round 1)');
+SELECT tests.assert_eq(public.claim_partner_spot(:'gm2', :'m2_row') ->> 'status', 'claimed', '(and round 2)');
+RESET ROLE;
+SELECT tests.login_as(:'tom');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.claim_partner_spot(:'gt1', :'t1_row') ->> 'status', 'claimed', '(tom claims round 1)');
+SELECT tests.assert_eq(public.claim_partner_spot(:'gt2', :'t2_row') ->> 'status', 'claimed', '(and round 2)');
+RESET ROLE;
+
+-- Remove me on round 1: still claimed on round 2, so mike still follows moe
+SELECT tests.login_as(:'moe');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.remove_me_from_round(:'m1') ->> 'status', 'removed', '(moe takes himself off round 1)');
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.follows WHERE follower_id = :'mike' AND following_id = :'moe'), 1::bigint,
+  'Remove me on one round: mike still follows moe (his claim on round 2 stands)');
+SELECT tests.assert_true((SELECT claim_followed_back FROM public.round_partners WHERE id = :'m2_row'),
+  '(round 2''s claim now carries the follow note)');
+-- ...and off round 2 as well: now the follow goes
+SELECT tests.login_as(:'moe');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.remove_me_from_round(:'m2') ->> 'status', 'removed', '(then off round 2)');
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.follows WHERE follower_id = :'mike' AND following_id = :'moe'), 0::bigint,
+  'off the last round he claimed on: the follow the claims made goes');
+
+-- The round's golfer takes tom off round 1: tom's claim on round 2 keeps the follow
+SELECT tests.login_as(:'mike');
+SET ROLE authenticated;
+SELECT public.set_round_partners(:'t1', ARRAY[]::uuid[], ARRAY[]::text[], ARRAY[:'tom']::uuid[]) IS NOT NULL;
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.follows WHERE follower_id = :'mike' AND following_id = :'tom'), 1::bigint,
+  'taken off one round by mike: mike still follows tom (his claim on round 2 stands)');
+SELECT tests.login_as(:'mike');
+SET ROLE authenticated;
+SELECT public.set_round_partners(:'t2', ARRAY[]::uuid[], ARRAY[]::text[], ARRAY[:'tom']::uuid[]) IS NOT NULL;
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.follows WHERE follower_id = :'mike' AND following_id = :'tom'), 0::bigint,
+  'taken off his last claimed round too: the follow goes');
+
+-- A follow the round's golfer made again himself after the claim stays
+SELECT pg_temp.golfer('ria@off.test', now() - interval '1 hour') AS ria \gset
+SELECT tests.login_as(:'mike');
+SET ROLE authenticated;
+SELECT tests.api_insert('public.rounds', :'base'::jsonb || '{"total_score": 145}'::jsonb) ->> 'id' AS q1 \gset
+SELECT public.set_round_partners(:'q1', NULL, ARRAY['Ria']) IS NOT NULL;
+SELECT public.get_my_claim_links(:'q1') ->> 'group_token' AS gq1 \gset
+RESET ROLE;
+SELECT id AS q1_row FROM public.round_partners WHERE round_id = :'q1' AND partner_name = 'Ria' \gset
+SELECT tests.login_as(:'ria');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.claim_partner_spot(:'gq1', :'q1_row') ->> 'status', 'claimed', '(ria claims)');
+RESET ROLE;
+-- mike unfollows ria and follows her again, a minute later
+DELETE FROM public.follows WHERE follower_id = :'mike' AND following_id = :'ria';
+INSERT INTO public.follows (follower_id, following_id, created_at) VALUES (:'mike', :'ria', now() + interval '1 minute');
+SELECT tests.login_as(:'ria');
+SET ROLE authenticated;
+SELECT tests.assert_eq(public.remove_me_from_round(:'q1') ->> 'status', 'removed', '(ria takes herself off)');
+RESET ROLE;
+SELECT tests.assert_eq((SELECT count(*) FROM public.follows WHERE follower_id = :'mike' AND following_id = :'ria'), 1::bigint,
+  'a follow mike made again himself after the claim is left alone');
+
+-- The helper is internal
+SELECT tests.assert_false(
+  has_function_privilege('authenticated', 'public.dogleg_undo_claim_follow(uuid, uuid, timestamptz)', 'EXECUTE')
+  OR has_function_privilege('anon', 'public.dogleg_undo_claim_follow(uuid, uuid, timestamptz)', 'EXECUTE'),
+  'nobody can call dogleg_undo_claim_follow directly');
 
 
 -- ----------------------------------------------------------------------------

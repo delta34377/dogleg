@@ -61,7 +61,10 @@
 --      the list before the claim saves it with the typed name. A friend who
 --      claimed a name and was then taken off the round by its golfer can't
 --      claim a name on that round again (public.round_claim_blocks); one
---      who took themselves off it leaves their name off it too.
+--      who took themselves off it leaves their name off it too. Either way
+--      the follow the claim made for the round's golfer is taken back,
+--      unless the friend is still on another of his rounds or he followed
+--      them again himself (dogleg_undo_claim_follow).
 --   7. THE DOGLEG CUP: get_weekly_cup(time zone), this week's board of you
 --      and the golfers you follow, by best Dogleg Score, plus last week's
 --      winner.
@@ -1447,6 +1450,52 @@ CREATE TABLE IF NOT EXISTS public.round_claim_blocks (
 );
 ALTER TABLE public.round_claim_blocks ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.round_claim_blocks FROM PUBLIC, anon, authenticated;
+CREATE INDEX IF NOT EXISTS round_claim_blocks_partner_idx
+  ON public.round_claim_blocks (partner_id, created_at DESC);
+
+-- A claim taken back (claim_links.sql): the claimer came off one of the
+-- poster's rounds (the poster took them off, or they took themselves off),
+-- and that claim is what made the poster follow them. If the claimer is
+-- still on another of the poster's rounds, the follow stays (and a claim
+-- still standing takes over the note, so the follow goes when the last
+-- claim does). Otherwise the follow goes, unless the poster followed them
+-- again himself after the claim. Internal: set_round_partners and
+-- remove_me_from_round call it. (The claim columns are read through
+-- to_jsonb and written with EXECUTE: they only exist once claim_links.sql
+-- has run, and before that nothing calls this.)
+CREATE OR REPLACE FUNCTION public.dogleg_undo_claim_follow(p_poster uuid, p_claimer uuid, p_claimed_at timestamptz)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  v_other uuid;
+  v_other_claimed boolean;
+BEGIN
+  IF p_poster IS NULL OR p_claimer IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT o.id, (to_jsonb(o) ->> 'claimed_at') IS NOT NULL
+    INTO v_other, v_other_claimed
+  FROM public.round_partners o
+  JOIN public.rounds r ON r.id = o.round_id
+  WHERE r.user_id = p_poster AND o.partner_id = p_claimer
+  ORDER BY ((to_jsonb(o) ->> 'claimed_at') IS NOT NULL) DESC, o.created_at, o.id
+  LIMIT 1;
+  IF FOUND THEN
+    IF v_other_claimed THEN
+      EXECUTE 'UPDATE public.round_partners SET claim_followed_back = true WHERE id = $1' USING v_other;
+    END IF;
+    RETURN;
+  END IF;
+  DELETE FROM public.follows f
+  WHERE f.follower_id = p_poster
+    AND f.following_id = p_claimer
+    AND (p_claimed_at IS NULL
+         OR (to_jsonb(f) ->> 'created_at') IS NULL
+         OR (to_jsonb(f) ->> 'created_at')::timestamptz <= p_claimed_at);
+END;
+$$;
 
 -- A 'partner_tag' notification points at a round ("mark played with you at
 -- ...", "sam logged their score from your round: 88"). Like the four kinds
@@ -1587,6 +1636,8 @@ DECLARE
   v_their_round uuid;
   v_notify boolean;      -- tell newly tagged golfers? (the 7-day rule)
   v_kept uuid[];         -- golfers who claimed a name the list still sends
+  v_undo jsonb;          -- claimers taken off whose claim made you follow them
+  v_item jsonb;
 BEGIN
   IF uid IS NULL THEN
     RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
@@ -1598,6 +1649,22 @@ BEGIN
   IF coalesce(me.is_banned, false) THEN
     RAISE EXCEPTION 'This account can''t tag playing partners' USING ERRCODE = '42501';
   END IF;
+
+  -- Golfers who claimed a name on your round: one claim at a time per
+  -- golfer (claim_links.sql takes the same lock first), so taking one off
+  -- here can't race their claim on another of your rounds. (Only on your
+  -- own round; in a fixed order, so two saves can't wait on each other.)
+  FOR v_pid IN
+    SELECT DISTINCT rp.partner_id
+    FROM public.round_partners rp
+    JOIN public.rounds r ON r.id = rp.round_id AND r.user_id = uid
+    WHERE rp.round_id = p_round_id
+      AND rp.partner_id IS NOT NULL
+      AND (to_jsonb(rp) ->> 'claimed_at') IS NOT NULL
+    ORDER BY 1
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended('dogleg_claim:' || v_pid::text, 0));
+  END LOOP;
 
   -- FOR UPDATE: two saves of the same round's list (a double tap) take turns
   SELECT * INTO rnd FROM public.rounds WHERE id = p_round_id FOR UPDATE;
@@ -1715,25 +1782,31 @@ BEGIN
                ELSE NOT (lower(rp.partner_name) = ANY (SELECT lower(n) FROM unnest(v_names) AS n)) END
     RETURNING rp.partner_id,
               (to_jsonb(rp) ->> 'claimed_at') IS NOT NULL AS was_claimed,
+              (to_jsonb(rp) ->> 'claimed_at')::timestamptz AS claimed_at,
               coalesce((to_jsonb(rp) ->> 'claim_followed_back')::boolean, false) AS followed_back
   ), blocked AS (
     INSERT INTO public.round_claim_blocks (round_id, partner_id)
     SELECT p_round_id, g.partner_id FROM gone g
     WHERE g.partner_id IS NOT NULL AND g.was_claimed
     ON CONFLICT (round_id, partner_id) DO NOTHING
-  ), unfollowed AS (
-    DELETE FROM public.follows f
+  ), notes AS (
+    DELETE FROM public.notifications n
     USING gone g
-    WHERE g.partner_id IS NOT NULL AND g.was_claimed AND g.followed_back
-      AND f.follower_id = uid AND f.following_id = g.partner_id
+    WHERE g.partner_id IS NOT NULL
+      AND n.user_id = g.partner_id
+      AND n.actor_id = uid
+      AND n.type = 'partner_tag'
+      AND n.round_id = p_round_id
   )
-  DELETE FROM public.notifications n
-  USING gone g
-  WHERE g.partner_id IS NOT NULL
-    AND n.user_id = g.partner_id
-    AND n.actor_id = uid
-    AND n.type = 'partner_tag'
-    AND n.round_id = p_round_id;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id', g.partner_id, 'at', g.claimed_at)), '[]'::jsonb)
+    INTO v_undo
+  FROM gone g
+  WHERE g.partner_id IS NOT NULL AND g.was_claimed AND g.followed_back;
+
+  -- ...and the follow those claims made for you (dogleg_undo_claim_follow)
+  FOR v_item IN SELECT * FROM jsonb_array_elements(v_undo) LOOP
+    PERFORM public.dogleg_undo_claim_follow(uid, (v_item ->> 'id')::uuid, (v_item ->> 'at')::timestamptz);
+  END LOOP;
 
   -- Names that stay take the latest spelling ("bob" -> "Bob"); new ones are added
   UPDATE public.round_partners rp
@@ -1949,7 +2022,7 @@ DECLARE
   uid uuid := auth.uid();
   removed int := 0;
   v_claimed_name text;
-  v_was_claimed boolean;
+  v_claimed_at timestamptz;
   v_followed_back boolean;
   v_poster uuid;
 BEGIN
@@ -1957,32 +2030,36 @@ BEGIN
     RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
   END IF;
 
+  -- One claim at a time per golfer (claim_links.sql takes the same lock):
+  -- taking yourself off can't race a claim of yours on another round
+  PERFORM pg_advisory_xact_lock(hashtextextended('dogleg_claim:' || uid::text, 0));
+
   -- (the claim columns are read through to_jsonb: they only exist once
   -- claim_links.sql has run)
   WITH gone AS (
     DELETE FROM public.round_partners rp
     WHERE rp.round_id = p_round_id AND rp.partner_id = uid
     RETURNING nullif(btrim(to_jsonb(rp) ->> 'claimed_name'), '') AS claimed_name,
-              (to_jsonb(rp) ->> 'claimed_at') IS NOT NULL AS was_claimed,
+              (to_jsonb(rp) ->> 'claimed_at')::timestamptz AS claimed_at,
               coalesce((to_jsonb(rp) ->> 'claim_followed_back')::boolean, false) AS followed_back
   )
-  SELECT count(*), max(g.claimed_name), bool_or(g.was_claimed), bool_or(g.followed_back)
-    INTO removed, v_claimed_name, v_was_claimed, v_followed_back
+  SELECT count(*), max(g.claimed_name), max(g.claimed_at), bool_or(g.followed_back)
+    INTO removed, v_claimed_name, v_claimed_at, v_followed_back
   FROM gone g;
   IF removed = 0 THEN
     RETURN jsonb_build_object('status', 'not_tagged');
   END IF;
 
   -- A claim taken back: it still counts toward the 5 claims a day, and the
-  -- follow back the claim made for the round's golfer goes
-  IF coalesce(v_was_claimed, false) THEN
+  -- follow back the claim made for the round's golfer goes, unless you are
+  -- still on another of their rounds (dogleg_undo_claim_follow)
+  IF v_claimed_at IS NOT NULL THEN
     INSERT INTO public.round_claim_blocks (round_id, partner_id)
     VALUES (p_round_id, uid)
     ON CONFLICT (round_id, partner_id) DO NOTHING;
     IF coalesce(v_followed_back, false) THEN
       SELECT r.user_id INTO v_poster FROM public.rounds r WHERE r.id = p_round_id;
-      DELETE FROM public.follows
-      WHERE follower_id = v_poster AND following_id = uid;
+      PERFORM public.dogleg_undo_claim_follow(v_poster, uid, v_claimed_at);
     END IF;
   END IF;
 
@@ -2582,6 +2659,7 @@ REVOKE EXECUTE ON FUNCTION public.dogleg_uuid_or_null(text) FROM PUBLIC, anon, a
 -- PART 4 and 5: trigger functions and their helper (the triggers still run)
 REVOKE EXECUTE ON FUNCTION public.dogleg_round_place(text, text) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.dogleg_round_backdated(date, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.dogleg_undo_claim_follow(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.dogleg_round_social() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.dogleg_comment_social() FROM PUBLIC, anon, authenticated;
 

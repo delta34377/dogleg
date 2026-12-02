@@ -149,9 +149,9 @@ is one line in the SQL editor, no re-paste, no app change):
   typed name, and with mutual follow on the poster then follows them
   (which also lets them tag the poster). The poster sees "Claimed by
   @username" and can take them off (and type the name again in the same
-  save). They then can't claim on that round again, so the link can't make
-  the poster follow them a second time; the first follow stays until the
-  poster unfollows them.
+  save). They then can't claim on that round again, and the follow their
+  claim made for the poster is taken back (unless they are still on
+  another of his rounds), so they can't tag him any more either.
 - Claims count on Weekly Card hole 6 (Bring a Friend): **no**. To count
   them: `update public.app_settings set value = jsonb_set(value, '{count_on_weekly_card}', 'true') where key = 'claims';`
 - Previews and the claim page show the poster's **username**. For first
@@ -169,8 +169,9 @@ is one line in the SQL editor, no re-paste, no app change):
   address (it travels in the page's history state).
 - Anyone holding a group link can claim any typed name, or take every
   typed name off, without limit beyond 5 claims a day per golfer (a
-  claim taken off again still counts for 24 hours). If the poster takes a
-  wrong claimer off, the follow back the claim made for him goes too. The
+  claim taken off again still counts for 24 hours after it was taken
+  off). If the poster takes a wrong claimer off, the follow back the claim
+  made for him goes too, unless they are still on another of his rounds. The
   scoreboard's guardrail rows are the check. The poster's chip says
   "Dave's name was removed from this round" (not that the friend did it),
   and a taken-off name can't be typed on that round again. The group link

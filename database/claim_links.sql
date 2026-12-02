@@ -99,6 +99,7 @@ BEGIN
      OR to_regclass('public.round_name_removals') IS NULL
      OR to_regclass('public.round_claim_blocks') IS NULL
      OR to_regprocedure('public.set_round_partners(uuid, uuid[], text[], uuid[])') IS NULL
+     OR to_regprocedure('public.dogleg_undo_claim_follow(uuid, uuid, timestamptz)') IS NULL
      OR to_regprocedure('public.dogleg_round_backdated(date, timestamptz)') IS NULL
      OR to_regprocedure('public.dogleg_round_place(text, text)') IS NULL
      OR to_regprocedure('public.dogleg_uuid_or_null(text)') IS NULL THEN

@@ -12,7 +12,13 @@ full technical briefing is [docs/ai_context.md](../docs/ai_context.md).
   plain ES5, and keep the `<noscript>` style next to it (it hides the
   placeholder when JavaScript is off). Nothing, the splash included, can
   be drawn before `main.css` has arrived. Tests: `src/bootGuard.test.js`.
-  Codes and checks: "When the app doesn't open" in
+- `src/service-worker.js` is a small service worker for the installed
+  iPhone app only (registered by `src/serviceWorkerRegistration.js`).
+  **Never delete it, and never revert the pull request that added it, to
+  switch it off**: phones keep an installed worker until they download one
+  that removes itself. Set `REACT_APP_SW_OFF=1` in Vercel (Production) and
+  redeploy instead.
+- Codes, kill switch and checks: "When the app doesn't open" in
   [docs/ai_context.md](../docs/ai_context.md#when-the-app-doesnt-open-boot-guard-and-service-worker).
 - `vercel.json`'s catch-all skips `/static/`, so a missing code file gets a
   404, not `index.html`.

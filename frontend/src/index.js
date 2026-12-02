@@ -6,6 +6,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { initMonitoring } from './utils/monitoring';
 import { captureFirstVisit } from './utils/firstVisit';
 import { onUncaughtError } from './utils/fatalError';
+import { setupServiceWorker } from './serviceWorkerRegistration';
 
 // Start error reporting first. Does nothing unless REACT_APP_SENTRY_DSN is set.
 initMonitoring();
@@ -27,3 +28,8 @@ root.render(
     </ErrorBoundary>
   </React.StrictMode>
 );
+
+// Installed iPhone app only: keep a copy of the app on the phone so it can
+// open when the network is slow or gone (src/serviceWorkerRegistration.js).
+// Never throws. Switched off everywhere with REACT_APP_SW_OFF=1.
+setupServiceWorker();

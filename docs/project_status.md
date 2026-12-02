@@ -27,8 +27,8 @@ Last updated: 2026-12-02
   phone's clock about an hour ahead, or a JWT expiry of 90 s or less. Tests
   are in `AuthContext.resume.test.js`. If it happens again, note the app the
   link was opened from and the iOS version, and try Safari itself.
-- **iPhone white screen after a long time away (2026-12-02, not merged
-  yet):** after another hour away, the installed app (home-screen icon)
+- **iPhone white screen after a long time away (2026-12-02; PR A live as
+  PR #21, PR B is the next PR):** after another hour away, the installed app (home-screen icon)
   showed a pure white screen. Every screen the app can draw has colour or
   text, so pure white means its code never started: when iOS reloaded
   /admin after throwing the page out of memory, the page, `main.css` or

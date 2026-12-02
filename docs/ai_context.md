@@ -803,27 +803,30 @@ still match, `/static/...` doesn't. The preview check under "Checks by
 hand" is still the real proof.
 
 **Service worker** (`src/service-worker.js`, rules in `src/sw/swRules.js`,
-registration in `src/serviceWorkerRegistration.js`). *Not live yet: it
-ships in the pull request after the boot guard. It is live once
-`frontend/src/service-worker.js` exists on master; until then this part and
-the kill switch below don't apply.*
+registration in `src/serviceWorkerRegistration.js`):
 
 - Registered only when `navigator.standalone === true` (the iPhone/iPad
   home-screen app, whose storage iOS keeps apart from Safari), in a
   production build, 3 s after the page's `load`. Safari, Android, desktop
   and everyone arriving from an ad never get it.
 - It stores this build's `index.html` and `/static` files (28 files, about
-  1.7 MB, Cache Storage `workbox-precache-v2-…`; 29 entries is also normal
-  after a failed install, which leaves the next version's `index.html`
-  until the next good one): the app's own code, no personal data. A response that isn't a plain 200, or HTML where
+  1.7 MB, Cache Storage `workbox-precache-v2-…`): the app's own code, no
+  personal data. More than 28 entries can be normal after a failed install
+  (the next version's files fetched before the failure); the next good
+  install removes them. Files in `public/` other than `index.html` are not
+  stored, so in an offline launch the header logo (`/icon-192.png`) shows
+  as a broken image. Cosmetic; the app works. A response that isn't a plain 200, or HTML where
   `.js`/`.css` was expected, fails the install, and the phone keeps the
   version it had.
 - Page loads go to the server first, so a phone whose connection answers
   within 3 s gets the newest deploy. Only when the server hasn't answered in
   3 s, fails or sends a 5xx does the stored `index.html` open instead
   (looked up for at most 2 s when the server is only slow, 8 s when it has
-  failed, since then the stored copy is the only way in). Page responses
-  (and so gclid/utm addresses) are never stored.
+  failed, since then the stored copy is the only way in; if the lookup was
+  too slow and the server then fails or sends a 5xx, it looks once more).
+  Page responses (and so gclid/utm addresses) are never stored. These
+  decisions are `routeFor`, `pageLoadResponse` and `staticFileResponse` in
+  `src/sw/swRules.js`, with a test for each branch.
 - So, right after a deploy, a launch on a slow connection (more than 3 s)
   opens the PREVIOUS version from the phone's copy. The new worker takes
   over a few seconds later; the first old page file the open version then
@@ -862,17 +865,22 @@ download one that removes itself.**
 3. Each installed app picks it up the next time it opens a page **with a
    working connection** (while the app stays open, also when it comes back
    to the front, at most every 30 minutes). It checks `/service-worker.js`
-   without using its own copy (`updateViaCache: 'none'`; Vercel sends
-   `s-maxage=0`), gets the self-removing worker, which deletes its stored
+   without using its own copy (`updateViaCache: 'none'`, whatever cache
+   header Vercel sends), gets the self-removing worker, which deletes its stored
    copy and unregisters. The new page code also unregisters it and deletes
    the copy on load, but only when the page came from the network (the
    phone's stored copy is the old code). A phone that stays offline keeps
-   the worker until it next has signal.
-4. Check: `/service-worker.js` on production contains `unregister`. An
-   empty `workbox-precache-v2-…` cache (0 entries) may show up for a
-   moment afterwards: the old worker recreated it while it was being
-   removed. It holds nothing and the next load deletes it; it doesn't mean
-   the kill failed.
+   the worker until it next has signal. After a slow first launch (the old
+   copy opened, then re-registered the worker 3 s later) an empty
+   registration of the self-removing worker can stay until the next normal
+   launch. It has no stored copy and handles nothing.
+4. Check: `/service-worker.js` on production does **not** contain
+   `addEventListener("fetch"` (only the normal worker has a fetch handler).
+   Don't check for `unregister`: both versions contain it. On a phone,
+   check for 0 stored entries, not 0 registrations (see step 3). An empty
+   `workbox-precache-v2-…` cache (0 entries) may show up for a moment: the
+   old worker recreated it while it was being removed. It holds nothing and
+   the next load deletes it; it doesn't mean the kill failed.
 5. To turn it back on: delete the variable and redeploy.
 
 On one phone, without a deploy: Try again on an E1-E3 card removes the
@@ -900,7 +908,9 @@ there when `navigator.standalone` is faked to `true`).
   `dogleg-boot-guard`; `/static/js/main.00000000.js` returns 404; `/api/geo`
   still works. Repeat on production after merging.
 - Service worker PR, on its preview: `/service-worker.js` returns 200
-  JavaScript with `s-maxage=0` and holds the precache list.
+  JavaScript, holds the precache list and contains `addEventListener("fetch"`.
+  (Its cache header doesn't matter: the registration uses
+  `updateViaCache: 'none'`, so the phone always asks the server for it.)
 - The boot guard on real WebKit (all the splash and card results so far
   come from Chromium): on an iPhone, from the home-screen icon, block or
   slow `/static/js/main.*.js` (Safari Web Inspector request blocking, or

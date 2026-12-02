@@ -412,7 +412,7 @@ out AS (
   UNION ALL
   SELECT 91, row_number() OVER (ORDER BY count(*) DESC), 'Notifications (last 30 days)',
          'Type: ' || left(type, 30),
-         count(*) || ' sent, ' || count(*) FILTER (WHERE read) || ' read, to ' || count(DISTINCT user_id) || ' golfers'
+         count(*) || ' sent, ' || count(*) FILTER (WHERE is_read) || ' read, to ' || count(DISTINCT user_id) || ' golfers'
   FROM public.notifications WHERE created_at::timestamptz >= now() - interval '30 days' GROUP BY type
   UNION ALL
   SELECT 92, 0, 'Newsletter', 'Accounts opted in to the newsletter', count(*) FILTER (WHERE newsletter)::text

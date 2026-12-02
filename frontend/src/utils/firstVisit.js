@@ -9,7 +9,9 @@
 //                   gbraid or wbraid). Only yes/no: the id itself is never kept.
 //   referrer_host   the website that linked here, its name only (no path or
 //                   query; our own sites don't count)
-//   landing_path    the page opened, without the part after "?"
+//   landing_path    the page opened, without the part after "?" (a claim
+//                   link, /c/<token>, is kept as just "/c": the token
+//                   never goes into the record)
 //   inviter, channel, via_round_code
 //                   the friend tags: from an invite link (/join/<username>?ch=,
 //                   /j/<username>/<code>) the inviter and channel; from a
@@ -56,6 +58,9 @@ import {
   readPendingInvite,
   CLOCK_GRACE_MS,
 } from './invite'
+import { pendingClaimForSignup, readPendingClaim } from './pendingClaim'
+import { readPendingAction } from './pendingAction'
+import { claimsKnownInstalled } from './claimsInstalled'
 
 export const FIRST_VISIT_KEY = 'dogleg_first_visit'
 
@@ -100,8 +105,13 @@ function cleanHost(value) {
   return host.length <= MAX_HOST && HOST_PATTERN.test(host) && !isOurHost(host) ? host : null
 }
 
+// A claim link (/c/<token>) is a private link to one round: only "/c" is
+// kept, never the token
+const CLAIM_PATH_PATTERN = /^\/c\//i
+
 function cleanPath(value) {
   if (typeof value !== 'string') return null
+  if (CLAIM_PATH_PATTERN.test(value)) return '/c'
   const path = value.slice(0, MAX_PATH)
   return PATH_PATTERN.test(path) ? path : null
 }
@@ -368,17 +378,37 @@ export async function captureFirstVisit({
 
 // Extra sign-up details for an email sign-up (AuthContext.signUp), so the
 // invite and how they found Dogleg survive confirming the email in another
-// browser: { invited_by, invite_channel, first_visit } (each only when
-// there is one). The database treats all of it as untrusted.
+// browser: { invited_by, invite_channel, first_visit, pending_claim,
+// pending_action } (each only when there is one).
+//  - pending_claim: the round being claimed from a friend's claim link
+//    ({ token, row_id, score }, utils/pendingClaim.js), only when it was
+//    saved in the last day. An invite from that same friend is left out:
+//    the claim credits them, once.
+//  - pending_action: a reaction or comment tapped on a shared round
+//    (utils/pendingAction.js). The app asks before sending it. Only once
+//    the live database has claim links (claim_links.sql): it goes live
+//    with that release, so until the founder pastes it (and approves the
+//    privacy text that describes it) sign-ups send exactly what they did.
+// Each is removed from the sign-up details once it has been dealt with. The
+// database treats all of it as untrusted.
 export function signupTrackingMetadata() {
   const data = {}
+  const claim = readPendingClaim()
+  // (only a claim saved in the last day goes with a sign-up; see
+  // pendingClaimForSignup)
+  const claimForSignup = pendingClaimForSignup()
   const invite = readPendingInvite()
-  if (invite) {
+  const inviteIsClaimPoster = !!invite && !!claimForSignup && !!claim?.poster
+    && invite.username.toLowerCase() === claim.poster.toLowerCase()
+  if (invite && !inviteIsClaimPoster) {
     data.invited_by = invite.username
     if (invite.channel) data.invite_channel = invite.channel
   }
   const visit = firstVisitForSignup()
   if (visit) data.first_visit = visit
+  if (claimForSignup) data.pending_claim = claimForSignup
+  const action = readPendingAction()
+  if (action && claimsKnownInstalled() === true) data.pending_action = action
   return data
 }
 

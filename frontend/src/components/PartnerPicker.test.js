@@ -4,6 +4,7 @@ import PartnerPicker from './PartnerPicker'
 import { partnersService } from '../services/partnersService'
 import { followService } from '../services/followService'
 import { trackEvent } from '../utils/track'
+import { claimService } from '../services/claimService'
 
 // "Who'd you play with?" (PartnerPicker.js): recent partners as chips, a
 // search over the people you know, names for friends who aren't on Dogleg,
@@ -24,6 +25,14 @@ jest.mock('../services/followService', () => ({
   followService: { getFollowing: jest.fn(), getFollowers: jest.fn() },
 }))
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
+// These tests are the picker as it is before database/claim_links.sql is in
+// (the claim links answer "missing"); ClaimLinks.test.js ("inside the
+// picker") has it with claim links: reading the partners again on coming
+// back, keeping the claimer on the next save, the links read after a save
+jest.mock('../services/claimService', () => ({
+  ...jest.requireActual('../services/claimService'),
+  claimService: { getMyClaimLinks: jest.fn(), claimsInstalled: jest.fn(async () => false) },
+}))
 
 const R1 = '11111111-1111-4111-8111-111111111111'
 const MIKE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -56,6 +65,7 @@ const chip = (name) => within(screen.getByRole('group', { name: 'Playing partner
 
 beforeEach(() => {
   mockCurrent = []
+  claimService.getMyClaimLinks.mockResolvedValue({ data: null, error: { code: 'PGRST202', missing: true } })
   partnersService.getRoundPartners.mockImplementation(async () => ({ data: { [R1]: mockCurrent }, error: null }))
   partnersService.getRecentPartners.mockResolvedValue({
     data: [golfer(MIKE, 'mike', 'Mike Lee'), golfer(JEN, 'jen')],

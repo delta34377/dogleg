@@ -16,6 +16,11 @@ import {
 } from '../../utils/pendingAction'
 import { NEWSLETTER_LABEL } from '../../utils/constants'
 import { readCarryOver } from '../../utils/handicapRounds'
+import { readPendingClaim, armPendingClaim, disarmPendingClaim } from '../../utils/pendingClaim'
+import { cleanClaimToken } from '../../utils/claimToken'
+import { isInAppBrowser } from '../../utils/inAppBrowser'
+import { claimService } from '../../services/claimService'
+import { claimsKnownInstalled } from '../../utils/claimsInstalled'
 
 // Google's multi-colour "G" (inline so we don't need an icon library)
 function GoogleIcon() {
@@ -52,6 +57,24 @@ function AuthScreen({ onSuccess }) {
   // "Save these" on the handicap calculator: the rounds wait in this
   // browser (and go with the sign-up) for "Add your recent rounds"
   const [carriedRounds] = useState(() => (requestedPath === '/recent-rounds' ? readCarryOver().length : 0))
+  // From a friend's claim link (/c/<token>): the round being claimed, if
+  // this browser saved it (utils/pendingClaim.js). Signing in from here
+  // marks it as this sign-in's, so the app shell saves it straight away.
+  const claimMatch = matchPath('/c/:token', requestedPath)
+  const cameForClaim = !!claimMatch
+  const [pendingClaim] = useState(() => {
+    if (!claimMatch) return null
+    const saved = readPendingClaim()
+    return saved && saved.token === cleanClaimToken(claimMatch.params.token) ? saved : null
+  })
+  // An invite from the claim's own poster (the golfer tapped "See the round"
+  // before claiming): the claim line already says why they'll follow, so
+  // the invite line isn't shown too
+  const inviteIsClaimPoster = !!(cameForClaim && pendingClaim?.poster && pendingInvite?.username
+    && pendingInvite.username.toLowerCase() === pendingClaim.poster.toLowerCase())
+  // Google refuses to sign in inside Instagram's, Facebook's, TikTok's and
+  // WhatsApp's own browsers, where claim links are often opened
+  const [hideGoogle] = useState(() => cameForClaim && isInAppBrowser())
 
   // From an invite link (/join/:username) that this browser remembered:
   // continue to the Feed, where the app shell follows the inviter. (Signed
@@ -108,14 +131,28 @@ function AuthScreen({ onSuccess }) {
   useEffect(() => {
     clearRedirectAfterLogin()
     disarmPendingAction()
+    disarmPendingClaim()
+  }, [])
+
+  // A reaction or comment is waiting to be sent: an email sign-up carries it
+  // in the sign-up details only once the database has claim links (that
+  // release, utils/firstVisit.js), so find out now, before the form is sent
+  useEffect(() => {
+    if (readPendingAction() && claimsKnownInstalled() === null) claimService.claimsInstalled()
   }, [])
 
   // Signing in or up from the round a tap was saved on: the app shell may
   // send it without asking again (utils/pendingAction.js). Marked in this
   // tab only, just before the sign-in starts, and unmarked if it fails, so
   // anyone who signs in on this browser some other way is asked first.
+  // The same for a round being claimed from a claim link.
   const armSavedTap = () => {
     if (cameForRound && pendingAction) armPendingAction(pendingAction)
+    if (cameForClaim && pendingClaim) armPendingClaim(pendingClaim)
+  }
+  const disarmSaved = () => {
+    disarmPendingAction()
+    disarmPendingClaim()
   }
 
   // Clear sensitive data when switching modes
@@ -185,13 +222,15 @@ function AuthScreen({ onSuccess }) {
     if (!mountedRef.current) return
 
     if (error) {
-      disarmPendingAction()
+      disarmSaved()
       setError(error.message)
       setLoading(false)
     } else {
       setSuccess(cameForRound
         ? 'Check your email to confirm your account! The link will bring you back to this round.'
-        : 'Check your email to confirm your account!')
+        : cameForClaim
+          ? 'Check your email to confirm your account! The link will bring you back to your round.'
+          : 'Check your email to confirm your account!')
       setEmail('')
       setPassword('')
       setConfirmPassword('')
@@ -212,7 +251,7 @@ function AuthScreen({ onSuccess }) {
     if (!mountedRef.current) return
 
     if (error) {
-      disarmPendingAction()
+      disarmSaved()
       setError('Invalid email or password')
       setLoading(false)
     } else {
@@ -252,7 +291,7 @@ function AuthScreen({ onSuccess }) {
         if (!mountedRef.current) return
 
         if (error) {
-          disarmPendingAction()
+          disarmSaved()
           setError(error.message)
           setLoading(false)
         } else {
@@ -260,7 +299,7 @@ function AuthScreen({ onSuccess }) {
         }
       }
     } catch (err) {
-      disarmPendingAction()
+      disarmSaved()
       if (mountedRef.current) {
         setError(err.message)
         setLoading(false)
@@ -282,7 +321,7 @@ function AuthScreen({ onSuccess }) {
   if (!mountedRef.current) return
 
   if (error) {
-    disarmPendingAction()
+    disarmSaved()
     setError(error.message)
     setLoading(false)
   }
@@ -351,6 +390,15 @@ function AuthScreen({ onSuccess }) {
               : 'Sign in to react and comment on this round.'}
         </p>
       )}
+      {cameForClaim && (
+        <p className="text-sm font-medium text-gray-700 mb-3 break-words">
+          {pendingClaim
+            ? `${authMode === 'signup' ? 'Create your free account' : 'Sign in'} to save your round${pendingClaim.poster ? ` from @${pendingClaim.poster}'s scorecard` : ''}. Nothing posts until you tap Save Round.`
+            : authMode === 'signup'
+              ? 'Create a free account to claim your round.'
+              : 'Sign in to claim your round.'}
+        </p>
+      )}
       {carriedRounds > 0 && (
         <p className="text-sm font-medium text-gray-700 mb-3">
           {authMode === 'signup'
@@ -358,7 +406,7 @@ function AuthScreen({ onSuccess }) {
             : `Sign in and your ${carriedRounds} ${carriedRounds === 1 ? 'round' : 'rounds'} will be waiting. Nothing is saved until you tap Save.`}
         </p>
       )}
-      {pendingInvite && (
+      {pendingInvite && !inviteIsClaimPoster && (
         <p className="text-sm font-medium text-gray-700 mb-3 break-words">
           {authMode === 'signup'
             ? `@${pendingInvite.username} invited you — create your free account to follow them.`
@@ -395,8 +443,9 @@ function AuthScreen({ onSuccess }) {
           </div>
         )}
 
-        {/* Google Sign In - FIRST for signin/signup */}
-        {(authMode === 'signin' || authMode === 'signup') && (
+        {/* Google Sign In - FIRST for signin/signup (not inside the apps
+            whose own browsers Google refuses, when opened from a claim link) */}
+        {(authMode === 'signin' || authMode === 'signup') && !hideGoogle && (
           <>
             <div className="space-y-3">
               <button
@@ -419,6 +468,13 @@ function AuthScreen({ onSuccess }) {
               </div>
             </div>
           </>
+        )}
+        {/* Without the Google button, a golfer whose account uses Google
+            needs to know where it went */}
+        {(authMode === 'signin' || authMode === 'signup') && hideGoogle && (
+          <p className="mb-4 text-sm text-gray-600 text-center">
+            Signed up with Google? Go back to the claim link and open it in Safari or Chrome (in most apps: tap ••• and choose Open in browser).
+          </p>
         )}
 
         {/* Sign In Form */}

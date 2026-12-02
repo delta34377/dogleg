@@ -10,6 +10,7 @@ import ErrorBoundary from './ErrorBoundary'
 import { PageSpinner } from './FullPageSpinner'
 import { usePendingInviteFollow } from './InvitePage'
 import { usePendingRoundAction } from './SingleRound'
+import { usePendingClaim } from './usePendingClaim'
 import { getInitials } from '../utils/avatarUtils'
 import { pendingActionToastText, pendingActionConfirmText } from '../utils/pendingAction'
 import { isAdmin } from '../utils/admin'
@@ -55,13 +56,14 @@ const TABS = [
 ]
 
 // Pages that belong to no tab and get a back arrow on phones
-const isDetailPage = (pathname) => /^\/(rounds|courses|profile)\/[^/]+/.test(pathname)
+const isDetailPage = (pathname) => /^\/(rounds|courses|profile|c)\/[^/]+/.test(pathname)
 
 const TOAST_MS = 6000
 
 // A short note about something the app just did for a new member:
-// "You're now following @x" after an invite link, or "Sent your 🔥 to
-// @mike" after a tap on a shared round before signing up. Closes by itself
+// "You're now following @x" after an invite link, "Sent your 🔥 to
+// @mike" after a tap on a shared round before signing up, or why a round
+// claimed from a friend's claim link couldn't be saved. Closes by itself
 // after a few seconds, or with its × button. On phones it sits just under
 // the header: the bottom belongs to the tab bar and, for a new iPhone user,
 // the "Add to Home Screen" prompt that opens at the same time.
@@ -155,14 +157,21 @@ function AppShell() {
   const feedRef = useRef(null)
   const roundsRef = useRef(null)
 
+  // Claimed a round from a friend's claim link before signing in? Claim it
+  // now and open Add Round filled in (see usePendingClaim.js). Called before
+  // the invite hook so it runs first: it drops an invite from the same
+  // friend, who is credited once, by the claim.
+  const [claimNotice, dismissClaimNotice] = usePendingClaim(user?.id, profile?.username, user?.user_metadata, user?.created_at)
+
   // Opened a friend's invite link before signing up? Follow them now that
   // the account has a username (this shell only shows after UsernameSetup).
   const [invitedFollow, dismissInvitedFollow] = usePendingInviteFollow(user?.id, profile?.username, user?.user_metadata, user?.created_at)
 
   // Tapped 🔥 or wrote a comment on a shared round before having an account?
   // Send it now, and follow that golfer (see SingleRound.js).
-  // (Signed in some other way, it asks first: see SavedTapQuestion.)
-  const [roundAction, dismissRoundAction, roundActionAnswer] = usePendingRoundAction(user?.id, profile?.username)
+  // (Signed in some other way, it asks first: see SavedTapQuestion. A tap
+  // an email sign-up carried in its sign-up details is always asked about.)
+  const [roundAction, dismissRoundAction, roundActionAnswer] = usePendingRoundAction(user?.id, profile?.username, user?.user_metadata)
   const askingAboutRoundAction = roundAction?.status === 'confirm'
   // Already on that round (by its short code or its id): the card shows it,
   // so the toast needs no "View" link
@@ -177,7 +186,7 @@ function AppShell() {
   // shows the new score, with its dot, anyway). { delta, seq }: seq gives
   // each new toast its own timer.
   const [cardToast, setCardToast] = useState(null)
-  const otherNoteShowing = !!roundAction || !!invitedFollow
+  const otherNoteShowing = !!roundAction || !!claimNotice || !!invitedFollow
   const otherNoteShowingRef = useRef(otherNoteShowing)
   const dismissCardToast = useCallback(() => setCardToast(null), [])
 
@@ -475,6 +484,9 @@ function AppShell() {
             link={onActionRound ? null : { to: roundAction.roundPath, label: 'View' }}
             onDismiss={dismissRoundAction}
           />
+        ) : claimNotice ? (
+          // A claim from a friend's link that couldn't be made
+          <ShellToast key="claim" message={claimNotice} onDismiss={dismissClaimNotice} />
         ) : invitedFollow ? (
           <ShellToast key="invite" message={`You're now following @${invitedFollow}`} onDismiss={dismissInvitedFollow} />
         ) : cardToast ? (

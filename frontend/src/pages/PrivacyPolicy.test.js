@@ -87,7 +87,7 @@ it('Back goes back when there is an earlier page in the app', () => {
 it('covers Google Ads measurement and how you found Dogleg (growth tracking, 2026-11-30)', () => {
   renderPage()
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: November 30, 2026/)
+  expect(text).toMatch(/Last updated: December 2, 2026/)
   // the sign-up and first-round tag that fires from utils/adsConversion.js
   expect(text).toMatch(/when you create an account, and when you post your first round, the app tells Google Ads/)
   expect(text).toMatch(/Google Ads \(measuring which of our ads bring sign-ups and first rounds\)/)
@@ -111,7 +111,7 @@ it('covers Google Ads measurement and how you found Dogleg (growth tracking, 202
   expect(text).toMatch(/if there is no answer it treats you as being in the EEA/)
   // browser storage is used for this now, so the old promise is gone
   expect(text).not.toMatch(/we don't use them for tracking/)
-  expect(text).toMatch(/remembers there the friend's invite link or shared round you opened \(for up to 30 days\) and how you found Dogleg/)
+  expect(text).toMatch(/remembers there the friend's invite link or shared round you opened \(for up to 30 days\), a round you started to claim from a friend's claim link \(for up to 30 days\), and how you found Dogleg/)
   // a shared round's link makes you follow the friend who shared it
   expect(text).toMatch(/or sign up after opening a round a friend shared with you, you follow that friend/)
   // a log-in only follows the friend for an invite link, not a shared round
@@ -143,4 +143,30 @@ it('the handicap calculator: typed scores are sent to calculate but not stored; 
   expect(text).toMatch(/If you don't save them, they are removed after 30 days: your browser forgets them, and the copy in your sign-up details is removed the next time you open Dogleg\./)
   expect(text).toMatch(/Rounds you chose to save from the handicap calculator are kept there too, until you save them to your account, clear them, or 30 days pass \(section 1\.5\)/)
   expect(text).not.toMatch(/USGA|GHIN/)
+})
+
+it('covers claim links and the notification switches ("Claim your round", 2026-12-02, founder approves)', () => {
+  renderPage()
+  const text = document.body.textContent
+  expect(text).toMatch(/Last updated: December 2, 2026/)
+  // Spec 6.7, with the claimed usernames the group page shows
+  expect(text).toMatch(/Names your playing partners type\. When a Dogleg golfer tags who they played with, they can type a friend's first name\. Dogleg stores only that name with the round, never a phone number, email or contact\./)
+  expect(text).toMatch(/can see the names still waiting to be claimed and the usernames of golfers who already claimed theirs, with the course, date and the golfer's own score/)
+  expect(text).toMatch(/If you claim your name, it is linked to your Dogleg account and you and that golfer follow each other/)
+  expect(text).toMatch(/tap "Remove my name" on the link \(no account needed\) or contact us/)
+  expect(text).toMatch(/Claim links stop working 30 days after the round/)
+  // What is kept and shown after "Remove my name", and the "Opened" chips
+  // (the two data points a verifier found undisclosed)
+  expect(text).toMatch(/When a name is removed, or a golfer who claimed it takes themselves off the round, Dogleg keeps the name \(in small letters\) with that round only, so it can't be added to that round again, and the golfer sees that it was taken off\./)
+  // ...and a claimer the golfer took off can't come back through the link
+  expect(text).toMatch(/If you come off a round after claiming a name on it \(the golfer takes you off, or you take yourself off\), Dogleg notes that with that round only, so the claim link can't put you back on it, and the follow your claim made for the golfer is undone unless you are still on another of their rounds\./)
+  // A claim that brought you to Dogleg is an invite too (referrals, channel claim)
+  expect(text).toMatch(/If you joined by claiming your name on a friend's round \(a claim link\), which friend's round it was\./)
+  expect(text).toMatch(/The golfer can also see whether each claim link they sent has been opened \(not by whom\)\./)
+  // Section 4: every kind can be switched off
+  expect(text).toMatch(/We don't send push notifications\. You can turn off each kind, or all of them, in Profile, Notifications\./)
+  // Section 6: what the browser and the sign-up details keep
+  expect(text).toMatch(/a round you started to claim from a friend's claim link \(for up to 30 days\)/)
+  expect(text).toMatch(/the round you are claiming \(and the score you typed for it\) and a reaction or comment you tapped on a shared round are also kept in your account's sign-up details until they have been applied/)
+  expect(text).toMatch(/If you never confirm your email, they stay with that unconfirmed sign-up until it is deleted \(you can ask us to delete it, section 7\)\./)
 })

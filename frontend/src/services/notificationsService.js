@@ -12,6 +12,34 @@ async function currentUserId() {
   }
 }
 
+// The kinds of notification a golfer can switch off (Profile ->
+// Notifications), plus 'all' for Mute all. The database keeps the same list
+// (database/claim_links.sql, notification_prefs) and enforces it for every
+// notification, whatever writes it.
+export const NOTIFICATION_PREF_TYPES = Object.freeze([
+  'reaction', 'comment', 'follow', 'invite_joined', 'welcome', 'friend_round',
+  'milestone', 'mention', 'reply', 'partner_tag', 'leaderboard', 'all',
+]);
+
+// A plain copy of a Supabase error, with missing: true when the database
+// doesn't have notification switches yet (that SQL not pasted)
+function describePrefsError(error) {
+  const code = String(error?.code || '');
+  const missing = ['42P01', 'PGRST205', 'PGRST202', '42883'].includes(code) || error?.status === 404
+    || /could not find the (table|function)|does not exist/i.test(String(error?.message || ''));
+  return {
+    message: String(error?.message || error || 'Unknown error'),
+    code: error?.code ?? null,
+    details: error?.details ?? null,
+    hint: error?.hint ?? null,
+    status: error?.status ?? null,
+    missing,
+  };
+}
+
+const offList = (types) => [...new Set((Array.isArray(types) ? types : [])
+  .filter((t) => NOTIFICATION_PREF_TYPES.includes(t)))].sort();
+
 // "Return the favor" looks at no more than this many golfers at once
 export const MAX_FAVOR_GOLFERS = 5;
 // Rows to read per golfer in that one query: enough that one very active
@@ -19,6 +47,46 @@ export const MAX_FAVOR_GOLFERS = 5;
 const FAVOR_ROWS_PER_GOLFER = 8;
 
 export const notificationsService = {
+  // The kinds of notification this golfer switched off:
+  // { data: { off: ['comment', ...] } | null, error }. error.missing is true
+  // until the database has notification switches. Never throws.
+  async getNotificationPrefs(userId) {
+    if (!userId) return { data: null, error: null };
+    try {
+      const { data, error } = await supabase
+        .from('notification_prefs')
+        .select('type, off')
+        .eq('user_id', userId);
+      if (error) {
+        const described = describePrefsError(error);
+        if (!described.missing) console.error('Could not read the notification settings:', error);
+        return { data: null, error: described };
+      }
+      const rows = Array.isArray(data) ? data : [];
+      return { data: { off: offList(rows.filter((row) => row && row.off === true).map((row) => row.type)) }, error: null };
+    } catch (error) {
+      console.error('Could not read the notification settings:', error);
+      return { data: null, error: describePrefsError(error) };
+    }
+  },
+
+  // Switch one kind on or off: { data: { off: [...] } (everything now
+  // switched off), error }. Never throws.
+  async setNotificationPref(type, on) {
+    try {
+      const { data, error } = await supabase.rpc('set_notification_pref', { p_type: type, p_on: on === true });
+      if (error) {
+        const described = describePrefsError(error);
+        if (!described.missing) console.error('Could not save the notification setting:', error);
+        return { data: null, error: described };
+      }
+      return { data: { off: offList(data?.off) }, error: null };
+    } catch (error) {
+      console.error('Could not save the notification setting:', error);
+      return { data: null, error: describePrefsError(error) };
+    }
+  },
+
   // Fetch recent notifications. The database decides what may be shown
   // (database/social_growth.sql hides a friend's round notification again
   // once that round is hidden or made private), and a round the user can't

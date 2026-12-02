@@ -117,6 +117,20 @@ jobs:
           MOCK_PLAYED_AT_TYPE: timestamp
 ```
 
+### Tests that need `dblink`
+
+`test_claim_30_concurrency.sql` checks that two claims of one name, made at
+the same moment in two real sessions, leave exactly one winner. It opens
+those sessions with the `dblink` extension (`CREATE EXTENSION dblink` in its
+own test database) to `host=localhost` on the server's port, as the same
+user, with no password. That works with `start_local_pg.sh` and should work
+with the `postgres:16` service container in GitHub Actions (contrib is
+installed and localhost is trusted inside the container). Where `dblink` or
+that connection isn't available, the file prints a `WARNING` and skips only
+the simultaneous cases; everything else in it still runs. So a PASS with
+warnings on that file means the concurrency cases didn't run: run it with
+`VERBOSE=1` to see why.
+
 ## Adding a migration
 
 Put the file in `database/` and add its repo-relative path to
@@ -177,6 +191,10 @@ RESET ROLE;
 SELECT tests.assert_eq((SELECT count(*) FROM public.comments WHERE id = :'comment_id'), 1,
                        'the comment is still there');
 ```
+
+`test_scoreboard_10_baseline.sql` and `test_scoreboard_20_claims.sql` run
+the read-only reports in `database/scoreboard/` exactly as pasted, with
+writes switched off, and check their rows and that they show counts only.
 
 `test_00_smoke.sql` is a longer example. It posts rounds through the stats
 trigger, uses the feed, reactions and notifications, and checks that the

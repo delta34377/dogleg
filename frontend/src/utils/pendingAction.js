@@ -172,6 +172,27 @@ export function readPendingAction(now = Date.now()) {
   return action
 }
 
+// An email sign-up also carries the saved tap in the account's sign-up
+// details (pending_action, added by utils/firstVisit.js), so it survives
+// confirming the email in another browser (the Gmail app). There, with
+// nothing saved in this browser, it is put back here with its own savedAt,
+// so the usual rules apply (2 days, one at a time). It is never marked as
+// "this sign-in started from that round", so the app shell always asks
+// first ("Send 🔥 to @mike?"). Returns true when it was put back.
+export function restorePendingActionFromSignup(details, now = Date.now()) {
+  const fromSignup = details && typeof details === 'object' ? details.pending_action : null
+  if (!fromSignup) return false
+  if (readPendingAction(now)) return false
+  const action = parseSaved(fromSignup, now)
+  if (!action) return false
+  try {
+    localStorage.setItem(PENDING_ACTION_KEY, JSON.stringify(action))
+    return true
+  } catch {
+    return false
+  }
+}
+
 function parseSaved(saved, now) {
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null
 

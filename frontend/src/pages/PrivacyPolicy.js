@@ -6,7 +6,7 @@ import { limitSavedFirstVisit } from '../utils/firstVisit'
 // Keep this page describing only what Dogleg actually does. If a feature
 // changes (new service, push notifications, self-serve account deletion...),
 // update the text here and the "Last updated" date.
-const LAST_UPDATED = 'November 30, 2026'
+const LAST_UPDATED = 'December 2, 2026'
 const CONTACT_EMAIL = 'hello@dogleg.io'
 
 function EmailLink() {
@@ -139,7 +139,7 @@ function PrivacyPolicy() {
               <li><strong>Golf data:</strong> the rounds you post: course, date, scores (including hole-by-hole scores if you enter them), any caption and photo you add, and the statistics we calculate from them, such as your handicap and Dogleg Scores.</li>
               <li><strong>Social activity:</strong> who you follow, who follows you, and the comments and reactions you post.</li>
               <li><strong>Newsletter choice:</strong> whether you want our newsletter (the optional box when you sign up, or the switch on your Profile page), and when and where you made that choice.</li>
-              <li><strong>Invites:</strong> if you joined from a friend's invite link, or from a round a friend shared with you, which friend it was and where in the app they shared the link from (for example their profile or their year in review).</li>
+              <li><strong>Invites:</strong> if you joined from a friend's invite link, or from a round a friend shared with you, which friend it was and where in the app they shared the link from (for example their profile or their year in review). If you joined by claiming your name on a friend's round (a claim link), which friend's round it was.</li>
               <li><strong>Messages:</strong> anything you send us by email.</li>
             </ul>
 
@@ -206,6 +206,15 @@ function PrivacyPolicy() {
             <p className="text-gray-700 mb-4">
               When you post a round, you can say who you played with: golfers who follow you on Dogleg, or just a friend's name. A golfer you tag is told and can log their own score from your round, and the tag shows on your round wherever the round can be seen. A tagged golfer can remove themselves from your round at any time. Your followers are told about your big moments (for example breaking 90 for the first time), and golfers you follow each other with are told when you post a round; private rounds are never announced.
             </p>
+            {/* "Claim your round" (docs/growth_plan.md section 6.7, with the
+                claimed usernames, the kept removed name and "opened" added).
+                FOUNDER APPROVAL NEEDED before the claim links go live
+                (database/claim_links.sql). If the founder switches mutual
+                follow off (claims.mutual_follow), change "you and that
+                golfer follow each other" to "you follow that golfer". */}
+            <p className="text-gray-700 mb-4">
+              <strong>Names your playing partners type.</strong> When a Dogleg golfer tags who they played with, they can type a friend's first name. Dogleg stores only that name with the round, never a phone number, email or contact. Anyone the golfer sends the round's claim link to can see the names still waiting to be claimed and the usernames of golfers who already claimed theirs, with the course, date and the golfer's own score. If you claim your name, it is linked to your Dogleg account and you and that golfer follow each other (Dogleg notes whether your claim is what made the golfer follow you). If it isn't you, or you don't want to be on it, tap "Remove my name" on the link (no account needed) or contact us. When a name is removed, or a golfer who claimed it takes themselves off the round, Dogleg keeps the name (in small letters) with that round only, so it can't be added to that round again, and the golfer sees that it was taken off. If you come off a round after claiming a name on it (the golfer takes you off, or you take yourself off), Dogleg notes that with that round only, so the claim link can't put you back on it, and the follow your claim made for the golfer is undone unless you are still on another of their rounds. The golfer can also see whether each claim link they sent has been opened (not by whom). Claim links stop working 30 days after the round. You can turn off each kind of notification in Profile, Notifications.
+            </p>
 
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">3.2 Anyone With a Round's Link</h3>
             <p className="text-gray-700 mb-4">
@@ -242,7 +251,7 @@ function PrivacyPolicy() {
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">4. Notifications and Emails</h2>
             <p className="text-gray-700 mb-4">
-              Dogleg's notifications (for example, when someone follows you, reacts to or comments on your round) appear inside the app only. We don't send push notifications.
+              Dogleg's notifications (for example, when someone follows you, reacts to or comments on your round) appear inside the app only. We don't send push notifications. You can turn off each kind, or all of them, in Profile, Notifications.
             </p>
             <p className="text-gray-700 mb-4">
               We send account emails, such as email confirmation and password-reset emails, through Supabase. We only send newsletters if you opted in. To stop them, turn off "Dogleg newsletter" on your Profile page, use the unsubscribe link in any newsletter, or email <EmailLink /> and we will take you off the list.
@@ -265,7 +274,7 @@ function PrivacyPolicy() {
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">6. Cookies, Browser Storage and Analytics</h2>
             <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
-              <li><strong>Browser storage:</strong> Dogleg keeps your sign-in session and a few app settings (such as your analytics choice below, and whether you dismissed the "add to home screen" tip) in your browser's local storage. The app needs these to work. Until you sign up, it also remembers there the friend's invite link or shared round you opened (for up to 30 days) and how you found Dogleg (section 1.4), so they can be saved with your account when you join. Once they have been saved, only a note that this is done stays in your browser. Rounds you chose to save from the handicap calculator are kept there too, until you save them to your account, clear them, or 30 days pass (section 1.5).</li>
+              <li><strong>Browser storage:</strong> Dogleg keeps your sign-in session and a few app settings (such as your analytics choice below, and whether you dismissed the "add to home screen" tip) in your browser's local storage. The app needs these to work. Until you sign up, it also remembers there the friend's invite link or shared round you opened (for up to 30 days), a round you started to claim from a friend's claim link (for up to 30 days), and how you found Dogleg (section 1.4), so they can be saved with your account when you join. Once they have been saved, only a note that this is done stays in your browser. With an email sign-up, the round you are claiming (and the score you typed for it) and a reaction or comment you tapped on a shared round are also kept in your account's sign-up details until they have been applied, so they still work if you confirm your email in a different browser or app; after that they are removed from your sign-up details. If you never confirm your email, they stay with that unconfirmed sign-up until it is deleted (you can ask us to delete it, section 7). Rounds you chose to save from the handicap calculator are kept there too, until you save them to your account, clear them, or 30 days pass (section 1.5).</li>
               <li>
                 <strong>Google Analytics and Google Ads cookies:</strong> Google Analytics sets cookies (named <code>_ga</code> and <code>_ga_…</code>) to tell visits apart and count returning visitors, and Google Ads can set advertising cookies (named <code>_gcl_…</code>) to measure which ads bring sign-ups and first rounds. We use Google's Consent Mode:
                 <ul className="list-[circle] pl-6 mt-2 space-y-1">

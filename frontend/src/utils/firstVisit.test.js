@@ -20,6 +20,9 @@ import {
 } from './firstVisit'
 import { ANALYTICS_OPTOUT_KEY } from './analyticsConsent'
 import { storePendingInvite } from './invite'
+import { storePendingClaim } from './pendingClaim'
+import { storePendingAction } from './pendingAction'
+import { setClaimsInstalled } from './claimsInstalled'
 
 const NOW = Date.UTC(2026, 10, 30, 12, 0, 0)
 const DAY = 24 * 60 * 60 * 1000
@@ -334,6 +337,82 @@ describe('signupTrackingMetadata (email sign-up)', () => {
     expect(signupTrackingMetadata()).toEqual({})
     storePendingInvite('pal_99')
     expect(signupTrackingMetadata()).toEqual({ invited_by: 'pal_99' })
+  })
+
+  // "Claim your round" (utils/pendingClaim.js) and a tap on a shared round
+  // (utils/pendingAction.js) survive confirming the email in another browser
+  const TOKEN = 'k7fx9mqa2bcd'
+  const ROW = '11111111-1111-4111-8111-111111111111'
+  const ROUND_ID = '6f1c1a52-6a0e-4c43-9d4e-2b4f8f0a9c11'
+
+  test('carries the round being claimed: token, row and score only', () => {
+    storePendingClaim({ token: TOKEN, rowId: ROW, score: 91, poster: 'mike' })
+    expect(signupTrackingMetadata()).toEqual({ pending_claim: { token: TOKEN, row_id: ROW, score: 91 } })
+  })
+
+  test('carries a saved reaction or comment, as saved, once the database has claim links', () => {
+    storePendingAction({ kind: 'comment', roundId: ROUND_ID, text: 'Nice one', author: 'mike' })
+    setClaimsInstalled(true)
+    try {
+      const { pending_action: action } = signupTrackingMetadata()
+      expect(action).toEqual({ kind: 'comment', roundId: ROUND_ID, text: 'Nice one', author: 'mike', savedAt: expect.any(Number) })
+    } finally {
+      setClaimsInstalled(null)
+    }
+  })
+
+  test('before claim_links.sql is in (or while not known), a sign-up sends exactly what it did before', () => {
+    storePendingAction({ kind: 'comment', roundId: ROUND_ID, text: 'Nice one', author: 'mike' })
+    expect(signupTrackingMetadata()).toEqual({})
+    setClaimsInstalled(false)
+    try {
+      expect(signupTrackingMetadata()).toEqual({})
+    } finally {
+      setClaimsInstalled(null)
+    }
+  })
+
+  test('never carries a claim saved more than a day ago (a shared computer): its poster\'s invite goes instead', () => {
+    const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1000
+    storePendingClaim({ token: TOKEN, rowId: ROW, score: 91, poster: 'mike' }, threeDaysAgo)
+    expect(signupTrackingMetadata()).toEqual({})
+    storePendingInvite('mike', { channel: 'partner' })
+    expect(signupTrackingMetadata()).toEqual({ invited_by: 'mike', invite_channel: 'partner' })
+  })
+
+  test("leaves out an invite from the claim's own poster (credited once, by the claim), keeps anyone else's", () => {
+    storePendingClaim({ token: TOKEN, rowId: ROW, score: 91, poster: 'mike' })
+    storePendingInvite('Mike', { channel: 'partner', fromRound: true })
+    const data = signupTrackingMetadata()
+    expect(data.invited_by).toBeUndefined()
+    expect(data.invite_channel).toBeUndefined()
+    expect(data.pending_claim).toEqual({ token: TOKEN, row_id: ROW, score: 91 })
+
+    storePendingInvite('jen', { channel: 'profile' })
+    expect(signupTrackingMetadata()).toMatchObject({ invited_by: 'jen', invite_channel: 'profile' })
+  })
+
+  test('a claim without a poster leaves the invite alone', () => {
+    storePendingClaim({ token: TOKEN, rowId: ROW, score: 91, poster: null })
+    storePendingInvite('mike')
+    expect(signupTrackingMetadata()).toMatchObject({ invited_by: 'mike' })
+  })
+})
+
+describe('claim links never put their token in the record', () => {
+  test('a first visit to /c/<token> is recorded as just /c', () => {
+    const record = buildFirstVisitRecord({ href: `${SITE}/c/k7fx9mqa2bcd?utm_source=whatsapp` })
+    expect(record.landing_path).toBe('/c')
+    expect(JSON.stringify(record)).not.toMatch(/k7fx9mqa2bcd/)
+    // An upper-case link too
+    expect(buildFirstVisitRecord({ href: `${SITE}/C/K7FX9MQA2BCD` }).landing_path).toBe('/c')
+  })
+
+  test('a record read back (storage or sign-up details) is cleaned the same way', () => {
+    expect(cleanFirstVisitRecord({ landing_path: '/c/k7fx9mqa2bcd', eu_limited: false }).landing_path).toBe('/c')
+    // Other paths are unchanged
+    expect(cleanFirstVisitRecord({ landing_path: '/courses/abc', eu_limited: false }).landing_path).toBe('/courses/abc')
+    expect(buildFirstVisitRecord({ href: `${SITE}/club/x` }).landing_path).toBe('/club/x')
   })
 })
 

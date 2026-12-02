@@ -58,6 +58,10 @@ export function isValidInviteUsername(username) {
 //   postround  the screen after posting a round
 //   crew       reserved for later
 //   newsletter links in the newsletter
+// Not a link channel: "claim". The database records it itself, only when a
+// friend joins by claiming their name on a round (database/claim_links.sql),
+// so it always means a real claim. A link can never set it (the claim
+// page's "See the round" link uses "partner").
 export const INVITE_CHANNELS = Object.freeze([
   'welcome', 'profile', 'search', 'feed', 'card', 'recap',
   'partner', 'share', 'postround', 'crew', 'newsletter',

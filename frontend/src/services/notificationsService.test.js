@@ -98,3 +98,48 @@ describe('getNotifications', () => {
     expect(queries).toHaveLength(0)
   })
 })
+
+// Profile -> Notifications (database/claim_links.sql, notification_prefs)
+describe('notification switches', () => {
+  test('getNotificationPrefs: the kinds this golfer switched off, sorted (own rows only)', async () => {
+    roundsReply = { data: [{ type: 'reaction', off: true }, { type: 'all', off: true }, { type: 'comment', off: false }, { type: 'junk', off: true }], error: null }
+    const { data, error } = await notificationsService.getNotificationPrefs('me')
+    expect(error).toBeNull()
+    expect(data).toEqual({ off: ['all', 'reaction'] })
+    expect(queries[0].table).toBe('notification_prefs')
+    expect(queries[0].calls).toEqual([['select', 'type, off'], ['eq', 'user_id', 'me']])
+  })
+
+  test.each([
+    ['42P01', { code: '42P01', message: 'relation "public.notification_prefs" does not exist' }],
+    ['PGRST205', { code: 'PGRST205', message: "Could not find the table 'public.notification_prefs'" }],
+    ['PGRST202', { code: 'PGRST202', message: 'x' }],
+    ['404', { status: 404, message: 'Not Found' }],
+  ])('a database without the table (%s) is "missing"', async (_name, error) => {
+    roundsReply = { data: null, error }
+    const reply = await notificationsService.getNotificationPrefs('me')
+    expect(reply.data).toBeNull()
+    expect(reply.error.missing).toBe(true)
+  })
+
+  test('a failed read is not "missing", and nothing throws', async () => {
+    roundsReply = { data: null, error: { code: '57014', message: 'timeout' } }
+    expect((await notificationsService.getNotificationPrefs('me')).error.missing).toBe(false)
+    supabase.from.mockImplementation(() => { throw new Error('offline') })
+    expect((await notificationsService.getNotificationPrefs('me')).error.missing).toBe(false)
+    await expect(notificationsService.getNotificationPrefs(null)).resolves.toEqual({ data: null, error: null })
+  })
+
+  test('setNotificationPref calls the database function and returns what is now off', async () => {
+    supabase.rpc.mockResolvedValue({ data: { off: ['reaction', 'comment', 'nope'] }, error: null })
+    const { data, error } = await notificationsService.setNotificationPref('reaction', false)
+    expect(error).toBeNull()
+    expect(data).toEqual({ off: ['comment', 'reaction'] })
+    expect(supabase.rpc).toHaveBeenCalledWith('set_notification_pref', { p_type: 'reaction', p_on: false })
+
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })
+    expect((await notificationsService.setNotificationPref('reaction', true)).error.missing).toBe(true)
+    supabase.rpc.mockRejectedValue(new Error('offline'))
+    expect((await notificationsService.setNotificationPref('reaction', true)).error.missing).toBe(false)
+  })
+})

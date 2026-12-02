@@ -3,6 +3,7 @@ import { supabase } from '../services/supabase'
 import { setMonitoringUser } from '../utils/monitoring'
 import { getSafeRedirectPath, clearRedirectAfterLogin } from '../utils/safeRedirect'
 import { clearPendingAction, disarmPendingAction } from '../utils/pendingAction'
+import { clearPendingClaim, disarmPendingClaim } from '../utils/pendingClaim'
 import { trackSignUpIfNew } from '../utils/adsConversion'
 import { growthService } from '../services/growthService'
 import { signupTrackingMetadata, sendSignupAttribution } from '../utils/firstVisit'
@@ -400,8 +401,10 @@ export const AuthProvider = ({ children }) => {
   //
   // The sign-up details also carry the invite this browser saved and how
   // the visitor found Dogleg (signupTrackingMetadata: invited_by,
-  // invite_channel, first_visit), because the confirmation link may be
-  // opened in another browser that never saw either. The same goes for
+  // invite_channel, first_visit), and a round being claimed from a friend's
+  // claim link or a tap on a shared round (pending_claim, pending_action),
+  // because the confirmation link may be opened in another browser that
+  // never saw them. The same goes for
   // rounds typed into the handicap calculator before "Save these"
   // (handicap_rounds, utils/handicapRounds.js): "Add your recent rounds"
   // fills them in after sign-in, for the golfer to save. The form's own
@@ -490,6 +493,9 @@ export const AuthProvider = ({ children }) => {
         disarmPendingAction()
         // ...nor rounds typed into the handicap calculator
         clearCarryOver()
+        // ...nor a round saved from a friend's claim link
+        clearPendingClaim()
+        disarmPendingClaim()
       }
       return { error }
     } catch (error) {

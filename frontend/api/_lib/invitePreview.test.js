@@ -130,9 +130,10 @@ test('vercel.json sends preview bots on invite links to the invite preview', () 
   assert.equal(shortRule.destination, '/api/og/invite?username=:username')
   assert.deepEqual(shortRule.has, roundRule.has, 'same bot rule for the short path')
 
-  // Order: round rule, invite rules, then the app for everything else
-  // (except /static/: a missing code file gets a 404, see vercelConfig.test.js)
-  assert.deepEqual(config.rewrites.map((rule) => rule.source), ['/rounds/:code', '/join/:username', '/j/:username/:code', '/((?!static/).*)'])
+  // Order: round rule, invite rules, the claim link rule (claimPreview.test.js),
+  // then the app for everything else (except /static/: a missing code file
+  // gets a 404, see vercelConfig.test.js)
+  assert.deepEqual(config.rewrites.map((rule) => rule.source), ['/rounds/:code', '/join/:username', '/j/:username/:code', '/c/:token', '/((?!static/).*)'])
   assert.deepEqual(config.rewrites[config.rewrites.length - 1], { source: '/((?!static/).*)', destination: '/index.html' })
 
   const bot = new RegExp(`^${inviteRule.has[0].value}$`)
@@ -141,7 +142,7 @@ test('vercel.json sends preview bots on invite links to the invite preview', () 
   assert.ok(!bot.test('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'))
 })
 
-test('vercel.json sends X-Robots-Tag: noindex on invite pages (both paths), and only on round and invite pages', () => {
+test('vercel.json sends X-Robots-Tag: noindex on invite pages (both paths), and only on round, invite and claim pages', () => {
   const config = require('../../vercel.json')
   const robotsRules = config.headers.filter((rule) =>
     rule.headers.some((h) => h.key.toLowerCase() === 'x-robots-tag'))
@@ -156,10 +157,10 @@ test('vercel.json sends X-Robots-Tag: noindex on invite pages (both paths), and 
   assert.deepEqual(shortRule.headers, [{ key: 'X-Robots-Tag', value: 'noindex' }])
 
   const noindexed = (path) => robotsRules.some((rule) => new RegExp(`^${rule.source}$`).test(path))
-  for (const path of ['/join/alex_fairway', '/j/alex_fairway/r', '/rounds/UM6QVL']) {
+  for (const path of ['/join/alex_fairway', '/j/alex_fairway/r', '/rounds/UM6QVL', '/c/k7fx9mqa2bcd']) {
     assert.ok(noindexed(path), `noindex on ${path}`)
   }
-  for (const path of ['/', '/feed', '/profile/alex_fairway', '/privacy', '/join', '/rounds', '/j']) {
+  for (const path of ['/', '/feed', '/profile/alex_fairway', '/privacy', '/join', '/rounds', '/j', '/c']) {
     assert.ok(!noindexed(path), `no noindex on ${path}`)
   }
 })

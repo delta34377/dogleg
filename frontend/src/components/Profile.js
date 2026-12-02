@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { lazy, useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import AvatarUpload from '../components/AvatarUpload'
 import InviteButton from './InviteButton'
 import NewsletterToggle from './NewsletterToggle'
+import OptionalChunk from './OptionalChunk'
 import ReferralBadge from './ReferralBadge'
 import CardRing from './CardRing'
 import CardBook, { CardTitle, LastWeekChip } from './CardBook'
@@ -13,6 +14,10 @@ import { followService } from '../services/followService'
 import { cardService } from '../services/cardService'
 import { formatHandicap, parseHandicapInput } from '../utils/handicap'
 import { lastWeekChipText, titlePillText } from '../utils/weeklyCard'
+
+// Profile -> Notifications is downloaded only when this page shows it (no
+// other page needs it)
+const NotificationSettings = lazy(() => import('./NotificationSettings'))
 
 // Longest allowed text for each editable field (keeps the profile header
 // layout intact and the database tidy)
@@ -456,6 +461,10 @@ function Profile() {
         </div>
 
         <NewsletterToggle />
+
+        <OptionalChunk>
+          <NotificationSettings />
+        </OptionalChunk>
 
         {/* Legal Links */}
         <div className="px-6 py-4 border-t border-gray-200 bg-gray-50">

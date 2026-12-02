@@ -9,6 +9,11 @@
 --        welcome, profile, search, feed, card, recap, partner, share,
 --        postround, crew, newsletter
 --      Anything else is dropped (stored as empty), never an error.
+--      referrals.channel can also be "claim" (December 2026): a golfer who
+--      joined by claiming their name on a friend's round. Only
+--      claim_links.sql writes it, when the claim happens. A link can never
+--      set it, so "claim" always means a real claim (the claims scoreboard
+--      counts on that).
 --      accept_invite(username, channel) is the new two-part version the app
 --      calls. The old accept_invite(username) keeps working exactly as
 --      before (same rules, no channel), so an older copy of the app in
@@ -74,7 +79,9 @@ END $prereq$;
 -- The channel if it is one of the allowed ones (any letter case, spaces
 -- around it ignored), else NULL. The same list is in
 -- frontend/src/utils/invite.js (INVITE_CHANNELS) and in the two CHECKs
--- below: change all of them together.
+-- below: change all of them together. (The referrals CHECK also allows
+-- "claim", which is left out here on purpose: only claim_links.sql stores
+-- it, when a golfer claims their name, so no link can.)
 CREATE OR REPLACE FUNCTION public.dogleg_invite_channel(p_channel text)
 RETURNS text
 LANGUAGE sql IMMUTABLE
@@ -104,7 +111,8 @@ BEGIN
       DROP CONSTRAINT IF EXISTS referrals_channel_check,
       ADD CONSTRAINT referrals_channel_check CHECK (
         channel IS NULL OR channel IN ('welcome', 'profile', 'search', 'feed', 'card', 'recap',
-                                       'partner', 'share', 'postround', 'crew', 'newsletter'));
+                                       'partner', 'share', 'postround', 'crew', 'newsletter',
+                                       'claim'));
   EXCEPTION WHEN lock_not_available THEN
     RAISE EXCEPTION 'growth_tracking.sql: nothing was changed. The invites table (referrals) was busy; run this file again in a minute.';
   END;

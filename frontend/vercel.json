@@ -18,6 +18,12 @@
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex" }
       ]
+    },
+    {
+      "source": "/c/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex" }
+      ]
     }
   ],
   "rewrites": [
@@ -53,6 +59,17 @@
         }
       ],
       "destination": "/api/og/invite?username=:username"
+    },
+    {
+      "source": "/c/:token",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(?:facebookexternalhit|Facebot|Twitterbot|Slackbot|WhatsApp|TelegramBot|Discordbot|LinkedInBot|Pinterestbot|Pinterest/0\\.|redditbot|Applebot|Googlebot|bingbot|Embedly|Iframely|SkypeUriPreview|vkShare).*"
+        }
+      ],
+      "destination": "/api/og/claim?token=:token"
     },
     {
       "source": "/((?!static/).*)",

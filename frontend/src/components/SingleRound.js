@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { roundsService } from '../services/roundsService'
 import { followService } from '../services/followService'
+import { growthService } from '../services/growthService'
 import { partnersService } from '../services/partnersService'
 import { cardService } from '../services/cardService'
 import { supabase } from '../services/supabase'
@@ -19,6 +20,7 @@ import {
   readPendingAction,
   clearPendingAction,
   takePendingActionArmed,
+  restorePendingActionFromSignup,
   joinSheetTitle,
   pendingActionEmoji,
   PENDING_ACTION_APPLIED_EVENT,
@@ -238,10 +240,18 @@ export async function applyPendingAction({ userId, username, confirmedSavedAt = 
 // the same identity across renders. Safe under StrictMode's doubled
 // effects, like usePendingInviteFollow in InvitePage.js: the ref keeps the
 // second run from starting again.
-export function usePendingRoundAction(userId, username) {
+// signupDetails (optional): the user's user_metadata. An email sign-up
+// confirmed in another browser carries the tap there (pending_action); it
+// is put back in this browser first, never marked as started from that
+// round (so the shell asks before sending), and removed from the sign-up
+// details.
+export function usePendingRoundAction(userId, username, signupDetails = null) {
   const [result, setResult] = useState(null)
   const startedForRef = useRef(null)
   const mountedRef = useRef(false)
+  // Read when the tap is applied, not a reason to apply it again
+  const signupDetailsRef = useRef(signupDetails)
+  signupDetailsRef.current = signupDetails
 
   useEffect(() => {
     mountedRef.current = true
@@ -263,6 +273,20 @@ export function usePendingRoundAction(userId, username) {
     if (!userId || !username) return
     if (startedForRef.current === userId) return
     startedForRef.current = userId
+
+    const details = signupDetailsRef.current
+    if (details && typeof details === 'object' && details.pending_action !== undefined && details.pending_action !== null) {
+      try {
+        restorePendingActionFromSignup(details)
+      } catch {
+        // never stops anything
+      }
+      try {
+        Promise.resolve(growthService.forgetSignupPendingAction()).catch(() => {})
+      } catch {
+        // best effort
+      }
+    }
 
     applyPendingAction({ userId, username }).then(
       report,

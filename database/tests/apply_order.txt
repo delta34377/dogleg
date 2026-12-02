@@ -50,3 +50,12 @@ database/growth_tracking.sql
 # that social_growth.sql and weekly_card.sql are their December 2026
 # versions (the "entered after the fact" rule).
 database/handicap_page.sql
+
+# "Claim your round": claim links for playing partners' names (round_partners
+# claim columns, round_claim_links, get_my_claim_links, get_public_claim,
+# claim_partner_spot, claim_signup_claim, remove_partner_name) and the
+# notification switches (notification_prefs, set_notification_pref, a check
+# before every notification). Last: it needs the December 2026 versions of
+# social_growth.sql (round_name_removals), weekly_card.sql
+# (dogleg_card_counts_referral) and growth_tracking.sql (the claim channel).
+database/claim_links.sql

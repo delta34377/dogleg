@@ -14,6 +14,7 @@ import {
   disarmPendingAction,
   takePendingActionArmed,
   PENDING_ACTION_ARMED_KEY,
+  restorePendingActionFromSignup,
 } from './pendingAction'
 
 const ROUND_ID = '6f1c1a52-6a0e-4c43-9d4e-2b4f8f0a9c11'
@@ -199,5 +200,48 @@ describe('words on screen', () => {
     expect(pendingActionToastText({ status: 'sent', ...comment, isOwn: true })).toBe('Posted your comment')
     expect(pendingActionToastText({ status: 'error', ...fire })).toBe("Couldn't send your 🔥 to @mike. Give it another go on the round.")
     expect(pendingActionToastText(null)).toBe('')
+  })
+})
+
+// An email sign-up confirmed in another browser carries the tap in the
+// sign-up details (pending_action, utils/firstVisit.js)
+describe('restorePendingActionFromSignup', () => {
+  const fromSignup = (extra = {}) => ({ kind: 'reaction', roundId: ROUND_ID, reaction: 'fire', author: 'mike', savedAt: NOW, ...extra })
+
+  test('puts it back in this browser with its own time, never marked as started from that round', () => {
+    expect(restorePendingActionFromSignup({ pending_action: fromSignup() }, NOW + DAY)).toBe(true)
+    expect(readPendingAction(NOW + DAY)).toEqual(fromSignup())
+    expect(sessionStorage.getItem(PENDING_ACTION_ARMED_KEY)).toBeNull()
+    // ...so the usual 2 days still count from when it was tapped
+    expect(readPendingAction(NOW + PENDING_ACTION_MAX_AGE_MS + 1)).toBeNull()
+  })
+
+  test('a comment too, exactly as it was saved', () => {
+    expect(restorePendingActionFromSignup({ pending_action: fromSignup({ kind: 'comment', reaction: undefined, text: 'Heater' }) }, NOW)).toBe(true)
+    expect(readPendingAction(NOW)).toMatchObject({ kind: 'comment', text: 'Heater' })
+  })
+
+  test("never replaces a tap already saved in this browser", () => {
+    storePendingAction({ kind: 'reaction', roundId: ROUND_ID, reaction: 'clap', author: 'jen' }, NOW)
+    expect(restorePendingActionFromSignup({ pending_action: fromSignup() }, NOW)).toBe(false)
+    expect(readPendingAction(NOW).reaction).toBe('clap')
+  })
+
+  test.each([
+    ['nothing', {}],
+    ['no details', null],
+    ['expired', { pending_action: fromSignup({ savedAt: NOW - PENDING_ACTION_MAX_AGE_MS - 1 }) }],
+    ['an unknown reaction', { pending_action: fromSignup({ reaction: 'bomb' }) }],
+    ['a bad round id', { pending_action: fromSignup({ roundId: 'x' }) }],
+    ['a comment that was edited', { pending_action: fromSignup({ kind: 'comment', text: '  padded  ' }) }],
+    ['junk', { pending_action: 'fire' }],
+  ])('%s: nothing put back', (_name, details) => {
+    expect(restorePendingActionFromSignup(details, NOW)).toBe(false)
+    expect(savedRaw()).toBeNull()
+  })
+
+  test('storage that throws: nothing put back, nothing breaks', () => {
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    expect(restorePendingActionFromSignup({ pending_action: fromSignup() }, NOW)).toBe(false)
   })
 })

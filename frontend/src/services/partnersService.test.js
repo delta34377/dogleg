@@ -115,6 +115,37 @@ describe('setRoundPartners', () => {
     expect(data).toEqual([mikeRow(), jakeRow])
   })
 
+  test('golfers taken off in this edit go along as p_dropped (never one still on the list)', async () => {
+    supabase.rpc.mockResolvedValue({ data: { [R1]: [jakeRow] }, error: null })
+    const { data, error } = await partnersService.setRoundPartners(R1, {
+      partnerIds: [], names: ['Jake'], droppedIds: [MIKE, MIKE, 'nope'],
+    })
+    expect(error).toBeNull()
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    expect(supabase.rpc).toHaveBeenCalledWith('set_round_partners', {
+      p_round_id: R1, p_partner_ids: [], p_names: ['Jake'], p_dropped: [MIKE],
+    })
+    expect(data).toEqual([jakeRow])
+
+    supabase.rpc.mockClear()
+    await partnersService.setRoundPartners(R1, { partnerIds: [MIKE], names: [], droppedIds: [MIKE] })
+    expect(supabase.rpc).toHaveBeenCalledWith('set_round_partners', { p_round_id: R1, p_partner_ids: [MIKE], p_names: [] })
+  })
+
+  test('a database from before p_dropped: saved again without it, and partners stay available', async () => {
+    supabase.rpc
+      .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.set_round_partners(p_dropped, p_names, p_partner_ids, p_round_id)' } })
+      .mockResolvedValueOnce({ data: { [R1]: [jakeRow] }, error: null })
+    const { data, error } = await partnersService.setRoundPartners(R1, { names: ['Jake'], droppedIds: [MIKE] })
+    expect(error).toBeNull()
+    expect(data).toEqual([jakeRow])
+    expect(supabase.rpc).toHaveBeenCalledTimes(2)
+    expect(supabase.rpc.mock.calls[1]).toEqual(['set_round_partners', { p_round_id: R1, p_partner_ids: [], p_names: ['Jake'] }])
+    // (that "missing" was only about p_dropped: the next call still goes out)
+    supabase.rpc.mockResolvedValueOnce({ data: { [R1]: [] }, error: null })
+    expect((await partnersService.getRoundPartners([R1])).error).toBeNull()
+  })
+
   test('passes the database\'s reason along', async () => {
     supabase.rpc.mockResolvedValue({ data: null, error: { code: '22023', message: 'You can tag golfers you follow or who follow you. Follow sam to tag them.' } })
     const { data, error } = await partnersService.setRoundPartners(R1, { partnerIds: [MIKE] })
@@ -163,8 +194,15 @@ describe('loadTaggedRound (/add?with=...)', () => {
     expect(data.place).toMatch(/Torrey Pines/)
     expect(data.prefill).toEqual({
       course: { course_id: 'c1', course_name: 'South', club_name: 'Torrey Pines', city: 'La Jolla', state: 'CA' },
-      teeId: 't-blue', date: '2026-11-27', holes: 18, nineSide: 'front',
+      teeId: 't-blue', date: '2026-11-27', holes: 18, nineSide: 'front', score: null,
     })
+  })
+
+  test("a claim link's score is filled in too", async () => {
+    roundsService.getRound.mockResolvedValue({ data: mikesRound, error: null })
+    supabase.rpc.mockResolvedValue({ data: { [R1]: [{ ...mikeRow(), partner_id: ME, username: 'tiger' }] }, error: null })
+    const { data } = await partnersService.loadTaggedRound(R1, ME, { score: 91 })
+    expect(data.prefill.score).toBe(91)
   })
 
   test('you already posted that game yourself (before being tagged): offered to link it, not to log it twice', async () => {
@@ -249,6 +287,13 @@ describe('helpers', () => {
       .toBe('I logged our round on Dogleg. See the card and log your score: https://x/rounds/K7')
     expect(roundShareUrl({ id: R1, short_code: 'K7FX9M' })).toMatch(/\/rounds\/K7FX9M$/)
     expect(roundShareUrl({ id: R1 })).toMatch(new RegExp(`/rounds/${R1}$`))
+  })
+
+  test('prefillFromRound: your own score from a claim link, only a whole number from 1 to 200', () => {
+    const round = { course_id: 'c1', holes_declared: 18, played_at: '2026-11-01' }
+    expect(prefillFromRound(round).score).toBeNull()
+    expect(prefillFromRound(round, { score: 91 }).score).toBe(91)
+    for (const bad of [0, 201, 90.5, '91', null]) expect(prefillFromRound(round, { score: bad }).score).toBeNull()
   })
 
   test('prefillFromRound: a back nine, no tee, and no course', () => {

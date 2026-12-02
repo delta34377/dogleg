@@ -88,14 +88,28 @@ it('asks who you played with, and Done saves a picked partner before leaving', a
   expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [MIKE], names: [] })
 })
 
-it('stays when that save fails, and a second Done leaves anyway', async () => {
+it('a tag that fails to save says so at once, and Done then leaves without trying it again', async () => {
   partnersService.setRoundPartners.mockResolvedValue({ data: null, error: { code: '08006', message: 'offline' } })
   await renderModal()
+  // The tap saves at once, and the failure shows right there
   fireEvent.click(mikeChip())
-  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
   expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't save who you played with")
-  expect(screen.queryByText('My Rounds page')).not.toBeInTheDocument()
 
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(await screen.findByText('My Rounds page')).toBeInTheDocument()
+  expect(partnersService.setRoundPartners).toHaveBeenCalledTimes(1)
+})
+
+it('taking a partner off waits for Save changes, and Done saves it on the way out', async () => {
+  partnersService.getRoundPartners.mockResolvedValue({
+    data: { [R1]: [{ partner_id: MIKE, username: 'mike', full_name: null, avatar_url: null, partner_name: null, partner_round_id: null, partner_score: null }] },
+    error: null,
+  })
+  partnersService.setRoundPartners.mockResolvedValue({ data: [], error: null })
+  await renderModal()
+  fireEvent.click(mikeChip())
+  expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Done' }))
   expect(await screen.findByText('My Rounds page')).toBeInTheDocument()
   expect(partnersService.setRoundPartners).toHaveBeenCalledTimes(1)

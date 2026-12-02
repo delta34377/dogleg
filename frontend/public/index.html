@@ -40,6 +40,438 @@
     <meta name="twitter:image" content="https://www.dogleg.io/og-image.png" />
 
     <!--
+      BOOT GUARD. Keep it before Google's tag and the app's own files (CRA
+      adds main.css and main.js at the end of <head>): it runs
+      without React, so it still works when the app's own code fails to
+      download or start. What it does is in the comment at the top of the
+      script. Tests: src/bootGuard.test.js. The on-screen codes (E1-E5) are
+      explained in docs/ai_context.md ("When the app doesn't open").
+    -->
+    <style>
+      #dogleg-boot{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:#f9fafb;color:#4b5563;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;text-align:center;opacity:0;animation:dogleg-boot-in .15s linear 1s forwards}
+      html.dogleg-standalone #dogleg-boot,#dogleg-boot.dogleg-boot-failed{opacity:1;animation:none}
+      @keyframes dogleg-boot-in{to{opacity:1}}
+      #dogleg-boot .dogleg-boot-ring{width:64px;height:64px;margin:0 auto 16px;border-radius:50%;background:#dcfce7;display:flex;align-items:center;justify-content:center}
+      #dogleg-boot .dogleg-boot-spin{width:28px;height:28px;border:4px solid #bbf7d0;border-top-color:#16a34a;border-radius:50%;animation:dogleg-boot-spin 1s linear infinite}
+      @keyframes dogleg-boot-spin{to{transform:rotate(360deg)}}
+      #dogleg-boot .dogleg-boot-label::after{content:"Loading Dogleg\2026"}
+      #dogleg-boot.dogleg-boot-failed>.dogleg-boot-ring,#dogleg-boot.dogleg-boot-failed>.dogleg-boot-label{display:none}
+      #dogleg-boot h2{margin:0 0 8px;font-size:20px;font-weight:600;color:#1f2937}
+      #dogleg-boot p{margin:0 0 4px}
+      #dogleg-boot button,#dogleg-boot a{display:inline-block;margin:16px 6px 0;padding:10px 24px;border:0;border-radius:8px;background:#16a34a;color:#fff;font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+      #dogleg-boot a,#dogleg-boot button.dogleg-boot-secondary{background:#fff;color:#374151;border:1px solid #d1d5db}
+      #dogleg-boot small{display:block;margin-top:16px;color:#6b7280;font-size:12px}
+    </style>
+    <!-- JavaScript off: hide the placeholder, so the <noscript> message shows -->
+    <noscript><style>#dogleg-boot{display:none}</style></noscript>
+    <script id="dogleg-boot-guard">
+      // If Dogleg's code (main.js / main.css) fails to download or start, the
+      // page would stay blank white for ever, and the installed iPhone app has
+      // no reload button. This script:
+      //   - shows "Loading Dogleg..." (from the first frame in the installed
+      //     app; after 1 s in a browser tab, so normal loads look the same);
+      //   - if starting fails, shows a message with a Try again button and a
+      //     small code (E1-E5, explained in docs/ai_context.md);
+      //   - in the installed app only, tries again by itself when the
+      //     connection comes back or the app is reopened, and (once main.js
+      //     has failed, E1/E2) every so often while the message is on screen.
+      //     Never while the code may still be downloading (a slow start, E3,
+      //     is only restarted on reopening after 30 s), never in a browser
+      //     tab, never offline, and only after a quick check that Dogleg can
+      //     be reached.
+      // It does nothing once the app has started: React replaces the
+      // #dogleg-boot placeholder inside #root. It is plain ES5, so it runs
+      // everywhere, and an error in it cannot stop the app.
+      // It stores only a time and a count (sessionStorage 'dogleg-boot-retry'
+      // and 'dogleg-boot-retries'): automatic reloads are at least 15 s
+      // apart (then 30 s, 60 s), and at most 3 in a row happen without the
+      // app being reopened or coming back online: never a reload loop.
+      // location.reload() keeps the whole address, gclid and utm included.
+      // NOTE: the browser draws nothing at all, this splash included, until
+      // main.css has arrived. A stuck main.css is handled below (5 s / 12 s).
+      (function () {
+        var w = window, d = document, nav = w.navigator;
+        var START = Date.now();
+        var CSS_EARLY_MS = 5000;      // main.css not here yet: start a second copy
+        var SLOW_MS = 12000;          // not started after this: "taking a while"
+        var SCRIPT_ERROR_GRACE_MS = 1500;
+        var PROBE_MS = 4000;          // the "can we reach Dogleg?" check's time limit
+        var AUTO_GAP_MS = 15000;      // automatic reloads at least this far apart (doubling: 15, 30, 60 s)
+        var MAX_AUTO = 3;             // automatic reloads in a row nobody asked for (no reopening, no 'online')
+        var E3_RESUME_MS = 30000;     // a slow start (E3) is restarted on reopening only after this long
+        var RESUME_DELAY_MS = 1000;   // iOS networking needs a moment after waking
+        var RECHECK_MS = [5000, 10000, 20000, 30000]; // after a failed automatic check (E1/E2)
+        var SECOND_TAP_MS = 60000;    // a second tap this soon reloads anyway
+        var SW_DROP_MS = 2000;        // removing the service worker never takes longer
+        var KEY = 'dogleg-boot-retry';     // time of the last automatic reload
+        var KEY_N = 'dogleg-boot-retries'; // automatic reloads since the last good start
+        var MAIN_JS = /\/static\/js\/main\.[^\/?#]+\.js/;
+        var MAIN_CSS = /\/static\/css\/main\.[^\/?#]+\.css/;
+
+        // Installed app: the same test as src/components/IOSInstallPrompt.js
+        var standalone = false;
+        try {
+          standalone = nav.standalone === true ||
+            !!(w.matchMedia && w.matchMedia('(display-mode: standalone)').matches);
+        } catch (e) { /* treat it as a browser tab */ }
+        if (standalone) d.documentElement.className += ' dogleg-standalone';
+
+        var B = w.__doglegBoot = {
+          failed: null,        // 'E1' | 'E2' | 'E3' | 'E5' once something went wrong
+          started: false,      // React has drawn
+          standalone: standalone,
+          // Replaced only by tests
+          reload: function () { w.location.reload(); },
+          now: function () { return Date.now(); }
+        };
+        var attached = false, probing = false;
+        var cssCopy = null;           // the second copy of main.css, once started
+        var overlay = null;           // our own card on <body>, when the placeholder can't be used
+        var manualProbeFailedAt = 0, retryWhenOnline = false;
+        var rechecks = 0, recheckTimer = 0;
+
+        // The placeholder inside #root, until React replaces it
+        function placeholder() { return d.querySelector('#root > #dogleg-boot'); }
+        function dropOverlay() {
+          if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+          overlay = null;
+        }
+        // Started = React has replaced the placeholder inside #root
+        function started() {
+          if (B.started) return true;
+          var root = d.getElementById('root');
+          if (!root) return false;
+          if (!attached && d.readyState === 'loading') return false; // the placeholder may still be arriving
+          if (placeholder()) return false;
+          if (!attached && !root.firstChild) return false; // the page was cut short before the placeholder
+          B.started = true;
+          if (B.failed !== 'E5') dropOverlay(); // never leave a card over a running app
+          try { w.sessionStorage.removeItem(KEY); w.sessionStorage.removeItem(KEY_N); } catch (e) { /* no storage */ }
+          return true;
+        }
+        function offline() { return nav.onLine === false; }
+        function hasSW() {
+          try { return !!(nav.serviceWorker && nav.serviceWorker.controller); } catch (e) { return false; }
+        }
+
+        // ---- the message ----------------------------------------------------
+        function add(parent, tag, s) {
+          var n = d.createElement(tag);
+          if (s) n.appendChild(d.createTextNode(s));
+          parent.appendChild(n);
+          return n;
+        }
+        // Removes our card from <body> as soon as React draws (needed only
+        // when the placeholder never arrived, so attach() never ran)
+        function watchForStart() {
+          try {
+            if (!w.MutationObserver) return;
+            var obs = new w.MutationObserver(function () { if (started() || !overlay) obs.disconnect(); });
+            obs.observe(d.documentElement, { childList: true, subtree: true });
+          } catch (e) { /* started() is still checked on every event */ }
+        }
+        function render() {
+          var code = B.failed;
+          if (!code) return;
+          var b = placeholder();
+          // E5: React has removed everything it drew (and may have left our
+          // placeholder behind): use a card on <body>
+          if (b && code === 'E5') { b.parentNode.removeChild(b); b = null; }
+          if (b) {
+            dropOverlay();
+          } else {
+            // E5, or the placeholder isn't there: not yet (attach() moves the
+            // card into it when it arrives) or never (the page was cut short).
+            // The card on <body> goes as soon as the placeholder arrives or
+            // React draws.
+            if (!overlay) {
+              if (!d.body) return;
+              overlay = d.createElement('div');
+              overlay.id = 'dogleg-boot';
+              d.body.appendChild(overlay);
+              if (code !== 'E5') watchForStart();
+            }
+            b = overlay;
+          }
+          b.className = 'dogleg-boot-failed';
+          b.setAttribute('role', 'alert');
+          while (b.firstChild) b.removeChild(b.firstChild);
+          var card = d.createElement('div');
+          if (code === 'E5') {
+            add(card, 'h2', 'Something went wrong');
+            add(card, 'p', 'Sorry about that. Trying again usually fixes it.');
+          } else if (offline()) {
+            add(card, 'h2', 'You’re offline');
+            add(card, 'p', standalone
+              ? 'Dogleg will open as soon as you’re back online.'
+              : 'Connect to the internet, then try again.');
+          } else if (code === 'E3') {
+            // The code may still be arriving: keep the spinner going
+            var ring = add(card, 'div');
+            ring.className = 'dogleg-boot-ring';
+            add(ring, 'div').className = 'dogleg-boot-spin';
+            add(card, 'h2', 'Still loading Dogleg…');
+            add(card, 'p', 'This is taking longer than usual. If it doesn’t open soon, check your connection and tap Try again.');
+          } else {
+            add(card, 'h2', 'Dogleg didn’t load');
+            add(card, 'p', 'Check your connection, then try again.');
+          }
+          add(card, 'p', '').id = 'dogleg-boot-note';
+          var btn = add(card, 'button', 'Try again');
+          btn.type = 'button';
+          if (code === 'E3' && !offline()) btn.className = 'dogleg-boot-secondary';
+          btn.onclick = function () { tryAgain(true); };
+          if (code === 'E5') add(card, 'a', 'Go home').href = '/';
+          var secs = Math.round((B.now() - START) / 1000);
+          add(card, 'small', code + ' · ' + secs + ' s' +
+            (hasSW() ? ' · sw' : '') + (offline() ? ' · offline' : ''));
+          b.appendChild(card);
+        }
+        function note(s) { var n = d.getElementById('dogleg-boot-note'); if (n) n.textContent = s; }
+
+        function fail(code) {
+          if (code !== 'E5') {
+            if (started()) return;
+            // Keep the first problem, except that a real error beats "slow"
+            if (B.failed && (B.failed !== 'E3' || code === 'E3')) return;
+          }
+          B.failed = code;
+          render();
+          if (code === 'E1' || code === 'E2') autoRetry('fail');
+        }
+        B.fail = fail;
+        // From src/utils/fatalError.js: React stopped with an error no error
+        // screen could catch. No automatic reload: it would likely happen again.
+        B.crashed = function () { fail('E5'); };
+
+        // ---- trying again ---------------------------------------------------
+        // A small file, never cached, so a reload is only tried when Dogleg can
+        // be reached (a failed reload in the installed app lands on iOS's own
+        // error page, which has no button)
+        function probe(cb) {
+          var done = false, ctl = null, timer;
+          function finish(ok) { if (done) return; done = true; clearTimeout(timer); cb(ok); }
+          timer = setTimeout(function () {
+            try { if (ctl) ctl.abort(); } catch (e) { /* ignore */ }
+            finish(false);
+          }, PROBE_MS);
+          try {
+            if (w.AbortController) ctl = new w.AbortController();
+            w.fetch('/manifest.json?boot-check=' + B.now(), {
+              cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined
+            }).then(function (r) { finish(!!(r && r.ok)); }, function () { finish(false); });
+          } catch (e) { finish(true); } // no fetch(): don't stand in the way of the reload
+        }
+        // After a tap on Try again, a service worker in charge may be the
+        // problem: remove it and its copy of the app first. It comes back on
+        // the next good start (src/serviceWorkerRegistration.js).
+        function dropServiceWorker(then) {
+          var finished = false, left = 2;
+          function done() { if (!finished) { finished = true; then(); } }
+          function one() { if (--left <= 0) done(); }
+          if (!hasSW()) return done();
+          setTimeout(done, SW_DROP_MS);
+          try {
+            nav.serviceWorker.getRegistrations().then(function (rs) {
+              var gone = [];
+              for (var i = 0; i < rs.length; i++) {
+                var sw = rs[i].active || rs[i].waiting || rs[i].installing;
+                if (sw && /\/service-worker\.js$/.test(sw.scriptURL)) gone.push(rs[i].unregister());
+              }
+              return Promise.all(gone);
+            }).then(one, one);
+          } catch (e) { one(); }
+          try {
+            if (!w.caches) return one();
+            w.caches.keys().then(function (names) {
+              var gone = [];
+              for (var i = 0; i < names.length; i++) {
+                if (/^workbox-precache/.test(names[i])) gone.push(w.caches['delete'](names[i]));
+              }
+              return Promise.all(gone);
+            }).then(one, one);
+          } catch (e) { one(); }
+        }
+        function tryAgain(manual) {
+          var off = offline();
+          if (off && !manual) { render(); return; }
+          var code = B.failed;
+          function reload() {
+            if (manual && code !== 'E5') dropServiceWorker(function () { B.reload(); });
+            else B.reload();
+          }
+          // (Never "reload anyway" while offline: in the installed app that
+          // lands on iOS's own error page, which has no button)
+          if (manual && !off && manualProbeFailedAt && B.now() - manualProbeFailedAt < SECOND_TAP_MS) return reload();
+          if (probing) return;
+          probing = true;
+          note('Checking your connection…');
+          probe(function (ok) {
+            probing = false;
+            if (B.failed !== 'E5' && started()) return;
+            if (ok) {
+              if (manual) return reload();
+              // Automatic: note the time and count first (no storage: no reload)
+              try {
+                var n = +w.sessionStorage.getItem(KEY_N) || 0;
+                w.sessionStorage.setItem(KEY, String(B.now()));
+                w.sessionStorage.setItem(KEY_N, String(n + 1));
+              } catch (e) { return; }
+              return reload();
+            }
+            if (manual && offline()) {
+              // The phone says it's offline and Dogleg can't be reached:
+              // reload as soon as the connection is back. (A tap still checks
+              // first, in case the phone is wrong about being offline.)
+              retryWhenOnline = true;
+              render();
+              return;
+            }
+            if (manual) {
+              manualProbeFailedAt = B.now();
+              note('Still can’t reach Dogleg. Tap Try again to reload anyway.');
+            } else {
+              note('');
+              recheckLater();
+            }
+          });
+        }
+        // Automatic retries: installed app only, page on screen, online.
+        // why: 'fail' (main.js just failed), 'timer' (a retry scheduled
+        // here), 'front' (the app came back to the front) or 'online'.
+        // Automatic reloads are AUTO_GAP_MS apart, then twice and four times
+        // that; after MAX_AUTO in a row only reopening the app or coming back
+        // online (or a tap) tries again. No storage: no automatic reloads.
+        function autoRetry(why) {
+          if (!B.failed || B.failed === 'E5' || started()) return;
+          if (!standalone || d.visibilityState === 'hidden' || offline()) return;
+          var mainFailed = B.failed === 'E1' || B.failed === 'E2';
+          // E3: main.js may still be arriving, and a reload would throw it
+          // away. Restart it on reopening only once the page has waited a
+          // long time (after a while in the background the download is
+          // usually dead).
+          if (!mainFailed && why !== 'online' && B.now() - START < E3_RESUME_MS) return;
+          var last, n;
+          try {
+            last = +w.sessionStorage.getItem(KEY) || 0;
+            n = +w.sessionStorage.getItem(KEY_N) || 0;
+          } catch (e) { return; }
+          var asked = why === 'front' || why === 'online';
+          if (n >= MAX_AUTO && !asked) return;
+          var gap = AUTO_GAP_MS * Math.pow(2, Math.max(0, Math.min(n, MAX_AUTO) - 1));
+          var since = Math.abs(B.now() - last);
+          if (since < gap) {
+            // main.js has already failed, so no download can be cut short:
+            // try again when the gap is over
+            if (mainFailed && n < MAX_AUTO) {
+              clearTimeout(recheckTimer);
+              recheckTimer = setTimeout(function () { autoRetry('timer'); }, gap - since);
+            }
+            return;
+          }
+          tryAgain(false);
+        }
+        // An automatic check failed (the network may still be waking up).
+        // For E1/E2 only, main.js has already failed, so no download can be
+        // cut short: check again later, less and less often, while the card
+        // is on screen (autoRetry() skips it when hidden or offline; coming
+        // back to the front or online starts again).
+        function recheckLater() {
+          if (B.failed !== 'E1' && B.failed !== 'E2') return;
+          clearTimeout(recheckTimer);
+          recheckTimer = setTimeout(function () { autoRetry('timer'); }, RECHECK_MS[Math.min(rechecks++, RECHECK_MS.length - 1)]);
+        }
+
+        // ---- what we watch --------------------------------------------------
+        // Until main.css arrives the browser draws NOTHING (pure white, this
+        // splash included). If it isn't here after CSS_EARLY_MS, start a
+        // second copy that blocks nothing (the media=print trick) and switch
+        // to it once it has loaded. At SLOW_MS, or at once if the download
+        // fails, stop waiting for the first copy, so the page can draw (at
+        // worst unstyled until the second copy arrives). One copy per page.
+        function copyCss(link) {
+          if (cssCopy || !link || !link.parentNode) return;
+          var copy = cssCopy = d.createElement('link');
+          copy.rel = 'stylesheet';
+          copy.href = link.href.split('?')[0] + '?r=' + B.now();
+          copy.media = 'print';
+          copy.onload = function () {
+            copy.media = 'all';
+            if (link.parentNode) link.parentNode.removeChild(link);
+          };
+          link.parentNode.insertBefore(copy, link);
+        }
+        function dropCss(link) {
+          if (!link || !link.parentNode) return;
+          copyCss(link);
+          link.parentNode.removeChild(link);
+        }
+        function stuckCss() {
+          var links = d.querySelectorAll('link[rel="stylesheet"]');
+          for (var i = 0; i < links.length; i++) {
+            if (links[i] !== cssCopy && MAIN_CSS.test(links[i].href) && !links[i].sheet) return links[i];
+          }
+          return null;
+        }
+        // Download errors don't bubble: listen in the capture phase. Only
+        // main.js and main.css matter here; lazy page files are handled by
+        // importWithRecovery (src/App.js) once the app is running.
+        w.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (t && t !== w && t.tagName) {
+            var url = t.src || t.href || '';
+            if (t.tagName === 'SCRIPT' && MAIN_JS.test(url)) fail('E1');
+            else if (t.tagName === 'LINK' && t !== cssCopy && MAIN_CSS.test(url) && !started()) dropCss(t);
+            return;
+          }
+          // main.js arrived but failed while starting (for example a web page
+          // came back instead of code: "Unexpected token '<'")
+          if (e && e.filename && MAIN_JS.test(e.filename)) {
+            setTimeout(function () { fail('E2'); }, SCRIPT_ERROR_GRACE_MS);
+          }
+        }, true);
+        // (Also when another code is already showing: a card can't be seen
+        // while main.css blocks drawing. fail() keeps the first real code.)
+        function checkSlow(fromTimer) {
+          if (started()) return;
+          var left = SLOW_MS - (B.now() - START);
+          if (left > 0) { if (fromTimer) setTimeout(function () { checkSlow(true); }, left); return; }
+          dropCss(stuckCss());
+          fail('E3');
+        }
+        setTimeout(function () { if (!started()) copyCss(stuckCss()); }, CSS_EARLY_MS);
+        setTimeout(function () { checkSlow(true); }, SLOW_MS);
+        // Timers run late, or not at all, while iOS has the app in the
+        // background: check again whenever it comes back to the front
+        function onFront() {
+          if (started()) return;
+          checkSlow(false);
+          if (B.failed) setTimeout(function () { autoRetry('front'); }, RESUME_DELAY_MS);
+        }
+        d.addEventListener('visibilitychange', function () { if (d.visibilityState === 'visible') onFront(); });
+        w.addEventListener('pageshow', function (e) { if (e && e.persisted) onFront(); });
+        w.addEventListener('online', function () {
+          if (!B.failed || (B.failed !== 'E5' && started())) return;
+          render();
+          if (retryWhenOnline) { retryWhenOnline = false; tryAgain(true); } else autoRetry('online');
+        });
+
+        // Called just after <div id="root">, once the placeholder exists
+        B.attach = function () {
+          attached = true;
+          render();
+          var root = d.getElementById('root');
+          try {
+            if (root && w.MutationObserver) {
+              new w.MutationObserver(function (m, obs) { if (started()) obs.disconnect(); })
+                .observe(root, { childList: true });
+            }
+          } catch (e) { /* started() is still checked on every event */ }
+        };
+      })();
+    </script>
+
+    <!--
       Google Analytics with Consent Mode v2.
       The "consent default" lines MUST run before gtag('config', ...), so they
       come first:
@@ -113,7 +545,13 @@
 
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
-    <div id="root"></div>
+    <!--
+      The boot guard's placeholder (see the top of <head>): a grey
+      "Loading Dogleg..." screen until React draws, which replaces it. Its
+      words come from CSS, so the raw HTML has no visible text of its own.
+    -->
+    <div id="root"><div id="dogleg-boot" role="status" aria-live="polite"><div class="dogleg-boot-ring"><div class="dogleg-boot-spin"></div></div><div class="dogleg-boot-label"></div></div></div>
+    <script>window.__doglegBoot && window.__doglegBoot.attach()</script>
     <!--
       This HTML file is a template.
       If you open it directly in the browser, you will see an empty page.

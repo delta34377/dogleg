@@ -57,10 +57,12 @@ export function ErrorFallback({ error, variant = 'page' }) {
 }
 
 class ErrorBoundary extends Component {
-  state = { error: null }
+  // hasError, not error: something can throw undefined, null, 0 or '', and
+  // the screen must still show (otherwise React removes everything: white)
+  state = { hasError: false, error: null }
 
   static getDerivedStateFromError(error) {
-    return { error }
+    return { hasError: true, error }
   }
 
   componentDidCatch(error, info) {
@@ -71,13 +73,13 @@ class ErrorBoundary extends Component {
   componentDidUpdate(prevProps) {
     // The app shell passes resetKey={pathname}: moving to another page clears
     // the error so the next page gets a fresh try.
-    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ error: null })
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null })
     }
   }
 
   render() {
-    if (this.state.error) {
+    if (this.state.hasError) {
       return <ErrorFallback error={this.state.error} variant={this.props.variant} />
     }
     return this.props.children

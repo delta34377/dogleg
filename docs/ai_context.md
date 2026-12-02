@@ -52,8 +52,10 @@ copy should lead with stats. The "social-first, de-emphasize Strava" text in
 - **Analytics:** Google Analytics with Consent Mode v2 (see
   [Analytics and error reporting](#analytics-and-error-reporting)).
 - **PWA:** a web manifest and an iOS "Add to Home Screen" prompt
-  (`IOSInstallPrompt.js`). There is **no service worker**, so nothing works
-  offline.
+  (`IOSInstallPrompt.js`). A small **service worker** runs in the installed
+  iPhone app only, and a **boot guard** in `public/index.html` replaces the
+  blank white screen when the app fails to start. See
+  [When the app doesn't open](#when-the-app-doesnt-open-boot-guard-and-service-worker).
 
 ## Repo layout
 
@@ -66,11 +68,15 @@ frontend/                  React app; also the Vercel project
   src/services/            Supabase calls (roundsService, statsService, ...)
   src/context/AuthContext.js
   src/utils/               pure helpers, most with *.test.js next to them
+  src/service-worker.js    the installed iPhone app's worker (NEVER delete: see the runbook)
+  src/sw/swRules.js        its rules, tested in Jest
+  src/serviceWorkerRegistration.js  registers it (installed iPhone app only) / kill switch
+  public/index.html        also holds the boot guard (inline script, src/bootGuard.test.js)
   api/og/round.js          Vercel function: link previews for shared rounds
   api/og/invite.js         Vercel function: link previews for invite links (/join, /j)
   api/geo.js               Vercel function: { eea: true|false } from Vercel's country header
   api/_lib/                their helpers and tests ("_" folders are not endpoints)
-  vercel.json              bot rewrites for link previews + SPA catch-all
+  vercel.json              bot rewrites for link previews + SPA catch-all (not /static/)
 database/                  SQL run by hand in Supabase; README.md explains how
 database/tests/            local Postgres test harness (run.sh)
 scripts/import-golf-data.js  one-off CSV import of clubs/courses/tees
@@ -688,10 +694,234 @@ show on 'ready').
   nothing draws any more, so they can't fire.) Never pass names, emails or
   other personal details as parameters.
 - **Errors:** `ErrorBoundary` wraps the whole app (`src/index.js`) and each
-  page in the shell, and shows Reload / Go home. **Sentry** is optional. It
+  page in the shell, and shows Reload / Go home. An error that gets past
+  every boundary goes to `onUncaughtError` (`src/utils/fatalError.js`),
+  which shows the boot guard's "Something went wrong" card (code E5)
+  instead of React's blank page. **Sentry** is optional. It
   loads lazily only when `REACT_APP_SENTRY_DSN` is set
   (`src/utils/monitoring.js`), with no PII, no replay and no tracing, and
   tags reports with the user id only.
+
+## When the app doesn't open (boot guard and service worker)
+
+Added in December 2026 after the founder twice came back to the installed
+iPhone app (home-screen icon) after an hour or more and found it broken:
+first iOS's "A problem repeatedly occurred" page, then a pure white
+screen. Every screen React can draw has colour or text, so pure white
+means the app's code never started: the `/admin` page, `main.css` or
+`main.js` (about 840 KB) did not arrive or failed when iOS reloaded the
+page after throwing it out of memory.
+
+**Boot guard** (inline in `frontend/public/index.html`, plain ES5, tests in
+`src/bootGuard.test.js`). `#root` starts with a placeholder that React
+replaces on its first render:
+
+- In the installed app it shows a grey "Loading Dogleg…" spinner from the
+  first frame. In a browser tab it stays invisible for 1 s, so normal loads
+  (the ads landing pages included) look exactly as before. On a slow load
+  a browser-tab visitor (ad visitors included) sees the grey spinner
+  instead of white from 1 s after the first frame until the page draws;
+  Chrome's first-paint and LCP timings were measured unchanged.
+- With JavaScript turned off, a `<noscript>` style hides the placeholder,
+  so the "You need to enable JavaScript" message shows as before.
+- If the app has not started, it shows a card with **Try again** and a
+  small grey code (for example `E1 · 3 s · sw`). A screenshot of the card
+  tells you which stage failed:
+
+| Code | Meaning |
+|---|---|
+| E1 | `main.js` didn't download (network error or 404) |
+| E2 | `main.js` arrived but failed while starting (for example a web page came back instead of code: "Unexpected token '<'") |
+| E3 | not started after 12 s: "Still loading Dogleg…", spinner still going, Try again as the quieter button (still downloading, or stuck). React replaces the card if the code does arrive |
+| E5 | the app started, then crashed past every error screen (`src/utils/fatalError.js`) |
+| `· sw` | the service worker was in charge of the page |
+| `· offline` | the phone said it was offline |
+| `· 3 s` | seconds since the page started loading |
+
+**Reading a pure white screen.** The browser draws nothing at all, the grey
+splash included, until `main.css` has arrived (a stylesheet in `<head>`
+blocks all drawing). So:
+
+- White for up to about 12 s can also be a slow or stuck `main.css`, even
+  though the page and `main.js` arrived. If `main.css` isn't there after
+  5 s, the guard starts a second copy that blocks nothing and switches to
+  it once it has loaded. At 12 s it stops waiting for the first copy, so
+  the page can draw (at worst unstyled for a moment, until the second copy
+  arrives). In a browser tab the splash then fades in 1 s after that first
+  frame.
+- White for well over 12 s means the page itself never (fully) arrived, for
+  example it was cut off inside `<head>`, or WebKit is not drawing at all.
+  Nothing inside the page can help then. (A page cut off after `<body>`
+  but before the placeholder shows the E3 card at 12 s.) In the installed
+  app, leaving the app and coming back makes it try again.
+
+- Try again first checks that Dogleg can be reached (`GET
+  /manifest.json?boot-check=…`, no cookies, not cached, 4 s limit) and
+  reloads only then; a second tap within 60 s reloads anyway. For E1-E3 the
+  tap also removes the service worker and its stored copy first (it comes
+  back on the next good start). While the phone says it is offline a tap
+  still checks (in case the phone is wrong) and reloads only if Dogleg
+  answers; otherwise it waits for the connection, and never "reloads
+  anyway" (in the installed app a failed reload lands on iOS's own error
+  page, which has no button).
+- In the installed app only, it also retries by itself: straight after
+  E1/E2, when the app comes back to the front (1 s later), and when the
+  connection comes back. If that check fails (the network may still be
+  waking up) and the code is E1 or E2, it checks again after 5, 10 and 20 s
+  and then every 30 s while the card is on screen: `main.js` has already
+  failed, so no download is cut short. E3 (the code may still be
+  downloading) is never retried on a timer, and on coming back to the front
+  only once the page has waited 30 s in all (a quick app switch doesn't
+  throw a slow download away; after a long time in the background the
+  download is usually dead). Never offline, never in a browser tab, never
+  for E5.
+- Automatic reloads are 15 s apart, then 30 s, then 60 s, and at most 3 in
+  a row happen on their own; after that only reopening the app, the
+  connection coming back or a tap tries again. When `main.js` fails again
+  on the reloaded page (a flaky network on waking), the next try waits for
+  the end of the gap instead of giving up. Stored in sessionStorage
+  `dogleg-boot-retry` (the time of the last automatic reload) and
+  `dogleg-boot-retries` (how many in a row), written just before an
+  automatic reload and removed as soon as React draws. No storage: no
+  automatic reloads. So a `main.js` that is missing for good gives 3
+  automatic reloads over about 45 s, then one more each time the app comes
+  back to the front or online.
+- A `main.css` that errors is replaced at once, as above. At most one extra
+  copy per page.
+- It never acts once React has drawn, so it can't reload a running app (or
+  count a sign-up twice). `location.reload()` keeps the whole address, gclid
+  and utm included. A card it had to draw on `<body>` (the page was cut
+  short before the placeholder) is removed as soon as React draws.
+
+**`vercel.json`:** the catch-all is `/((?!static/).*)`, so a missing
+`/static` file (an old `main.js` after a deploy) gets a 404 instead of
+`index.html` with status 200. That HTML used to run as code and could be
+stored by the phone under the `.js` address. Tested in
+`api/_lib/vercelConfig.test.js`. Vercel's own `@vercel/routing-utils`
+(6.6.1, run outside the repo) turns it into `^(?:/((?!static/).*))$`: pages
+still match, `/static/...` doesn't. The preview check under "Checks by
+hand" is still the real proof.
+
+**Service worker** (`src/service-worker.js`, rules in `src/sw/swRules.js`,
+registration in `src/serviceWorkerRegistration.js`). *Not live yet: it
+ships in the pull request after the boot guard. It is live once
+`frontend/src/service-worker.js` exists on master; until then this part and
+the kill switch below don't apply.*
+
+- Registered only when `navigator.standalone === true` (the iPhone/iPad
+  home-screen app, whose storage iOS keeps apart from Safari), in a
+  production build, 3 s after the page's `load`. Safari, Android, desktop
+  and everyone arriving from an ad never get it.
+- It stores this build's `index.html` and `/static` files (28 files, about
+  1.7 MB, Cache Storage `workbox-precache-v2-…`; 29 entries is also normal
+  after a failed install, which leaves the next version's `index.html`
+  until the next good one): the app's own code, no personal data. A response that isn't a plain 200, or HTML where
+  `.js`/`.css` was expected, fails the install, and the phone keeps the
+  version it had.
+- Page loads go to the server first, so a phone whose connection answers
+  within 3 s gets the newest deploy. Only when the server hasn't answered in
+  3 s, fails or sends a 5xx does the stored `index.html` open instead
+  (looked up for at most 2 s when the server is only slow, 8 s when it has
+  failed, since then the stored copy is the only way in). Page responses
+  (and so gclid/utm addresses) are never stored.
+- So, right after a deploy, a launch on a slow connection (more than 3 s)
+  opens the PREVIOUS version from the phone's copy. The new worker takes
+  over a few seconds later; the first old page file the open version then
+  needs gets a 404, and `importWithRecovery` reloads once into the new
+  version. Nothing goes white. Expected, and worth knowing if the founder
+  reports "it showed the old version, then reloaded". If no old page file
+  is needed (for example the person stays on `/admin`), the previous version
+  stays on screen until the next launch.
+- **So database changes must keep working with the previous frontend for at
+  least one deploy** (no renaming or removing an RPC, column or parameter
+  the live app still calls in the same deploy). Slow launches can run the
+  previous version from the phone's copy, and pages left open have always
+  had the same exposure.
+- Page redirects: `handlesNavigation` (`src/sw/swRules.js`) handles every
+  page address. A same-site redirect that takes more than 3 s would open
+  the app at the OLD address. `vercel.json` has no page redirects today (the
+  www redirect is on another domain). If one is ever added, exclude its
+  path in `handlesNavigation`.
+- `/static` files of this build come from the stored copy. Everything else
+  (`/api`, `/_vercel`, Supabase, Google, other files, older builds' files)
+  is not touched at all. No navigation preload, no runtime caching.
+- A new deploy's worker takes over at once (`skipWaiting` +
+  `clientsClaim`). A page still open on the old version that needs an old
+  page file gets a 404 and `importWithRecovery` (`App.js`) reloads it once,
+  as before.
+
+**Kill switch (to turn the service worker off). NEVER delete
+`src/service-worker.js`, revert its pull request, or roll back to a deploy
+from before it to do this: phones keep an installed worker until they
+download one that removes itself.**
+
+1. Vercel > the Dogleg project > Settings > Environment Variables: add
+   `REACT_APP_SW_OFF` = `1` for Production.
+2. Deployments > the current production deployment > Redeploy (about a
+   minute). A developer session can do steps 1 and 2 with the Vercel tools.
+3. Each installed app picks it up the next time it opens a page **with a
+   working connection** (while the app stays open, also when it comes back
+   to the front, at most every 30 minutes). It checks `/service-worker.js`
+   without using its own copy (`updateViaCache: 'none'`; Vercel sends
+   `s-maxage=0`), gets the self-removing worker, which deletes its stored
+   copy and unregisters. The new page code also unregisters it and deletes
+   the copy on load, but only when the page came from the network (the
+   phone's stored copy is the old code). A phone that stays offline keeps
+   the worker until it next has signal.
+4. Check: `/service-worker.js` on production contains `unregister`. An
+   empty `workbox-precache-v2-…` cache (0 entries) may show up for a
+   moment afterwards: the old worker recreated it while it was being
+   removed. It holds nothing and the next load deletes it; it doesn't mean
+   the kill failed.
+5. To turn it back on: delete the variable and redeploy.
+
+On one phone, without a deploy: Try again on an E1-E3 card removes the
+worker on that phone. Last resort: delete the home-screen icon and add it
+again (this also signs the person out).
+
+Instant Rollback between deploys made after the worker shipped is safe
+(each has its own worker). A rollback to a deploy from before it leaves the
+worker in place: harmless, but it may open the newer stored copy when the
+network takes more than 3 s, so pair such a rollback with the kill switch on
+a fresh deploy of current code. The boot guard, `ErrorBoundary` and
+`vercel.json` changes leave nothing on phones: any normal undo works.
+
+**Inspecting it:** a Mac with Safari > Develop > (the iPhone) > the Dogleg
+web app. On iOS 18 the worker may not show in Web Inspector. In Chromium,
+DevTools > Application > Service workers / Cache storage (it only registers
+there when `navigator.standalone` is faked to `true`).
+
+**Checks by hand** (Jest and the Node tests can't cover these):
+
+- Boot guard PR, on its Vercel preview (`mcp__Vercel__web_fetch_vercel_url`).
+  This is a hard gate before merging, because if Vercel read the new
+  catch-all differently, every page would 404: `/`, `/admin`,
+  `/handicap?gclid=x` and `/rounds/x` return 200 `text/html` containing
+  `dogleg-boot-guard`; `/static/js/main.00000000.js` returns 404; `/api/geo`
+  still works. Repeat on production after merging.
+- Service worker PR, on its preview: `/service-worker.js` returns 200
+  JavaScript with `s-maxage=0` and holds the precache list.
+- The boot guard on real WebKit (all the splash and card results so far
+  come from Chromium): on an iPhone, from the home-screen icon, block or
+  slow `/static/js/main.*.js` (Safari Web Inspector request blocking, or
+  Network Link Conditioner) and confirm the grey splash, then the E1 or E3
+  card, then recovery.
+- On a real iPhone (iOS 18 and 26, opened from the home-screen icon), with
+  the worker active: a fresh install shows the grey spinner, then the app;
+  Airplane Mode, swipe the app away, reopen: it opens; a round-photo upload
+  (`src/services/roundsService.js`), an avatar upload
+  (`src/components/AvatarUpload.js`) and Google sign-in all work (WebKit
+  sends every request through the worker first, cross-site uploads
+  included; only Chromium could be tested here); after an hour away,
+  Supabase calls aren't visibly slower (the worker starts up first on every
+  page load); time a cold relaunch; one device with Screen Time "Limit
+  Adult Websites" on (if it shows white, use the kill switch); Safari >
+  Develop shows the worker and a cache holding only code.
+
+**"A problem repeatedly occurred on …"** is iOS's own page after the page's
+process died twice (usually memory pressure across the whole phone). Dogleg's
+code doesn't cause it and nothing inside the page, worker included, can
+prevent it. Swipe the app away and reopen it.
 
 ## Environment variables
 
@@ -704,6 +934,7 @@ work and in Vercel's project settings for deploys.
 | `REACT_APP_SUPABASE_ANON_KEY` | same | yes (public key) |
 | `REACT_APP_SENTRY_DSN` | `src/utils/monitoring.js` | no; Sentry is off without it |
 | `REACT_APP_VERCEL_ENV`, `REACT_APP_VERCEL_GIT_COMMIT_SHA` | `src/utils/monitoring.js` (Sentry environment and release) | no; Vercel provides them |
+| `REACT_APP_SW_OFF` | `src/service-worker.js`, `src/serviceWorkerRegistration.js` | no; `1` = the service worker kill switch (see [When the app doesn't open](#when-the-app-doesnt-open-boot-guard-and-service-worker)) |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | `scripts/import-golf-data.js` (in `scripts/.env`) | only for the course import |
 
 The service key bypasses RLS. Never use it in the frontend.

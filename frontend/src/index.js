@@ -5,6 +5,7 @@ import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import { initMonitoring } from './utils/monitoring';
 import { captureFirstVisit } from './utils/firstVisit';
+import { onUncaughtError } from './utils/fatalError';
 
 // Start error reporting first. Does nothing unless REACT_APP_SENTRY_DSN is set.
 initMonitoring();
@@ -14,7 +15,9 @@ initMonitoring();
 // never throws and never delays the page.
 captureFirstVisit();
 
-const root = ReactDOM.createRoot(document.getElementById('root'));
+// onUncaughtError: an error that got past every error screen shows the boot
+// guard's "Something went wrong" message (public/index.html) instead of white
+const root = ReactDOM.createRoot(document.getElementById('root'), { onUncaughtError });
 root.render(
   <React.StrictMode>
     {/* Last line of defence: a crash anywhere shows "Something went wrong"

@@ -304,7 +304,8 @@ test('vercel.json bot rule matches preview bots and not people', () => {
   // /profile/x working for people (the two invite bot rules sit between
   // them, see invitePreview.test.js)
   assert.equal(config.rewrites[0], botRule)
-  assert.deepEqual(spaFallback, { source: '/(.*)', destination: '/index.html' })
+  // (everything but /static/: a missing code file gets a 404, see vercelConfig.test.js)
+  assert.deepEqual(spaFallback, { source: '/((?!static/).*)', destination: '/index.html' })
   assert.equal(config.rewrites.length, 4)
 })
 

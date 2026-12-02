@@ -1,3 +1,22 @@
+# Dogleg frontend
+
+Dogleg's notes come first; the Create React App boilerplate follows. The
+full technical briefing is [docs/ai_context.md](../docs/ai_context.md).
+
+## Before you change how the app starts
+
+- `public/index.html` holds the **boot guard**: an inline script that shows
+  "Loading Dogleg…" and, if the app's code fails to download or start, a
+  card with Try again and a code (E1-E5) instead of a blank white page.
+  Keep it in `<head>` before Google's tag and the app's own files, keep it
+  plain ES5, and keep the `<noscript>` style next to it (it hides the
+  placeholder when JavaScript is off). Nothing, the splash included, can
+  be drawn before `main.css` has arrived. Tests: `src/bootGuard.test.js`.
+  Codes and checks: "When the app doesn't open" in
+  [docs/ai_context.md](../docs/ai_context.md#when-the-app-doesnt-open-boot-guard-and-service-worker).
+- `vercel.json`'s catch-all skips `/static/`, so a missing code file gets a
+  404, not `index.html`.
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).

@@ -405,15 +405,15 @@ describe('the whole weekly card inside it', () => {
     expect(within(dialog).getByRole('list', { name: 'Your six holes' })).toBeInTheDocument()
   })
 
-  test("the reveal's Share card still copies the text", async () => {
+  test("the reveal's Share my link still copies the invite link alone", async () => {
     const writeText = jest.fn().mockResolvedValue(undefined)
     Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true, writable: true })
     cardService.getWeeklyCard.mockResolvedValue(cardReply(rawCard({ week_start: ymd(1), last_week: lastWeek })))
     renderSheetHost()
     const dialog = await openSheet()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Share card' }))
-    expect(await within(dialog).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
-    expect(writeText.mock.calls[0][0]).toContain('My Dogleg card · Nov 23–29')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Share my link' }))
+    expect(await within(dialog).findByRole('button', { name: 'Link copied' })).toBeInTheDocument()
+    expect(writeText.mock.calls[0][0]).toBe(`${window.location.origin}/join/mark?ch=card`)
     expect(trackEvent).toHaveBeenCalledWith('card_reveal_share', { tier: 'red' })
   })
 

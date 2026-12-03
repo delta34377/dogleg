@@ -183,12 +183,13 @@ function withFreshSocialData(round, social, touched) {
   return next
 }
 
-// "🎉 Your 2026 on Dogleg is ready": from 1 December to 15 January, a slim
-// link at the very top of the Feed to the year-in-review story (/recap,
-// components/YearRecap.js). The × hides it for that year, in this browser.
-// It waits until the story can really be built (checkRecapReady): before
-// get_year_recap is pasted into the database, or for a year with no
-// rounds, "is ready" would lead to "almost ready" or an empty page.
+// "Your 2026 film is ready": from 1 December to 15 January, a slim link at
+// the very top of the Feed to the year film (/recap, components/YearRecap.js),
+// in the film's own colours (clubhouse green and cream, no emoji). The ×
+// hides it for that year, in this browser. It waits until the film can
+// really be built (checkRecapReady): before get_year_recap is pasted into
+// the database, or for a year with no rounds, "is ready" would lead to
+// "almost ready" or an empty page.
 function YearRecapBanner() {
   const { user } = useAuth()
   const [year] = useState(() => recapYearFor(new Date()))
@@ -207,13 +208,13 @@ function YearRecapBanner() {
   if (hidden || !ready) return null
 
   return (
-    <div className="mb-3 flex items-center rounded-xl bg-green-700 text-white shadow-sm">
+    <div className="mb-3 flex items-center rounded-xl bg-[#10291C] text-[#F3EEDF] shadow-sm">
       <Link
         to="/recap"
         onClick={() => trackEvent('recap_banner_open', { year })}
         className="flex-1 min-w-0 pl-4 pr-2 py-2.5 text-sm font-semibold hover:underline"
       >
-        🎉 Your {year} on Dogleg is ready <span aria-hidden="true">→</span>
+        Your {year} film is ready <span aria-hidden="true">→</span>
       </Link>
       <button
         type="button"
@@ -221,7 +222,7 @@ function YearRecapBanner() {
           hideRecapBanner(year)
           setHidden(true)
         }}
-        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-xl leading-none text-green-100 hover:text-white"
+        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-xl leading-none text-[#F3EEDF]/70 hover:text-[#F3EEDF]"
         aria-label={`Hide the ${year} year in review banner`}
       >
         ×

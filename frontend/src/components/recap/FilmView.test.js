@@ -1,0 +1,555 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
+import FilmView, { fallbackHandicapTile, fallbackVsPar, shareHandicapTile } from './FilmView'
+import { trackEvent } from '../../utils/track'
+import { reportError } from '../../utils/monitoring'
+import { isRecapSeason, normalizeRecap, recapYearFor } from '../../services/recapService'
+import { probeVideo, exportFilm } from '../../recap/film/exportFilm'
+import { renderPoster } from '../../recap/film/poster'
+import { prepareFilm } from '../../recap/film/prepare'
+import { validatePlan } from '../../recap/film/validate'
+import { buildFilmData } from '../../recap/derive'
+import { buildPersona, loadPersona } from '../../recap/__fixtures__/personas'
+import { normalizeWrap } from '../../recap/normalizeWrap'
+import { recapShareTiles } from './StoryFallback'
+import { installCanvasMock } from '../../recap/__fixtures__/recordingCtx'
+
+// FilmView: the film's conductor. Every way the engine can fail ends in
+// something that works (the v1 story, a dropped part, the v1 share card as
+// the poster, the poster instead of the video), the poster and the video are
+// never drawn at the same time, and the video is only made when it can be.
+// The real engine runs on persona data; the exporter and (where noted) the
+// poster are mocked.
+jest.mock('../../utils/track', () => ({ trackEvent: jest.fn() }))
+jest.mock('../../utils/monitoring', () => ({ reportError: jest.fn() }))
+// The end screen offers "Add past rounds" only in the recap season of the
+// film's year: pinned here, so the tests don't depend on today's date
+// (verify round 3: the test failed outside 1 Dec - 15 Jan)
+jest.mock('../../services/recapService', () => ({
+  ...jest.requireActual('../../services/recapService'),
+  isRecapSeason: jest.fn(),
+  recapYearFor: jest.fn(),
+}))
+jest.mock('../../recap/film/exportFilm', () => ({ probeVideo: jest.fn(), exportFilm: jest.fn(), preloadEncoder: jest.fn(() => Promise.resolve(true)) }))
+jest.mock('../../recap/film/poster', () => ({ renderPoster: jest.fn() }))
+jest.mock('../../recap/film/prepare', () => {
+  const actual = jest.requireActual('../../recap/film/prepare')
+  return { ...actual, prepareFilm: jest.fn(), actualPrepareFilm: actual.prepareFilm }
+})
+jest.mock('../../recap/film/validate', () => {
+  const actual = jest.requireActual('../../recap/film/validate')
+  return { ...actual, validatePlan: jest.fn(), actualValidatePlan: actual.validatePlan }
+})
+jest.mock('../../recap/derive', () => {
+  const actual = jest.requireActual('../../recap/derive')
+  return { ...actual, buildFilmData: jest.fn(), actualBuildFilmData: actual.buildFilmData }
+})
+jest.mock('./FilmPlayer', () => {
+  const actual = jest.requireActual('./FilmPlayer')
+  const { createElement: h } = jest.requireActual('react')
+  return {
+    __esModule: true,
+    ...actual,
+    default: function MaybeBrokenPlayer(props) {
+      if (global.__breakPlayer) throw new Error('render broke')
+      return h(actual.default, props)
+    },
+  }
+})
+
+const { actualPrepareFilm } = jest.requireMock('../../recap/film/prepare')
+const { actualValidatePlan } = jest.requireMock('../../recap/film/validate')
+const { actualBuildFilmData } = jest.requireMock('../../recap/derive')
+
+const PNG = new Blob(['png'], { type: 'image/png' })
+let canvasMock
+let originalImage
+
+beforeEach(() => {
+  canvasMock = installCanvasMock()
+  isRecapSeason.mockReturnValue(true)
+  recapYearFor.mockReturnValue(2026)
+  prepareFilm.mockImplementation(actualPrepareFilm)
+  validatePlan.mockImplementation(actualValidatePlan)
+  buildFilmData.mockImplementation(actualBuildFilmData)
+  renderPoster.mockImplementation(async () => PNG)
+  probeVideo.mockResolvedValue({ ok: true, width: 1080, height: 1920, bitrate: 2500000, scale: 3 })
+  exportFilm.mockImplementation(() => new Promise(() => {}))
+  originalImage = global.Image
+  global.Image = class {
+    set src(value) {
+      this._src = value
+      setTimeout(() => this.onerror && this.onerror(new Error('no images in tests')), 0)
+    }
+  }
+  let n = 0
+  URL.createObjectURL = jest.fn(() => `blob:poster-${++n}`)
+  URL.revokeObjectURL = jest.fn()
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  global.__breakPlayer = false
+})
+
+afterEach(() => {
+  jest.useRealTimers()
+  global.Image = originalImage
+  global.__breakPlayer = false
+  canvasMock.restore()
+  jest.restoreAllMocks()
+})
+
+function persona(id, { video = false } = {}) {
+  const p = loadPersona(id)
+  if (p.wrap) p.wrap.settings.video = video
+  return p
+}
+
+function WhereAmI() {
+  const location = useLocation()
+  return <pre data-testid="where">{JSON.stringify({ path: `${location.pathname}${location.search}`, state: location.state })}</pre>
+}
+
+function renderFilm(id = 'typical', options = {}) {
+  const p = persona(id, options)
+  const onClose = jest.fn()
+  const utils = render(
+    <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <Routes>
+        <Route path="/recap" element={<FilmView recap={p.recap} wrap={p.wrap} year={2026} username={p.username} onClose={onClose} />} />
+        <Route path="*" element={<WhereAmI />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  return { p, onClose, ...utils }
+}
+
+async function toEnd() {
+  if (!screen.queryByRole('heading', { name: 'Your 2026 film' })) await screen.findByRole('button', { name: 'Next ›' })
+  for (let i = 0; i < 12 && !screen.queryByRole('heading', { name: 'Your 2026 film' }); i++) {
+    fireEvent.click(screen.getByRole('button', { name: 'Next ›' }))
+  }
+  return screen.findByRole('heading', { name: 'Your 2026 film' })
+}
+
+// The v1 story's first card
+const findStory = () => screen.findByText('rounds posted')
+
+describe('when the engine fails, the v1 story', () => {
+  test('buildFilmData throwing', async () => {
+    buildFilmData.mockImplementation(() => { throw new Error('odd data') })
+    renderFilm()
+    expect(await findStory()).toBeInTheDocument()
+    expect(screen.queryByTestId('film-canvas')).not.toBeInTheDocument()
+    expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ message: 'odd data' }))
+    expect(trackEvent).toHaveBeenCalledWith('recap_film_error', { year: 2026, stage: 'derive' })
+  })
+
+  test('prepareFilm rejecting', async () => {
+    prepareFilm.mockRejectedValue(new Error('no canvas'))
+    renderFilm()
+    expect(await findStory()).toBeInTheDocument()
+    expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ message: 'no canvas' }))
+    expect(trackEvent).toHaveBeenCalledWith('recap_film_error', { year: 2026, stage: 'prepare' })
+  })
+
+  test('prepareFilm taking more than 8 s', async () => {
+    jest.useFakeTimers()
+    prepareFilm.mockImplementation(() => new Promise(() => {}))
+    renderFilm()
+    expect(screen.getByRole('status')).toHaveTextContent('Adding up your year…')
+    await act(async () => { jest.advanceTimersByTime(8100) })
+    expect(await findStory()).toBeInTheDocument()
+    expect(trackEvent).toHaveBeenCalledWith('recap_film_error', { year: 2026, stage: 'prepare' })
+  })
+
+  test('the cover or the end card that can\'t be drawn', async () => {
+    validatePlan.mockImplementation((plan, prep) => (plan.audience === 'app' ? ['end'] : actualValidatePlan(plan, prep)))
+    renderFilm()
+    expect(await findStory()).toBeInTheDocument()
+    expect(trackEvent).toHaveBeenCalledWith('recap_film_error', { year: 2026, stage: 'validate', beat: 'end' })
+  })
+
+  test('a part that still can\'t be drawn after one re-plan', async () => {
+    validatePlan.mockImplementation((plan) => (plan.audience === 'app' ? [plan.beats[1].id] : []))
+    renderFilm()
+    expect(await findStory()).toBeInTheDocument()
+  })
+
+  test('an error while rendering (the local error boundary)', async () => {
+    global.__breakPlayer = true
+    jest.spyOn(console, 'warn').mockImplementation(() => {})
+    renderFilm()
+    expect(await findStory()).toBeInTheDocument()
+    expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ message: 'render broke' }), expect.anything())
+    expect(trackEvent).toHaveBeenCalledWith('recap_film_error', { year: 2026, stage: 'play' })
+  })
+
+  test('a part that throws while the film plays is dropped, and the film goes on without it', async () => {
+    const { BEATS } = jest.requireActual('../../recap/film/beats')
+    const draw = BEATS.birdies.draw
+    let broken = false
+    jest.spyOn(BEATS.birdies, 'draw').mockImplementation((...args) => {
+      if (broken) throw new Error('bad hole')
+      return draw(...args)
+    })
+    renderFilm('typical')
+    await screen.findByTestId('film-canvas')
+    broken = true
+    // to the birdies part
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next ›' }))
+    await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_film_error', { year: 2026, stage: 'play', beat: 'birdies' }))
+    // the film was planned again without it, from the part after it
+    await waitFor(() => expect(screen.getByTestId('film-caption').textContent).toMatch(/courses/))
+    expect(reportError).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('film-canvas')).toBeInTheDocument()
+  })
+})
+
+describe('a part that fails validation is left out', () => {
+  test('the app film drops it and plays on', async () => {
+    validatePlan.mockImplementation((plan, prep) => {
+      const real = actualValidatePlan(plan, prep)
+      return plan.beats.some((b) => b.id === 'birdies') ? [...real, 'birdies'] : real
+    })
+    renderFilm('typical')
+    await screen.findByTestId('film-canvas')
+    expect(trackEvent).toHaveBeenCalledWith('recap_film_error', { year: 2026, stage: 'validate', beat: 'birdies' })
+    // the share film too, when it's prepared
+    await waitFor(() => expect(renderPoster).toHaveBeenCalled())
+    expect(renderPoster.mock.calls[0][0].beats.map((b) => b.id)).not.toContain('birdies')
+  })
+})
+
+describe('the poster', () => {
+  test('when the film\'s poster can\'t be drawn, the v1 share card is the poster (no note)', async () => {
+    renderPoster.mockRejectedValue(new Error('toBlob gave nothing'))
+    // (the v1 card has a radial glow the recording canvas lacks)
+    const recording = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function getContext(kind) {
+      const ctx = recording.call(this, kind)
+      if (ctx && !ctx.__state.createRadialGradient) ctx.createRadialGradient = () => ({ addColorStop() {} })
+      return ctx
+    }
+    renderFilm('typical')
+    await toEnd()
+    const img = await screen.findByRole('img', { name: /^The end of your 2026 film/ })
+    expect(img).toHaveAttribute('src', expect.stringMatching(/^blob:poster-/))
+    // drawn by StoryFallback's drawRecapImage
+    const drew = canvasMock.contexts.some((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && e[1] === 'MY 2026 ON DOGLEG'))
+    expect(drew).toBe(true)
+    expect(screen.queryByText(/couldn't/)).not.toBeInTheDocument()
+  })
+
+  test('the v1 card as the poster follows "Your handicap": off, no HANDICAP tile', async () => {
+    renderPoster.mockRejectedValue(new Error('toBlob gave nothing'))
+    const recording = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function getContext(kind) {
+      const ctx = recording.call(this, kind)
+      if (ctx && !ctx.__state.createRadialGradient) ctx.createRadialGradient = () => ({ addColorStop() {} })
+      return ctx
+    }
+    const v1Cards = () => canvasMock.contexts.filter((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && e[1] === 'MY 2026 ON DOGLEG'))
+    const drewHandicap = (ctx) => ctx.__log.some((e) => e[0] === 'fillText' && /HANDICAP/.test(String(e[1])))
+    renderFilm('upIndex')
+    await toEnd()
+    await screen.findByRole('img', { name: /^The end of your 2026 film/ })
+    await waitFor(() => expect(v1Cards().length).toBeGreaterThan(0))
+    // on: the tile is there (stated neutrally: from the start value)
+    expect(drewHandicap(v1Cards()[v1Cards().length - 1])).toBe(true)
+    const before = v1Cards().length
+    fireEvent.click(screen.getByRole('switch', { name: 'Your handicap' }))
+    await waitFor(() => expect(v1Cards().length).toBeGreaterThan(before))
+    expect(drewHandicap(v1Cards()[v1Cards().length - 1])).toBe(false)
+  })
+
+  // Final pass round 1: a switch refreshes the share film; when that fails,
+  // the v1 story takes over, and its share picture brought the HANDICAP tile
+  // back after "Your handicap" was switched off
+  test('the engine failing after a switch: the v1 story\'s picture keeps the switch', async () => {
+    const recording = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function getContext(kind) {
+      const ctx = recording.call(this, kind)
+      if (ctx && !ctx.__state.createRadialGradient) ctx.createRadialGradient = () => ({ addColorStop() {} })
+      return ctx
+    }
+    const v1Cards = () => canvasMock.contexts.filter((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && e[1] === 'MY 2026 ON DOGLEG'))
+    const drewHandicap = (ctx) => ctx.__log.some((e) => e[0] === 'fillText' && /HANDICAP/.test(String(e[1])))
+    renderFilm('upIndex')
+    await toEnd()
+    await screen.findByRole('img', { name: /^The end of your 2026 film/ })
+    expect(v1Cards()).toHaveLength(0)
+    prepareFilm.mockImplementation(async () => { throw new Error('prepare broke') })
+    fireEvent.click(screen.getByRole('switch', { name: 'Your handicap' }))
+    expect(await findStory()).toBeInTheDocument()
+    await waitFor(() => expect(v1Cards().length).toBeGreaterThanOrEqual(2))
+    expect(v1Cards().some(drewHandicap)).toBe(false)
+  })
+
+  test('fallbackHandicapTile: the switch, and every direction stated neutrally', () => {
+    expect(fallbackHandicapTile({ kind: 'down', end: 12.4, start: 14.5, delta: -2.1, series: [{ on: '2026-05-02', index: 14.5 }] }, false)).toBe(false)
+    expect(fallbackHandicapTile(null, true)).toBe(false)
+    expect(fallbackHandicapTile({ kind: 'up', end: 14.1, start: 12.0, delta: 2.1, series: [] }, true)).toEqual({ value: '14.1', label: 'HANDICAP', sub: 'from 12.0' })
+    expect(fallbackHandicapTile({ kind: 'steady', end: 9.0, start: 9.0, delta: 0, series: [] }, true).sub).toBe('steady all year')
+    // (a first index: never "first one" under the year's end index, which
+    // read as the first one being that number; final pass round 5)
+    expect(fallbackHandicapTile({ kind: 'first', end: 21.3, start: null, delta: null, series: [], firstRounds: null }, true)).toEqual({ label: 'HANDICAP', value: '21.3', sub: null })
+    expect(fallbackHandicapTile({ kind: 'first', end: 21.3, start: null, delta: null, series: [], firstRounds: 6 }, true).sub).toBe('built from 6 rounds')
+  })
+
+  // Final pass round 4: the stand-in picture's tile says what the shared
+  // film says, never the app film's start (without a 1 January index that
+  // was the first rated day's index, which a private round's day moved)
+  test('shareHandicapTile: the handicap as the shared film has it', () => {
+    const film = (id) => buildFilmData(loadPersona(id))
+    const typical = film('typical')
+    expect(fallbackHandicapTile(typical.handicap, true).sub).toBe('down 2.1 since May')
+    expect(shareHandicapTile(typical, true)).toEqual({ label: 'HANDICAP', value: '14.0', sub: null })
+    expect(shareHandicapTile(typical, false)).toBe(false)
+    // with a 1 January index, the same as the film's
+    const up = film('upIndex')
+    expect(shareHandicapTile(up, true)).toEqual(fallbackHandicapTile(up.handicap, true))
+    expect(shareHandicapTile(null, true)).toBe(false)
+  })
+
+  // Final pass round 1: in a year of 150+ rounds, an early private best round
+  // isn't among the film's rounds (the film's hero is a public one), but v1's
+  // picture still prints it: only its score, never its to-par
+  test('fallbackVsPar: no to-par when the film\'s hero or v1\'s best round is private', () => {
+    const film = buildFilmData(loadPersona('typical'))
+    const recap = loadPersona('typical').recap
+    expect(film.best.hero.private).toBe(false)
+    expect(fallbackVsPar(film, recap)).toBe(true)
+    expect(fallbackVsPar(film, { ...recap, best_round: { ...recap.best_round, is_private: true } })).toBe(false)
+    expect(fallbackVsPar({ ...film, best: { ...film.best, hero: { ...film.best.hero, private: true } } }, recap)).toBe(false)
+    expect(fallbackVsPar(null, null)).toBe(true)
+  })
+
+  // Final pass round 5: a private round that ties the film's public best
+  // round. v1 gives a tie to the later round, so the stand-in picture
+  // printed the to-par only when the private round came first, and told
+  // the order of the two; either order now prints the score alone
+  test('fallbackVsPar: no to-par when a private round ties the best round, whichever came first', () => {
+    const year = (priv) => {
+      const p = buildPersona('7e57a1e5', [
+        { c: 'papago', on: '2026-03-07', score: 91, hbh: true },
+        { c: 'papago', on: '2026-06-13', score: 79, hbh: true },
+        { c: 'grayhawk', on: '2026-09-19', score: 87 },
+        { c: 'kenmac', hbh: true, private: true, ...priv },
+      ], { tenure: { joined_on: '2024-04-01', rounds_before_year: 12 } })
+      const raw = JSON.parse(JSON.stringify(p.raw))
+      const recap = normalizeRecap(raw, 2026)
+      return { film: buildFilmData({ recap, wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today }), recap }
+    }
+    const tile = ({ film, recap }) => recapShareTiles(recap, { vsPar: fallbackVsPar(film, recap) }).find((x) => x.label === 'BEST ROUND')
+    const before = year({ on: '2026-06-06', score: 79 })
+    const after = year({ on: '2026-06-20', score: 79 })
+    // (the film's hero: the public round when the private one came first)
+    expect(before.film.best.hero.private).toBe(false)
+    expect(after.film.best.hero.private).toBe(true)
+    expect(fallbackVsPar(before.film, before.recap)).toBe(false)
+    expect(fallbackVsPar(after.film, after.recap)).toBe(false)
+    expect(tile(before)).toEqual({ label: 'BEST ROUND', value: '79', sub: null })
+    expect(tile(after)).toEqual(tile(before))
+    // A private round that doesn't tie it leaves the to-par alone
+    const other = year({ on: '2026-06-06', score: 80 })
+    expect(fallbackVsPar(other.film, other.recap)).toBe(true)
+    expect(tile(other).sub).toBe('+7 vs par')
+    // ...and so does one with the same score that doesn't count for records
+    const noRecord = year({ on: '2026-06-06', score: 79, counts: false })
+    expect(noRecord.film.best.hero.private).toBe(false)
+    expect(fallbackVsPar(noRecord.film, noRecord.recap)).toBe(true)
+  })
+
+  test('a part that can\'t draw into the poster is left out of the share film', async () => {
+    renderPoster.mockImplementation(async (plan) => {
+      if (plan.beats.some((b) => b.id === 'birdies')) throw Object.assign(new Error('bad'), { name: 'BeatError', beatId: 'birdies' })
+      return PNG
+    })
+    renderFilm('typical')
+    await waitFor(() => expect(renderPoster).toHaveBeenCalledTimes(2))
+    expect(renderPoster.mock.calls[1][0].beats.map((b) => b.id)).not.toContain('birdies')
+    expect(trackEvent).toHaveBeenCalledWith('recap_film_error', { year: 2026, stage: 'poster', beat: 'birdies' })
+    await toEnd()
+    expect(await screen.findByRole('img', { name: /^The end of your 2026 film/ })).toBeInTheDocument()
+  })
+})
+
+describe('the video', () => {
+  test('a phone that can\'t make one: no encode, the primary shares the poster, one event', async () => {
+    probeVideo.mockResolvedValue({ ok: false, reason: 'no-webcodecs' })
+    renderFilm('typical', { video: true })
+    await toEnd()
+    await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_video', { year: 2026, ok: false, res: null, ms: 0, stage: 'unsupported', restarts: 0 }))
+    expect(exportFilm).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Send to my golf group' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Share the poster' })).not.toBeInTheDocument()
+    // the probe runs once per visit
+    fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
+    await toEnd()
+    expect(probeVideo).toHaveBeenCalledTimes(1)
+    expect(trackEvent.mock.calls.filter(([name]) => name === 'recap_video')).toHaveLength(1)
+  })
+
+  test('the switch off (wrap.settings.video false): no probe, no encode, the poster', async () => {
+    renderFilm('typical', { video: false })
+    await toEnd()
+    await waitFor(() => expect(renderPoster).toHaveBeenCalled())
+    expect(probeVideo).not.toHaveBeenCalled()
+    expect(exportFilm).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Getting your video ready/)).not.toBeInTheDocument()
+  })
+
+  test('the lite film never makes a video', async () => {
+    renderFilm('v1Only')
+    await toEnd()
+    await waitFor(() => expect(renderPoster).toHaveBeenCalled())
+    expect(probeVideo).not.toHaveBeenCalled()
+    expect(exportFilm).not.toHaveBeenCalled()
+  })
+
+  test('the poster and the encode never run at the same time', async () => {
+    let active = 0
+    let most = 0
+    const busy = async (ms) => {
+      active += 1
+      most = Math.max(most, active)
+      await new Promise((resolve) => setTimeout(resolve, ms))
+      active -= 1
+    }
+    renderPoster.mockImplementation(async () => {
+      await busy(40)
+      return PNG
+    })
+    exportFilm.mockImplementation(async ({ signal }) => {
+      active += 1
+      most = Math.max(most, active)
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 60)
+        signal.addEventListener('abort', () => { clearTimeout(timer); resolve() })
+      })
+      active -= 1
+      if (signal.aborted) throw Object.assign(new Error('stopped'), { name: 'AbortError' })
+      return new File(['mp4'], 'dogleg-2026.mp4', { type: 'video/mp4' })
+    })
+    renderFilm('typical', { video: true })
+    await toEnd()
+    await waitFor(() => expect(exportFilm).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('switch', { name: 'Map' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Course names' }))
+    // two quick switches: one new poster, one new video, from the latest share film
+    await waitFor(() => expect(exportFilm).toHaveBeenCalledTimes(2))
+    expect(renderPoster).toHaveBeenCalledTimes(2)
+    expect(renderPoster.mock.calls[1][0].beats.map((b) => b.id)).not.toContain('map')
+    expect(exportFilm.mock.calls[1][0].plan).toBe(renderPoster.mock.calls[1][0])
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send to my golf group' })).toBeEnabled())
+    expect(most).toBe(1)
+  })
+
+  test('a part that breaks the video is left out, and the video made again', async () => {
+    exportFilm
+      .mockImplementationOnce(async () => { throw Object.assign(new Error('bad'), { name: 'BeatError', beatId: 'map' }) })
+      .mockImplementation(() => new Promise(() => {}))
+    renderFilm('typical', { video: true })
+    await toEnd()
+    await waitFor(() => expect(exportFilm).toHaveBeenCalledTimes(2))
+    expect(exportFilm.mock.calls[1][0].plan.beats.map((b) => b.id)).not.toContain('map')
+    expect(renderPoster.mock.calls[renderPoster.mock.calls.length - 1][0].beats.map((b) => b.id)).not.toContain('map')
+    expect(trackEvent).toHaveBeenCalledWith('recap_video', expect.objectContaining({ ok: false, stage: 'beat' }))
+    expect(screen.getByText(/Getting your video ready/)).toBeInTheDocument()
+  })
+
+  test('closing "Preview what friends see" (× or Escape) goes back to the end screen, switches kept', async () => {
+    const { onClose } = renderFilm('typical')
+    await toEnd()
+    fireEvent.click(screen.getByRole('switch', { name: 'Course names' }))
+    expect(screen.getByRole('switch', { name: 'Course names' })).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Preview what friends see' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }))
+    expect(await screen.findByRole('heading', { name: 'Your 2026 film' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Course names' })).not.toBeChecked()
+    expect(onClose).not.toHaveBeenCalled()
+    // and Escape the same way
+    fireEvent.click(screen.getByRole('button', { name: 'Preview what friends see' }))
+    await screen.findByRole('button', { name: 'Close' })
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(await screen.findByRole('heading', { name: 'Your 2026 film' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Course names' })).not.toBeChecked()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  test('Done closes, and leaving the screen stops the encode and frees the poster', async () => {
+    const { onClose, unmount } = renderFilm('typical', { video: true })
+    await toEnd()
+    await waitFor(() => expect(exportFilm).toHaveBeenCalledTimes(1))
+    const { signal } = exportFilm.mock.calls[0][0]
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    unmount()
+    expect(signal.aborted).toBe(true)
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(URL.createObjectURL.mock.results[URL.createObjectURL.mock.results.length - 1].value)
+  })
+})
+
+describe('analytics', () => {
+  test('the first play and the finish, once each; Show as text', async () => {
+    renderFilm('typical')
+    await screen.findByTestId('film-canvas')
+    expect(trackEvent).toHaveBeenCalledWith('recap_film_play', { year: 2026, beats: expect.any(Number), seconds: expect.any(Number), lite: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Show as text' }))
+    expect(trackEvent).toHaveBeenCalledWith('recap_text_view', { year: 2026 })
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the film' }))
+    await toEnd()
+    expect(trackEvent).toHaveBeenCalledWith('recap_finish', { year: 2026 })
+    fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
+    await toEnd()
+    expect(trackEvent.mock.calls.filter(([name]) => name === 'recap_finish')).toHaveLength(1)
+    expect(trackEvent.mock.calls.filter(([name]) => name === 'recap_film_play')).toHaveLength(1)
+    // never a name or an id in any event
+    const params = JSON.stringify(trackEvent.mock.calls)
+    expect(params).not.toMatch(/alex_fairway|Papago|club-|course-/)
+  })
+
+  test('recap_film_play once per page view, when a late username mounts the film again', async () => {
+    const playOnceRef = { current: false }
+    const p = persona('typical')
+    const view = (username) => (
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <FilmView key={username || 'none'} recap={p.recap} wrap={p.wrap} year={2026} username={username} onClose={jest.fn()} playOnceRef={playOnceRef} />
+      </MemoryRouter>
+    )
+    const { rerender } = render(view(null))
+    await screen.findByTestId('film-canvas')
+    await waitFor(() => expect(trackEvent.mock.calls.filter(([name]) => name === 'recap_film_play')).toHaveLength(1))
+    rerender(view('alex_fairway'))
+    await screen.findByTestId('film-canvas')
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(trackEvent.mock.calls.filter(([name]) => name === 'recap_film_play')).toHaveLength(1)
+  })
+
+  test('"Add past rounds" hands the film\'s rounds to /recent-rounds, oldest first', async () => {
+    const { p } = renderFilm('typical')
+    await toEnd()
+    fireEvent.click(screen.getByRole('button', { name: 'Add past rounds →' }))
+    expect(trackEvent).toHaveBeenCalledWith('recap_add_rounds_open', { year: 2026 })
+    const { path, state } = JSON.parse(screen.getByTestId('where').textContent)
+    expect(path).toBe('/recent-rounds?from=recap')
+    expect(state.fromFilm).toBe(true)
+    expect(state.filmRounds).toHaveLength(p.wrap.rounds.length)
+    const days = state.filmRounds.map((r) => r.on)
+    expect(days).toEqual([...days].sort())
+    expect(state.filmRounds[0]).toEqual({ on: expect.stringMatching(/^2026-\d\d-\d\d$/), course: expect.any(String), score: expect.any(Number) })
+  })
+
+  test('out of the recap season (or for another year) there is no "Add past rounds"', async () => {
+    isRecapSeason.mockReturnValue(false)
+    renderFilm('typical')
+    await toEnd()
+    expect(screen.queryByRole('button', { name: 'Add past rounds →' })).not.toBeInTheDocument()
+  })
+
+  test('in the season of a later year, a 2026 film has no "Add past rounds"', async () => {
+    recapYearFor.mockReturnValue(2027)
+    renderFilm('typical')
+    await toEnd()
+    expect(screen.queryByRole('button', { name: 'Add past rounds →' })).not.toBeInTheDocument()
+  })
+})

@@ -1,17 +1,30 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import YearRecap, { buildStoryCards, recapShareTiles, drawRecapImage } from './YearRecap'
 import { normalizeRecap, recapYearFor } from '../services/recapService'
 import { supabase } from '../services/supabase'
 import { trackEvent } from '../utils/track'
+import { reportError } from '../utils/monitoring'
+import { filmSupport } from '../recap/film/support'
+import { PERSONAS } from '../recap/__fixtures__/personas'
+import { installCanvasMock } from '../recap/__fixtures__/recordingCtx'
 
-// The year-in-review story at /recap, with get_year_recap faked. The share
-// image is drawn on a <canvas>, which jsdom doesn't implement: these tests
-// swap in one that records the text drawn on it (like ShareModal.test.js).
+// /recap, with get_year_wrap / get_year_recap faked. jsdom can't play the
+// canvas film (no Path2D or FontFace), so most of these run the v1 story
+// (StoryFallback), as a browser without canvas support would; the film
+// itself has its own tests (recap/FilmView.test.js, FilmPlayer.test.js).
+// The share image is drawn on a <canvas>, which jsdom doesn't implement:
+// these tests swap in one that records the text drawn on it (like
+// ShareModal.test.js).
 jest.mock('../services/supabase', () => ({ supabase: { rpc: jest.fn() } }))
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
+jest.mock('../utils/monitoring', () => ({ reportError: jest.fn() }))
+jest.mock('../recap/film/support', () => ({ filmSupport: jest.fn() }))
+// (mockAuth: what useAuth answers; a test can make the profile come late)
+const SIGNED_IN = { user: { id: 'me' }, profile: { id: 'me', username: 'alex_fairway' }, profileLoading: false }
+let mockAuth = SIGNED_IN
 jest.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'me' }, profile: { id: 'me', username: 'alex_fairway' } }),
+  useAuth: () => mockAuth,
 }))
 
 // What get_year_recap answers for a busy year
@@ -91,6 +104,7 @@ function setNavigatorShare(share, canShare) {
 }
 
 beforeEach(() => {
+  mockAuth = SIGNED_IN
   drawnText = []
   jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => recordingContext())
   jest.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => 'data:image/png;base64,')
@@ -108,27 +122,39 @@ beforeEach(() => {
   originalRevokeObjectURL = URL.revokeObjectURL
   setNavigatorShare(undefined, undefined)
   document.body.style.overflow = ''
+  filmSupport.mockReturnValue(false)
 })
 
 afterEach(() => {
   global.Image = originalImage
   URL.createObjectURL = originalCreateObjectURL
-  URL.revokeObjectURL = originalRevokeObjectURL
+  // (jsdom has none: a no-op, since Save's 1 s revoke timer can still fire
+  // in a later test under load; final pass round 1 saw that flake)
+  URL.revokeObjectURL = originalRevokeObjectURL || (() => {})
   delete navigator.share
   delete navigator.canShare
   jest.restoreAllMocks()
 })
 
+const recapTree = (path) => (
+  <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <Routes>
+      <Route path="/" element={<p>The Feed</p>} />
+      <Route path="/recap" element={<YearRecap />} />
+      <Route path="/add" element={<p>Add a round</p>} />
+    </Routes>
+  </MemoryRouter>
+)
+
 function renderRecap(path = '/recap?year=2026') {
-  return render(
-    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <Routes>
-        <Route path="/" element={<p>The Feed</p>} />
-        <Route path="/recap" element={<YearRecap />} />
-        <Route path="/add" element={<p>Add a round</p>} />
-      </Routes>
-    </MemoryRouter>
-  )
+  const utils = render(recapTree(path))
+  return { ...utils, rerenderRecap: () => utils.rerender(recapTree(path)) }
+}
+
+// rpc answers by function name (anything not listed: missing)
+function answerByName(answers) {
+  supabase.rpc.mockImplementation((name) => Promise.resolve(answers[name]
+    || { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name}` } }))
 }
 
 const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next ›' }))
@@ -146,14 +172,16 @@ describe('the story', () => {
 
     // 1. How much golf
     expect(await screen.findByText('42')).toBeInTheDocument()
-    expect(supabase.rpc).toHaveBeenCalledWith('get_year_recap', { p_year: 2026 })
+    expect(supabase.rpc).toHaveBeenCalledWith('get_year_wrap', { p_year: 2026, p_tz: 'America/Los_Angeles' })
     expect(screen.getByRole('region', { name: 'Your 2026 on Dogleg' })).toBeInTheDocument()
     expect(screen.getByText('rounds posted')).toBeInTheDocument()
     expect(screen.getByText('720 holes · 3,612 strokes')).toBeInTheDocument()
     expect(screen.getByText('Busiest month: July, with 7 rounds')).toBeInTheDocument()
     expect(screen.getByText('6 weeks in a row with a round')).toBeInTheDocument()
     expect(screen.getByText('Card 1 of 7')).toBeInTheDocument()
-    expect(trackEvent).toHaveBeenCalledWith('recap_view', { year: 2026, has_rounds: true })
+    // (FULL has v1 keys only: the lite film's data, the story in this browser;
+    // a get_year_wrap answer without a usable wrap says so: bad_wrap)
+    expect(trackEvent).toHaveBeenCalledWith('recap_view', { year: 2026, has_rounds: true, source: 'v2', film: false, fallback: 'bad_wrap' })
 
     // 2. Where
     next()
@@ -167,8 +195,9 @@ describe('the story', () => {
     expect(screen.getByText('79')).toBeInTheDocument()
     expect(screen.getByText('Balboa Park Golf Course · Jul 4')).toBeInTheDocument()
     expect(screen.getByText('+7 vs par')).toBeInTheDocument()
-    expect(screen.getByText('🐶 9.4/10 best Dogleg Score')).toBeInTheDocument()
-    expect(screen.getByText('Average 18: 86.4')).toBeInTheDocument()
+    // the Dogleg Score chip only for the best round's own (this one is another round's), and no average
+    expect(screen.queryByText(/best Dogleg Score/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Average 18/)).not.toBeInTheDocument()
 
     // 4. The handicap
     next()
@@ -253,12 +282,12 @@ describe('the story', () => {
     supabase.rpc.mockResolvedValue({ data: FULL, error: null })
     renderRecap('/recap?year=1999')
     await screen.findByText('rounds posted')
-    expect(supabase.rpc).toHaveBeenCalledWith('get_year_recap', { p_year: recapYearFor(new Date()) })
+    expect(supabase.rpc).toHaveBeenCalledWith('get_year_wrap', { p_year: recapYearFor(new Date()), p_tz: 'America/Los_Angeles' })
   })
 })
 
 describe('sharing', () => {
-  test('a phone that can share files gets the image with the invite link in the text', async () => {
+  test('a phone that can share files gets the image, and the text is the link alone', async () => {
     const share = jest.fn().mockResolvedValue(undefined)
     const canShare = jest.fn(() => true)
     setNavigatorShare(share, canShare)
@@ -269,15 +298,17 @@ describe('sharing', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Share' }))
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
-    const { files, title, text } = share.mock.calls[0][0]
+    const { files, text } = share.mock.calls[0][0]
     expect(files).toHaveLength(1)
     expect(files[0]).toBeInstanceOf(File)
     expect(files[0].name).toBe('dogleg-2026-year-in-review.png')
     expect(files[0].type).toBe('image/png')
-    expect(title).toBe('My 2026 on Dogleg')
-    expect(text).toBe('My 2026 on Dogleg: 42 rounds, best round 79, 23 birdies, handicap down 3.1. '
-      + 'Track your golf with me on Dogleg: http://localhost/join/alex_fairway?ch=recap')
-    await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_share', { year: 2026, method: 'share' }))
+    expect(Object.keys(share.mock.calls[0][0]).sort()).toEqual(['files', 'text'])
+    // the golfer's short link and nothing else: no words written for them
+    expect(text).toBe('http://localhost/j/alex_fairway/r')
+    // canShare was asked about the exact payload that was shared
+    expect(canShare).toHaveBeenCalledWith(share.mock.calls[0][0])
+    await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_share', { year: 2026, method: 'poster' }))
   })
 
   test('closing the share sheet is not an error', async () => {
@@ -313,6 +344,43 @@ describe('sharing', () => {
     expect(trackEvent).toHaveBeenCalledWith('recap_share', { year: 2026, method: 'download' })
   })
 
+  test('an iPhone that can\'t share files: the press-and-hold sheet, never a download', async () => {
+    jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148')
+    URL.createObjectURL = jest.fn(() => 'blob:recap')
+    URL.revokeObjectURL = jest.fn()
+    const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+    renderRecap()
+    await goToShareCard()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Share' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Save the poster' })
+    expect(sheet).toHaveTextContent('Press and hold the picture, then tap Save to Photos.')
+    expect(within(sheet).getByRole('img')).toHaveAttribute('src', 'blob:recap')
+    expect(click).not.toHaveBeenCalled()
+    expect(trackEvent).toHaveBeenCalledWith('recap_share', { year: 2026, method: 'save_sheet' })
+    // Escape closes the sheet, not the story
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Share your 2026' })).toBeInTheDocument()
+  })
+
+  test('one share at a time: a second tap while the sheet is open does nothing', async () => {
+    let finish
+    const share = jest.fn(() => new Promise((resolve) => { finish = resolve }))
+    setNavigatorShare(share, jest.fn(() => true))
+    supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+    renderRecap()
+    await goToShareCard()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Share' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+    fireEvent.click(screen.getByRole('button', { name: /^(Share|Sharing…)$/ }))
+    expect(share).toHaveBeenCalledTimes(1)
+    await act(async () => { finish() })
+    fireEvent.click(await screen.findByRole('button', { name: 'Share' }))
+    expect(share).toHaveBeenCalledTimes(2)
+  })
+
   test('a browser that cannot draw: no preview, Share stays off, the invite still works', async () => {
     HTMLCanvasElement.prototype.getContext.mockImplementation(() => null)
     jest.spyOn(console, 'error').mockImplementation(() => {})
@@ -332,13 +400,40 @@ describe('the share image', () => {
 
     for (const text of ['MY 2026 ON DOGLEG', '@alex_fairway', '42', 'rounds', 'BEST ROUND', '79', '+7 vs par',
       'HANDICAP', '13.1', 'down 3.1 since Jan', 'BIRDIES', '23', 'BEST DOGLEG SCORE', '9.4',
-      '📍 Most played: Torrey Pines Golf Course (12)', 'Play along in 2027', 'www.dogleg.io/j/alex_fairway/r']) {
+      'Play along in 2027', 'www.dogleg.io/j/alex_fairway/r']) {
       expect(drawnText).toContain(text)
     }
     // People type the printed link by hand: no query string to lose
     expect(drawnText.join(' ')).not.toMatch(/\?ch=|\/join\//)
-    // Other golfers' names and the best round's course stay in the app
-    expect(drawnText.join(' ')).not.toMatch(/mike|sam|Balboa/)
+    // Other golfers' names, the best round's course and where they play most stay in the app
+    expect(drawnText.join(' ')).not.toMatch(/mike|sam|Balboa|Torrey|Most played/)
+    // no averages
+    expect(drawnText.join(' ')).not.toMatch(/AVERAGE/)
+  })
+
+  test('a handicap that went up is shown, plainly', async () => {
+    const recap = normalizeRecap({ ...FULL, handicap: { start: 12.3, end: 13.4, change: 1.1 } })
+    await drawRecapImage({ recap, username: 'alex_fairway', inviteUrl: 'https://www.dogleg.io/j/alex_fairway/r', scale: 1 })
+    expect(drawnText).toContain('HANDICAP')
+    expect(drawnText).toContain('13.4')
+    expect(drawnText).toContain('from 12.3')
+    const tile = recapShareTiles(recap).find((t) => t.label === 'HANDICAP')
+    expect(tile).toEqual({ label: 'HANDICAP', value: '13.4', sub: 'from 12.3' })
+    expect(drawnText.join(' ')).not.toMatch(/\b(up|worse|bad|lost)\b/i)
+  })
+
+  test('to par only at +9 or better', async () => {
+    const recap = normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, total_score: 84, vs_par: 12 } })
+    await drawRecapImage({ recap, username: 'alex_fairway', inviteUrl: null, scale: 1 })
+    expect(drawnText).toContain('84')
+    expect(drawnText.join(' ')).not.toMatch(/vs par/)
+    expect(recapShareTiles(recap)[0]).toEqual({ label: 'BEST ROUND', value: '84', sub: null })
+    const nine = recapShareTiles(normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, vs_par: 9 } }))
+    expect(nine[0].sub).toBe('+9 vs par')
+    // standing in for the film's poster when the film's best round is
+    // private: the score only, as the shared film shows it
+    expect(recapShareTiles(normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, vs_par: 9 } }), { vsPar: false })[0])
+      .toEqual({ label: 'BEST ROUND', value: String(FULL.best_round.total_score), sub: null })
   })
 
   test("a course played only in private rounds isn't named", async () => {
@@ -348,9 +443,11 @@ describe('the share image', () => {
     expect(drawnText).toContain('www.dogleg.io')
   })
 
-  test('six tiles at most, the most brag-worthy first', () => {
+  test('six tiles at most, the most brag-worthy first, and never an average', () => {
     expect(recapShareTiles(normalizeRecap(FULL)).map((t) => t.label)).toEqual(
       ['BEST ROUND', 'HANDICAP', 'BIRDIES', 'BEST DOGLEG SCORE', 'REACTIONS', 'BADGES'])
+    const few = normalizeRecap({ ...FULL, reactions_received: 0, achievements_count: 0, best_dogleg_round: null })
+    expect(recapShareTiles(few).map((t) => t.label)).toEqual(['BEST ROUND', 'HANDICAP', 'BIRDIES', 'WEEK STREAK'])
   })
 })
 
@@ -365,6 +462,8 @@ describe('other answers', () => {
     expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Next ›' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Invite your golf buddies' })).toBeInTheDocument()
+    // and rounds already played this year go in through the film's add-rounds form
+    expect(screen.getByRole('link', { name: 'Add rounds you played in 2026' })).toHaveAttribute('href', '/recent-rounds?from=recap')
 
     fireEvent.click(screen.getByRole('link', { name: 'Post a round' }))
     expect(await screen.findByText('Add a round')).toBeInTheDocument()
@@ -375,29 +474,141 @@ describe('other answers', () => {
     renderRecap()
     expect(await screen.findByRole('heading', { name: 'No rounds in 2026' })).toBeInTheDocument()
     expect(screen.getByText('Post a round and your 2027 story starts now.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Add rounds you played/ })).not.toBeInTheDocument()
   })
 
-  test('a database without the year in review yet: "almost ready", nothing logged', async () => {
+  test('a database without either function yet: "almost ready", nothing logged', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {})
-    supabase.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.get_year_recap' } })
+    answerByName({
+      get_year_wrap: { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.get_year_wrap' } },
+      get_year_recap: { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.get_year_recap' } },
+    })
     renderRecap()
     expect(await screen.findByRole('heading', { name: 'Your year in review is almost ready' })).toBeInTheDocument()
     expect(console.error).not.toHaveBeenCalled()
+    expect(reportError).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Back to the feed' }))
     expect(await screen.findByText('The Feed')).toBeInTheDocument()
   })
 
-  test('a failed load says so and Retry tries again', async () => {
+  test('both failing says so, and Retry tries again', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {})
-    supabase.rpc
-      .mockResolvedValueOnce({ data: null, error: { code: '500', message: 'boom' } })
-      .mockResolvedValueOnce({ data: FULL, error: null })
+    const boom = { data: null, error: { code: '500', message: 'boom' } }
+    let calls = 0
+    supabase.rpc.mockImplementation((name) => {
+      calls += 1
+      if (calls <= 2) return Promise.resolve(boom) // get_year_wrap, then get_year_recap
+      return Promise.resolve(name === 'get_year_wrap' ? { data: FULL, error: null } : boom)
+    })
     renderRecap()
     const alert = await screen.findByRole('alert')
     expect(within(alert).getByRole('heading', { name: "Couldn't load your year" })).toBeInTheDocument()
+    expect(supabase.rpc.mock.calls.map(([name]) => name)).toEqual(['get_year_wrap', 'get_year_recap'])
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('rounds posted')).toBeInTheDocument()
-    expect(supabase.rpc).toHaveBeenCalledTimes(2)
+    expect(supabase.rpc).toHaveBeenCalledTimes(3)
+  })
+
+  test('get_year_wrap not there yet: the v1 call, then the story', async () => {
+    answerByName({
+      get_year_wrap: { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.get_year_wrap' } },
+      get_year_recap: { data: FULL, error: null },
+    })
+    renderRecap()
+    expect(await screen.findByText('rounds posted')).toBeInTheDocument()
+    expect(supabase.rpc).toHaveBeenLastCalledWith('get_year_recap', { p_year: 2026 })
+    expect(reportError).not.toHaveBeenCalled()
+    expect(trackEvent).toHaveBeenCalledWith('recap_view', { year: 2026, has_rounds: true, source: 'v1', film: false, fallback: 'PGRST202' })
+  })
+
+  test('get_year_wrap failing (42703): the v1 call, then the story, not the Retry card', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    answerByName({
+      get_year_wrap: { data: null, error: { code: '42703', message: 'column "x" does not exist' } },
+      get_year_recap: { data: FULL, error: null },
+    })
+    renderRecap()
+    expect(await screen.findByText('rounds posted')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(supabase.rpc.mock.calls.map(([name]) => name)).toEqual(['get_year_wrap', 'get_year_recap'])
+    expect(reportError).toHaveBeenCalledTimes(1)
+    expect(trackEvent).toHaveBeenCalledWith('recap_view', expect.objectContaining({ source: 'v1', fallback: '42703' }))
+  })
+
+  test('signed out: the Retry card, and no fallback call', async () => {
+    answerByName({ get_year_wrap: { data: null, error: { code: 'PGRST301', message: 'JWT expired' } } })
+    renderRecap()
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByRole('heading', { name: "Couldn't load your year" })).toBeInTheDocument()
+    expect(supabase.rpc.mock.calls.map(([name]) => name)).toEqual(['get_year_wrap'])
+  })
+})
+
+describe('the film', () => {
+  let canvasMock
+  beforeEach(() => {
+    HTMLCanvasElement.prototype.getContext.mockRestore()
+    HTMLCanvasElement.prototype.toBlob.mockRestore()
+    canvasMock = installCanvasMock()
+    filmSupport.mockReturnValue(true)
+    URL.createObjectURL = jest.fn(() => 'blob:poster')
+    URL.revokeObjectURL = jest.fn()
+  })
+  afterEach(() => canvasMock.restore())
+
+  test('a browser that can play it gets the film: the canvas, not the story', async () => {
+    supabase.rpc.mockResolvedValue({ data: PERSONAS.typical.raw, error: null })
+    renderRecap()
+    expect(await screen.findByTestId('film-canvas')).toBeInTheDocument()
+    expect(screen.getByTestId('film-canvas')).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.getByRole('region', { name: 'Your 2026 on Dogleg' })).toBeInTheDocument()
+    expect(screen.queryByText('rounds posted')).not.toBeInTheDocument()
+    expect(trackEvent).toHaveBeenCalledWith('recap_view', { year: 2026, has_rounds: true, source: 'v2', film: true })
+    expect(document.body.style.overflow).toBe('hidden')
+  })
+
+  test('a profile that loads after the year\'s data: the film waits for it, and has the @username and link', async () => {
+    mockAuth = { user: { id: 'me' }, profile: null, profileLoading: true }
+    supabase.rpc.mockResolvedValue({ data: PERSONAS.typical.raw, error: null })
+    const { rerenderRecap } = renderRecap()
+    await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_view', expect.objectContaining({ film: true })))
+    // the year is here, the profile isn't: still preparing, no film yet
+    expect(screen.queryByTestId('film-canvas')).not.toBeInTheDocument()
+    mockAuth = SIGNED_IN
+    rerenderRecap()
+    expect(await screen.findByTestId('film-canvas')).toBeInTheDocument()
+    const drewHandle = () => canvasMock.contexts.some((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && /@alex_fairway/.test(String(e[1]))))
+    await waitFor(() => expect(drewHandle()).toBe(true))
+  })
+
+  test('a profile that never comes: the film starts anyway after a few seconds, without a handle', async () => {
+    jest.useFakeTimers()
+    try {
+      mockAuth = { user: { id: 'me' }, profile: null, profileLoading: true }
+      supabase.rpc.mockResolvedValue({ data: PERSONAS.typical.raw, error: null })
+      renderRecap()
+      await act(async () => { await Promise.resolve() })
+      await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_view', expect.objectContaining({ film: true })))
+      expect(screen.queryByTestId('film-canvas')).not.toBeInTheDocument()
+      await act(async () => { jest.advanceTimersByTime(3900) })
+      expect(screen.queryByTestId('film-canvas')).not.toBeInTheDocument()
+      for (let i = 0; i < 100 && !screen.queryByTestId('film-canvas'); i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await act(async () => { jest.advanceTimersByTime(100); await Promise.resolve() })
+      }
+      expect(screen.getByTestId('film-canvas')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test.each(['v1Only', 'v1NoBest', 'v1Bare', 'v1Up'])('the lite film for %s plays without throwing', async (id) => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    supabase.rpc.mockResolvedValue({ data: PERSONAS[id].raw, error: null })
+    renderRecap()
+    expect(await screen.findByTestId('film-canvas')).toBeInTheDocument()
+    expect(screen.queryByText('rounds posted')).not.toBeInTheDocument()
+    expect(trackEvent).not.toHaveBeenCalledWith('recap_film_error', expect.anything())
   })
 })
 
@@ -413,12 +624,20 @@ describe('buildStoryCards', () => {
     expect(cards[0]).toMatchObject({ big: '1', unit: 'round posted', lines: ['9 holes · 48 strokes'],
       footnote: "The year isn't over. Every round you post adds to this." })
     expect(cards[1]).toMatchObject({ unit: 'course', lines: ['Mission Bay'] })
-    expect(cards[2].lines).toEqual(['Up 0.6. 2027 is a fresh card.'])
+    // a handicap that went up: the number and where it started, and no line under it
+    expect(cards[2]).toMatchObject({ big: '20.6', unit: 'handicap index, from 20.0 in January', lines: [] })
+  })
+
+  test('the best round\'s chips: its own Dogleg Score only, to par only at +9 or better', () => {
+    const same = buildStoryCards(normalizeRecap({ ...FULL, best_dogleg_round: { ...FULL.best_dogleg_round, id: 'r-best' } }))
+    expect(same.find((c) => c.key === 'best').chips).toEqual(['+7 vs par', '🐶 9.4/10 best Dogleg Score'])
+    const high = buildStoryCards(normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, vs_par: 10 } }))
+    expect(high.find((c) => c.key === 'best').chips).toEqual([])
   })
 
   test('a first handicap, a plus handicap, and badges without hole-by-hole scores', () => {
     const first = buildStoryCards(normalizeRecap({ year: 2026, rounds: 5, courses: 2, handicap: { start: null, end: 24.3, change: null } }))
-    expect(first.find((c) => c.key === 'handicap')).toMatchObject({ big: '24.3', unit: 'your first Dogleg handicap' })
+    expect(first.find((c) => c.key === 'handicap')).toMatchObject({ big: '24.3', unit: 'your Dogleg handicap', lines: ['Earned this year. Now watch it drop.'] })
 
     const plus = buildStoryCards(normalizeRecap({ year: 2026, rounds: 30, courses: 2, handicap: { start: 0.4, end: -1.2, change: -1.6 } }))
     expect(plus.find((c) => c.key === 'handicap')).toMatchObject({ big: '+1.2', unit: 'handicap index, from 0.4 in January' })

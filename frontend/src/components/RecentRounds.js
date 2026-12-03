@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
 import { roundsService, createRoundId } from '../services/roundsService'
@@ -9,7 +9,8 @@ import { courseLabel } from './handicap/CoursePicker'
 import { trackFirstRoundIfFirst } from '../utils/adsConversion'
 import { trackEvent } from '../utils/track'
 import { formatHandicap } from '../utils/handicap'
-import { formatDate } from '../utils/dateFormat'
+import { formatDate, parseLocalDate } from '../utils/dateFormat'
+import { recapYearFor } from '../services/recapService'
 import { localDateString, parseScore } from '../utils/scoreValidation'
 import {
   CARRY_METADATA_KEY,
@@ -59,6 +60,59 @@ import {
 // Hidden until database/handicap_page.sql is in (it checks for the
 // December versions of social_growth.sql and weekly_card.sql, which these
 // rounds rely on).
+//
+// From the year film (/recent-rounds?from=recap: the film's end screen, or
+// the /j/<username>/r landing after sign-up): the heading asks for rounds
+// played that year, the rounds already in the film are listed (from the end
+// screen's router state, newest first, so nothing is typed twice), and the
+// done screen's first button goes back to the film. Without from=recap the
+// page is unchanged.
+
+// The film's rounds handed over by the end screen (router state), checked
+// like anything else that arrives from outside: [{ on, course, score }]
+const MAX_FILM_ROUNDS = 150
+function cleanFilmRounds(state) {
+  const list = Array.isArray(state?.filmRounds) ? state.filmRounds.slice(0, MAX_FILM_ROUNDS) : []
+  return list
+    .filter((r) => r && typeof r.on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.on) && Number.isFinite(Number(r.score)))
+    .map((r) => ({
+      on: r.on,
+      course: typeof r.course === 'string' && r.course.trim() ? r.course.trim() : null,
+      score: Number(r.score),
+    }))
+}
+
+// "Sep 29"
+function monthDay(value) {
+  const date = parseLocalDate(value)
+  return date ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : value
+}
+
+const SHOWN_FILM_ROUNDS = 10
+
+// (YYYY-MM-DD strings compare in date order.) From the film, the date box
+// keeps to the film's year: a round from another year isn't in it
+const laterDate = (a, b) => (a > b ? a : b)
+const earlierDate = (a, b) => (a < b ? a : b)
+
+// "Already in your film": the newest 10, newest first, then "and 3 more"
+function AlreadyInFilm({ rounds }) {
+  if (rounds.length === 0) return null
+  const newest = [...rounds].sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : 0))
+  const shown = newest.slice(0, SHOWN_FILM_ROUNDS)
+  const more = newest.length - shown.length
+  return (
+    <section aria-labelledby="in-film-heading" className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-3">
+      <h2 id="in-film-heading" className="text-sm font-semibold text-gray-900">Already in your film</h2>
+      <ul className="mt-1 text-sm text-gray-700 space-y-0.5">
+        {shown.map((r, i) => (
+          <li key={`${r.on}-${i}`}>{[monthDay(r.on), r.course, r.score].filter((part) => part !== null && part !== '').join(' · ')}</li>
+        ))}
+      </ul>
+      {more > 0 && <p className="mt-1 text-sm text-gray-500">and {more} more</p>}
+    </section>
+  )
+}
 
 function describeSaveError(error) {
   const code = error?.code
@@ -141,6 +195,25 @@ async function countRatedRounds(userId) {
   }
 }
 
+// How many of the golfer's rounds are in the film's year (null when the
+// count can't be read). A fresh head count, never the Feed banner's
+// checkRecapReady, which answers from get_year_recap and is asked again only
+// when the banner mounts.
+async function countRoundsInYear(userId, year) {
+  try {
+    const { count, error } = await supabase
+      .from('rounds')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .gte('played_at', `${year}-01-01`)
+      .lt('played_at', `${year + 1}-01-01`)
+      .or('is_deleted.is.null,is_deleted.eq.false')
+    return !error && Number.isInteger(count) ? count : null
+  } catch {
+    return null
+  }
+}
+
 // Carried rounds played in the last 8 days: posted with Add Round, filled in
 function PostWithAddRound({ rows, onPost, afterSave, onClear = null }) {
   if (rows.length === 0) return null
@@ -183,6 +256,29 @@ function PostWithAddRound({ rows, onPost, afterSave, onClear = null }) {
 function RecentRounds() {
   const { user, profile, loadProfile } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const fromRecap = new URLSearchParams(location.search).get('from') === 'recap'
+  const [recapYear] = useState(() => recapYearFor(new Date()))
+  const [filmState] = useState(() => (fromRecap ? {
+    fromFilm: location.state?.fromFilm === true,
+    rounds: cleanFilmRounds(location.state),
+  } : null))
+  // Back to the film the golfer came from (it loads again, with the new
+  // rounds), so closing it returns to where they started and not here: a
+  // push would make film -> Add past rounds -> film -> x land on this page
+  // (verify round 3). From the landing there is no film behind: open it.
+  const watchFilm = () => {
+    if (filmState?.fromFilm && location.key !== 'default') navigate(-1)
+    else navigate('/recap')
+  }
+  // The form's own link to the film, only when there is a film to watch:
+  // from the film's end screen, or once a round in its year is known to be
+  // on Dogleg. A brand-new golfer from a friend's film has none yet; their
+  // film comes from the done screen, once they've saved some (final pass
+  // round 2: the link opened "No rounds in {year} yet", and closing that
+  // ended the film trip under the welcome screen)
+  const [roundsInYear, setRoundsInYear] = useState(null) // null until known
+  const formFilmLink = !!filmState && (filmState.fromFilm || roundsInYear > 0)
   const [ready, setReady] = useState(null) // null while asking
   const [rows, setRows] = useState(() => startRows())
   const [carried, setCarried] = useState(0)
@@ -217,6 +313,16 @@ function RecentRounds() {
     isHandicapPageReady().then((ok) => { if (!cancelled) setReady(ok) })
     return () => { cancelled = true }
   }, [])
+
+  // (from=recap without the end screen: is there a film to link to?)
+  const askRoundsInYear = !!filmState && !filmState.fromFilm
+  const golferId = user?.id
+  useEffect(() => {
+    if (!askRoundsInYear || !golferId) return undefined
+    let cancelled = false
+    countRoundsInYear(golferId, recapYear).then((n) => { if (!cancelled) setRoundsInYear(n) })
+    return () => { cancelled = true }
+  }, [askRoundsInYear, golferId, recapYear])
 
   const today = localDateString()
   const latest = latestRecentRoundDate()
@@ -461,10 +567,21 @@ function RecentRounds() {
             <PostWithAddRound rows={recentRows} onPost={postWithAddRound} afterSave onClear={clearForm} />
           </div>
           <div className="mt-5 flex flex-col gap-2">
+            {fromRecap && (
+              <button
+                type="button"
+                onClick={watchFilm}
+                className="w-full min-h-[44px] bg-[#10291C] text-[#F3EEDF] rounded-lg font-semibold hover:bg-[#143221]"
+              >
+                {filmState?.fromFilm ? `Watch my ${recapYear} film again` : `Watch my ${recapYear} film`}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('/stats')}
-              className="w-full min-h-[44px] bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700"
+              className={fromRecap
+                ? 'w-full min-h-[44px] rounded-lg border border-gray-300 text-gray-700 font-medium hover:bg-gray-50'
+                : 'w-full min-h-[44px] bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700'}
             >
               See my stats
             </button>
@@ -486,15 +603,37 @@ function RecentRounds() {
   return (
     <div className="max-w-xl mx-auto p-2 sm:p-4">
       <div className="bg-white rounded-xl border border-gray-200 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-gray-900">Add your recent rounds</h1>
-        <p className="text-gray-600 mt-2">
-          No round this week? Add 3 to 5 rounds you played in the last 12 months and Dogleg works
-          out your handicap now. Just the course, tees, date and your score.
-        </p>
+        <h1 className="text-2xl font-bold text-gray-900">
+          {fromRecap ? `Add rounds you played in ${recapYear}` : 'Add your recent rounds'}
+        </h1>
+        {fromRecap ? (
+          <p className="text-gray-600 mt-2">
+            {`Add the rounds you played in ${recapYear} that aren't on Dogleg yet, and they go in your film. Just the course, tees, date and your score.`}
+          </p>
+        ) : (
+          <p className="text-gray-600 mt-2">
+            No round this week? Add 3 to 5 rounds you played in the last 12 months and Dogleg works
+            out your handicap now. Just the course, tees, date and your score.
+          </p>
+        )}
         <p className="text-sm text-gray-500 mt-2">
           These are rounds from more than a week ago, saved by the date you played them, so nobody
           gets a notification. Played in the last 8 days? Post it with Add Round, like any new round.
         </p>
+
+        {filmState && <AlreadyInFilm rounds={filmState.rounds} />}
+        {/* A golfer who already has rounds in the film's year (signed in
+            from a friend's film) can go straight to their film from here
+            too; a golfer with none yet gets no link to an empty film */}
+        {formFilmLink && (
+          <button
+            type="button"
+            onClick={watchFilm}
+            className="mt-3 min-h-[44px] text-sm font-medium text-green-700 underline hover:text-green-800"
+          >
+            {filmState?.fromFilm ? `Back to my ${recapYear} film` : `Watch my ${recapYear} film`}
+          </button>
+        )}
 
         {loadingCarry && <p className="mt-4 text-sm text-gray-500" role="status">Filling in your rounds...</p>}
         {carried > 0 && !loadingCarry && (
@@ -510,8 +649,8 @@ function RecentRounds() {
             rows={rows}
             onChange={(update) => { setRows(update); setFormError('') }}
             errors={errors}
-            dateMin={earliestRoundDate(today)}
-            dateMax={latest}
+            dateMin={fromRecap ? laterDate(earliestRoundDate(today), `${recapYear}-01-01`) : earliestRoundDate(today)}
+            dateMax={fromRecap ? earlierDate(latest, `${recapYear}-12-31`) : latest}
             disabled={saving || loadingCarry}
             savedKeys={savedKeys}
           />

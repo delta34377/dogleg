@@ -105,6 +105,17 @@ export function printedInviteLink(username, channel = null) {
     : `${PRINTED_SITE}/join/${username}`
 }
 
+// The short invite link as a real link to share, e.g.
+// https://www.dogleg.io/j/alex_fairway/r: the same path the image prints,
+// on this site (shareOrigin()). The year film's share text is this link and
+// nothing else. null for a bad username, or for a channel without a short
+// code (SHORT_CHANNEL_CODES).
+export function buildShortInviteUrl(username, channel) {
+  if (!isValidInviteUsername(username)) return null
+  const code = Object.keys(SHORT_CHANNEL_CODES).find((key) => SHORT_CHANNEL_CODES[key] === channel)
+  return code ? `${shareOrigin()}/j/${username}/${code}` : null
+}
+
 // Round codes in links: short codes ("UM6QVL") or round ids
 const ROUND_CODE_PATTERN = /^[A-Za-z0-9-]{1,64}$/
 

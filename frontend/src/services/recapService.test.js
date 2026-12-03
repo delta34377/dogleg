@@ -2,11 +2,11 @@ import {
   recapService,
   recapYearFor,
   isRecapSeason,
+  newYorkDay,
   parseRecapYear,
   isRecapBannerHidden,
   hideRecapBanner,
   normalizeRecap,
-  buildRecapShareText,
   checkRecapReady,
   resetRecapReadyChecks,
   RECAP_BANNER_KEY,
@@ -59,6 +59,27 @@ describe('which year, and when the banner shows', () => {
     expect(parseRecapYear('20x6', now)).toBeNull()
     expect(parseRecapYear('', now)).toBeNull()
     expect(parseRecapYear(null, now)).toBeNull()
+  })
+})
+
+describe('newYorkDay (the film landing judges the season as the link preview does)', () => {
+  // (these runs are in Los Angeles, 3 hours behind New York)
+  test.each([
+    ['2026-11-30T20:59:59', '2026-11-30', false],
+    ['2026-11-30T21:00:00', '2026-12-01', true],
+    ['2027-01-15T20:59:59', '2027-01-15', true],
+    ['2027-01-15T21:00:00', '2027-01-16', false],
+  ])('%s in Los Angeles is %s in New York (season %s)', (local, day, on) => {
+    const ny = newYorkDay(new Date(local))
+    expect(`${ny.getFullYear()}-${String(ny.getMonth() + 1).padStart(2, '0')}-${String(ny.getDate()).padStart(2, '0')}`).toBe(day)
+    expect(isRecapSeason(ny)).toBe(on)
+  })
+
+  test('without time zone data: the phone\'s own date', () => {
+    const spy = jest.spyOn(Intl, 'DateTimeFormat').mockImplementation(() => { throw new RangeError('no tz') })
+    const now = new Date('2026-12-14T09:00:00')
+    expect(newYorkDay(now)).toBe(now)
+    spy.mockRestore()
   })
 })
 
@@ -158,6 +179,25 @@ describe('checkRecapReady (the Feed banner)', () => {
     expect(await checkRecapReady('someone-else', 2026)).toBe(false)
   })
 
+  // Final pass round 3: a new golfer from a friend's film who opened the
+  // Feed before saving their first rounds never got the banner after them
+  test('a year with no rounds yet is not remembered: after the first rounds, the next Feed asks again', async () => {
+    supabase.rpc
+      .mockResolvedValueOnce({ data: { year: 2026, rounds: 0 }, error: null })
+      .mockResolvedValueOnce({ data: { year: 2026, rounds: 3 }, error: null })
+    expect(await checkRecapReady('me', 2026)).toBe(false)
+    expect(await checkRecapReady('me', 2026)).toBe(true)
+    expect(await checkRecapReady('me', 2026)).toBe(true)
+    expect(supabase.rpc).toHaveBeenCalledTimes(2)
+  })
+
+  test('the SQL not pasted yet is remembered (asked once)', async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: MISSING })
+    expect(await checkRecapReady('me', 2026)).toBe(false)
+    expect(await checkRecapReady('me', 2026)).toBe(false)
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+  })
+
   test('a failed request is not remembered: the next Feed asks again', async () => {
     supabase.rpc
       .mockResolvedValueOnce({ data: null, error: { code: '500', message: 'boom' } })
@@ -165,22 +205,5 @@ describe('checkRecapReady (the Feed banner)', () => {
     expect(await checkRecapReady('me', 2026)).toBe(false)
     expect(await checkRecapReady('me', 2026)).toBe(true)
     expect(supabase.rpc).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe('buildRecapShareText', () => {
-  test('the headline numbers and the invite link', () => {
-    const recap = normalizeRecap({
-      year: 2026, rounds: 42, birdies: 23,
-      best_round: { total_score: 79 }, handicap: { start: 16.2, end: 13.1, change: -3.1 },
-    })
-    expect(buildRecapShareText({ recap, inviteUrl: 'https://www.dogleg.io/join/alex' })).toBe(
-      'My 2026 on Dogleg: 42 rounds, best round 79, 23 birdies, handicap down 3.1. Track your golf with me on Dogleg: https://www.dogleg.io/join/alex')
-  })
-
-  test('a handicap that went up is simply left out', () => {
-    const recap = normalizeRecap({ year: 2026, rounds: 1, handicap: { start: 16.2, end: 17.0, change: 0.8 } })
-    expect(buildRecapShareText({ recap, inviteUrl: null })).toBe(
-      'My 2026 on Dogleg: 1 round. Track yours on Dogleg: https://www.dogleg.io')
   })
 })

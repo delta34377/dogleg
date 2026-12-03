@@ -437,23 +437,18 @@ THE MONDAY REVEAL (Monday to Wednesday, when last week's card is signed)
   - When none of those apply and season.red > 0: "3 in the red this season".
 - Line 3 (only when friends_in_red_count > 0; positive only, never who missed out): "Also in the red: @mike −6 ★, @jen −4, @sam −4 +2 more". Each @name links to /profile/<username>.
 - Buttons:
-  - [Share card] (text-xs pill):
-    - Uses navigator.share({ text }) when available. An AbortError is ignored silently.
-    - Otherwise navigator.clipboard.writeText(text), and the label shows "Copied" for 2 seconds.
-    - The button is hidden when neither is available.
+  - [Share my link] (text-xs pill; was "Share card" until Dec 2026):
+    - Sends the golfer's invite link alone (buildInviteUrl(username, 'card'), www.dogleg.io/join/<u>?ch=card), with no words written for the golfer (the founder's link-only rule, Dec 3 2026).
+    - Uses navigator.share({ url }) when available. An AbortError is ignored silently.
+    - Otherwise navigator.clipboard.writeText(url), and the label shows "Link copied" for 2 seconds.
+    - The button is hidden when neither is available, or when the golfer has no username yet.
     - Sharing does not dismiss the reveal.
   - [×], aria-label "Dismiss last week's card": stores dogleg_weekly_card_reveal:<userId> = last_week.week_start.
 - The reveal shows until it's dismissed or until Wednesday 23:59 local time (before Thursday 00:00 of the current card week). Then only this week's card shows, and the "This week" card's first line goes back to it.
 - An unsigned or empty week gets no reveal and no message. The card just shows the new-card line: "New card · 6 holes, no bogeys", or the winter line in Dec–Feb ("❄️ Winter rules · 2 holes sign your card").
 
-THE SHARE CARD (utils/weeklyCard.js shareText; exact format)
-My Dogleg card · Nov 30–Dec 6 · −4 (In the red)
-⭕⚪🎯⬜⚪⛳
-Tee · Gallery · Back & forth · Welcome · Partners · Friend
-Play along: https://www.dogleg.io/join/mark
-- Squares: par ⚪, birdie ⭕, eagle 🎯, hole-in-one ⛳, blank ⬜, in hole order.
-- The tier word in brackets is "Card signed", "In the red" or "Lights out".
-- The last line uses buildInviteUrl(profile.username) from utils/invite.js. It's left out if there's no valid username.
+THE SHARE CARD (removed Dec 3 2026)
+- The Wordle-style share text ("My Dogleg card · Nov 30–Dec 6 · −4 (In the red)", the squares, the hole names and "Play along: <link>") and utils/weeklyCard.js shareText are gone: the founder's link-only rule says shares send the link (plus a picture or film file) and never pre-written words. The reveal's button now shares the invite link alone (see above).
 
 DURING THE WEEK
 - The progress toast confirms a hole improved right after your own comment.
@@ -868,12 +863,11 @@ NEW: utils/weeklyCard.js (pure functions)
   - MARK_LABELS {par:'Par', birdie:'Birdie', eagle:'Eagle', ace:'Hole-in-one'}
   - TIER_LABELS {signed:'Card signed', red:'In the red', lights_out:'Lights out'}
   - TITLE_LABELS {regular:'Regular', club_captain:'Club Captain', clubhouse_legend:'Clubhouse Legend'}
-  - SHARE_MARKS {par:'⚪', birdie:'⭕', eagle:'🎯', ace:'⛳', none:'⬜'}
 - Formatting:
   - formatToPar(n): 'E', '−3' (U+2212) or '+1'.
   - thruText(card): '−2 thru 3'.
   - weekRange('2026-11-30') → 'Nov 30–Dec 6', 'Dec 7–13', 'Dec 28–Jan 3'. It parses the y-m-d parts by hand and never uses new Date('yyyy-mm-dd').
-- Copy builders: collapsedSummary(card); holeStepText(hole, card) → { text, sub, cta: { kind: 'add_round'|'find_golfers'|'round'|'invite', to } | null } (exact copy in surfaces_and_copy); revealLines(card) → { headline, news, friends }; shareText({ lastWeek, inviteUrl }) (the exact format in weekly_moment).
+- Copy builders: collapsedSummary(card); holeStepText(hole, card) → { text, sub, cta: { kind: 'add_round'|'find_golfers'|'round'|'invite', to } | null } (exact copy in surfaces_and_copy); revealLines(card) → { headline, news, friends }. (shareText was removed on Dec 3 2026: the reveal shares the invite link alone.)
 - shouldShowReveal(card, seenWeekStart, now): true when last_week.tier is set, seenWeekStart !== last_week.week_start, and now is before local midnight on the Thursday of card.week_start.
 - progressDelta(prev, next): the first hole in HOLES order whose mark improved (null < par < birdie < eagle/ace), plus tierChange. Returns null when nothing improved. progressToastText(delta) builds the toast copy.
 - Rings: ringClass(tier) → 'ring-2 ring-offset-2 ring-red-600' | 'ring-2 ring-offset-2 ring-amber-400' | ''; ringLabel(flair).
@@ -885,7 +879,7 @@ NEW: utils/weeklyCard.js (pure functions)
   - (Later) when storage is blocked (private browsing, or full), each of these is kept in memory for the page load instead, so a ×, a dismissed reveal or the intro still lasts until a reload (the "This week" card and the sheet's strip are drawn afresh often). forgetCardMemory() clears it for the tests (resetWeeklyStores calls it). firstRevealShow(userId, week) is true once per golfer and week per page load: card_reveal_shown uses it.
 - (Later) the chip and the Feed's "This week" card: scoreInWords, chipLabel, cardSeenFrom, cardImprovedSince, chipHasNews, thisWeekCardLine (CARD_LINE_LABEL), THIS_WEEK_INTRO, revealFeedLine, thisWeekHiddenUntil.
 - (Later) utils/scrollLock.js: lockBodyScroll() returns an unlock function; the page scrolls again only when every lock is released. ModalShell, WeeklySheet and YearRecap use it. Test: utils/scrollLock.test.js.
-- Test: utils/weeklyCard.test.js. Covers every copy branch, the exact share text, weekRange across months and years, the reveal on Mon/Wed/Thu boundaries, progressDelta, and ring classes.
+- Test: utils/weeklyCard.test.js. Covers every copy branch, weekRange across months and years, the reveal on Mon/Wed/Thu boundaries, progressDelta, and ring classes.
 
 NEW: services/weeklyStore.js (added when the card moved out of the top of the Feed)
 - One shared copy of this week's card and one of the Cup, per golfer, so the chip, the sheet and the Feed's "This week" card always show the same thing. loadWeeklyCard / loadWeeklyCup(userId, { key, force }): with neither, read only if nothing was asked yet; key (the Feed's refresh number) reads again only when it's higher than the last; force (the sheet opening, for the Cup) always reads. useWeeklyCard / useWeeklyCup(userId) give { status, card | cup } (status idle, loading, ready, failed or missing). A failed refresh keeps the copy; a failed first read is tried once more for a refresh number (the next ask with a key); missing stops asking until a reload; another golfer starts from nothing (cardService.forgetCard, called before their first read starts); 'dogleg:card-updated' replaces the card. forgetWeeklyStores() when the shell closes (it calls cardService.forgetCard too); resetWeeklyStores() for the tests. Test: services/weeklyStore.test.js.

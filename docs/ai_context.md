@@ -66,6 +66,8 @@ frontend/                  React app; also the Vercel project
   src/components/admin/    admin pages
   src/pages/               LandingPage, HandicapPage, SearchUsers, PrivacyPolicy, TermsOfService
   src/services/            Supabase calls (roundsService, statsService, ...)
+  src/recap/               the year film's engine (pure data, plan, canvas drawing, MP4 export), lazy-loaded with /recap
+  src/components/recap/    the year film's React side (FilmView, FilmPlayer, EndScreen, SaveSheet, TextView, StoryFallback)
   src/context/AuthContext.js
   src/utils/               pure helpers, most with *.test.js next to them
   src/service-worker.js    the installed iPhone app's worker (NEVER delete: see the runbook)
@@ -105,12 +107,12 @@ picks the frame:
 | `/reset-password` | `ResetPassword` | |
 | `/terms`, `/privacy` | legal pages | the Privacy page has the analytics on/off switch |
 | `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds. If you already posted a round at that course within a day of that date, it first offers "Link my 88" (links that round instead) or "It's a different round", so the same game isn't logged twice. `&claim=1` (score in the history state, `{ claimScore }`; an older `&score=` is still read): opened by a claim, with the claimer's score filled in and the banner "Your round from @mike's scorecard. Check it and tap Save Round." In both, the friend whose round it is shows as a fixed "@mike ✓" chip in the form's "Who'd you play with?", and the form's picks are saved after `link_partner_round` (which tags mike back), keeping him on |
-| `/recap` (`?year=YYYY`) | `YearRecap` | "Your 2026 on Dogleg": tap-through story and share image, `get_year_recap`; Feed banner Dec 1 – Jan 15 once `get_year_recap` answers with at least one round (`checkRecapReady`), link on Profile |
+| `/recap` (`?year=YYYY`) | `YearRecap` | "Your 2026 film": the year as a short canvas film ending on a poster, shared as an MP4 or PNG plus the golfer's link, `get_year_wrap` (lite film from `get_year_recap` when it is missing or fails); the old tap-through story (`StoryFallback`) when the browser can't draw it. Feed banner "Your 2026 film is ready" Dec 1 – Jan 15 once `get_year_recap` answers with at least one round (`checkRecapReady`), link on Profile. See [Year in review (the film)](#year-in-review-the-film) |
 | `/join/:username` (`?ch=<channel>`) | `InvitePage` | invite link: signed out, "x invited you" and the invite (and its channel) is remembered; signed in, the inviter's profile |
 | `/handicap` | `HandicapPage` (`src/pages/`) | the handicap calculator, the Google Ads landing page for handicap searches. Public: signed out in `PublicShell`, signed in inside the shell. "Coming soon" until `handicap_page.sql` is in. See [Handicap calculator and recent rounds](#handicap-calculator-and-recent-rounds) |
-| `/recent-rounds` | `RecentRounds` | "Add your recent rounds": a few rounds from earlier in the year, saved on Save, then the new handicap index. Signed-in only; its entry points (welcome screen, Stats tab) are hidden and the page itself says "coming soon" until `handicap_page.sql` is in |
+| `/recent-rounds` | `RecentRounds` | "Add your recent rounds": a few rounds from earlier in the year, saved on Save, then the new handicap index. Signed-in only; its entry points (welcome screen, Stats tab) are hidden and the page itself says "coming soon" until `handicap_page.sql` is in. `?from=recap` (the film's "Add past rounds", the empty film's "Add rounds you played in {year}", or the film landing after sign-up): heading "Add rounds you played in {year}", "Already in your film" (the film's rounds from router state `{ fromFilm, filmRounds }`, newest 10), a link to the film above the form ("Back to my {year} film" from the end screen; otherwise "Watch my {year} film" only once a head count finds a round of that year on Dogleg, so a brand-new golfer never gets an empty film from it), and the done screen's first button "Watch my {year} film (again)" → `/recap`; `ProtectedRoute` holds the welcome screen while a new golfer is on it and through the `/recap` visit opened straight from it (the welcome shows on the next page after that film) |
 | `/c/:token` | `ClaimPage` | "Claim your round": the link a golfer sends the friends they typed by name. Public (signed out in `PublicShell`, signed in inside the shell), lazy-loaded, never in `SIGNED_IN_ONLY_PATHS`. Bots get `/api/og/claim`; noindex. See [Claim your round](#claim-your-round) |
-| `/j/:username/:code` | `InvitePage` | the short invite link printed in share images (`r` = recap, `c` = card): the same page, the code is the channel. Same bot preview and noindex header as `/join` |
+| `/j/:username/:code` | `InvitePage` | the short invite link printed in share images (`r` = recap, `c` = card): the same page, the code is the channel. Same bot preview and noindex header as `/join`. **Code `r` from 1 Dec to 15 Jan** (`isRecapSeason` on New York's calendar, `newYorkDay`, like the link preview; the phone's date only without time-zone data), signed out, valid username: the film landing (the film art `og-recap.png` above the avatar on screens at least 640 px tall), "@{username}'s {year} in golf", "Make yours: …" and one button, Make my film → `/login` with `{ mode: 'signup', from: '/recent-rounds?from=recap' }` (GA4 `recap_landing_view` / `recap_landing_start`, `{ year }` only); `PublicShell`'s header "Sign up free" does exactly the same there (`filmLandingYear` and `startFilmSignUp`, exported from `InvitePage.js`, judged at the tap), and its "Log in" is unchanged; otherwise exactly the invite page (and the header's plain sign-up) |
 | `/admin/*` | `AdminHub`: overview, `analytics`, `stats-engine`, `feed-algorithm`, `moderation`, `growth` | outside the shell; `ProtectedRoute` + `AdminGate`. `growth`: newsletter CSV, the opt-outs CSV (upload it to the email tool as unsubscribes before each send: a fresh import never removes anyone) and the "Dogleg picks" |
 
 - The four tabs (Feed, Add Round, Stats, My Rounds) are URLs, defined in
@@ -134,7 +136,19 @@ picks the frame:
   calculator rounds waiting sees that page first, and the welcome screen on
   the next page they open; the same while a claim is under way (on `/c/...`,
   on `/add?claim=1` and while they stay on `/add`, or with a claim the shell
-  is about to apply: `pendingClaimWaiting`).
+  is about to apply: `pendingClaimWaiting`); and on the trip from a friend's
+  year film (`nextFilmTripStep`): on `/recent-rounds?from=recap` (and while
+  they stay there) and the `/recap` visit opened straight from it, then the
+  welcome screen on the next page, whichever it is. When that page is
+  "Add rounds" (closing the film goes back in history to it), closing the
+  welcome screen goes to the Feed (`navigate('/', { replace: true })` in
+  its `onDone`, before `WelcomeFlow`'s own `navigate(destination)`): the
+  form under it was unmounted and would come back empty. Not when the
+  film's own "Add past rounds" opened it (router state `fromFilm`): closing
+  the welcome there shows the page they asked for. That trip happens at
+  most once per app load (a ref, moved on in a layout effect), so it can't
+  hold the welcome screen back for good; `/recap` reached any other way
+  (a reload, after a detour) shows the welcome screen first.
 - Pages are code-split with `React.lazy`. If a chunk is missing after a
   deploy, `lazyPage()` reloads the page once.
 
@@ -171,7 +185,8 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   `database/social_growth.sql`), and **`app_settings`** (key `'feed'`: the
   global feed mode; key `'onboarding'`: `featuredUserIds`, the admin's
   "Dogleg picks"; key `'weekly_card'`: `enabled` (the Weekly Card's kill
-  switch), `launch_week`, `backfill_from`).
+  switch), `launch_week`, `backfill_from`; key `'year_wrap'`: `video`,
+  the year film's video switch, read by `get_year_wrap`).
 - **Notification types:** `reaction`, `comment`, `follow` (the original
   triggers) and, from `social_growth.sql`: `invite_joined`, `milestone` (to all
   followers when a round earns a big badge), `friend_round` (to mutual
@@ -222,7 +237,8 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   in the golfer's zone.
 - **Social RPCs:** `get_starter_follows`, `accept_invite`,
   `get_referral_stats`, `get_round_partners`, `get_recent_partners`,
-  `get_weekly_cup` (the Dogleg Cup), `get_year_recap`, and the admin
+  `get_weekly_cup` (the Dogleg Cup), `get_year_recap`, `get_year_wrap`
+  (`year_wrap.sql`, the film's data; see [Year in review](#year-in-review-the-film)), and the admin
   `get_newsletter_subscribers_admin`, `get_newsletter_optouts_admin`
   (golfers who switched it off in the app, and banned golfers),
   `get_onboarding_settings_admin`,
@@ -488,7 +504,12 @@ problem it falls back to the generic Dogleg preview, always with status 200.
 The pure helpers are in `api/_lib/roundPreview.js`. Its course-name rules copy
 `src/utils/courseNameUtils.js`, so keep the two in step. Invite links
 (`/join/:username` and the short `/j/:username/:code`) get the same bot
-rule, to `api/og/invite.js`, which never reads the database. Claim links
+rule, to `api/og/invite.js`, which never reads the database (the rewrite
+passes the `/j` code too: code `r` from 1 Dec to 15 Jan, judged in New York
+time, gets "@{username}'s {year} in golf", the film line and
+`/og-recap.png`, cached for a day, or for an hour when the season starts
+or ends within the next 24 hours (`previewCacheSeconds`); everything else
+is byte for byte the invite preview, cached for a day). Claim links
 (`/c/:token`) go to `api/og/claim.js` (helpers in `api/_lib/claimPreview.js`,
 which reuses `roundPreview.js`'s `renderPage` and its escaping): it calls
 `get_public_claim` with the token only (never `p_count_open`, so a preview
@@ -521,7 +542,9 @@ the app behaves exactly as before.
   Find golfers: search; Feed empty state and Getting started: feed; the
   card's Bring a Friend hole and the Monday reveal share: card; year in
   review: recap; "Who'd you play with?": partner; ShareModal: share;
-  PostRoundModal: postround). The pending invite is `{ username, channel,
+  PostRoundModal: postround). `InviteButton` and the reveal's "Share my
+  link" share the link alone (`navigator.share({ url })`, no title or
+  text: the founder's link-only rule, Dec 3 2026). The pending invite is `{ username, channel,
   savedAt }`; `InvitePage` reads `?ch` (or the `/j` code) and drops
   anything not on the list. `applyPendingInvite` sends it as
   `accept_invite(username, channel)` and falls back to the one-part call
@@ -878,7 +901,11 @@ their score from your round: 91") and deletes Jake's `friend_round` /
   "Signed up with Google? Open this page in Safari or Chrome (in most apps:
   tap ••• and choose Open in browser)."; on `/login` from a claim link:
   "Signed up with Google? Go back to the claim link and open it in Safari
-  or Chrome (…)"; a "Not now" button closes it), poster view (the group link: share
+  or Chrome (…)"; on `/login` from an invite link or a friend's year film
+  (`/recent-rounds?from=recap`), Google is hidden in those browsers too,
+  with "Signed up with Google? Go back to the link and open it in Safari
+  or Chrome (…)" when signing in and "Want to use Google? Go back to the
+  link and open it in Safari or Chrome (…)" when signing up; a "Not now" button closes it), poster view (the group link: share
   it to the group chat; a name's own link: "This is Jake's own link. Send
   it to Jake." / "Send Jake this link"; with nothing left to claim, the
   claimed list), already on this round (plus "To log your score from it,
@@ -1216,6 +1243,207 @@ type lists); Jest: `PartnerPicker.test.js`, `ScoreEntry.test.js`,
 PostRoundModal tests that don't mock `utils/roundShareImage` see the
 fallback Share button (and print "Not implemented: getContext").
 
+## Year in review (the film)
+
+December 2026 ("Your 2026 film", year wrap v2), built on the branch, not
+live yet. `/recap` plays the golfer's year as a short silent film drawn on
+a `<canvas>`, ending on a poster; the phone turns the share version into an
+MP4 and a PNG. Founder decisions behind it: everything in one release, the
+video on for everyone (with a kill switch), the map in the shared film,
+the handicap shown in every direction in neutral words, and the
+`/j/{username}/r` landing. Status and founder steps:
+[project_status.md](project_status.md#year-in-review-v2-your-2026-film-2026-12-02-built-on-the-branch-not-live).
+
+**Database.** `database/year_wrap.sql` (pasted last, after
+`claim_links.sql`; README section "Year wrap v2"):
+`get_year_wrap(p_year, p_tz)` returns `get_year_recap(year)` unchanged plus
+`wrap` (version 2): the caller's rounds of that year (newest 150, oldest
+first) with 18-slot scores, pars and yards and the real par, courses (pars,
+stroke index, tee yards), clubs (coordinates, state, country), the
+handicap index after each rated day (60 points at most; with more rated
+days, each month's last and 49 evenly spread), tenure, and
+`settings.video` (admins always true, else `app_settings.year_wrap.video`).
+`p_tz` is used for "today" and never stored. Its paste runs a self-test as
+every golfer with rounds and rolls everything back on any error. **The v1
+keys are `get_year_recap`'s, unchanged**, so they still include the biggest
+fan and top partner (usernames, names, avatars) and the reactions,
+comments, fans and invite counts: the film never reads them (`derive.js`
+copies none) and only the in-app fallback story shows them, never anything
+shared. Never wire a v1 key into the film or the poster.
+
+**Where the code lives** (all of it in the lazy `/recap` chunk; nothing in
+the main bundle):
+- `components/YearRecap.js`: the route shell (loading, missing, error, no
+  rounds; it waits up to 4 s for a profile still loading, and keys
+  `FilmView` on the username, so the @username and link are never lost),
+  then `FilmView` when `recap/film/support.js` `filmSupport()` says
+  the browser can draw it, else `components/recap/StoryFallback.js` (the
+  v1 story, with link-only sharing and no `Average 18` or `Most played`).
+- `recap/wrapService.js`: `getYearWrap(year)` → `get_year_wrap`; signed out
+  is an error; **any other error falls back to `get_year_recap`** (the lite
+  film, reported to Sentry unless the function is just missing or there
+  was no answer at all, such as a dropped connection; a reply that isn't a
+  wrap is reported and the `recap_view` event carries `fallback:
+  'bad_wrap'`).
+- The pure engine: `recap/normalizeWrap.js` (coerces the SQL's JSON),
+  `derive.js` (`buildFilmData`: every fact, including the best round, the
+  best-ball card, hole of the year, skylines, states, the map and the
+  handicap kinds `down` / `up` / `first` / `steady`), `audience.js`
+  (`forAudience(film, 'app' | 'share', toggles)`, **the privacy
+  boundary**: the share film has no private round's course, club, date or
+  card (its `scores`, `pars` and `yards` are null, so its bars are drawn
+  from the total and can't be measured back into the card), no
+  private-only club (not even its state) or map pin, no day in its
+  handicap chart (one point per month, the index after the month's last
+  rated day, which counts every round of the month whatever their order,
+  after the 1 January index, which `derive.js` marks `start: true` (a
+  point `get_year_wrap` dates 1 January is a day someone played and goes
+  into January); `shareHandicap` works the chart out again from those
+  points, with no "Low" (the lowest month end is not the season low); a
+  dot placed by date would give back the weekday of
+  every rated round, and a point per rated day told where a private
+  round's day fell among the public ones; without a 1 January index the
+  shared beat is a first handicap with no chart, start or change, since
+  the golfer's own film starts from the first rated day's index, which a
+  private round's day moves; it says "my Dogleg handicap", never "first",
+  since the number is the year's end index), nothing the golfer switched
+  off. Nothing in it depends on
+  where or when a private round was played: its rounds go month by month,
+  public ones in date order then private ones by id (`shareOrder`; B2's
+  rows and bars, `ROUND n`, the B4 cells and pars rows, the season print);
+  course tiles, map pins and skylines (course, tees, yards line, pars)
+  come from public rounds only, never the course row's pars
+  (`get_year_wrap` ranks clubs and courses, and picks a course's hole
+  lengths and pars, from every round); the hole of the year
+  is picked from the cells as shared (a private cell has no stroke index
+  or length), and a private one says only "Birdie", "Eagle" or "Hole in
+  one" (never its par; no "Birdie" at all in a year of birdies only, where
+  the count already says it); with more than 20 under-par holes the grid draws
+  the first 18 and the hole of the year, so its line never describes a
+  hole that isn't drawn; the best-ball card is judged against public
+  rounds, with the latest public round's pars (the course row can be a
+  private card from other tees); a private best round's tag is only what its score says ("Broke
+  90", never "First time under 80" or "Course best"), and when a public
+  round ties it, the shared best round is the latest such public round
+  (`derive.js` `publicTwin`); a public best round's tag is `shareTag`
+  (`shareTagFor`: the 5 rounds a milestone needs counted in the share
+  order, and no "First time under N", "Personal best" or "Course best"
+  badge that a private round's day or course could have given or taken,
+  since the badges were worked out from every earlier round, private ones
+  included: no "Personal best" at all with a private 18 in its month,
+  which made it one when it was the only earlier 18); "hole by hole" on the cover counts private rounds as totals;
+  shared pars rows are all `ROUND n` when one of them is a private round;
+  `listShareToggles`, which lists "Course names" only when the share film
+  has a name to take off), `plan.js` (`planFilm`: which parts play, their
+  durations, captions, facts and the no-repeat rule; `notInVideo` for the
+  chip, "Different in your video" also on a handicap beat whose kind,
+  number, line or chart start/end/month labels differ in the share plan
+  (what the shared chart simply leaves out, its in-between points and the
+  "Low", doesn't count), and on an end card whose cells differ), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
+  `format.js`, `states.js`, `contracts.js` (the frozen shapes and
+  constants).
+- Drawing: `recap/film/` (`prepare.js`, `validate.js`, `drawFilm.js`,
+  `timeline.js`, `layers.js` (at most 3 cached offscreen canvases,
+  cleared when `FilmView` unmounts),
+  `poster.js`, `fonts.js` with `fonts/InstrumentSerif-Regular.woff2` (OFL),
+  `albers.js` and `usStates.json` (lower 48 + DC, its own chunk, loaded only
+  for a map), and one module per part in `film/beats/`: cover, shots,
+  best, bestball, birdies, courses, map, handicap, end).
+- Video: `recap/film/exportFilm.js` (`probeVideo`: WebCodecs, sharing an
+  MP4 file (`navigator.canShare` with a `video/mp4` file) and H.264
+  support in 1.5 s; `exportFilm`: draws the share plan at 30 fps through
+  Mediabunny 1.66.0, H.264, fast start, silent, 1080p or 720p, with no
+  creation time in the file (`setMetadataTags({ creationTime: null })`)) and `film/encoder.js` (re-exports the five Mediabunny pieces used,
+  so the encoder chunk is about 59 KB gz; the page fetches it only when a
+  video will be made, as soon as the probe says yes, and the service worker
+  precaches it like every lazy chunk).
+  Never `captureStream` or `MediaRecorder`.
+- React: `components/recap/FilmView.js` (builds both plans, prepares and
+  validates them, the poster, the probe and the encode, one job queue so
+  the poster and the encode never run together, the local error boundary
+  and the 8 s prepare cap; × or Escape during "Preview what friends see"
+  or a replay goes back to the end screen, switches kept; when the film's
+  poster can't be drawn the v1 picture is the poster and follows "Your
+  handicap"), `FilmPlayer.js` (the canvas, overlaid controls,
+  tap zones, hold to pause, keys, captions, reduced-motion step mode, the
+  "Not in your video" (a part the video leaves out), "Different in your
+  video" (a part the video draws differently, e.g. the map without its
+  replay) and "What friends see" chips; it frees its canvas on unmount; the bottom bar turns
+  opaque where the watermark would show through it, at 375x553),
+  `EndScreen.js` (the poster, capped so the share buttons right under it
+  stay above the fold, then the three switches Course names / Map / Your
+  handicap, the share buttons behind one in-flight guard, the notes, Add
+  past rounds),
+  `SaveSheet.js` (press-and-hold save on iPhones and in the installed app),
+  `TextView.js` ("Show as text").
+
+**Data flow.** `getYearWrap` → `buildFilmData({ recap, wrap, username,
+today })` → `forAudience(film, 'app')` and `forAudience(film, 'share',
+toggles)` → `planFilm` each → `prepareFilm` + `validatePlan` (a part that
+can't draw is dropped and the plan made again; cover or end failing, or
+anything else in the engine, → StoryFallback) → `FilmPlayer` plays the app
+plan; the share plan feeds the poster (`renderPoster`, its last frame at
+x3), the MP4 (`exportFilm`) and "Preview what friends see". A switch
+re-plans the share film, re-renders the poster and restarts the video.
+
+**The video.** Made only when `wrap.settings.video` is true, the film is
+not lite, the end screen is open and `probeVideo` is ok; it waits while a
+film plays and restarts (twice) after the phone locks. On any failure (no
+WebCodecs or H.264, no file sharing, an encoder error, a part that throws,
+8 s without progress) the primary button shares the poster; a video is
+never downloaded. **Kill switch:** `update public.app_settings set value =
+jsonb_set(value, '{video}', 'false') where key = 'year_wrap';` (admins keep
+it; `'true'` turns it back on).
+
+**Rules the code enforces** (tests: `copy.lint.test.js`,
+`film/drawFilm.privacy.test.js`, `audience.test.js`,
+`audience.order.test.js`): share text is the
+link only (`buildShortInviteUrl(username, 'recap')`, no title: files go
+as `{ files, text: link }`, "Send my link" as `{ url: link }`); no other golfer's name (v1's fan, partner and most-played are never
+copied); no weekday, time of day, tee time, `home`, `most played` or
+`go-to`; the only day dates in a share are the best round's and the map's
+replay (public rounds, names on; at most 6 replay stops, `MAX_STOPS`); the
+share handicap chart has the 1 January index and one point per month (its last), never a day,
+and without a 1 January index the shared beat is a first handicap (no chart, start or change; the
+poster's stand-in tile follows it, `FilmView.js` `shareHandicapTile`); the share map's
+distance line is the two named public clubs farthest apart ("Farthest
+apart: A and B, N miles", 10 miles or more), never measured from the
+golfer's most-played club; the shared film names no state when any club
+was played only in private rounds (it still counts every course, so "in
+Arizona" could be false, and such a club's state is never read, so the
+line can't tell whether the private rounds were elsewhere; `shareStates`);
+whether the shared map replays is judged from public rounds' days only
+(`shareDatesReliable`); moving a private round to another club, course,
+tee or day of its month never changes the share plan or a drawn frame
+(`audience.order.test.js`, pairs built the way `get_year_wrap` ranks and
+picks, its handicap series one point per rated day, and the badges as
+`stats_layer.sql` gives them); when the poster's fallback picture stands in for
+a private best round (the film's hero, or v1's `best_round` with
+`is_private`), or for a public one that a private round ties (`derive.js`
+`tiesBest`, so the picture never tells which came first), it shows the
+score without its to-par (`fallbackVsPar`), and
+the v1 story's picture after an engine failure on the end screen keeps
+the switches (`shareOptionsRef`); to par only from a real par at +9 or
+better; a rising handicap is "From {start} in {Month}", cream, no arrow;
+every caption and drawn string passes `lintText` (`BANNED_WORDS` in
+`copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
+text under 13 u (13 CSS px or more on phones from 360 px wide, about
+11.6 px at 320); B6's chart spans at least 2.0 strokes (`MIN_RANGE`,
+centred on the season, so a 0.1 change isn't a full-height cliff) and its
+start, end and low labels are placed where the chart's line never crosses
+them; a counting hero's unit sits past the
+widest the count can be; rounded rectangles via
+`roundRectPath` (never `ctx.roundRect`, iOS 15).
+
+**Testing it.** Jest runs the engine against `recap/__fixtures__/personas.js`
+(raw `get_year_wrap` JSON for every case: 1 round, typical, 40 rounds,
+private rounds, every handicap kind, lite) and a recording 2D context
+(`__fixtures__/recordingCtx.js`); jsdom has no `Path2D`/`FontFace`, so the
+component tests mock `filmSupport`. The Playwright harness (contact
+sheets at one frame per second with Playwright's clock, posters, the MP4
+smoke with `ffprobe`, the landing) lives outside the repo, in the build's
+scratch folder.
+
 ## Analytics and error reporting
 
 - **Google Analytics** with Consent Mode v2 is set up in
@@ -1247,13 +1475,19 @@ fallback Share button (and print "Not implemented: getContext").
   `claim_link_share` (`kind`, `method`), `claim_page_view` (`kind`),
   `claim_name_pick`, `claim_signup_start` (`method`), `claim_done`
   (`new_account`), `claim_post_done`, `claim_name_removed` and
-  `notif_pref_change` (`type`, `on`), and loop 2's `partners_saved` with
+  `notif_pref_change` (`type`, `on`), loop 2's `partners_saved` with
   `source: 'score_entry'` (`golfers`, `names`: counts of the form's
   picks), `partners_save_failed` (`source`), `post_round_image` (`status`:
   ready or failed, once per post-round screen), `round_share` (`from`:
   post_round or share_modal; `method`: share_sheet, save_image or
   copy_link; only when it worked) and `signup_code_verify` (`status`: ok,
-  invalid, rate_limited or failed). Page views of `/c/<token>` do reach
+  invalid, rate_limited or failed), and the year film's `recap_view`
+  (`source`, `film`, `fallback`), `recap_film_play`, `recap_finish`,
+  `recap_share` (`method`, `res`), `recap_video` (`ok`, `res`, `ms`,
+  `stage`, `restarts`), `recap_film_error` (`stage`, `beat`),
+  `recap_preview_friends`, `recap_toggle` (`item`, `on`),
+  `recap_text_view`, `recap_add_rounds_open`, `recap_landing_view` and
+  `recap_landing_start` (all with `year`, never names or ids). Page views of `/c/<token>` do reach
   Google Analytics and Vercel Analytics with the token in the address (the
   gtag setup was left alone for the ads rules). (`card_strip_toggle` and
   `weekly_cup_toggle` belong to the strip's and the Cup's feed modes, which
@@ -1375,11 +1609,16 @@ registration in `src/serviceWorkerRegistration.js`):
   home-screen app, whose storage iOS keeps apart from Safari), in a
   production build, 3 s after the page's `load`. Safari, Android, desktop
   and everyone arriving from an ad never get it.
-- It stores this build's `index.html` and `/static` files (28 files, about
-  1.7 MB, Cache Storage `workbox-precache-v2-…`): the app's own code, no
-  personal data. More than 28 entries can be normal after a failed install
-  (the next version's files fetched before the failure); the next good
-  install removes them. Files in `public/` other than `index.html` are not
+- It stores this build's `index.html` and `/static` files (Cache Storage
+  `workbox-precache-v2-…`): the app's own code, no personal data. Measured
+  on the 2026-12-03 build: 36 files, about 2.25 MB on the phone, about
+  680 KB to download (32 files, 1.8 MB and 535 KB before the year-in-review
+  film). The film's share of that: the `/recap` chunk (165 KB, 54 KB gz),
+  Mediabunny (228 KB, 59 KB gz), the US map (36 KB, 11 KB gz) and the
+  Instrument Serif font (21 KB). Many more entries than the build's
+  `asset-manifest.json` lists can be normal after a failed install (the
+  next version's files fetched before the failure); the next good install
+  removes them. Files in `public/` other than `index.html` are not
   stored, so in an offline launch the header logo (`/icon-192.png`) shows
   as a broken image. Cosmetic; the app works. A response that isn't a plain 200, or HTML where
   `.js`/`.css` was expected, fails the install, and the phone keeps the

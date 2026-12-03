@@ -48,10 +48,6 @@ export const TIER_LABELS = { signed: 'Card signed', red: 'In the red', lights_ou
 export const TITLES = ['regular', 'club_captain', 'clubhouse_legend']
 export const TITLE_LABELS = { regular: 'Regular', club_captain: 'Club Captain', clubhouse_legend: 'Clubhouse Legend' }
 
-// The share text's squares, in hole order (a blank hole is "none")
-export const SHARE_MARKS = { par: '⚪', birdie: '⭕', eagle: '🎯', ace: '⛳', none: '⬜' }
-export const SHARE_HOLE_NAMES = 'Tee · Gallery · Back & forth · Welcome · Partners · Friend'
-
 // What the database uses when its answer leaves a rule out
 // (dogleg_card_rules() in database/weekly_card.sql is the real source, and
 // the founder can tune it). The copy reads every number it shows from the
@@ -468,28 +464,6 @@ export function revealLines(card) {
   }
 
   return { headline, news: news.join(' · '), friends }
-}
-
-// The Wordle-style share text (exact format in the spec's "weekly moment"):
-//   My Dogleg card · Nov 30–Dec 6 · −4 (In the red)
-//   ⭕⚪🎯⬜⚪⛳
-//   Tee · Gallery · Back & forth · Welcome · Partners · Friend
-//   Play along: https://www.dogleg.io/join/mark
-// The last line only when there's an invite link (buildInviteUrl).
-export function shareText({ lastWeek, inviteUrl } = {}) {
-  if (!lastWeek) return ''
-  const holes = Array.isArray(lastWeek.holes) ? lastWeek.holes : []
-  const squares = HOLES.map((hole) => {
-    const mark = holes.find((h) => h && h.key === hole.key)?.mark
-    return SHARE_MARKS[isMark(mark) ? mark : 'none']
-  }).join('')
-  const tier = TIER_LABELS[lastWeek.tier] || TIER_LABELS.signed
-  const head = ['My Dogleg card', weekRange(lastWeek.week_start), `${formatToPar(lastWeek.to_par)} (${tier})`]
-    .filter(Boolean)
-    .join(' · ')
-  const lines = [head, squares, SHARE_HOLE_NAMES]
-  if (typeof inviteUrl === 'string' && inviteUrl) lines.push(`Play along: ${inviteUrl}`)
-  return lines.join('\n')
 }
 
 // Show the reveal? Last week was signed, it hasn't been dismissed for that

@@ -9,7 +9,7 @@ import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettin
 import { isRecapSeason, recapYearFor, checkRecapReady, RECAP_BANNER_KEY } from '../services/recapService'
 import { trackEvent } from '../utils/track'
 
-// The "🎉 Your 2026 on Dogleg is ready" banner at the top of the Feed: on
+// The "Your 2026 film is ready" banner at the top of the Feed: on
 // from 1 December to 15 January (the dates themselves are tested in
 // recapService.test.js; here the calendar is faked), only once the story
 // can really be built (checkRecapReady, tested in recapService.test.js),
@@ -85,8 +85,8 @@ function renderFeed() {
   )
 }
 
-const banner = () => screen.queryByRole('link', { name: /Your \d{4} on Dogleg is ready/ })
-const findBanner = () => screen.findByRole('link', { name: /Your \d{4} on Dogleg is ready/ })
+const banner = () => screen.queryByRole('link', { name: /Your \d{4} film is ready/ })
+const findBanner = () => screen.findByRole('link', { name: /Your \d{4} film is ready/ })
 
 beforeEach(() => {
   localStorage.clear()
@@ -111,7 +111,10 @@ test('in season: a slim link at the very top of the Feed, to the story', async (
 
   const link = await findBanner()
   expect(checkRecapReady).toHaveBeenCalledWith('me', 2026)
-  expect(link).toHaveAccessibleName('🎉 Your 2026 on Dogleg is ready')
+  expect(link).toHaveAccessibleName('Your 2026 film is ready')
+  // no emoji (the film's own look)
+  expect(link.textContent).toBe('Your 2026 film is ready →')
+  expect(link.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
   expect(link).toHaveAttribute('href', '/recap')
   // above the Getting started card and the rounds
   expect(link.compareDocumentPosition(screen.getByTestId('getting-started')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -146,7 +149,7 @@ test('× hides it for the year, and next year it is back', async () => {
   recapYearFor.mockReturnValue(2027)
   renderFeed()
   await screen.findByText('Course 1')
-  expect(await findBanner()).toHaveAccessibleName('🎉 Your 2027 on Dogleg is ready')
+  expect(await findBanner()).toHaveAccessibleName('Your 2027 film is ready')
 })
 
 test('out of season: no banner, and nothing asked', async () => {

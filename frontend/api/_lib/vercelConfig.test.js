@@ -25,7 +25,9 @@ test('the link-preview rewrites for bots are unchanged, and come before the catc
   assert.deepEqual(rewrites.slice(0, -1), [
     { source: '/rounds/:code', has: [{ type: 'header', key: 'user-agent', value: BOTS }], destination: '/api/og/round?code=:code' },
     { source: '/join/:username', has: [{ type: 'header', key: 'user-agent', value: BOTS }], destination: '/api/og/invite?username=:username' },
-    { source: '/j/:username/:code', has: [{ type: 'header', key: 'user-agent', value: BOTS }], destination: '/api/og/invite?username=:username' },
+    // (the code goes too: /j/<username>/r gets the year film's preview in
+    // the recap season, invitePreview.test.js)
+    { source: '/j/:username/:code', has: [{ type: 'header', key: 'user-agent', value: BOTS }], destination: '/api/og/invite?username=:username&code=:code' },
     // "Claim your round" links (/c/<token>): bots get the claim preview
     { source: '/c/:token', has: [{ type: 'header', key: 'user-agent', value: BOTS }], destination: '/api/og/claim?token=:token' },
   ])

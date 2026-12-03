@@ -5,6 +5,7 @@ import { storePendingClaim, readPendingClaim, peekPendingClaimArmed } from '../.
 import { storePendingAction, readPendingAction, PENDING_ACTION_ARMED_KEY } from '../../utils/pendingAction'
 import { storePendingInvite, readPendingInvite } from '../../utils/invite'
 import { trackEvent } from '../../utils/track'
+import { newYorkDay, recapYearFor } from '../../services/recapService'
 
 // The "check your email" panel after an email sign-up (AuthScreen.js): the
 // link in the email still works, and the 6-digit code from the same email
@@ -167,6 +168,17 @@ describe('the check-email panel', () => {
     expect(screen.getByText("Confirm your email to save your round from @mike's scorecard. Nothing posts until you tap Save Round.")).toBeInTheDocument()
     expect(screen.getByText('@jen invited you. Confirm your email to follow them.')).toBeInTheDocument()
     expect(screen.queryByText(/create your free account/i)).not.toBeInTheDocument()
+  })
+
+  test("from a friend's year film: the film line stays above the panel, now asking for the email to be confirmed", async () => {
+    const year = recapYearFor(newYorkDay(new Date()))
+    storePendingInvite('jen', { channel: 'recap' })
+    renderLogin({ mode: 'signup', from: '/recent-rounds?from=recap' })
+    expect(screen.getByText(`Make your ${year} film: create your free account, then add a few rounds you remember. You'll follow @jen.`)).toBeInTheDocument()
+    await signUpAndWait()
+    expect(screen.getByText(`Confirm your email to make your ${year} film. You'll follow @jen.`)).toBeInTheDocument()
+    expect(screen.queryByText(/create your free account/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/invited you/)).not.toBeInTheDocument()
   })
 
   test("inside Instagram from a claim link: no Google line in the panel either", async () => {

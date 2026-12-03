@@ -4,7 +4,9 @@ import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
 import { followService, announceFollowChange } from '../services/followService'
 import { growthService } from '../services/growthService'
+import { isRecapSeason, newYorkDay, recapYearFor } from '../services/recapService'
 import { getInitials } from '../utils/avatarUtils'
+import { trackEvent } from '../utils/track'
 import {
   isValidInviteUsername,
   cleanInviteChannel,
@@ -23,9 +25,48 @@ import {
 //    invite (and its channel, when it is an allowed one) is remembered in
 //    this browser, and once the visitor has an account and a username the
 //    app shell follows the inviter for them (usePendingInviteFollow below).
+//  - Signed out on the year film's link (/j/<username>/r, the link a golfer
+//    shares with their film) in the recap season, 1 December to 15 January
+//    in New York (the preview's calendar):
+//    "@alex_fairway's 2026 in golf" and "Make yours", in the film's colours.
+//    Make my film opens sign-up, then "Add rounds you played in 2026"
+//    (/recent-rounds?from=recap), whose done screen opens their own film;
+//    the public frame's "Sign up free" (PublicShell.js) goes the same way
+//    here. The invite is remembered the same way. No film data is shown: only the
+//    inviter's name and photo, as on any invite. (The link preview says the
+//    same: api/_lib/invitePreview.js.)
 //  - Signed in: straight to the inviter's profile, where a friend who is
 //    already on Dogleg can follow them. Any remembered invite is forgotten.
 //  - A username the app would never have: the home page.
+
+// The year film's short code (SHORT_CHANNEL_CODES in utils/invite.js)
+const RECAP_CODE = 'r'
+// Where Make my film goes after sign-up (ProtectedRoute keeps the welcome
+// screen for later while they are there and through the film it opens)
+export const RECAP_SIGNUP_FROM = '/recent-rounds?from=recap'
+
+// The film landing's year for an invite link, or null when the link opens
+// any other invite page: code r (any case), a username the app could have,
+// signed out, and `day` (newYorkDay) in the recap season. The landing below
+// and the public frame's "Sign up free" (PublicShell.js) both go by this
+// rule.
+export function filmLandingYear({ username, code, signedIn, day }) {
+  if (signedIn || !isValidInviteUsername(username)) return null
+  if (String(code).toLowerCase() !== RECAP_CODE || !isRecapSeason(day)) return null
+  return recapYearFor(day)
+}
+
+// Make my film, and the public frame's "Sign up free" on the film landing:
+// sign-up, then "Add rounds you played in {year}", then their own film.
+// The invite (channel recap) is already remembered by the landing.
+export function startFilmSignUp(navigate, year) {
+  trackEvent('recap_landing_start', { year })
+  navigate('/login', { state: { mode: 'signup', from: RECAP_SIGNUP_FROM } })
+}
+
+// Same line as the link preview's (api/_lib/invitePreview.js); keep the two
+// in step
+export const RECAP_LANDING_LINE = 'Make yours: add a few rounds you remember and get your own film and a handicap estimate.'
 
 // The inviter's public profile: { data, error }. data is null when no
 // golfer has that username.
@@ -240,6 +281,12 @@ function InvitePage() {
     ? channelFromShortCode(String(code).toLowerCase())
     : cleanInviteChannel(searchParams.get('ch'))
   const [inviter, setInviter] = useState(null)
+  // The year film's link in the recap season, signed out: the film landing
+  // (see the top). The season on New York's calendar, as the link's preview
+  // judges it, so the page always matches the preview the friend just saw.
+  const [now] = useState(() => newYorkDay(new Date()))
+  const recapYear = filmLandingYear({ username, code, signedIn: !!user, day: now })
+  const landingViewSentRef = useRef(false)
 
   // Signed out: remember the invite for after sign-up. Signed in: this user
   // is already on Dogleg, so no invite is applied for them.
@@ -262,6 +309,13 @@ function InvitePage() {
     return () => { cancelled = true }
   }, [user, username])
 
+  // Once per visit to the film landing (the year only: no names or ids)
+  useEffect(() => {
+    if (recapYear === null || landingViewSentRef.current) return
+    landingViewSentRef.current = true
+    trackEvent('recap_landing_view', { year: recapYear })
+  }, [recapYear])
+
   if (!username) return <Navigate to="/" replace />
   if (user) return <Navigate to={`/profile/${username}`} replace />
 
@@ -276,20 +330,73 @@ function InvitePage() {
   const displayName = fullName || `@${username}`
   const avatarUrl = typeof inviter?.avatar_url === 'string' && inviter.avatar_url ? inviter.avatar_url : null
 
+  const avatar = (
+    <div className="flex justify-center mb-4">
+      {avatarUrl ? (
+        <img src={avatarUrl} alt="" className="w-20 h-20 rounded-full object-cover" />
+      ) : (
+        <div className={`w-20 h-20 ${recapYear !== null ? 'bg-[#F3EEDF]/10' : 'bg-green-100'} rounded-full flex items-center justify-center`} aria-hidden="true">
+          <span className={`${recapYear !== null ? 'text-[#F3EEDF]' : 'text-green-700'} font-semibold text-2xl`}>
+            {getInitials(inviter || { username })}
+          </span>
+        </div>
+      )}
+    </div>
+  )
+
+  if (recapYear !== null) {
+    // Straight to sign-up, then "Add rounds you played in {year}", then
+    // their own film
+    const makeMyFilm = () => startFilmSignUp(navigate, recapYear)
+    return (
+      <div className="max-w-md mx-auto p-2 sm:p-4">
+        <div className="bg-[#10291C] text-[#F3EEDF] rounded-xl shadow-sm p-6 sm:p-8 text-center">
+          {/* The film's look (the link preview's picture), so the page a
+              friend opens matches what was shared; its box is held before
+              it loads. Only on screens at least 640 px tall: on shorter ones
+              (375x553) it would push Make my film below the fold. Lazy, so
+              a short screen, where it is display: none, never downloads its
+              114 KB */}
+          <img
+            src="/og-recap.png"
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            decoding="async"
+            width={1200}
+            height={630}
+            className="hidden [@media(min-height:640px)]:block w-full h-auto max-h-36 object-cover rounded-lg mb-4 ring-1 ring-[#F3EEDF]/15"
+            data-testid="recap-landing-art"
+          />
+          {avatar}
+          <h1 className="text-2xl font-bold break-words text-balance">{`@${username}'s ${recapYear} in golf`}</h1>
+          {fullName && <p className="mt-1 text-[#F3EEDF]/70 break-words">{fullName}</p>}
+          <p className="mt-3 text-[#F3EEDF]/85">{RECAP_LANDING_LINE}</p>
+          <div className="mt-6 flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={makeMyFilm}
+              className="w-full py-3 bg-[#F3EEDF] text-[#12301F] rounded-lg font-semibold hover:bg-white"
+            >
+              Make my film
+            </button>
+            <button
+              type="button"
+              onClick={() => goToLogin('signin')}
+              className="w-full py-3 border border-[#F3EEDF]/40 text-[#F3EEDF] rounded-lg font-medium hover:bg-[#F3EEDF]/10"
+            >
+              Log in
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="max-w-md mx-auto p-2 sm:p-4">
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 sm:p-8 text-center">
-        <div className="flex justify-center mb-4">
-          {avatarUrl ? (
-            <img src={avatarUrl} alt="" className="w-20 h-20 rounded-full object-cover" />
-          ) : (
-            <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center" aria-hidden="true">
-              <span className="text-green-700 font-semibold text-2xl">
-                {getInitials(inviter || { username })}
-              </span>
-            </div>
-          )}
-        </div>
+        {avatar}
 
         <h1 className="text-2xl font-bold text-gray-900 break-words">
           {displayName} invited you to Dogleg

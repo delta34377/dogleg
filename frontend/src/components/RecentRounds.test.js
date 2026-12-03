@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import RecentRounds from './RecentRounds'
 import { roundsService } from '../services/roundsService'
@@ -8,6 +8,7 @@ import { trackFirstRoundIfFirst } from '../utils/adsConversion'
 import { trackEvent } from '../utils/track'
 import { CARRY_KEY, addDays, latestRecentRoundDate } from '../utils/handicapRounds'
 import { localDateString } from '../utils/scoreValidation'
+import { recapYearFor } from '../services/recapService'
 
 let mockIds = 0
 jest.mock('../services/roundsService', () => ({
@@ -20,6 +21,8 @@ jest.mock('../services/handicapService', () => ({
 }))
 let mockRated = 3
 let mockExisting = [] // the golfer's saved rounds, for the "already saved" check
+let mockYearRounds = 0 // the golfer's rounds in the film's year (from=recap)
+let mockYearAsked = [] // the years that count was asked for: [from, to]
 jest.mock('../services/supabase', () => ({
   supabase: { auth: { updateUser: jest.fn() }, from: jest.fn() },
 }))
@@ -45,9 +48,9 @@ function WhereAmI() {
   return <p data-testid="where">{location.pathname}{location.state ? ` ${JSON.stringify(location.state)}` : ''}</p>
 }
 
-function renderPage() {
+function renderPage(entry = '/recent-rounds', { before = [] } = {}) {
   return render(
-    <MemoryRouter initialEntries={['/recent-rounds']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={[...before, entry]} initialIndex={before.length} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
         <Route path="/recent-rounds" element={<RecentRounds />} />
         <Route path="*" element={<WhereAmI />} />
@@ -73,6 +76,8 @@ beforeEach(() => {
   mockIds = 0
   mockRated = 3
   mockExisting = []
+  mockYearRounds = 0
+  mockYearAsked = []
   profileIndex = 12.3
   mockAuth = {
     user: newGolfer(),
@@ -93,12 +98,23 @@ beforeEach(() => {
   supabase.auth.updateUser.mockResolvedValue({ data: {}, error: null })
   // countRatedRounds: from('rounds').select(..., { count, head }).eq().not().or()
   // alreadySaved: from('rounds').select(...).eq().in().gte().or()
+  // countRoundsInYear: from('rounds').select(..., { count, head }).eq().gte().lt().or()
   supabase.from.mockImplementation(() => {
     let listing = false
+    let from = null
+    let to = null
     const chain = {
-      select: () => chain, eq: () => chain, not: () => chain, gte: () => chain,
+      select: () => chain, eq: () => chain, not: () => chain,
+      gte: (column, value) => { from = value; return chain },
+      lt: (column, value) => { to = value; return chain },
       in: () => { listing = true; return chain },
-      or: () => Promise.resolve(listing ? { data: mockExisting, error: null } : { count: mockRated, error: null }),
+      or: () => {
+        if (to !== null) {
+          mockYearAsked.push([from, to])
+          return Promise.resolve({ count: mockYearRounds, error: null })
+        }
+        return Promise.resolve(listing ? { data: mockExisting, error: null } : { count: mockRated, error: null })
+      },
     }
     return chain
   })
@@ -326,4 +342,143 @@ test('until handicap_page.sql is in: not offered, points to Add Round', async ()
   expect(screen.queryByRole('group')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Add Round' }))
   expect(screen.getByTestId('where')).toHaveTextContent('/add')
+})
+
+describe('from the year film (?from=recap)', () => {
+  const year = recapYearFor(new Date())
+  // the end screen's router state: the app film's rounds, oldest first
+  const filmRounds = Array.from({ length: 12 }, (_, i) => ({
+    on: `${year}-${String(i + 1).padStart(2, '0')}-0${(i % 9) + 1}`,
+    course: i === 11 ? null : `Course ${i + 1}`,
+    score: 80 + i,
+  }))
+
+  async function saveOneTyped() {
+    const box = within(await screen.findByRole('group', { name: /^Round 1/ }))
+    fireEvent.change(box.getByLabelText('Course'), { target: { value: 'torrey' } })
+    fireEvent.click(await box.findByRole('button', { name: 'Torrey Pines · La Jolla, CA' }))
+    await waitFor(() => expect(box.getByLabelText('Tees')).toHaveValue('w'))
+    fireEvent.change(box.getByLabelText('Date played'), { target: { value: d(3) } })
+    fireEvent.change(box.getByLabelText('Score'), { target: { value: '91' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('heading', { name: '1 round saved' })
+  }
+
+  test('from the end screen: the year in the heading, the rounds already in the film, and back to the film', async () => {
+    renderPage({ pathname: '/recent-rounds', search: '?from=recap', state: { fromFilm: true, filmRounds } })
+    expect(await screen.findByRole('heading', { level: 1, name: `Add rounds you played in ${year}` })).toBeInTheDocument()
+    const list = screen.getByRole('region', { name: 'Already in your film' })
+    const items = within(list).getAllByRole('listitem').map((li) => li.textContent)
+    // the newest 10, newest first; a round without a course name leaves it out
+    expect(items).toHaveLength(10)
+    expect(items[0]).toBe(`Dec 3 · ${80 + 11}`)
+    expect(items[1]).toBe('Nov 2 · Course 11 · 90')
+    expect(items[9]).toBe('Mar 3 · Course 3 · 82')
+    expect(within(list).getByText('and 2 more')).toBeInTheDocument()
+
+    await saveOneTyped()
+    const buttons = screen.getAllByRole('button').map((b) => b.textContent)
+    // the film first, above See my stats and Go to my feed
+    expect(buttons.indexOf(`Watch my ${year} film again`)).toBe(0)
+    expect(buttons.indexOf(`Watch my ${year} film again`)).toBeLessThan(buttons.indexOf('See my stats'))
+    expect(buttons.indexOf('See my stats')).toBeLessThan(buttons.indexOf('Go to my feed'))
+    fireEvent.click(screen.getByRole('button', { name: `Watch my ${year} film again` }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/recap')
+  })
+
+  test('from the end screen, "Watch my film again" goes back to the film (no loop through this page on close)', async () => {
+    renderPage({ pathname: '/recent-rounds', search: '?from=recap', state: { fromFilm: true, filmRounds } }, { before: [{ pathname: '/recap', state: { film: 'the entry behind' } }] })
+    expect(await screen.findByRole('heading', { level: 1, name: `Add rounds you played in ${year}` })).toBeInTheDocument()
+    await saveOneTyped()
+    fireEvent.click(screen.getByRole('button', { name: `Watch my ${year} film again` }))
+    // the film's own history entry (its state shows it), not a new one
+    expect(screen.getByTestId('where')).toHaveTextContent('/recap {"film":"the entry behind"}')
+  })
+
+  test('from the landing (no film yet): "Watch my film", no list', async () => {
+    renderPage('/recent-rounds?from=recap')
+    expect(await screen.findByRole('heading', { level: 1, name: `Add rounds you played in ${year}` })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Already in your film' })).not.toBeInTheDocument()
+    // no round in the year yet: no link to an empty film above the form
+    await waitFor(() => expect(mockYearAsked).toEqual([[`${year}-01-01`, `${year + 1}-01-01`]]))
+    expect(screen.queryByRole('button', { name: /film/ })).not.toBeInTheDocument()
+    await saveOneTyped()
+    expect(screen.queryByRole('button', { name: /film again/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: `Watch my ${year} film` }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/recap')
+  })
+
+  // Final pass round 1: a golfer who already plays on Dogleg (signed in
+  // from a friend's film) had no way to their film before saving a round;
+  // the body text spoke of "the last 12 months" and the date box took
+  // rounds from another year, which aren't in the film
+  test('the form says the film\'s year, keeps its date box to that year, and links to the film', async () => {
+    mockYearRounds = 4
+    renderPage('/recent-rounds?from=recap')
+    expect(await screen.findByRole('heading', { level: 1, name: `Add rounds you played in ${year}` })).toBeInTheDocument()
+    expect(screen.getByText(`Add the rounds you played in ${year} that aren't on Dogleg yet, and they go in your film. Just the course, tees, date and your score.`)).toBeInTheDocument()
+    expect(screen.queryByText(/in the last 12 months/)).not.toBeInTheDocument()
+    const box = within(await screen.findByRole('group', { name: /^Round 1/ })).getByLabelText('Date played')
+    expect(box.getAttribute('min') >= `${year}-01-01`).toBe(true)
+    expect(box.getAttribute('max') <= `${year}-12-31`).toBe(true)
+    expect(box.getAttribute('min') <= box.getAttribute('max')).toBe(true)
+    fireEvent.click(await screen.findByRole('button', { name: `Watch my ${year} film` }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/recap')
+  })
+
+  // Final pass round 2: the link showed for a brand-new golfer too (the
+  // main way in: a friend's film, Make my film, sign-up), above the empty
+  // form. It opened "No rounds in {year} yet", and closing that ended the
+  // film trip, so the welcome screen covered the form
+  test('a golfer with no round in the film\'s year gets no link to the film on the form', async () => {
+    renderPage('/recent-rounds?from=recap')
+    expect(await screen.findByRole('heading', { level: 1, name: `Add rounds you played in ${year}` })).toBeInTheDocument()
+    await waitFor(() => expect(mockYearAsked).toHaveLength(1))
+    await screen.findByRole('group', { name: /^Round 1/ })
+    expect(screen.queryByRole('button', { name: /film/ })).not.toBeInTheDocument()
+    // once they've saved a round, the done screen opens their film
+    await saveOneTyped()
+    fireEvent.click(screen.getByRole('button', { name: `Watch my ${year} film` }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/recap')
+  })
+
+  test('while the count is unknown (or can\'t be read) there is no link', async () => {
+    let answer
+    supabase.from.mockImplementation(() => {
+      const chain = {
+        select: () => chain, eq: () => chain, gte: () => chain, lt: () => chain,
+        or: () => new Promise((resolve) => { answer = resolve }),
+      }
+      return chain
+    })
+    renderPage('/recent-rounds?from=recap')
+    await screen.findByRole('group', { name: /^Round 1/ })
+    expect(screen.queryByRole('button', { name: /film/ })).not.toBeInTheDocument()
+    await act(async () => { answer({ count: null, error: { message: 'offline' } }) })
+    expect(screen.queryByRole('button', { name: /film/ })).not.toBeInTheDocument()
+  })
+
+  test('from the end screen, the form\'s link goes back to the film (no count asked)', async () => {
+    renderPage({ pathname: '/recent-rounds', search: '?from=recap', state: { fromFilm: true, filmRounds } }, { before: [{ pathname: '/recap', state: { film: 'the entry behind' } }] })
+    fireEvent.click(await screen.findByRole('button', { name: `Back to my ${year} film` }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/recap {"film":"the entry behind"}')
+    expect(mockYearAsked).toEqual([])
+  })
+
+  test('junk in the router state is ignored', async () => {
+    renderPage({ pathname: '/recent-rounds', search: '?from=recap', state: { fromFilm: 'yes', filmRounds: [{ on: 'soon', score: 90 }, null, { on: `${year}-05-04`, course: '  ', score: '88' }] } })
+    const list = await screen.findByRole('region', { name: 'Already in your film' })
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['May 4 · 88'])
+  })
+
+  test('without from=recap: the page and its done screen are as before', async () => {
+    renderPage({ pathname: '/recent-rounds', state: { fromFilm: true, filmRounds } })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Add your recent rounds' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Already in your film' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /film/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/in the last 12 months/)).toBeInTheDocument()
+    await saveOneTyped()
+    expect(screen.queryByRole('button', { name: /film/ })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button')[0]).toHaveTextContent('See my stats')
+  })
 })

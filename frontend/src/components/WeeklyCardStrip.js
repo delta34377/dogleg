@@ -11,7 +11,7 @@ import { buildInviteUrl, markInviteShared } from '../utils/invite'
 import { trackEvent } from '../utils/track'
 import {
   MARK_LABELS, collapsedSummary, firstRevealShow, holeByKey, holeStepText, introLine, markIntroSeen, readCardOpen,
-  readIntroSeen, readRevealSeen, revealLines, shareText, shouldShowReveal, writeCardOpen, writeRevealSeen,
+  readIntroSeen, readRevealSeen, revealLines, shouldShowReveal, writeCardOpen, writeRevealSeen,
 } from '../utils/weeklyCard'
 
 // "⛳ Your weekly card" (docs/weekly_card.md). Every Monday each golfer gets
@@ -168,7 +168,7 @@ function Reveal({ card, canShare, copied, onShare, onDismiss, Heading = 'h2' }) 
             onClick={onShare}
             className="flex-shrink-0 inline-flex items-center min-h-[32px] px-3 text-xs font-medium text-green-800 bg-white border border-green-200 rounded-full hover:bg-green-100"
           >
-            <span aria-live="polite">{copied ? 'Copied' : 'Share card'}</span>
+            <span aria-live="polite">{copied ? 'Link copied' : 'Share my link'}</span>
           </button>
         )}
       </div>
@@ -297,7 +297,10 @@ function WeeklyCardStrip({ mode = 'feed', refreshKey = 0, active = true }) {
 
   let revealBox = null
   if (reveal) {
-    const canShare = typeof navigator !== 'undefined'
+    // The link alone, no words written for the golfer (the founder's
+    // link-only rule, Dec 2026): their invite link with the card's channel.
+    const inviteUrl = buildInviteUrl(profile?.username, 'card')
+    const canShare = Boolean(inviteUrl) && typeof navigator !== 'undefined'
       && (typeof navigator.share === 'function' || typeof navigator.clipboard?.writeText === 'function')
 
     const showCopied = () => {
@@ -314,11 +317,10 @@ function WeeklyCardStrip({ mode = 'feed', refreshKey = 0, active = true }) {
     const share = async () => {
       if (shareBusyRef.current) return
       shareBusyRef.current = true
-      const text = shareText({ lastWeek: data.last_week, inviteUrl: buildInviteUrl(profile?.username, 'card') })
       try {
         if (typeof navigator.share === 'function') {
           try {
-            await navigator.share({ text })
+            await navigator.share({ url: inviteUrl })
             trackEvent('card_reveal_share', { tier: revealTier })
             return
           } catch (error) {
@@ -328,7 +330,7 @@ function WeeklyCardStrip({ mode = 'feed', refreshKey = 0, active = true }) {
           }
         }
         try {
-          await navigator.clipboard.writeText(text)
+          await navigator.clipboard.writeText(inviteUrl)
           trackEvent('card_reveal_share', { tier: revealTier })
           showCopied()
         } catch {

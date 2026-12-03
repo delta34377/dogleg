@@ -10,6 +10,11 @@ import { isMissingFunction } from './growthService'
 // the live database may not have it: getYearRecap never throws, and
 // error.missing is true when the function isn't there yet, so the page can
 // say "almost ready" instead of "something broke".
+//
+// The year film (v2) loads get_year_wrap through recap/wrapService.js, in
+// the lazy /recap chunk, and falls back to getYearRecap below. This file is
+// in the main bundle (Feed and Profile import it): keep it small. The Feed
+// banner's checkRecapReady stays on get_year_recap.
 
 // The story is promoted from 1 December to 15 January
 const SEASON_LAST_JANUARY_DAY = 15
@@ -25,6 +30,25 @@ export function recapYearFor(date = new Date()) {
 export function isRecapSeason(date = new Date()) {
   const month = date.getMonth()
   return month === 11 || (month === 0 && date.getDate() <= SEASON_LAST_JANUARY_DAY)
+}
+
+// Today on New York's calendar, as a local date at noon: the clock the
+// link preview of /j/<username>/r goes by (api/_lib/invitePreview.js), so
+// the film landing and the preview a friend saw agree on the season, on any
+// phone. The phone's own date when Intl can't say. (The Feed banner keeps
+// the phone's clock: it is the golfer's own day.)
+export function newYorkDay(now = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric',
+    }).formatToParts(now)
+    const get = (type) => Number(parts.find((p) => p.type === type)?.value)
+    const [y, m, d] = [get('year'), get('month'), get('day')]
+    if (Number.isInteger(y) && Number.isInteger(m) && Number.isInteger(d)) return new Date(y, m - 1, d, 12)
+  } catch {
+    // no time zone data: the phone's date
+  }
+  return now
 }
 
 // A year someone typed into /recap?year=..., or null if it isn't one we can
@@ -165,7 +189,9 @@ export const recapService = {
 // pasted) and the year has at least one round in it. The answer is kept for
 // the rest of the page load: the Feed mounts the banner more than once, and
 // this is a whole-year query. A failed request isn't kept, so the next
-// mount asks again.
+// mount asks again; nor is "no rounds in the year yet": a new golfer who
+// opened the Feed before saving their first rounds (from a friend's film)
+// then got no banner until the app was loaded again (final pass round 3).
 
 const readyChecks = new Map()
 
@@ -173,8 +199,9 @@ export function checkRecapReady(userId, year) {
   const key = `${userId || ''}:${year}`
   if (!readyChecks.has(key)) {
     const check = recapService.getYearRecap(year).then(({ data, error }) => {
-      if (error && !error.missing) readyChecks.delete(key)
-      return !!data && data.rounds > 0
+      const ready = !!data && data.rounds > 0
+      if (error ? !error.missing : !ready) readyChecks.delete(key)
+      return ready
     })
     readyChecks.set(key, check)
   }
@@ -195,17 +222,3 @@ export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many
 
 // 1234 -> "1,234"
 export const formatCount = (n) => Number(n || 0).toLocaleString('en-US')
-
-// The text that goes with the shared image: the year's headline numbers
-// and the golfer's invite link (in the text itself, because some apps drop
-// a separate url when an image is attached)
-export function buildRecapShareText({ recap, inviteUrl }) {
-  const parts = [plural(recap.rounds, 'round')]
-  if (recap.best_round) parts.push(`best round ${recap.best_round.total_score}`)
-  if (recap.birdies > 0) parts.push(plural(recap.birdies, 'birdie'))
-  if (recap.handicap.change !== null && recap.handicap.change < 0) {
-    parts.push(`handicap down ${Math.abs(recap.handicap.change).toFixed(1)}`)
-  }
-  const invite = inviteUrl ? ` Track your golf with me on Dogleg: ${inviteUrl}` : ' Track yours on Dogleg: https://www.dogleg.io'
-  return `My ${recap.year} on Dogleg: ${parts.join(', ')}.${invite}`
-}

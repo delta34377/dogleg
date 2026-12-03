@@ -780,7 +780,9 @@ describe("the score form's picks (saved by CourseSearch)", () => {
       await flush()
       expect(line()).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-      expect(await screen.findByRole('button', { name: /Jake isn't on Dogleg yet: send their link/ })).toBeInTheDocument()
+      // (3 s: the save, then the links, then the line; the default 1 s ran
+      // out once under a loaded machine)
+      expect(await screen.findByRole('button', { name: /Jake isn't on Dogleg yet: send their link/ }, { timeout: 3000 })).toBeInTheDocument()
       expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [JEN], names: ['Jake'] })
     })
   })

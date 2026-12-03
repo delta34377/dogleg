@@ -5,7 +5,7 @@ import { GETTING_STARTED_EVENT } from './GettingStartedCard'
 import { cardService } from '../services/cardService'
 import { resetWeeklyStores } from '../services/weeklyStore'
 import { trackEvent } from '../utils/track'
-import { CARD_UPDATED_EVENT, MINUS, cardIntroKey, cardOpenKey, cardRevealKey, shareText } from '../utils/weeklyCard'
+import { CARD_UPDATED_EVENT, MINUS, cardIntroKey, cardOpenKey, cardRevealKey } from '../utils/weeklyCard'
 
 // The weekly card strip in its feed mode (collapsible, gated by Getting
 // started; nothing draws it on the Feed now, but it still works). Its sheet
@@ -491,18 +491,18 @@ describe('the Monday reveal', () => {
     expect(await screen.findByText('New card · 6 holes, no bogeys')).toBeInTheDocument()
   })
 
-  test('no share sheet: Share card copies the text, says Copied, and keeps the reveal', async () => {
+  test('no share sheet: Share my link copies the invite link alone, says Link copied, and keeps the reveal', async () => {
     const writeText = jest.fn().mockResolvedValue(undefined)
     setNavigator('clipboard', { writeText })
     const reply = cardReply(lastWeekRaw(ymd(1)))
     cardService.getWeeklyCard.mockResolvedValue(reply)
     renderStrip()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Share card' }))
-    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
-    const text = writeText.mock.calls[0][0]
-    expect(text).toBe(shareText({ lastWeek: reply.data.last_week, inviteUrl: `${window.location.origin}/join/mark?ch=card` }))
-    expect(text.split('\n')[1]).toBe('⭕⚪🎯⬜⚪⛳')
+    fireEvent.click(await screen.findByRole('button', { name: 'Share my link' }))
+    expect(await screen.findByRole('button', { name: 'Link copied' })).toBeInTheDocument()
+    // The link alone: no card text, squares or words written for the golfer
+    expect(writeText).toHaveBeenCalledTimes(1)
+    expect(writeText.mock.calls[0][0]).toBe(`${window.location.origin}/join/mark?ch=card`)
     expect(trackEvent).toHaveBeenCalledWith('card_reveal_share', { tier: 'red' })
     expect(screen.getByRole('button', { name: "Dismiss last week's card" })).toBeInTheDocument()
   })
@@ -516,18 +516,28 @@ describe('the Monday reveal', () => {
     cardService.getWeeklyCard.mockResolvedValue(cardReply(lastWeekRaw(ymd(1))))
     renderStrip()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Share card' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Share my link' }))
     await flush()
-    expect(share).toHaveBeenCalledWith({ text: expect.stringContaining('My Dogleg card · Nov 23–29') })
+    expect(share).toHaveBeenCalledTimes(1)
+    expect(share.mock.calls[0][0]).toEqual({ url: `${window.location.origin}/join/mark?ch=card` })
     expect(writeText).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Share card' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Share my link' })).toBeInTheDocument()
   })
 
   test('neither a share sheet nor a clipboard: no Share button', async () => {
     cardService.getWeeklyCard.mockResolvedValue(cardReply(lastWeekRaw(ymd(1))))
     renderStrip()
     expect(await screen.findByRole('button', { name: "Dismiss last week's card" })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Share card' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Share my link' })).not.toBeInTheDocument()
+  })
+
+  test('no username yet (so no invite link): no Share button', async () => {
+    setNavigator('share', jest.fn().mockResolvedValue(undefined))
+    mockAuth = { user: { id: 'me' }, profile: { id: 'me', username: null } }
+    cardService.getWeeklyCard.mockResolvedValue(cardReply(lastWeekRaw(ymd(1))))
+    renderStrip()
+    expect(await screen.findByRole('button', { name: "Dismiss last week's card" })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Share my link' })).not.toBeInTheDocument()
   })
 })
 

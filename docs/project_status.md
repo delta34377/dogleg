@@ -79,12 +79,14 @@ Last updated: 2026-12-03
   Share button. The founder adds the `{{ .Token }}` line to Supabase's
   "Confirm signup" email. Details:
   [below](#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03).
-- **Year in review v2, "Your 2026 film" (2026-12-02):** built and verified
-  on `claude/sleepy-carson-xx3ek6`, not merged, `year_wrap.sql` not
-  pasted. Before it ships: the founder approves the Privacy Policy 3.6
-  text, and the ads session gets the `/j/{username}/r` heads-up. Details,
-  founder steps, the video kill switch and known limits:
-  [below](#year-in-review-v2-your-2026-film-2026-12-02-built-on-the-branch-not-live).
+- **Year in review v2, "Your 2026 film" (2026-12-02):** merged as PR #26
+  (`fe3bf07`) and live since 2026-12-03; `year_wrap.sql` applied in
+  production straight after ("self-test | ok (17 golfer-years)", "video
+  switch | true", "get_year_wrap | ok"). Privacy 3.6 approved; the ads
+  session was told before and after. Left for the founder: the Redirect
+  URL check and the phone check (founder steps 4 and 5). Details, the
+  video kill switch and known limits:
+  [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
@@ -469,9 +471,11 @@ after the first review's fixes):
   the later changes to these (the check-email panel's wording, the hint's
   calendar).
 
-## Year in review v2: "Your 2026 film" (2026-12-02, built on the branch, not live)
+## Year in review v2: "Your 2026 film" (2026-12-02, live since 2026-12-03)
 
-Built on `claude/sleepy-carson-xx3ek6`, with the founder's decisions of
+Merged as PR #26 (`fe3bf07`) on 2026-12-03 and live; `year_wrap.sql` was
+applied in production right after (self-test ok on 17 golfer-years, video
+switch on, `get_year_wrap` ok). Built on `claude/sleepy-carson-xx3ek6`, with the founder's decisions of
 2026-12-02 (everything in one release, the video on for everyone, the map
 in the shared film, the handicap shown in every direction, the
 `/j/{username}/r` landing as a growth priority). Code map and rules:

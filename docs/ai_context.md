@@ -1252,7 +1252,7 @@ MP4 and a PNG. Founder decisions behind it: everything in one release, the
 video on for everyone (with a kill switch), the map in the shared film,
 the handicap shown in every direction in neutral words, and the
 `/j/{username}/r` landing. Status and founder steps:
-[project_status.md](project_status.md#year-in-review-v2-your-2026-film-2026-12-02-built-on-the-branch-not-live).
+[project_status.md](project_status.md#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).
 
 **Database.** `database/year_wrap.sql` (pasted last, after
 `claim_links.sql`; README section "Year wrap v2"):

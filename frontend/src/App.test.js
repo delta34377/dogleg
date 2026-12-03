@@ -398,8 +398,11 @@ describe('invite links, signed in', () => {
   })
 
   test('the toast closes by itself after a few seconds', async () => {
+    // One pinned clock for saving the invite and timing the toast: an invite
+    // saved on the real clock and read on the fake one could look stale
+    jest.useFakeTimers('modern')
+    jest.setSystemTime(new Date('2026-06-15T12:00:00-07:00'))
     storePendingInvite('friend')
-    jest.useFakeTimers()
     try {
       render(<App />)
       expect(await screen.findByText("You're now following @friend")).toBeInTheDocument()

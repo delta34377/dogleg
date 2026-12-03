@@ -40,6 +40,22 @@ jest.mock('./context/AuthContext', () => ({
 // (virtual: this Jest can't resolve the package's "exports" map)
 jest.mock('@vercel/analytics/react', () => ({ Analytics: () => null }), { virtual: true })
 
+// Fakes only the date (timers stay real): new Date() and Date.now() give
+// `when`. From 1 December to 15 January, /j/<username>/r is the year film's
+// landing (components/InvitePage.recap.test.js).
+const RealDate = Date
+function setToday(when) {
+  const fixed = new RealDate(when).getTime()
+  global.Date = class extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(fixed)
+      else super(...args)
+    }
+
+    static now() { return fixed }
+  }
+}
+
 beforeEach(() => {
   localStorage.clear()
   window.scrollTo = jest.fn()
@@ -48,6 +64,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks()
+  global.Date = RealDate
 })
 
 test('a signed-out visitor sees the invite inside the public frame, and it is remembered', async () => {
@@ -97,6 +114,7 @@ test('a junk invite link goes to the landing page and saves nothing', async () =
 })
 
 test('the short link printed in share images (/j/<username>/<code>) is the same invite', async () => {
+  setToday('2026-11-20T12:00:00') // outside the recap season
   window.history.replaceState(null, '', '/j/alex_fairway/r')
   render(<App />)
 

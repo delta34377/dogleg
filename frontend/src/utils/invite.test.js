@@ -8,6 +8,7 @@ import {
   channelFromShortCode,
   buildInviteUrl,
   printedInviteLink,
+  buildShortInviteUrl,
   buildRoundShareUrl,
   printedRoundLink,
   storePendingInvite,
@@ -115,6 +116,33 @@ describe('the printed (short) invite link', () => {
 
   test('nothing for a bad username', () => {
     expect(printedInviteLink('<script>', 'recap')).toBeNull()
+  })
+})
+
+describe('the short invite link to share (buildShortInviteUrl)', () => {
+  test('this site plus the printed /j/ path', () => {
+    expect(buildShortInviteUrl('alex_fairway', 'recap')).toBe(`${window.location.origin}/j/alex_fairway/r`)
+    expect(buildShortInviteUrl('alex_fairway', 'card')).toBe(`${window.location.origin}/j/alex_fairway/c`)
+  })
+
+  test('on dogleg.io it is always www.dogleg.io', () => {
+    const before = window.location
+    delete window.location
+    window.location = { origin: 'https://dogleg.io', hostname: 'dogleg.io' }
+    try {
+      expect(buildShortInviteUrl('alex_fairway', 'recap')).toBe('https://www.dogleg.io/j/alex_fairway/r')
+    } finally {
+      window.location = before
+    }
+  })
+
+  test('nothing for a bad username or a channel without a short code', () => {
+    expect(buildShortInviteUrl('<script>', 'recap')).toBeNull()
+    expect(buildShortInviteUrl('', 'recap')).toBeNull()
+    expect(buildShortInviteUrl(null, 'recap')).toBeNull()
+    expect(buildShortInviteUrl('alex_fairway', 'profile')).toBeNull()
+    expect(buildShortInviteUrl('alex_fairway', 'claim')).toBeNull()
+    expect(buildShortInviteUrl('alex_fairway')).toBeNull()
   })
 })
 

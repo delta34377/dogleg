@@ -1,9 +1,30 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
+import { filmLandingYear, startFilmSignUp } from './InvitePage'
+import { newYorkDay } from '../services/recapService'
+
+// The username and code of a /j/<username>/<code> address, decoded as the
+// router decodes them for the page (InvitePage), or null on any other page
+function shortInviteParams(pathname) {
+  const match = matchPath('/j/:username/:code', pathname)
+  if (!match) return null
+  const decode = (part) => {
+    try {
+      return decodeURIComponent(part)
+    } catch {
+      return part
+    }
+  }
+  return { username: decode(match.params.username), code: decode(match.params.code) }
+}
 
 // Minimal frame for signed-out visitors opening a shared round link
 // (/rounds/:roundId). Shows the round itself instead of a sign-in wall, with
 // "Log in" / "Sign up free" buttons that bring them back to this same round
-// afterwards.
+// afterwards. (The same frame holds invite links, claim links and the
+// handicap calculator: App.js.) On the year film's landing (/j/<username>/r
+// in the recap season, InvitePage.js) "Sign up free" goes the way of Make
+// my film instead: sign-up, then "Add rounds you played in {year}", then
+// their own film.
 function PublicShell({ children }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -11,6 +32,14 @@ function PublicShell({ children }) {
   // AuthScreen reads `mode` to open on the right form and returns to `from`
   const goToLogin = (mode) => {
     navigate('/login', { state: { mode, from: location.pathname + location.search } })
+  }
+
+  const signUp = () => {
+    // (Judged at the tap, on the landing's calendar: New York's)
+    const invite = shortInviteParams(location.pathname)
+    const filmYear = invite ? filmLandingYear({ ...invite, signedIn: false, day: newYorkDay(new Date()) }) : null
+    if (filmYear !== null) startFilmSignUp(navigate, filmYear)
+    else goToLogin('signup')
   }
 
   return (
@@ -34,7 +63,7 @@ function PublicShell({ children }) {
               </button>
               <button
                 type="button"
-                onClick={() => goToLogin('signup')}
+                onClick={signUp}
                 className="px-3 py-1.5 text-sm font-semibold text-white bg-green-600 rounded-lg hover:bg-green-700"
               >
                 Sign up free

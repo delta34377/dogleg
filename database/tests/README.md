@@ -69,6 +69,18 @@ for s in 'integer[]' jsonb json 'text[]'; do for p in timestamptz date timestamp
 done; done
 ```
 
+The year wrap (`year_wrap.sql`) reads every one of these columns, and more
+that production may type differently, so its two test files
+(`test_growth_81_year_wrap.sql` and `test_growth_82_year_wrap_perf.sql`,
+both matched by `year_wrap`) run in all **12** combinations before it
+ships; the full suite runs in CI's 3:
+
+```bash
+for s in 'integer[]' jsonb json 'text[]'; do for p in timestamptz date timestamp; do
+  MOCK_SCORES_TYPE=$s MOCK_PLAYED_AT_TYPE=$p database/tests/run.sh year_wrap || echo "FAILED: $s / $p"
+done; done
+```
+
 `json` is the one that catches most mistakes: unlike `jsonb` it has no `=`
 operator, so `a IS DISTINCT FROM b`, `DISTINCT`, `GROUP BY`, `UNION` or a row
 comparison over a `json` value is an **error** ("operator does not exist:
@@ -195,6 +207,19 @@ SELECT tests.assert_eq((SELECT count(*) FROM public.comments WHERE id = :'commen
 `test_scoreboard_10_baseline.sql` and `test_scoreboard_20_claims.sql` run
 the read-only reports in `database/scoreboard/` exactly as pasted, with
 writes switched off, and check their rows and that they show counts only.
+
+`test_growth_81_year_wrap.sql` covers `get_year_wrap` (the year wrap
+film's data): whose rounds, the hole-slot rules (nines included, and
+which round a course's card comes from), clubs and map
+coordinates (a custom course's typed state and name from its public
+rounds), the handicap series, the video switch, its self-test, and
+columns production may lack (it drops them with `ALTER TABLE` near the
+end, which is fine because every test file gets its own database). It
+also shows how to break a helper on purpose and put it back
+(`pg_get_functiondef`), and how to re-paste a migration with `\ir` to
+prove a re-run keeps a switch as set. `test_growth_82_year_wrap_perf.sql`
+times it for a golfer with 400 rounds (run with `VERBOSE=1` to see the
+timing).
 
 `test_00_smoke.sql` is a longer example. It posts rounds through the stats
 trigger, uses the feed, reactions and notifications, and checks that the

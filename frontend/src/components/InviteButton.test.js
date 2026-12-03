@@ -63,6 +63,16 @@ test("opens the phone's share sheet with the invite link", async () => {
   expect(screen.getByRole('button', { name: 'Invite friends' })).toBeInTheDocument()
 })
 
+test('linkOnly (the year film): the share sheet gets the link alone, no words written for the golfer', async () => {
+  const share = jest.fn().mockResolvedValue(undefined)
+  setNavigator('share', share)
+  render(<InviteButton channel="recap" linkOnly />)
+
+  await clickInvite()
+  expect(share).toHaveBeenCalledTimes(1)
+  expect(share.mock.calls[0][0]).toEqual({ url: `${window.location.origin}/join/me_golfer?ch=recap` })
+})
+
 test('a second tap while the share sheet is open is ignored', async () => {
   let closeSheet
   const share = jest.fn(() => new Promise((resolve) => { closeSheet = resolve }))

@@ -59,3 +59,12 @@ database/handicap_page.sql
 # social_growth.sql (round_name_removals), weekly_card.sql
 # (dogleg_card_counts_referral) and growth_tracking.sql (the claim channel).
 database/claim_links.sql
+
+# Year wrap v2 ("Your 2026 film" at /recap): get_year_wrap(year, time zone)
+# returns get_year_recap's keys unchanged plus one "wrap" object (rounds with
+# hole scores, pars and yards, courses, clubs with map coordinates, the
+# handicap series, tenure), the app_settings 'year_wrap' video switch
+# (written once, {"video": true}) and a self-test that runs it as every
+# golfer with rounds before committing. Last: it needs social_growth.sql
+# (get_year_recap) and stats_layer.sql; it changes nothing else.
+database/year_wrap.sql

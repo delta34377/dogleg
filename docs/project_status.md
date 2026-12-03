@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-02
+Last updated: 2026-12-03
 
 ## Where things stand
 
@@ -69,18 +69,326 @@ Last updated: 2026-12-02
   uploads and Google sign-in with the worker on, a device with Screen
   Time "Limit Adult Websites" on, and the grey splash and card on real
   WebKit with `main.js` blocked).
-- **Claim your round v1 (2026-12-02):** built on the branch, not merged,
-  SQL not pasted. Founder steps (privacy wording, a Supabase redirect URL,
-  the paste order, three yes/no defaults): [below](#claim-your-round-v1-2026-12-02-built-on-the-branch-not-live).
+- **Claim your round v1 (2026-12-02):** merged (PR #23, then #24 "Played
+  with: adding someone saves at once") and live. Its section below was
+  written while it was being built; the founder steps there are history.
+- **Year in review v2, "Your 2026 film" (2026-12-02):** built and verified
+  on `claude/sleepy-carson-xx3ek6`, not merged, `year_wrap.sql` not
+  pasted. Before it ships: the founder approves the Privacy Policy 3.6
+  text, and the ads session gets the `/j/{username}/r` heads-up. Details,
+  founder steps, the video kill switch and known limits:
+  [below](#year-in-review-v2-your-2026-film-2026-12-02-built-on-the-branch-not-live).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
 
-## Claim your round v1 (2026-12-02, built on the branch, not live)
+## Year in review v2: "Your 2026 film" (2026-12-02, built on the branch, not live)
 
-Built on `claude/sleepy-carson-xx3ek6` from
-[growth_plan.md](growth_plan.md) section 6 (section 6.11 lists where the
-build differs from the spec). Not merged, and none of its SQL is pasted.
+Built on `claude/sleepy-carson-xx3ek6`, with the founder's decisions of
+2026-12-02 (everything in one release, the video on for everyone, the map
+in the shared film, the handicap shown in every direction, the
+`/j/{username}/r` landing as a growth priority). Code map and rules:
+[ai_context.md](ai_context.md#year-in-review-the-film).
+
+**What it does.** `/recap` (the Feed banner "Your 2026 film is ready", 1 Dec
+to 15 Jan) plays a short silent film of the golfer's year, drawn on the
+phone in dark green and cream with a serif display face, no emoji. Up to
+nine parts, each only when the golfer's data has something to say: the
+year ("My first season on Dogleg" for this year's sign-ups); every shot,
+each round drawn as a strip (2+ rounds); the best round inked on a paper
+scorecard (circles for birdies); the best-ball card (best score on every
+hole of a course played 2+ times hole by hole, only when it beats the best
+round there); birdies circled one by one, or pars; the courses as little
+skylines from their hole lengths (or one big one); a map with the season
+replayed in date order (2+ clubs with coordinates in the lower 48); the
+handicap index (down, up, first or steady, neutral words, a chart for down
+and up); and an end card that is also the poster, with the golfer's
+`www.dogleg.io/j/{username}/r`. Films run 7 to 50 s; a 1-round film is 4
+parts (about 17 s). Pause, hold to pause, tap zones, "Show as text",
+captions for screen readers, and reduced motion (one still per part) all
+work.
+
+At the end the phone makes a video (MP4, H.264, 1080 x 1920, silent; 720p
+on a slow phone) and a picture (PNG 1080 x 1920) of the **share film**: the
+same film without private-round names, dates and cards (a private round's
+bars are drawn from its total) or private-only clubs (not even their
+state: with one, the share film names no state at all) and with its
+handicap chart placed by month, never by day, and
+without what the golfer switched off (Course names, Map, Your handicap). "Send to my golf group" (right under the poster, above the
+fold even at 375x553) shares the video (or the poster) plus the link and
+no text, with "Share the poster" next to it; the switches, "Send my link"
+and "Preview what friends see" follow. Closing the preview goes back to
+the end screen with the switches as they were. Nothing is posted, stored or uploaded. If the phone can't make
+the video (no WebCodecs or H.264, no file sharing, an encoder error, 8 s
+without progress) the button shares the poster at once; there is never a
+dead button. "Add past rounds" opens `/recent-rounds?from=recap` ("Add
+rounds you played in 2026", the rounds already in the film, then "Watch my
+2026 film again").
+
+From 1 Dec to 15 Jan, `www.dogleg.io/j/{username}/r` shows signed-out
+visitors the film's art (on screens 640 px tall or more), "@{username}'s
+2026 in golf", "Make yours: add a few rounds you
+remember…" and one button, Make my film (sign-up, then "Add rounds you
+played in 2026", then their own film); the header's "Sign up free" goes
+the same way there. A brand-new golfer who comes this way sees the 3-step
+welcome screen only after their first film, on the next page they open
+(never before or over the film); closing it there goes to the Feed when
+that page is "Add rounds" (where closing the film leads back to). Inside
+Instagram's, Facebook's, TikTok's and WhatsApp's own browsers the sign-up
+from the film, like any invite link's, offers email only (Google refuses
+to sign in there). Chat apps show the preview
+"@{username}'s 2026 in golf" with `og-recap.png`. Outside those dates,
+other codes, `/join/...` and signed-in visitors get exactly today's page.
+
+**Until `year_wrap.sql` is pasted** the new app plays the **lite film**
+from `get_year_recap` (fewer parts, no scorecards, map or chart, no video;
+the poster and link work). The same happens if `get_year_wrap` ever fails
+(reported to Sentry, except a dropped connection, which only logs a
+warning). A browser that can't draw the film gets the old
+story (StoryFallback) with its share fixes.
+
+**Founder steps to go live**
+1. Approve the Privacy Policy 3.6 text (`pages/PrivacyPolicy.js`, marked
+   FOUNDER APPROVAL NEEDED; the text is in the build report).
+2. The ads session gets the `/j/{username}/r` heads-up before the deploy
+   ([google_ads.md](google_ads.md), "App changes that touch ads").
+3. Merge and deploy; then paste `database/year_wrap.sql` last (after
+   `claim_links.sql`). The report must end with `self-test | ok (N
+   golfer-years)`, `video switch | true`, `get_year_wrap | ok`. Either order
+   works; details, checks and rollback in
+   [database/README.md](../database/README.md), "Year wrap v2".
+4. Right after launch, the phone check ("After launch: the founder's phone
+   check" in the database README): watch your film to the end in the installed app and
+   in Safari, wait for "Send to my golf group" (under about 30 s), share
+   the video to Messages, WhatsApp and Instagram (save, then post), check
+   the serif face, and lock the phone mid-way (it starts again by itself).
+
+**How the founder turns the video off** (one line in the Supabase SQL
+editor; no deploy; the film, the poster and the link keep working; admins
+keep the video for testing):
+
+```sql
+update public.app_settings set value = jsonb_set(value, '{video}', 'false') where key = 'year_wrap';
+```
+
+Back on: the same line with `'true'`. Re-pasting `year_wrap.sql` never
+changes the switch.
+
+**Checked before merge (integrator, 2026-12-02):**
+- Jest 146 suites, 2,269 tests passed (1 todo), ESLint (only the 2 known
+  AuthContext warnings), production build, `node --test` api 73/73,
+  `run.sh year_wrap` in all 12 column-type variants (28/28 each), the full
+  SQL suite (75/75, `integer[]`/`date`, production's types).
+- Main bundle +465 B gzipped JS and +516 B gzipped CSS against a build of
+  HEAD (all film code is in the lazy `/recap` chunk, about 50 KB gz;
+  Mediabunny is its own chunk, 59 KB gz, fetched by the page only when a
+  video will be made (the service worker precaches it like every lazy
+  chunk); the US map 11 KB gz, only for a map).
+- Playwright on the production build: 1-frame-per-second contact sheets
+  for 13 personas at 390x844, 390x664, 375x667 and 375x553, plus three
+  real `get_year_wrap` answers from the local Postgres; no page errors; no
+  film text under 13 CSS px (13.0 at 375x553); posters 1080 x 1920; the
+  privacy of "Preview what friends see"; reduced motion.
+- The MP4 in headless Chromium for the 40-round persona: H.264 High,
+  1080 x 1920, 30 fps, 48.5 s (= the plan then; 49.0 s since the round-3 fixes), moov before mdat, no audio,
+  6.9 MB, about 10 s to make; its last frame is the poster. The automatic
+  poster fallback with no WebCodecs, an encoder that throws mid-way and
+  an encoder that stalls.
+- `/j/alex_fairway/r` in and out of season, Make my film to sign-up, and
+  the link preview through `vercel.json`'s bot rule and `api/og/invite.js`.
+
+**Re-checked after the review fixes (2026-12-03):** a private round's
+card no longer reaches the share film (its bars could be measured back
+into hole scores) and a private-only club's state is gone from it; the v1
+picture used as the poster follows "Your handicap"; B6's labels are never
+crossed by the line; count-ups never run into their unit; closing the
+preview goes back to the end screen; the share buttons are above the fold
+at 375x553 and the bottom bar is opaque there; the film waits for a
+profile that loads late (so the @username and link are in it); Privacy
+3.6 says the film is on the profile all year. Jest 146 suites, 2,317
+tests (1 todo), ESLint (the 2 known AuthContext warnings), the build,
+`node --test` api 73/73, `run.sh year_wrap` in all 12 variants (28/28
+each) and the full SQL suite (75/75); Playwright contact sheets for the
+touched personas, the fold check at 375x553 to 390x844 and the controls.
+
+**Re-checked after the round-2 fixes (2026-12-03):** the shared film's
+handicap chart no longer places its dots by date (they gave back the
+day, and so the weekday, of every rated round, private ones included): the
+share film keeps each point's month only and the season low has no date;
+on the end card and poster every stat label sits under its own number
+(rows 314/366/418, the header 14 u higher, one stat drawn large); the
+best round without a card, 7 to 20 birdies, the pars, a one-course film
+without a skyline and the map borders were re-laid; the MP4 carries no
+creation time; a phone that can share pictures but not videos gets the
+poster at once; a dropped connection no longer reports to Sentry; the
+landing shows the film art (on screens 640 px tall or more, so Make my
+film stays above the fold at 375x553); Privacy 3.6 lists everything the
+film can draw. Jest 146 suites, 2,339 tests (1 todo), ESLint (the 2 known
+AuthContext warnings), the build, `node --test` api 73/73, `run.sh
+year_wrap` in all 12 variants (28/28 each) and the full SQL suite
+(75/75); Playwright contact sheets and posters for all 22 personas and
+the three real SQL answers at 390x844, 375x667 and 375x553 (69 runs, no
+page errors, no film text under 13 CSS px), the MP4 smoke (no creation
+time in the file) and the landing at 375x553 to 390x844.
+
+**Re-checked after the round-3 fixes (2026-12-03):** the map's state
+borders and replay arcs no longer run outside the map (one crossed the
+title, a caption and, in the shared video, the `@username` watermark): they
+are clipped to the map box, and a long end line wraps onto two lines; the
+shared map's line is now the two named courses farthest apart ("Farthest
+apart: Papago and Starr Pass, 101 miles"), and the shared film names no
+state when a private-only club is in another one; the end card's
+under-par label says what the year had (`EAGLES`, `HOLES IN ONE`,
+`BIRDIES & EAGLES`), not always `BIRDIES`; the birdie grid is 6.5 s, so
+its last line is readable for at least 1.7 s (was about 0.35 s); count-ups
+start at 10; the 2-column course tiles, the handicap card without a chart
+and the birdie flag were re-laid; the player's chip says "Different in
+your video" for the map; shares carry no title (the file and the link
+only); the landing judges the season on New York's calendar like the
+preview, and the preview is cached for a day except near the season's
+ends; the sign-up form after Make my film says what happens next; the v1
+picture used as the poster leaves out a private best round's to-par;
+a course's card in `year_wrap.sql` never comes from a nine read as a
+nine-hole course when a full card exists. Jest 146 suites, 2,364 tests (1
+todo), also with the clock moved to 10 Feb and 4 Jul 2027; ESLint (the 2
+known AuthContext warnings); the build; `node --test` api 74/74; `run.sh
+year_wrap` in all 12 variants (28/28 each) and the full SQL suite
+(75/75). Main bundle against a build of `master`: +2.2 KB gzipped JS and
++0.6 KB gzipped CSS; the `/recap` chunk 54 KB gz. The service worker's
+precache: 36 files, about 2.25 MB (680 KB to download), against 32 files
+and 1.8 MB before. Playwright contact sheets for every persona at 390x844,
+the touched ones at 375x667 and 375x553 and the three real SQL answers
+(41 runs, no page errors, no film text under 13 CSS px);
+the exported MP4s: `rich` 49.0 s and the mixed-states map 35.7 s, with no
+stroke outside the map box in any map frame.
+
+**Founder tweaks (2026-12-03, after round 3):** a new golfer from the
+landing now sees their first film before the welcome screen
+(`ProtectedRoute.js`: the wait covers `/recent-rounds?from=recap` and the
+`/recap` visit opened from there, then ends for good on the next page, so
+a golfer who never opens the film gets it on the first other page); the
+header's "Sign up free" on the landing goes the way of Make my film
+(`PublicShell.js`, same `recap_landing_start`, same invite channel, gclid
+untouched), and everywhere else is unchanged. Jest 147 suites, 2,379
+tests (1 todo), also with the clock moved to 10 Feb and 4 Jul 2027; ESLint
+(the 2 known AuthContext warnings); the build (main bundle +0.4 KB gzipped
+JS against the round-3 build); `node --test` api 74/74. Playwright on the
+production build: the header's "Sign up free" on `/j/alex_fairway/r` (also
+with `?gclid=`) in season opens sign-up with the film line and then
+`/recent-rounds?from=recap`, sends `recap_landing_start { year }`, keeps the
+invite's `recap` channel and the first-visit record's `ad_click`; out of
+season, on `/join/...` and on `/j/.../c` it is the plain invite sign-up.
+
+**Re-checked after the final-pass fixes (2026-12-03):** the shared film
+no longer reads where a club played only in private rounds is (comparing
+its state with the public clubs' told viewers whether the private rounds
+were played elsewhere): with such a club it names no state
+(`shareStates`); whether the shared map replays is judged from public
+rounds only; the map part is 8.0 s, so its end line ("Farthest apart:
+…") reads for 1.65 s (was 0.65 s; films now run up to 50.0 s, `rich`
+50.0 s) and the handicap chart's line for 1.75 s (was 1.35 s); after the
+first film, the welcome screen's "Take me to my feed" opens the Feed, not
+an empty "Add rounds" form (`ProtectedRoute`); inside Instagram's and the
+other in-app browsers the film's sign-up (and any invite link's) hides
+"Continue with Google", which Google refuses there; the sign-up success
+line on the film path says where the email link leads; "Add rounds you
+played in 2026" says the film's year in its text, keeps its date box to
+that year and links to the film before any round is saved; the v1
+picture standing in for the poster leaves out the to-par when v1's best
+round is private (a year of 150+ rounds), and the v1 story's picture
+after an engine failure on the end screen keeps the golfer's switches.
+Jest 147 suites, 2,404 tests (1 todo), also with the clock moved to 10
+Feb and 4 Jul 2027; ESLint (the 2 known AuthContext warnings); the build;
+`node --test` api 74/74; the full SQL suite (75/75; `year_wrap.sql`
+unchanged). The reviewers' privacy probes (the differential one over 146
+cases and 137,730 frames now finds 0 differences) and, on the production
+build in Chromium, the funnel at 390x844 and 375x667 ("Take me to my
+feed" ends on the Feed; one `sign_up`), the Instagram sign-up (no Google
+button), the fillText timeline (the map's end line fully in for 1.6-1.7
+s, the chart line 1.7-1.8 s) and the `rich` MP4 (50.0 s).
+
+**Re-checked after the final-pass round 2 fixes (2026-12-03):** nothing in
+the shared film depends any more on where or when a private round was
+played. Before, `get_year_wrap` ranks clubs and courses and picks a
+course's hole lengths from every round, private ones included, and the
+share film used that: the course tiles' and map pins' order changed with
+the club of a private round, a club's skyline could be the course or tees
+of private rounds (one club: "18 holes, 7,712 yards" from a private round
+off the back tees, while the public rounds were from the 6,902-yard
+tees), and the rounds' date order put a private round between the public
+rounds whose dates the map prints ("Papago / ROUND 2 / Grayhawk", "Dec 3",
+"Dec 10"). Now the share film orders its rounds month by month, public
+ones by date and then private ones; its tiles, pins and skylines come
+from public rounds only; its hole of the year never wins on a private
+hole's stroke index; its best-ball card is judged against public rounds;
+a private best round's tag is only what the score says ("Broke 80", never
+"First time under 80"); and "hole by hole" on the cover counts private
+rounds as totals. `year_wrap.sql`: a course typed in by hand takes its
+state and name from its public rounds when it has any. Also: the
+add-rounds form links to the film only when the golfer already has a
+round of that year on Dogleg (a brand-new golfer from the landing opened
+"No rounds in 2026 yet" from it, and closing that put the welcome screen
+over the form and lost the film path); the empty film offers "Add rounds
+you played in 2026"; the welcome screen over the film's own "Add past
+rounds" closes onto that page; inside Instagram and the other in-app
+browsers the sign-up form says "Want to use Google? Go back to the link
+and open it in Safari or Chrome (…)" (sign-in keeps "Signed up with
+Google? …"). Privacy 3.6 is unchanged (the code now matches "only its
+numbers and its month" more closely). Jest 148 suites, 2,422 tests (1
+todo), also with the clock moved to 10 Feb 2027; ESLint (the 2 known
+AuthContext warnings); the build (main bundle +40 B gzipped against the
+round-1 fixes; the `/recap` chunk 55.0 KB gz); `node --test` api 74/74;
+`run.sh year_wrap` in all 12 variants (28/28 each) and the full SQL suite
+(75/75, `integer[]`/`date`). The reviewers' probes again (the
+differential one over 146 cases and 137,730 frames, the sweep over 944
+switch sets and 132,698 frames: 0 differences) and their real
+`get_year_wrap` answers replayed through the client; on the production
+build in Chromium, the share MP4 of the two-course case (the shared tile
+draws its public course's own hole lengths), the funnel (no film link on
+a new golfer's form, then 3 rounds, the film, the welcome, the Feed; one
+`sign_up`), "Add past rounds" after the first film and the empty film at
+390x844 and 375x553.
+
+**Known limits**
+- Two leftovers in the shared film's privacy, both rare: when a private
+  round ties the year's best score with a public one, which of the two is
+  the shared best round follows v1's rule (the latest), so it tells
+  whether the private one came after; and with more than 40 clubs (or
+  150 rounds) the clubs and rounds `get_year_wrap` returns are its own
+  pick, private rounds counted.
+- **No iPhone yet.** Encode speed on a phone, the share sheet with an MP4,
+  press-and-hold save and the installed app are only tested in Chromium.
+  That is the founder's post-launch check; the kill switch is the answer
+  if the video misbehaves.
+- The lite film can't tell a first handicap from an older one when v1's
+  January value is empty (it says "My first Dogleg handicap").
+- The welcome screen's wait through the first film lives in memory: if
+  the film page itself is reloaded, the welcome screen shows first (as
+  for `/recap` opened any other way).
+- A Google sign-up from the landing comes back to the home address and
+  the app then opens the saved page, "Add rounds you played in 2026" (the
+  username comes first there). In a real browser the profile is usually
+  still loading at that moment, so there is no welcome screen first;
+  only if the profile has already loaded can the welcome screen show
+  before the page (the trip then continues after it). A rare timing case;
+  email sign-ups go straight to the page.
+- The preview and the landing both judge the season on New York's
+  calendar (the landing falls back to the phone's date only when the
+  browser has no time-zone data). A `/j/.../r` preview is cached for a
+  day, or for an hour when the season starts or ends within the next 24
+  hours, so a chat app's copy never outlives the season by more than an
+  hour.
+- `tenure.joined_on` is the UTC sign-up date, so "My first season" can be
+  off by a day around New Year.
+- A regional map zooms to at least 0.25° around the courses (the spec said
+  0.6°), so a one-metro year fills the frame.
+
+## Claim your round v1 (2026-12-02, merged as PRs #23 and #24, live)
+
+Built from [growth_plan.md](growth_plan.md) section 6 (section 6.11 lists
+where the build differs from the spec). Merged (PR #23, then #24 "Played
+with: adding someone saves at once") and live. This section was written
+while it was being built: its "not merged" founder steps are history.
 
 **What it does.** Mike types "Jake" and "Dave" in "Who'd you play with?"
 and sends one link to his group chat (or each friend their own link),
@@ -547,10 +855,9 @@ These come from the branch's commit messages (`git log 76adfc1..`):
    0a. The handicap calculator: approve its Privacy Policy wording, tell the
    ads session, then paste the four files in the order database/README.md
    gives ("The handicap calculator") and do its checks.
-   0b. Claim your round v1: the founder steps in [Claim your round
-   v1](#claim-your-round-v1-2026-12-02-built-on-the-branch-not-live)
-   (privacy wording, redirect URL, merge, four SQL files, a test claim),
-   then run `database/scoreboard/claims.sql` weekly.
+   0b. Claim your round v1 is merged and live ([Claim your round
+   v1](#claim-your-round-v1-2026-12-02-merged-as-prs-23-and-24-live));
+   run `database/scoreboard/claims.sql` weekly.
 
 1. Run the November SQL in production and do its checks
    ([database/README.md](../database/README.md)), then merge this branch to

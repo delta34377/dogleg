@@ -21,6 +21,7 @@ import { cleanClaimToken } from '../../utils/claimToken'
 import { isInAppBrowser } from '../../utils/inAppBrowser'
 import { claimService } from '../../services/claimService'
 import { claimsKnownInstalled } from '../../utils/claimsInstalled'
+import { newYorkDay, recapYearFor } from '../../services/recapService'
 
 // Google's multi-colour "G" (inline so we don't need an icon library)
 function GoogleIcon() {
@@ -57,6 +58,12 @@ function AuthScreen({ onSuccess }) {
   // "Save these" on the handicap calculator: the rounds wait in this
   // browser (and go with the sign-up) for "Add your recent rounds"
   const [carriedRounds] = useState(() => (requestedPath === '/recent-rounds' ? readCarryOver().length : 0))
+  // From a friend's year film (/j/<username>/r, "Make my film"): sign-up
+  // leads to /recent-rounds?from=recap, so the line says what comes next
+  // (the season's year on New York's calendar, as the landing judged it)
+  const cameForFilm = requestedPath === '/recent-rounds'
+    && new URLSearchParams(requestedFrom.split('?')[1]?.split('#')[0] || '').get('from') === 'recap'
+  const [filmYear] = useState(() => recapYearFor(newYorkDay(new Date())))
   // From a friend's claim link (/c/<token>): the round being claimed, if
   // this browser saved it (utils/pendingClaim.js). Signing in from here
   // marks it as this sign-in's, so the app shell saves it straight away.
@@ -73,8 +80,9 @@ function AuthScreen({ onSuccess }) {
   const inviteIsClaimPoster = !!(cameForClaim && pendingClaim?.poster && pendingInvite?.username
     && pendingInvite.username.toLowerCase() === pendingClaim.poster.toLowerCase())
   // Google refuses to sign in inside Instagram's, Facebook's, TikTok's and
-  // WhatsApp's own browsers, where claim links are often opened
-  const [hideGoogle] = useState(() => cameForClaim && isInAppBrowser())
+  // WhatsApp's own browsers, where claim links, invite links and friends'
+  // year films (posted to Instagram with the Link sticker) are often opened
+  const [hideGoogle] = useState(() => (cameForClaim || cameForFilm || cameForInvite) && isInAppBrowser())
 
   // From an invite link (/join/:username) that this browser remembered:
   // continue to the Feed, where the app shell follows the inviter. (Signed
@@ -230,7 +238,9 @@ function AuthScreen({ onSuccess }) {
         ? 'Check your email to confirm your account! The link will bring you back to this round.'
         : cameForClaim
           ? 'Check your email to confirm your account! The link will bring you back to your round.'
-          : 'Check your email to confirm your account!')
+          : cameForFilm
+            ? 'Check your email to confirm your account! The link takes you to add your rounds and make your film.'
+            : 'Check your email to confirm your account!')
       setEmail('')
       setPassword('')
       setConfirmPassword('')
@@ -408,9 +418,13 @@ function AuthScreen({ onSuccess }) {
       )}
       {pendingInvite && !inviteIsClaimPoster && (
         <p className="text-sm font-medium text-gray-700 mb-3 break-words">
-          {authMode === 'signup'
-            ? `@${pendingInvite.username} invited you — create your free account to follow them.`
-            : `Sign in to follow @${pendingInvite.username}.`}
+          {cameForFilm
+            ? (authMode === 'signup'
+              ? `Make your ${filmYear} film: create your free account, then add a few rounds you remember. You'll follow @${pendingInvite.username}.`
+              : `Sign in to make your ${filmYear} film. You'll follow @${pendingInvite.username}.`)
+            : (authMode === 'signup'
+              ? `@${pendingInvite.username} invited you — create your free account to follow them.`
+              : `Sign in to follow @${pendingInvite.username}.`)}
         </p>
       )}
               <div className="flex flex-col gap-1 text-sm text-gray-600">
@@ -444,7 +458,8 @@ function AuthScreen({ onSuccess }) {
         )}
 
         {/* Google Sign In - FIRST for signin/signup (not inside the apps
-            whose own browsers Google refuses, when opened from a claim link) */}
+            whose own browsers Google refuses, when opened from a claim
+            link, an invite link or a friend's year film) */}
         {(authMode === 'signin' || authMode === 'signup') && !hideGoogle && (
           <>
             <div className="space-y-3">
@@ -473,7 +488,11 @@ function AuthScreen({ onSuccess }) {
             needs to know where it went */}
         {(authMode === 'signin' || authMode === 'signup') && hideGoogle && (
           <p className="mb-4 text-sm text-gray-600 text-center">
-            Signed up with Google? Go back to the claim link and open it in Safari or Chrome (in most apps: tap ••• and choose Open in browser).
+            {/* (to someone making an account, "Signed up with Google?"
+                reads oddly: final pass round 2) */}
+            {cameForClaim
+              ? 'Signed up with Google? Go back to the claim link and open it in Safari or Chrome (in most apps: tap ••• and choose Open in browser).'
+              : `${authMode === 'signup' ? 'Want to use Google?' : 'Signed up with Google?'} Go back to the link and open it in Safari or Chrome (in most apps: tap ••• and choose Open in browser).`}
           </p>
         )}
 

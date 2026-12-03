@@ -1,3 +1,4 @@
+import { newYorkDay, recapYearFor } from '../../services/recapService'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import AuthScreen from './AuthScreen'
@@ -85,6 +86,35 @@ describe('arriving from an invite link', () => {
     renderLogin({ from: '/join/alex_fairway' })
     expect(isSignUpForm()).toBe(true)
     expect(screen.getByText('@alex_fairway invited you — create your free account to follow them.')).toBeInTheDocument()
+  })
+
+  test('from a friend\'s year film ("Make my film"): the line says what comes next', () => {
+    const year = recapYearFor(newYorkDay(new Date()))
+    storePendingInvite('alex_fairway', { channel: 'recap' })
+    const { unmount } = renderLogin({ mode: 'signup', from: '/recent-rounds?from=recap' })
+    expect(screen.getByText(`Make your ${year} film: create your free account, then add a few rounds you remember. You'll follow @alex_fairway.`)).toBeInTheDocument()
+    expect(screen.queryByText(/invited you/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+    expect(screen.getByText(`Sign in to make your ${year} film. You'll follow @alex_fairway.`)).toBeInTheDocument()
+    unmount()
+    // /recent-rounds without ?from=recap (the calculator's rounds): the usual line
+    renderLogin({ mode: 'signup', from: '/recent-rounds' })
+    expect(screen.getByText('@alex_fairway invited you — create your free account to follow them.')).toBeInTheDocument()
+  })
+
+  test('from a friend\'s year film: the sign-up success says where the email link leads', async () => {
+    storePendingInvite('alex_fairway', { channel: 'recap' })
+    renderLogin({ mode: 'signup', from: '/recent-rounds?from=recap' })
+    fireEvent.change(screen.getByPlaceholderText('johndoe'), { target: { value: 'new_golfer' } })
+    fireEvent.change(screen.getByPlaceholderText('John Doe'), { target: { value: 'New Golfer' } })
+    fireEvent.change(screen.getByPlaceholderText('your@email.com'), { target: { value: 'new@example.com' } })
+    for (const box of screen.getAllByPlaceholderText('••••••••')) {
+      fireEvent.change(box, { target: { value: 'secret123' } })
+    }
+    fireEvent.click(screen.getByRole('checkbox', { name: /Terms/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }))
+    expect(await screen.findByText('Check your email to confirm your account! The link takes you to add your rounds and make your film.')).toBeInTheDocument()
+    expect(mockAuth.signUp.mock.calls[0][3]).toBe('/recent-rounds?from=recap')
   })
 
   test('Log in from the invite page opens sign-in, with a matching line', () => {
@@ -176,6 +206,60 @@ describe('arriving from an invite link', () => {
 // Without a remembered invite nobody is followed automatically, so the
 // Feed would be a dead end: they go back to the invite link, which (signed
 // in) opens the inviter's profile with its Follow button.
+// Final pass round 1: the film's end screen tells golfers to post it to
+// Instagram with the Link sticker, so its sign-up is often opened in
+// Instagram's own browser, where Google refuses to sign in (as on claim
+// links, AuthScreen.claim.test.js)
+describe('in-app browsers, from a friend\'s year film or an invite link', () => {
+  const INSTAGRAM = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0.0.29.75'
+  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+  const HINT = 'Signed up with Google? Go back to the link and open it in Safari or Chrome (in most apps: tap ••• and choose Open in browser).'
+  // (on the sign-up form, to someone with no account yet; final pass round 2)
+  const SIGNUP_HINT = 'Want to use Google? Go back to the link and open it in Safari or Chrome (in most apps: tap ••• and choose Open in browser).'
+  afterEach(() => jest.restoreAllMocks())
+
+  test('Make my film inside Instagram: no Google button; the film line and the email form stay', () => {
+    jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(INSTAGRAM)
+    const year = recapYearFor(newYorkDay(new Date()))
+    storePendingInvite('alex_fairway', { channel: 'recap' })
+    renderLogin({ mode: 'signup', from: '/recent-rounds?from=recap' })
+    expect(screen.queryByRole('button', { name: /Continue with Google/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('Or continue with email')).not.toBeInTheDocument()
+    expect(screen.getByText(`Make your ${year} film: create your free account, then add a few rounds you remember. You'll follow @alex_fairway.`)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create Account' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('your@email.com')).toBeInTheDocument()
+    expect(screen.getByText(SIGNUP_HINT)).toBeInTheDocument()
+    expect(screen.queryByText(/Signed up with Google\?/)).not.toBeInTheDocument()
+    // signing in instead: no Google either, and the line for an account
+    // made with Google
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+    expect(screen.queryByRole('button', { name: /Continue with Google/ })).not.toBeInTheDocument()
+    expect(screen.getByText(HINT)).toBeInTheDocument()
+  })
+
+  test('an invite link (or the landing\'s Log in) inside Instagram: no Google button', () => {
+    jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(INSTAGRAM)
+    storePendingInvite('alex_fairway', { channel: 'recap' })
+    for (const [state, hint] of [[{ from: '/join/alex_fairway' }, SIGNUP_HINT], [{ mode: 'signin', from: '/j/alex_fairway/r' }, HINT]]) {
+      const { unmount } = renderLogin(state)
+      expect(screen.queryByRole('button', { name: /Continue with Google/ })).not.toBeInTheDocument()
+      expect(screen.getByText(hint)).toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  test('Safari or Chrome keeps Google, with no hint', () => {
+    jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(SAFARI)
+    storePendingInvite('alex_fairway', { channel: 'recap' })
+    for (const state of [{ mode: 'signup', from: '/recent-rounds?from=recap' }, { from: '/join/alex_fairway' }]) {
+      const { unmount } = renderLogin(state)
+      expect(screen.getByRole('button', { name: /Continue with Google/ })).toBeInTheDocument()
+      expect(screen.queryByText(/(Signed up with|Want to use) Google\?/)).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+})
+
 describe('arriving from an invite link the browser could not remember', () => {
   const blockStorage = () => {
     const blocked = () => { throw new Error('SecurityError') }

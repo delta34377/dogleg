@@ -1,0 +1,880 @@
+// planFilm(film, { audience, reducedMotion, exclude }) -> Plan
+// notInVideo(appPlan, sharePlan) -> Set<BeatId>
+//
+// Chooses the beats of one audience's film (the audience filter already ran:
+// recap/audience.js), and gives each beat its variant, duration, timing, the
+// facts it shows (for the no-repeat rule), its caption (screen readers and
+// "Show as text") and `data`: the beat's view model, with every string final.
+// The beat modules (film/beats/*.js) only lay out and draw `data`.
+//
+// Pure. Shapes: Plan and Beat in recap/contracts.js.
+
+import {
+  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, XF,
+} from './contracts'
+import {
+  BESTBALL_EYEBROW, BRAND, CELL, CTA_LINE, EYEBROW_BEST, EYEBROW_NINE, IN, OUT, PARS_UNIT, SHOTS_UNIT, SITE,
+  UNIT_FIRST, UNIT_INDEX, bestBallLine, captionBest, captionBestBall, captionBirdies, captionBirdiesLite,
+  captionCover, captionCoursesLite, captionCoursesOne, captionCoursesTiles, captionEnd, captionHandicap,
+  captionMap, captionPars, captionShots, chartMonthLabel, coursesTitle, coverSubtitle, downArrow,
+  farthestParts, farthestText, handicapLine, handle, holeCapsLabel, holeOfYearLine, includingAces, lowLabel, monthRowLabel,
+  moreCell, mostParsLine, oneCountLine, oneHolesLine, parYardsLine, replayCaption, roundLabel, shotsFooter,
+  soFarLine, statesLine, tileCount, underParCell, underParUnit, watermarkLeft, within25Line,
+} from './copy'
+import { dayLabel, dayLong, formatCount, formatIndex, monthLong, monthOf, monthShort } from './format'
+import { stateName } from './states'
+import { drawnStrokes } from './derive'
+import { printedInviteLink } from '../utils/invite'
+
+const r2 = (v) => Math.round(v * 1000) / 1000
+
+function cannotExclude(ids) {
+  const err = new Error(`The film can't play without: ${ids.join(', ')}`)
+  err.name = 'CannotExclude'
+  err.beatIds = ids
+  return err
+}
+
+const watermark = (film) => ({ left: watermarkLeft(film.username, film.year), right: BRAND })
+
+// ---- Scorecard blocks (B3 and the best-ball card) ---------------------------------
+
+export function noteFor(score, par, notation) {
+  if (notation === 'none' || !Number.isInteger(score) || !Number.isInteger(par)) return null
+  const d = score - par
+  if (d <= -2) return 'double-circle'
+  if (d === -1) return 'circle'
+  if (notation !== 'full') return null
+  if (d === 1) return 'square'
+  if (d >= 2) return 'double-square'
+  return null
+}
+
+export function cardBlocks(scores, pars, notation) {
+  const blocks = []
+  const halves = [[0, OUT], [9, IN]]
+  let printed = 0
+  for (const [from, label] of halves) {
+    const slots = Array.from({ length: 9 }, (_, i) => from + i)
+    if (!slots.some((i) => Number.isInteger(scores?.[i]))) continue
+    const holes = []
+    for (const i of slots) {
+      const score = Number.isInteger(scores[i]) ? scores[i] : null
+      const par = Array.isArray(pars) && Number.isInteger(pars[i]) ? pars[i] : null
+      holes.push({
+        slot: i + 1,
+        number: String(i + 1),
+        par: par === null ? null : String(par),
+        score: score === null ? null : String(score),
+        note: noteFor(score, par, notation),
+        order: score === null ? null : printed,
+      })
+      if (score !== null) printed += 1
+    }
+    const scored = slots.filter((i) => Number.isInteger(scores[i]))
+    const parsKnown = Array.isArray(pars) && slots.every((i) => Number.isInteger(pars[i]))
+    blocks.push({
+      label,
+      holes,
+      total: String(scored.reduce((a, i) => a + scores[i], 0)),
+      // A par total only when the to-par is shown anyway (never a way to work
+      // out a hidden to-par)
+      parTotal: notation === 'full' && parsKnown ? String(slots.reduce((a, i) => a + pars[i], 0)) : null,
+      totalAfter: printed - 1,
+    })
+  }
+  return { blocks, printed }
+}
+
+// ---- B1 Cover -------------------------------------------------------------------
+
+function planCover(film) {
+  const subtitle = coverSubtitle(film)
+  const facts = [`year:${film.year}`]
+  if (!film.lite && film.firstSeason) facts.push('tenure:first')
+  return {
+    id: 'cover',
+    variant: 'default',
+    settle: 1.4,
+    facts,
+    heroFact: `year:${film.year}`,
+    caption: captionCover(film.year, subtitle, film.username),
+    data: { year: String(film.year), subtitle, handle: handle(film.username), brand: BRAND },
+  }
+}
+
+// ---- B2 Every shot -----------------------------------------------------------------
+
+const roundView = (r) => ({
+  strokes: drawnStrokes(r),
+  scores: Array.isArray(r.scores) && r.scores.some((s) => Number.isInteger(s)) ? r.scores.filter((s) => Number.isInteger(s)) : null,
+})
+
+export function shotRows(film, audience) {
+  const rounds = film.rounds
+  const months = [...new Set(rounds.map((r) => r.month))].sort((a, b) => a - b)
+  if (months.length >= 2) {
+    return {
+      mode: 'months',
+      rows: months.map((m) => ({
+        label: monthRowLabel(m),
+        fact: `month:${m}`,
+        rounds: rounds.filter((r) => r.month === m).map(roundView),
+        privateName: false,
+      })),
+    }
+  }
+  if (rounds.length > 12) {
+    const per = Math.ceil(rounds.length / 12)
+    const rows = []
+    for (let i = 0; i < rounds.length; i += per) {
+      rows.push({
+        label: i === 0 ? monthRowLabel(rounds[0].month) : null,
+        fact: i === 0 ? `month:${rounds[0].month}` : null,
+        rounds: rounds.slice(i, i + per).map(roundView),
+        privateName: false,
+      })
+    }
+    return { mode: 'rounds', rows }
+  }
+  // One row per round. In share, a list of the same club in date order reads
+  // as "where he plays lately", so 3+ rows of one club -> ROUND n everywhere.
+  const perClub = new Map()
+  rounds.forEach((r) => perClub.set(r.clubKey, (perClub.get(r.clubKey) || 0) + 1))
+  const anonymous = audience === 'share' && [...perClub.values()].some((k) => k >= 3)
+  return {
+    mode: 'rounds',
+    rows: rounds.map((r, i) => {
+      const named = !anonymous && r.clubShort
+      return {
+        label: named ? r.clubShort : roundLabel(i + 1),
+        fact: named ? `club:${r.clubKey}` : null,
+        rounds: [roundView(r)],
+        privateName: !!(named && r.private),
+      }
+    }),
+  }
+}
+
+function planShots(film, audience) {
+  if (film.lite) {
+    if (film.totals.rounds < 2) return null
+    const rows = []
+    film.monthRounds.forEach((n, i) => {
+      if (n > 0) rows.push({ label: monthRowLabel(i + 1), fact: `month:${i + 1}`, blocks: n })
+    })
+    if (!rows.length) return null
+    return {
+      id: 'shots',
+      variant: 'lite',
+      settle: 4.9,
+      facts: [`shots:${film.totals.shots}`, `rounds:${film.totals.rounds}`, `holes:${film.totals.holes}`, ...rows.map((r) => r.fact)],
+      heroFact: `shots:${film.totals.shots}`,
+      caption: captionShots(film.totals.shots, film.totals.rounds, film.totals.holes),
+      data: {
+        mode: 'lite',
+        shots: film.totals.shots,
+        shotsText: formatCount(film.totals.shots),
+        unit: SHOTS_UNIT,
+        footer: shotsFooter(film.totals.rounds, film.totals.holes),
+        rows,
+        watermark: watermark(film),
+      },
+    }
+  }
+  if (film.rounds.length < 2) return null
+  const { mode, rows } = shotRows(film, audience)
+  const facts = [`shots:${film.totals.shots}`, `rounds:${film.totals.rounds}`, `holes:${film.totals.holes}`]
+  rows.forEach((r) => { if (r.fact && !facts.includes(r.fact)) facts.push(r.fact) })
+  return {
+    id: 'shots',
+    variant: mode,
+    settle: 4.9,
+    private: rows.some((r) => r.privateName),
+    facts,
+    heroFact: `shots:${film.totals.shots}`,
+    caption: captionShots(film.totals.shots, film.totals.rounds, film.totals.holes),
+    data: {
+      mode,
+      shots: film.totals.shots,
+      shotsText: formatCount(film.totals.shots),
+      unit: SHOTS_UNIT,
+      footer: shotsFooter(film.totals.rounds, film.totals.holes),
+      rows: rows.map(({ label, rounds }) => ({ label, rounds })),
+      watermark: watermark(film),
+    },
+  }
+}
+
+// ---- B3 Best round ------------------------------------------------------------------
+
+function planBest(film) {
+  const b = film.best
+  if (!b || !b.hero) return null
+  const hero = b.hero
+  const course = hero.displayName || null
+  const date = hero.on ? dayLabel(hero.on) : null
+  const card = b.hasCard && !film.lite ? cardBlocks(hero.scores, hero.pars, b.notation) : null
+  const facts = [`score:${hero.id}`]
+  if (course) facts.push(`course:${hero.id}`)
+  if (date) facts.push(`date:${hero.id}`)
+  if (card) facts.push(`card:${hero.id}`)
+  if (b.toPar) facts.push(`topar:${hero.id}`)
+  if (b.tag) facts.push(`tag:${b.tag}`)
+  if (b.dogChip) facts.push(`dog:${hero.id}`)
+  let settle = 2.2
+  if (card) {
+    const lastPrint = 1.5 + 0.17 * Math.max(0, card.printed - 1) + 0.12
+    settle = Math.max(5.1, lastPrint + 0.35)
+  }
+  return {
+    id: 'best',
+    variant: card ? 'card' : 'nocard',
+    settle,
+    private: hero.private === true,
+    facts,
+    heroFact: `score:${hero.id}`,
+    caption: captionBest({
+      eyebrow: b.eyebrow, score: hero.score, toPar: b.toPar, tag: b.tag, course, dateLong: hero.on ? dayLong(hero.on) : null,
+    }),
+    data: {
+      eyebrow: b.eyebrow,
+      score: String(hero.score),
+      toPar: b.toPar,
+      tag: b.tag,
+      course,
+      date,
+      chip: b.dogChip,
+      outIn: !card && b.outIn ? { out: `${OUT} ${hero.f9}`, in: `${IN} ${hero.b9}` } : null,
+      card: card ? card.blocks : null,
+      watermark: watermark(film),
+    },
+  }
+}
+
+// ---- Best-ball card ------------------------------------------------------------------
+
+function planBestBall(film) {
+  const bb = film.bestBall
+  if (!bb || film.lite) return null
+  const card = cardBlocks(bb.scores, bb.pars, bb.notation)
+  const facts = [`bestball:${bb.courseKey}`, `bbcard:${bb.courseKey}`, `bbrounds:${bb.k}`]
+  if (bb.displayName) facts.push(`course:${bb.courseKey}`)
+  return {
+    id: 'bestball',
+    variant: 'card',
+    settle: r2(1.5 + 0.12 * 17 + 0.12 + 0.35),
+    private: bb.private === true,
+    facts,
+    heroFact: `bestball:${bb.courseKey}`,
+    caption: captionBestBall({ course: bb.displayName, total: bb.total, k: bb.k }),
+    data: {
+      eyebrow: BESTBALL_EYEBROW,
+      total: String(bb.total),
+      course: bb.displayName || null,
+      line: bestBallLine(bb.k),
+      card: card.blocks,
+      watermark: watermark(film),
+    },
+  }
+}
+
+// ---- B4 Birdies / Pars ----------------------------------------------------------------
+
+// The cells print within 2.4 s whatever their number, so the hole-of-the-
+// year line ("Hole in one") is fully in by about 4.4 s and stays readable
+// for about 1.8 s before the cross-fade (it had 0.3-0.4 s with 14-20 cells;
+// verify round 3)
+export function birdieTiming(cells) {
+  const step = Math.min(0.28, 2.4 / Math.max(1, cells))
+  const lastEnd = 0.6 + (cells - 1) * step + 0.5
+  return { step, lastEnd, ringAt: lastEnd + 0.3, lineAt: lastEnd + 0.6, settle: lastEnd + 1.0 }
+}
+
+// The `one` layout's second line: par and yards, without repeating what the
+// hole-of-year line already says ("Birdie on a par 4", then not "Par 4")
+function oneLine2(line, hero) {
+  const yards = Number.isInteger(hero.yards) ? hero.yards : null
+  if (!new RegExp(`\\bpar ${hero.par}\\b`).test(line || '')) return parYardsLine(hero.par, yards)
+  return yards !== null && !/yard/.test(line) ? `${yards} yards` : null
+}
+
+function planBirdies(film) {
+  if (film.lite) {
+    const c = film.holes.counts
+    if (!(c.birdies >= 1)) return null
+    return {
+      id: 'birdies',
+      variant: 'lite',
+      settle: 2.6,
+      facts: [`underpar:${c.birdies}`],
+      heroFact: `underpar:${c.birdies}`,
+      caption: captionBirdiesLite(c.birdies),
+      data: {
+        n: c.birdies,
+        nText: formatCount(c.birdies),
+        unit: c.birdies === 1 ? 'birdie' : 'birdies',
+        circles: Math.min(c.birdies, 12),
+        watermark: watermark(film),
+      },
+    }
+  }
+  const { underPar, counts, heroIndex, parsRows, mostParsInRound } = film.holes
+  const n = underPar.length
+  if (n >= 1) {
+    const hero = underPar[heroIndex ?? 0]
+    const line = holeOfYearLine(hero)
+    const unit = underParUnit(counts)
+    const including = includingAces(counts)
+    const facts = [`underpar:${n}`]
+    if (n === 1) {
+      facts.push(`hole:${hero.roundId}:${hero.slot}`, `holeline:${line}`)
+      return {
+        id: 'birdies',
+        variant: 'one',
+        settle: 3.8,
+        private: hero.private === true && !!(hero.clubShort || hero.month),
+        facts,
+        heroFact: `underpar:${n}`,
+        caption: captionBirdies({ n, unit, line }),
+        data: {
+          n,
+          nText: '1',
+          unit,
+          including,
+          label: holeCapsLabel(hero.hole, hero.clubShort),
+          hole: String(hero.hole),
+          kind: hero.kind,
+          albatross: hero.albatross === true,
+          line1: line,
+          line2: oneLine2(line, hero),
+          line3: hero.month ? monthLong(hero.month) : null,
+          yards: Number.isInteger(hero.yards) ? hero.yards : null,
+          watermark: watermark(film),
+        },
+      }
+    }
+    const variant = n <= 6 ? 'few' : 'grid'
+    const drawn = n > 20 ? underPar.slice(0, 19) : underPar
+    const cells = drawn.map((h, i) => ({
+      hole: String(h.hole),
+      club: h.clubShort || null,
+      month: n <= 12 && h.month ? monthShort(h.month) : null,
+      hero: i === heroIndex,
+      kind: h.kind,
+      private: h.private === true,
+    }))
+    if (n > 20) cells.push({ more: moreCell(n - 19) })
+    drawn.forEach((h) => facts.push(`hole:${h.roundId}:${h.slot}`))
+    facts.push(`holeline:${line}`)
+    const yardsSuffix = variant === 'few' && Number.isInteger(hero.yards) && !/yard/.test(line) ? ` · ${hero.yards} yards` : null
+    const timing = birdieTiming(cells.length)
+    return {
+      id: 'birdies',
+      variant,
+      settle: r2(timing.settle),
+      private: cells.some((c) => c.private && (c.club || c.month)),
+      facts,
+      heroFact: `underpar:${n}`,
+      caption: captionBirdies({ n, unit, line }),
+      data: {
+        n,
+        nText: formatCount(n),
+        unit,
+        including,
+        cells,
+        line,
+        yardsSuffix,
+        watermark: watermark(film),
+      },
+    }
+  }
+  if (counts.pars >= 5 && parsRows.length) {
+    // One club down three rows reads as a list, not a grid (and, shared, as
+    // "where he plays lately", as in B2): ROUND n on every row then
+    const perLabel = new Map()
+    parsRows.forEach((p) => { if (p.label) perLabel.set(p.label, (perLabel.get(p.label) || 0) + 1) })
+    const named = ![...perLabel.values()].some((k) => k >= 3)
+    const rows = parsRows.map((p) => ({ label: (named && p.label) || roundLabel(p.roundNo), pars: Math.min(18, p.pars), private: p.private === true }))
+    return {
+      id: 'birdies',
+      variant: 'pars',
+      settle: 3.8,
+      private: named && parsRows.some((p) => p.private && p.label),
+      facts: [`pars:${counts.pars}`, ...parsRows.map((p) => `parsrow:${p.roundId}`)],
+      heroFact: `pars:${counts.pars}`,
+      caption: captionPars(counts.pars),
+      data: {
+        p: counts.pars,
+        pText: formatCount(counts.pars),
+        unit: PARS_UNIT,
+        mostLine: mostParsInRound ? mostParsLine(mostParsInRound) : null,
+        rows: rows.map(({ label, pars }) => ({ label, pars })),
+        watermark: watermark(film),
+      },
+    }
+  }
+  return null
+}
+
+// ---- B5 Courses --------------------------------------------------------------------------
+
+export function tilesTiming(tiles) {
+  let lastEnd = 0.5
+  tiles.forEach((t, k) => {
+    const h = t.skyline ? t.skyline.values.length : 1
+    lastEnd = Math.max(lastEnd, 0.5 + 0.15 * k + 0.3 + 0.012 * (h - 1) + 0.2)
+  })
+  const captionAt = Math.max(2.6, lastEnd + 0.2)
+  return { lastEnd, captionAt, settle: captionAt + 0.4 }
+}
+
+export function oneTiming(h) {
+  if (!h) return { lastBarEnd: 1.0, lineAt: 1.2, countAt: 1.4, settle: 1.8 }
+  const lastBarEnd = 0.7 + 0.08 * (h - 1) + 0.3
+  return { lastBarEnd, lineAt: lastBarEnd + 0.2, countAt: lastBarEnd + 0.4, settle: lastBarEnd + 0.8 }
+}
+
+const skylineView = (s) => (s ? { kind: s.kind, values: s.values.slice(), holes: s.holes } : null)
+
+function planCourses(film) {
+  if (film.lite) {
+    if (!(film.clubsTotal >= 2)) return null
+    return {
+      id: 'courses',
+      variant: 'lite',
+      settle: 1.0,
+      facts: [`clubs:${film.clubsTotal}`],
+      heroFact: `clubs:${film.clubsTotal}`,
+      caption: captionCoursesLite(film.clubsTotal),
+      data: { title: coursesTitle(film.clubsTotal), n: film.clubsTotal, watermark: watermark(film) },
+    }
+  }
+  const n = film.clubsTotal
+  if (n >= 2) {
+    const visible = film.clubs.filter((c) => !c.privateOnly || film.audience !== 'share')
+    const shownClubs = n > 12 ? visible.slice(0, 11) : visible.slice(0, 12)
+    // Share, every club private-only: no tile, no state, only the title on an
+    // empty frame for 6 s. Leave the part out (the end card still counts them)
+    if (shownClubs.length === 0) return null
+    const tiles = shownClubs.map((c) => ({
+      name: c.short || null,
+      count: tileCount(c.rounds),
+      skyline: skylineView(c.skyline),
+    }))
+    if (n > 12) tiles.push({ more: moreCell(n - 11) })
+    const facts = [`clubs:${n}`]
+    shownClubs.forEach((c) => {
+      facts.push(`club:${c.clubKey}`, `clubrounds:${c.clubKey}:${c.rounds}`)
+      if (c.skyline) facts.push(`skyline:${c.skyline.courseKey}`)
+    })
+    if (film.states.onlyCode) facts.push(`state:${film.states.onlyCode}`)
+    else if (film.states.count >= 2) facts.push(`states:${film.states.count}`)
+    const timing = tilesTiming(tiles)
+    return {
+      id: 'courses',
+      variant: 'tiles',
+      settle: r2(timing.settle),
+      private: shownClubs.some((c) => c.privateOnly),
+      facts,
+      heroFact: `clubs:${n}`,
+      caption: captionCoursesTiles({
+        n,
+        states: film.states,
+        named: shownClubs.filter((c) => c.short).map((c) => ({ name: c.short, k: c.rounds })),
+      }),
+      data: {
+        n,
+        title: coursesTitle(n),
+        statesLine: statesLine(film.states),
+        tiles,
+        watermark: watermark(film),
+      },
+    }
+  }
+  if (n === 1 && film.clubs.length >= 1) {
+    const c = film.clubs[0]
+    const nameShown = !!c.short
+    const stateText = c.state && !c.abroad ? stateName(c.state) : null
+    const title = nameShown ? c.short : stateText
+    if (!title) return null
+    if (nameShown && !c.skyline && !stateText) return null
+    const titleIsState = !nameShown
+    const sky = c.skyline
+    const h = sky ? sky.values.length : null
+    const yards = sky && sky.kind === 'yards' ? sky.totalYards : null
+    const facts = [titleIsState ? `state:${c.state}` : `club:${c.clubKey}`]
+    if (stateText && !titleIsState) facts.push(`state:${c.state}`)
+    if (sky) facts.push(`skyline:${sky.courseKey}`)
+    const count = oneCountLine(c.rounds)
+    if (count) facts.push(`clubrounds:${c.clubKey}:${c.rounds}`)
+    return {
+      id: 'courses',
+      variant: 'one',
+      settle: r2(oneTiming(h).settle),
+      private: c.privateOnly === true,
+      facts,
+      heroFact: facts[0],
+      caption: captionCoursesOne({ title, stateCode: stateText ? c.state : null, titleIsState, h, yards }),
+      data: {
+        title,
+        titleIsState,
+        stateLine: stateText && !titleIsState ? `In ${stateText}` : null,
+        skyline: skylineView(sky),
+        numbers: sky ? sky.values.map((_, i) => String(i + 1)) : [],
+        line: sky ? oneHolesLine(h, yards) : null,
+        count,
+        watermark: watermark(film),
+      },
+    }
+  }
+  return null
+}
+
+// ---- Map ---------------------------------------------------------------------------------
+
+function planMap(film) {
+  const m = film.map
+  if (!m || film.lite) return null
+  const byKey = new Map(m.pins.map((p) => [p.clubKey, p]))
+  const stops = m.stops.map((s) => {
+    const p = byKey.get(s.clubKey)
+    return {
+      lat: p.lat,
+      lng: p.lng,
+      clubKey: s.clubKey,
+      caption: m.captions && s.short && s.on ? replayCaption(dayLabel(s.on), s.short) : null,
+    }
+  })
+  const endLine = m.farthest
+    ? farthestText(m.farthest)
+    : m.within25 ? within25Line(m.within25.k, m.within25.ofShort) : null
+  const endParts = m.farthest ? farthestParts(m.farthest) : null
+  const facts = [`map:${m.pins.length}`, ...m.pins.map((p) => `pin:${p.clubKey}`)]
+  if (m.captions) m.stops.forEach((s) => facts.push(`stop:${s.roundId}`))
+  if (m.farthest) facts.push(`farthest:${m.farthest.clubKey}`)
+  else if (m.within25) facts.push(`within:${m.within25.k}`)
+  return {
+    id: 'map',
+    variant: m.scope,
+    settle: 6.0,
+    private: m.private === true,
+    facts,
+    heroFact: `map:${m.pins.length}`,
+    caption: captionMap({ states: film.states, farthest: m.farthest, within25: m.farthest ? null : m.within25 }),
+    data: {
+      scope: m.scope,
+      title: coursesTitle(film.clubsTotal),
+      pins: m.pins.map((p) => ({
+        clubKey: p.clubKey,
+        lat: p.lat,
+        lng: p.lng,
+        label: m.labels ? p.short : null,
+        big: m.mostPlayedKey === p.clubKey,
+      })),
+      stops,
+      endLine,
+      endParts,
+      watermark: watermark(film),
+    },
+  }
+}
+
+// ---- B6 Handicap ----------------------------------------------------------------------------
+
+const dayNumber = (s) => {
+  const [y, mo, d] = String(s).split('-').map(Number)
+  return Date.UTC(y, mo - 1, d) / 86400000
+}
+
+const monthNumber = (ym) => {
+  const [y, m] = String(ym).split('-').map(Number)
+  return y * 12 + (m - 1)
+}
+const pointMonth = (p) => (p.on ? monthOf(p.on) : Number(String(p.month).slice(5, 7)) || null)
+
+// Where each chart point sits across the box, 0 (first) to 1 (last). The
+// app film places points by day (SPEC 2.7). The share film knows only each
+// point's month (audience.js): a month's points are spread evenly across
+// it, and the 1 January start sits at the year's left edge, so nothing a
+// viewer measures off the video gives back the day of a round (or its
+// weekday). Months are absolute, so a January film day after the year
+// still sits after December.
+export function chartXs(series) {
+  const n = series.length
+  if (n < 2) return series.map(() => 0)
+  if (series.every((p) => typeof p.on === 'string')) {
+    const d0 = dayNumber(series[0].on)
+    const span = Math.max(1, dayNumber(series[n - 1].on) - d0)
+    return series.map((p) => (dayNumber(p.on) - d0) / span)
+  }
+  const perMonth = new Map()
+  series.forEach((p) => { if (!p.start) perMonth.set(p.month, (perMonth.get(p.month) || 0) + 1) })
+  const seen = new Map()
+  const pos = series.map((p) => {
+    const m = monthNumber(p.month)
+    if (p.start) return m
+    const j = seen.get(p.month) || 0
+    seen.set(p.month, j + 1)
+    return m + (j + 0.5) / perMonth.get(p.month)
+  })
+  if (!pos.every(Number.isFinite)) return series.map((_, i) => i / (n - 1))
+  const span = Math.max(1e-6, pos[n - 1] - pos[0])
+  return pos.map((v) => (v - pos[0]) / span)
+}
+
+function planHandicap(film) {
+  const h = film.handicap
+  if (!h || !h.kind || h.end === null) return null
+  const chart = h.chart === true && !film.lite && h.series.length >= 2
+  const facts = [`index:${formatIndex(h.end)}`]
+  if ((h.kind === 'down' || h.kind === 'up') && h.delta !== null) facts.push(`delta:${h.delta.toFixed(1)}`)
+  if (chart) facts.push('series')
+  const showLow = chart && h.showLow
+  if (showLow) facts.push(`low:${formatIndex(h.low)}`)
+  const line = handicapLine(h)
+  if (h.kind === 'first' && Number.isInteger(h.firstRounds)) facts.push(`built:${h.firstRounds}`)
+  let chartData = null
+  if (chart) {
+    const xs = chartXs(h.series)
+    let lowIdx = 0
+    h.series.forEach((p, i) => { if (p.index < h.series[lowIdx].index) lowIdx = i })
+    chartData = {
+      points: h.series.map((p, i) => ({ x: xs[i], index: p.index })),
+      lowIdx,
+      startLabel: formatIndex(h.start),
+      endLabel: formatIndex(h.end),
+      firstMonth: chartMonthLabel(pointMonth(h.series[0])),
+      lastMonth: chartMonthLabel(pointMonth(h.series[h.series.length - 1])),
+      lowLabel: showLow ? lowLabel(h.low) : null,
+    }
+  }
+  return {
+    id: 'handicap',
+    variant: h.kind,
+    dur: chart ? BEAT_DURATIONS.handicap.chart : BEAT_DURATIONS.handicap.short,
+    settle: chart ? 3.8 : 2.0,
+    facts,
+    heroFact: `index:${formatIndex(h.end)}`,
+    caption: captionHandicap(h),
+    data: {
+      kind: h.kind,
+      big: formatIndex(h.end),
+      unit: h.kind === 'first' ? UNIT_FIRST : UNIT_INDEX,
+      line,
+      lineAccent: h.kind === 'down',
+      chart: chartData,
+      watermark: watermark(film),
+    },
+  }
+}
+
+// ---- B7 End card -----------------------------------------------------------------------------
+
+export function seasonPrintRounds(film) {
+  const heroId = film.best?.hero?.id ?? null
+  return film.rounds.map((r) => {
+    const view = roundView(r)
+    const under = []
+    if (view.scores && Array.isArray(r.pars)) {
+      let k = 0
+      r.scores.forEach((s, i) => {
+        if (!Number.isInteger(s)) return
+        if (Number.isInteger(r.pars[i]) && s < r.pars[i]) under.push(k)
+        k += 1
+      })
+    }
+    return { ...view, hero: r.id === heroId, under }
+  })
+}
+
+// Cell baselines, 52 u apart: a 34 u number (cap height about 24.7 u), its
+// caps label 16 u under it (7 u of air between them), then 11 u of air
+// before the next row's number, so each label reads with the number above
+// it, never with the one below (verify round 2: at 44 u apart the label sat
+// 2.3 u over the next number)
+export const CELL_ROWS = [314, 366, 418]
+// A cell's label sits this far under its number (clear of a comma's tail)
+export const CELL_LABEL_DY = 16
+
+export function endCells(film, beats) {
+  const has = (id) => beats.find((b) => b.id === id)
+  const cells = []
+  const add = (label, value, extra = null) => cells.push({ label, value, extra })
+  const rounds = film.totals.rounds
+  const best = has('best')
+  if (best) {
+    const eyebrow = best.data.eyebrow
+    add(eyebrow === EYEBROW_BEST ? CELL.BEST_ROUND : eyebrow === EYEBROW_NINE ? CELL.BEST_NINE : CELL.MY_ROUND, best.data.score)
+  }
+  if (rounds >= 2) add(CELL.HOLES, formatCount(film.totals.holes))
+  const c = film.holes.counts
+  const under = film.lite ? c.birdies : film.holes.underPar.length
+  // (v2: the unit B4 says, e.g. BIRDIES & EAGLES; lite: v1's birdie count)
+  if (under >= 1) add(film.lite ? (under === 1 ? CELL.BIRDIE : CELL.BIRDIES) : underParCell(c), formatCount(under))
+  else if (c.pars >= 5) add(CELL.PARS, formatCount(c.pars))
+  if (film.clubsTotal >= 2) add(CELL.COURSES, formatCount(film.clubsTotal))
+  const hcp = has('handicap')
+  if (hcp) {
+    const h = film.handicap
+    add(h.kind === 'first' ? CELL.FIRST_HANDICAP : CELL.HANDICAP, formatIndex(h.end), h.kind === 'down' && h.delta !== null ? downArrow(h.delta) : null)
+  }
+  if (rounds >= 2) add(CELL.SHOTS, formatCount(film.totals.shots))
+  if (rounds >= 3 && cells.length < 4) add(CELL.ROUNDS, formatCount(rounds))
+  if (cells.length < 2 && best && best.data.chip) {
+    const dog = film.best.hero.dog
+    if (Number.isFinite(dog)) add(CELL.DOGLEG_SCORE, dog.toFixed(1))
+  }
+  return cells.slice(0, 6)
+}
+
+// A lone cell (a one-round film: "97 / MY ROUND") is set big, 64 u, in the
+// middle of the band under the header, its label 18 u under it
+export const ONE_CELL = Object.freeze({ px: 64, baseline: 344, labelDy: 18 })
+
+function placeCells(cells) {
+  if (cells.length === 1) return [{ ...cells[0], col: 0, row: 0, px: ONE_CELL.px, baseline: ONE_CELL.baseline, labelDy: ONE_CELL.labelDy }]
+  return cells.map((cell, i) => ({ ...cell, col: i % 2, row: Math.floor(i / 2), px: 34, baseline: CELL_ROWS[Math.floor(i / 2)], labelDy: CELL_LABEL_DY }))
+}
+
+function planEnd(film, beats) {
+  const cells = placeCells(endCells(film, beats))
+  // (the print starts 12 u under the last label's baseline: 446-474 with
+  // three rows, 394-474 with two, 374-474 with one big cell)
+  const cellsBottom = cells.length ? Math.max(...cells.map((c) => c.baseline + c.labelDy)) : null
+  const printTop = cellsBottom === null ? 312 : Math.max(cellsBottom + 12, 366)
+  const link = printedInviteLink(film.username, 'recap') || SITE
+  return {
+    id: 'end',
+    variant: 'default',
+    settle: 2.5,
+    facts: [`end:${film.year}`],
+    heroFact: `end:${film.year}`,
+    caption: captionEnd(film.year, printedInviteLink(film.username, 'recap')),
+    data: {
+      year: String(film.year),
+      handle: handle(film.username),
+      brand: BRAND,
+      soFar: film.complete ? null : soFarLine(film.year),
+      cells,
+      print: {
+        top: printTop,
+        bottom: 474,
+        lite: film.lite,
+        rounds: film.lite ? [] : seasonPrintRounds(film),
+        months: film.lite ? film.monthRounds.slice() : null,
+      },
+      cta: { line1: CTA_LINE, line2: link },
+    },
+  }
+}
+
+// ---- The planner ------------------------------------------------------------------------------
+
+const BUILDERS = {
+  cover: planCover,
+  shots: planShots,
+  best: planBest,
+  bestball: planBestBall,
+  birdies: planBirdies,
+  courses: planCourses,
+  map: planMap,
+  handicap: planHandicap,
+}
+
+function durationOf(b) {
+  if (b.dur) return b.dur
+  return BEAT_DURATIONS[b.id][b.variant]
+}
+
+function retime(beats) {
+  let t = 0
+  beats.forEach((b, i) => {
+    b.start = i === 0 ? 0 : r2(t)
+    t = b.start + b.dur - XF
+  })
+  const last = beats[beats.length - 1]
+  return last ? r2(last.start + last.dur) : 0
+}
+
+export function planFilm(film, { audience = 'app', reducedMotion = false, exclude = [] } = {}) {
+  const blocked = (exclude || []).filter((id) => CANNOT_EXCLUDE.includes(id))
+  if (blocked.length) throw cannotExclude(blocked)
+  const skip = new Set(exclude || [])
+  const aud = audience === 'share' ? 'share' : 'app'
+  // The privacy boundary: a share plan (video, poster, preview) can only be
+  // made from a film that went through forAudience(film, 'share', toggles)
+  if (aud === 'share' && film.audience !== 'share') {
+    const err = new Error('A share plan needs the share film (forAudience)')
+    err.name = 'NotShareFilm'
+    throw err
+  }
+
+  let beats = []
+  for (const id of BEAT_ORDER) {
+    if (id === 'end' || skip.has(id)) continue
+    const b = BUILDERS[id](film, aud)
+    if (!b) continue
+    b.dur = durationOf(b)
+    beats.push(b)
+  }
+  const endDur = BEAT_DURATIONS.end.default
+  const cap = CAPS[aud]
+  let total = retime([...beats, { dur: endDur }])
+  for (const id of DROP_ORDER) {
+    if (total <= cap + 1e-9) break
+    if (beats.some((b) => b.id === id)) {
+      beats = beats.filter((b) => b.id !== id)
+      total = retime([...beats, { dur: endDur }])
+    }
+  }
+  const end = planEnd(film, beats)
+  end.dur = endDur
+  beats.push(end)
+  total = retime(beats)
+
+  beats = beats.map((b) => ({
+    id: b.id,
+    variant: b.variant,
+    start: b.start,
+    dur: b.dur,
+    settle: r2(b.settle),
+    facts: b.facts,
+    heroFact: b.heroFact,
+    caption: b.caption,
+    appOnly: false,
+    private: aud === 'app' ? b.private === true : false,
+    data: b.data,
+  }))
+
+  const toggles = aud === 'share' ? (film.toggles || null) : null
+  return {
+    audience: aud,
+    year: film.year,
+    lite: film.lite === true,
+    reducedMotion: reducedMotion === true,
+    beats,
+    total,
+    captions: beats.map((b) => b.caption),
+    toggles,
+    signature: JSON.stringify({
+      audience: aud,
+      lite: film.lite === true,
+      beats: beats.map((b) => `${b.id}:${b.variant}`),
+      toggles,
+    }),
+  }
+}
+
+// App beats the golfer won't see in the video: app-only, a private detail,
+// or not in the share plan at all
+export function notInVideo(appPlan, sharePlan) {
+  const shared = new Set((sharePlan?.beats || []).map((b) => b.id))
+  const out = new Set()
+  for (const b of appPlan?.beats || []) {
+    if (b.appOnly || b.private || !shared.has(b.id)) out.add(b.id)
+  }
+  return out
+}
+
+export default planFilm

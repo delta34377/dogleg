@@ -24,6 +24,23 @@ const ALEX = { id: 'alex-id', username: 'alex_fairway', full_name: 'Alex Fairway
 // Lets pending lookups and follows finish
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
+// Fakes only the date (timers stay real): new Date() and Date.now() give
+// `when`. /j/<username>/r is the year film's landing from 1 December to 15
+// January (InvitePage.recap.test.js), so the invite page tests for it pick
+// a day outside that season.
+const RealDate = Date
+function setToday(when) {
+  const fixed = new RealDate(when).getTime()
+  global.Date = class extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(fixed)
+      else super(...args)
+    }
+
+    static now() { return fixed }
+  }
+}
+
 // profiles lookups answer with `result` (or throw it, for a network failure)
 function mockProfileLookup(result) {
   const maybeSingle = jest.fn(() => (result instanceof Error ? Promise.reject(result) : Promise.resolve(result)))
@@ -166,6 +183,10 @@ describe('InvitePage, signed out', () => {
 })
 
 describe('the short link printed in share images (/j/<username>/<code>)', () => {
+  // Outside the recap season (the film landing is InvitePage.recap.test.js)
+  beforeEach(() => setToday('2026-11-20T12:00:00'))
+  afterEach(() => { global.Date = RealDate })
+
   test('is the same invite page, with the channel from the code', async () => {
     mockProfileLookup({ data: ALEX, error: null })
     renderAt('/j/alex_fairway/r')
@@ -361,27 +382,34 @@ describe('applyPendingInvite: the channel goes to the database', () => {
 
   test('from a friend\'s shared round: applied for a new account, just forgotten for one that already existed', async () => {
     const SAVED = Date.UTC(2026, 10, 30, 12, 0, 0)
-    supabase.rpc.mockResolvedValue({ data: { status: 'followed', inviter: { id: 'sam-id', username: 'sam_golf' } }, error: null })
+    // Read a few minutes after it was saved, whatever today's date is (a saved
+    // invite lapses after 30 days)
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(SAVED + 5 * 60 * 1000)
+    try {
+      supabase.rpc.mockResolvedValue({ data: { status: 'followed', inviter: { id: 'sam-id', username: 'sam_golf' } }, error: null })
 
-    // Signed up after opening the round (or a phone clock a little ahead)
-    for (const createdAt of [new Date(SAVED + 60 * 1000).toISOString(), new Date(SAVED - 30 * 60 * 1000).toISOString()]) {
+      // Signed up after opening the round (or a phone clock a little ahead)
+      for (const createdAt of [new Date(SAVED + 60 * 1000).toISOString(), new Date(SAVED - 30 * 60 * 1000).toISOString()]) {
+        supabase.rpc.mockClear()
+        storePendingInvite('sam_golf', { channel: 'share', fromRound: true, now: SAVED })
+        expect(await applyPendingInvite({ ...ME, createdAt })).toEqual({ status: 'followed', username: 'sam_golf' })
+        expect(supabase.rpc).toHaveBeenCalledWith('accept_invite', { p_inviter_username: 'sam_golf', p_channel: 'share' })
+      }
+
+      // An account from before that just logged in on this device: nobody followed
       supabase.rpc.mockClear()
       storePendingInvite('sam_golf', { channel: 'share', fromRound: true, now: SAVED })
-      expect(await applyPendingInvite({ ...ME, createdAt })).toEqual({ status: 'followed', username: 'sam_golf' })
-      expect(supabase.rpc).toHaveBeenCalledWith('accept_invite', { p_inviter_username: 'sam_golf', p_channel: 'share' })
+      expect(await applyPendingInvite({ ...ME, createdAt: '2026-06-01T00:00:00Z' })).toEqual({ status: 'none' })
+      expect(supabase.rpc).not.toHaveBeenCalled()
+      expect(followService.followUser).not.toHaveBeenCalled()
+      expect(localStorage.getItem(PENDING_INVITE_KEY)).toBeNull()
+
+      // An invite link still works for a log-in, as before
+      storePendingInvite('sam_golf', { channel: 'profile', now: SAVED })
+      expect(await applyPendingInvite({ ...ME, createdAt: '2026-06-01T00:00:00Z' })).toEqual({ status: 'followed', username: 'sam_golf' })
+    } finally {
+      clock.mockRestore()
     }
-
-    // An account from before that just logged in on this device: nobody followed
-    supabase.rpc.mockClear()
-    storePendingInvite('sam_golf', { channel: 'share', fromRound: true, now: SAVED })
-    expect(await applyPendingInvite({ ...ME, createdAt: '2026-06-01T00:00:00Z' })).toEqual({ status: 'none' })
-    expect(supabase.rpc).not.toHaveBeenCalled()
-    expect(followService.followUser).not.toHaveBeenCalled()
-    expect(localStorage.getItem(PENDING_INVITE_KEY)).toBeNull()
-
-    // An invite link still works for a log-in, as before
-    storePendingInvite('sam_golf', { channel: 'profile', now: SAVED })
-    expect(await applyPendingInvite({ ...ME, createdAt: '2026-06-01T00:00:00Z' })).toEqual({ status: 'followed', username: 'sam_golf' })
   })
 
   test('growth_tracking.sql not run yet: falls back to the one-part version, quietly', async () => {

@@ -24,6 +24,7 @@ changes, and you can fix the problem and run it again.
 | `growth_tracking.sql` | Where every golfer came from: which part of the app an invite link was shared from, invites that survive confirming the email in another browser, and how each new golfer found Dogleg. See [Growth tracking](#growth-tracking-where-golfers-come-from). | Run **after** `social_growth.sql` (before or after `weekly_card.sql`, either is fine), once the new app is live. Safe to re-run. |
 | `handicap_page.sql` | The handicap calculator page (`www.dogleg.io/handicap`): an estimate from a few typed rounds that saves nothing, plus course and tee lookup for signed-out visitors. Also switches on "Add your recent rounds" in the app. See [The handicap calculator](#the-handicap-calculator-december-2026). | Run **last**, after the December versions of `social_growth.sql` and `weekly_card.sql` (it checks). Safe to re-run. |
 | `claim_links.sql` | "Claim your round": the claim links a golfer sends the friends he typed by name in "Who'd you play with?", the public claim page's data, claiming a name, "Remove my name", and a switch for each kind of notification (Profile, Notifications). See [Claim your round](#claim-your-round-december-2026). | Run **last**, after the December versions of `social_growth.sql`, `weekly_card.sql` and `growth_tracking.sql` (it checks). Safe to re-run. |
+| `year_wrap.sql` | Year wrap v2: the data for "Your 2026 film" at `/recap` (`get_year_wrap`: the year's rounds with hole scores, pars and yards, courses, clubs with map coordinates, the handicap index through the year), the video switch (on for everyone; one-line kill switch) and a self-test that runs it on production's own rows before anything is committed. See [Year wrap v2](#year-wrap-v2-december-2026). | Run **last**, after `claim_links.sql` (it checks for `social_growth.sql` and `stats_layer.sql`). Safe to re-run; never changes the video switch once written. |
 | `scoreboard/` | Read-only reports the founder (or a weekly agent) runs in the SQL editor: `baseline.sql`, `growth_snapshot.sql` and `claims.sql` (the claim funnel). Counts only; they change nothing. | Any time. |
 | `repair_nine_hole_totals.sql` | Optional one-time repair: finds nine-hole rounds that were scored as 18 holes and lets you fix them one by one. Changes nothing until you call its fix function. | Optional, after the three above. Read its header. |
 | `stats_backfill.sql` | **Rewrites every user's history**: recomputes every round's stats and badges. | Only deliberately (read its warning). Not part of this release. |
@@ -1021,6 +1022,180 @@ What stays, on purpose:
   git, in that order, after the block above.
 - Switched-off notifications go with `notification_prefs`: everyone gets
   every kind again.
+
+## Year wrap v2 (December 2026)
+
+"Your 2026 film" at `/recap`: a short silent film of the golfer's year
+(their rounds, best round and its scorecard, best score on each hole of a
+course they played more than once, birdies, the courses and a map of them,
+the handicap index and how it changed), drawn on the phone, ending on a
+poster. At the end the phone makes a video (MP4) and a picture of it; the
+golfer shares them or nothing happens. Nothing is posted for them and the
+database never receives the video or the picture.
+
+`year_wrap.sql` adds what the film needs from the database:
+
+- **`get_year_wrap(year, time zone)`**, for signed-in golfers only. It
+  returns everything `get_year_recap(year)` returns, unchanged (so the
+  older story and the lite film keep working), plus one new part, `wrap`:
+  the golfer's rounds of that year (the newest 150) with hole scores, the
+  card's pars, hole lengths in yards and the real par (never the app's
+  default 72); the courses (pars, stroke index, tee yardages) and clubs
+  (map coordinates, state, country; for a course typed in by hand, with no
+  clubs row, the name and state typed on its public rounds when it has
+  any) they played, at most 40 of each; the
+  handicap index after each day with a rated round (at most 60 points);
+  their sign-up date and how many rounds they had before that year; and
+  the video switch below. The `wrap` part reads only the caller's own
+  rounds of that year (never one a moderator hid; their own private rounds
+  are in it, flagged, because only they see the film in the app and the
+  app leaves private rounds' names, dates and cards out of anything
+  shared), the public course list, their own profile and the switch.
+  Never: playing partners or claim links, reactions, comments, follows,
+  invites, photos, captions, tee times or any time of day, or anything
+  about another golfer. **The v1 keys are `get_year_recap`'s, unchanged**,
+  so they still include the biggest fan and the top playing partner
+  (usernames, names and avatars) and the reactions, comments, fans and
+  invite counts: the film never reads them (`recap/derive.js` copies none
+  of them) and only the in-app fallback story shows them, never anything
+  shared. Never wire a v1 key into the film or the poster. The function
+  writes nothing (Postgres enforces it: it is `STABLE`).
+- **The video switch**, `app_settings` key `year_wrap`, written once as
+  `{"video": true}`: the video is **on for everyone**. Admins always get
+  it, whatever the switch says. Re-pasting the file never changes the
+  switch, so a switched-off video stays off.
+- **A self-test**, `dogleg_year_wrap_selftest()`: before anything is
+  committed, the paste runs `get_year_wrap` once as every golfer who has a
+  round in this year's story (and, in January, last year's), on
+  production's own rows. Postgres only checks a function's column names
+  when it runs, so this is what proves the function works on production's
+  real tables before the app relies on it. Only the database owner can run
+  it (it is revoked from the app's roles and from the server key's
+  `service_role`).
+
+No new tables or columns, so you do **not** need to re-run
+`security_hardening.sql` afterwards. `get_year_recap` is not touched:
+re-pasting `social_growth.sql` later can't undo any of this.
+
+### Running it
+
+Either order works for the app and the SQL:
+- **App first:** until this file is in, the new app asks for
+  `get_year_wrap`, gets "not found" and plays the **lite film** from
+  `get_year_recap` (no scorecards, map, best-ball card or handicap chart,
+  and no video; the poster and the link still work). The browser's console
+  shows one "Failed to load resource" 404 per visit to `/recap`; nobody
+  sees anything.
+- **SQL first:** today's app never calls `get_year_wrap`, so nothing
+  changes until the new app is live.
+
+Recommended: paste **`year_wrap.sql` last**, after `claim_links.sql`
+(Supabase dashboard → SQL Editor → New query → paste the whole file →
+Run). It is one transaction and safe to paste again. It first checks that
+`social_growth.sql` (for `get_year_recap`) and `stats_layer.sql` are in,
+and stops, changing nothing, if one is missing.
+
+It ends with a small report. **The last line must be `get_year_wrap | ok`,
+with `self-test | ok (N golfer-years)` above it** (N is about the number
+of golfers with a round this year; 0 is fine on an empty database), and
+`video switch | true` (or `false` if you had switched it off before a
+re-paste).
+
+**If it stops with `year_wrap.sql: nothing was changed. ...`**, nothing
+was installed and nothing changed: the app keeps working exactly as
+before (the lite film on a first paste; on a re-paste, the full film from
+the version already installed, with the video switch as it was).
+- "Paste the latest database/social_growth.sql first" or "Paste
+  database/stats_layer.sql first": paste that file, then this one again.
+- "The self-test failed (code message)": the function hit something in
+  production's data or tables that the test database doesn't have. Copy
+  the whole message to the developer. It normally contains only an error
+  code and Postgres's description, never a golfer's name or id (some
+  Postgres errors quote the value that failed, such as a number that
+  didn't fit; only you see the message).
+
+### How to check it worked (read-only)
+
+```sql
+-- 1. The function, and who may call it (1 row: runs_as_owner true,
+--    visitors_can_call false, golfers_can_call true)
+select p.oid::regprocedure, p.prosecdef as runs_as_owner,
+       has_function_privilege('anon', p.oid, 'EXECUTE') as visitors_can_call,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') as golfers_can_call
+from pg_proc p where p.oid = 'public.get_year_wrap(integer, text)'::regprocedure;
+
+-- 2. The video switch (1 row: {"video": true})
+select value from public.app_settings where key = 'year_wrap';
+
+-- 3. The self-test again, any time (one number: the golfer-years it
+--    checked; it changes nothing)
+select public.dogleg_year_wrap_selftest();
+```
+
+`get_year_wrap` itself needs a signed-in golfer, so in the SQL editor it
+answers "Sign in to see your year on Dogleg". The real check is the app:
+open `/recap` signed in and watch your film to the end.
+
+### The video switch (kill switch)
+
+The video is on for everyone from the first paste. To switch it off for
+everyone except admins (one line; no re-paste or app change; the film,
+the poster and the link keep working, and the share button shares the
+poster instead):
+
+```sql
+update public.app_settings set value = jsonb_set(value, '{video}', 'false') where key = 'year_wrap';
+```
+
+To turn it back on:
+
+```sql
+update public.app_settings set value = jsonb_set(value, '{video}', 'true') where key = 'year_wrap';
+```
+
+Only a clear yes (`true`, `"yes"`, `"on"`, `1`) turns it on; anything else,
+or a missing row, is off. Admins (`profiles.is_admin`) always get the video,
+so you can keep testing it while it's off for everyone else. The app also
+falls back to the poster by itself on any phone that can't make the video,
+including one that fails halfway.
+
+### After launch: the founder's phone check
+
+Right after the release, on your own iPhone, **in the installed Dogleg app
+and in Safari**:
+
+1. Open `/recap`, watch the film to the end, and wait for **Send to my
+   golf group** (under about 30 seconds; it says "Getting your video
+   ready… n%" meanwhile, and **Share the poster** works while you wait).
+2. Tap it: the share sheet should offer **Save Video, Messages, Instagram,
+   Facebook and WhatsApp**.
+3. **Save Video**, then play it in Photos: it plays, it is silent, and the
+   last frame is the poster.
+4. Send it to yourself in **Messages** and in **WhatsApp**.
+5. Post it as an **Instagram Story** from Instagram (Save, then post from
+   Instagram).
+6. Check that the big year on the first frame is the **thin, high-contrast
+   serif** (not a heavy Georgia-looking face) in the film, the video and
+   the poster.
+7. Lock the phone while it says "Getting your video ready" and unlock it:
+   it starts again by itself.
+
+If any step fails in a way you don't want golfers to see, run the kill
+switch above (you keep the video as an admin) and tell the developer
+which step.
+
+### How to roll it back
+
+**First choice: the kill switch** above, if the problem is the video.
+
+To remove it completely (the app goes back to the lite film on its next
+visit to `/recap`; nothing else changes):
+
+```sql
+drop function if exists public.get_year_wrap(integer, text);
+drop function if exists public.dogleg_year_wrap_selftest();
+delete from public.app_settings where key = 'year_wrap';
+```
 
 ## Run order for the November 2026 hardening release
 

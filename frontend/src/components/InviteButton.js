@@ -23,7 +23,9 @@ const VARIANT_CLASSES = {
 
 // channel: where this button is (one of INVITE_CHANNELS in utils/invite.js)
 // onShared (optional): called after the link was shared or copied
-function InviteButton({ variant = 'primary', className = '', label = 'Invite friends', channel = null, onShared }) {
+// linkOnly (optional): the share sheet gets the link alone, no title or
+// text written for the golfer (the year film's rule: the golfer's own words)
+function InviteButton({ variant = 'primary', className = '', label = 'Invite friends', channel = null, onShared, linkOnly = false }) {
   const { profile } = useAuth()
   const username = profile?.username
   // 'idle' | 'copied' | 'manual' (copy it yourself from the box)
@@ -56,7 +58,7 @@ function InviteButton({ variant = 'primary', className = '', label = 'Invite fri
   const shareOrCopy = async () => {
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
-        await navigator.share({ title: INVITE_SHARE_TITLE, text: INVITE_SHARE_TEXT, url })
+        await navigator.share(linkOnly ? { url } : { title: INVITE_SHARE_TITLE, text: INVITE_SHARE_TEXT, url })
         markInviteShared(profile?.id)
         onShared?.('share')
         return

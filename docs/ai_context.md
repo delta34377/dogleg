@@ -1247,13 +1247,18 @@ fallback Share button (and print "Not implemented: getContext").
 ## Year in review (the film)
 
 December 2026 ("Your 2026 film", year wrap v2), live since 2026-12-03
-(PR #26). The founder's round-1 feedback (pacing, counts from 1, the map's
-camera, no season print), the "Daylight" look and the fixes from its
+(PR #26) in its first look (dark green and cream, a serif face). The
+founder's round-1 feedback (pacing, counts from 1, the map's camera, no
+season print), the "Daylight" look they picked and the fixes from its
 review (B2 as towers of rounds, one cover line, the short-phone band) are
-on `claude/sleepy-carson-xx3ek6`, not live yet. `/recap` plays the golfer's year as a short silent film drawn on
-a `<canvas>`, ending on a poster; the phone turns the share version into an
-MP4 and a PNG. Founder decisions behind it: everything in one release, the
-video on for everyone (with a kill switch), the map in the shared film,
+on `claude/sleepy-carson-xx3ek6`, built 2026-12-03 and **not live yet**
+(it waits for the founder's "merge it"; status:
+[project_status.md](project_status.md#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-not-live-yet)).
+This section describes the code on that branch. `/recap` plays the
+golfer's year as a short silent film drawn on a `<canvas>`, ending on a
+poster; the phone turns the share version into an MP4 and a PNG.
+Founder decisions behind it: everything in one release, the video on for
+everyone (with a kill switch), the map in the shared film,
 the handicap shown in every direction in neutral words, and the
 `/j/{username}/r` landing. Status and founder steps:
 [project_status.md](project_status.md#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).
@@ -1350,8 +1355,9 @@ the main bundle):
   (the map's camera: groups of nearby courses (60 miles), "places" (clubs
   within 2 miles of a club played more are one), the replay stops
   (`pickStops`: a stop for every trip to another group while there are at
-  most 6, else 6 trips sampled evenly; never the same place twice in a
-  row) and the views and timing (`planTour`: each arc is drawn where it is
+  most 6, else 6 trips spread over the season, each another place than
+  the one before (`sampleTrips`); never the same place twice in a row)
+  and the views and timing (`planTour`: each arc is drawn where it is
   at least 40 u long, on the whole map or zoomed in on its group, the
   camera rests at least 1.6 s on each close-up (`TOUR.zoomRest`; the
   opening whole map shortens from 1.5 s to 1.0 s before anything else is
@@ -1400,6 +1406,67 @@ the main bundle):
   past rounds),
   `SaveSheet.js` (press-and-hold save on iPhones and in the installed app),
   `TextView.js` ("Show as text").
+
+**What it looks like and how long it runs** (the Daylight look; tokens
+and contrast notes in `film/theme.js`, layout per part in the header of
+each `film/beats/*.js`). White, Dogleg's Tailwind greens (`#16a34a` for
+big numbers, bars and lines; `#15803d` for cards and small green text),
+gray text, one orange (`#f97316`: the pin flag, the hole of the year, and
+on the map the arc being drawn and the ring of the stop it reaches). Big
+numbers and titles in Outfit ExtraBold (800, bundled, registered as
+"Dogleg Display"; without it the system sans at the same weight);
+everything else in the system sans. No gradients, shadows, filters or
+emoji. The frame is 360 x 640 u (`FRAME`); every part keeps its words
+inside y 80-545 (the player's content zone), which a phone's bars never
+cover. The parts (seconds; each cross-fades into the next over 0.35 s,
+`XF`; `BEAT_DURATIONS` and `MAP_MAX_DUR` in `contracts.js`):
+- B1 cover, 2.8 s: the dog and "dogleg.io", the year in big green type,
+  "My season in golf" (or "My first season on Dogleg"), the handle, and a
+  dogleg hole drawn from above, the ball's dotted path drawing down its
+  fairway.
+- B2 every shot, 6.5 s (2+ rounds): the stroke count runs 1, 2, 3 ... up
+  to the year's total while towers of rounds build, one column per month,
+  each round a block as tall as its strokes; one line under them ("11
+  rounds in 9 months").
+- B3 best round, 7.5 s (5.0 s without a card): a green card with the
+  score, to par, the milestone tag, course and date, and the round's own
+  scorecard as a white app-style card (golf notation: circles for
+  birdies, squares for bogeys).
+- The best-ball card, 8.0 s: the same scorecard on white, printed hole by
+  hole by about 4.0 s, then held.
+- B4 birdies, 6.5 to 9.5 s (lite 6.0 s): badges land one at a time (0.34 s
+  apart for the first six; a longer grid goes on at that pace, then
+  faster, so the last has landed by about 5.4 s) while the count goes up
+  by one; the hole of the year is the solid green badge
+  with the orange dot; the finished grid holds at least 3.0 s
+  (`BIRDIE_PACE`). With no birdies, the pars.
+- B5 courses, 6.0 s (one club 5.0 s, lite 3.0 s): a labelled list, each
+  club's name, "N rounds" and a bar that long; with one club, its holes
+  as bars by length.
+- The map, 8.0 to 11.5 s (2+ pinned clubs): the whole map with its pins
+  (1.5 s, shortened to 1.0 s first when the replay is long), then the
+  season replayed in date order, an arc to each stop (0.65 s per stop on
+  the whole map, 0.85 s in a close-up). Where an arc would be under 40 u
+  on the whole map, the camera flies (0.7 s) to a close-up of that group
+  of nearby courses (courses within 60 miles of each other; clubs within 2
+  miles of a club played more count as one place), rests there at least
+  1.6 s with the club names fully in for all but 0.15 s of it, and names
+  the state (or two) in a free corner. It ends on the whole map with one
+  line about distance, fully in for 1.65 s (the shared film's is
+  "Farthest apart: A and B, N miles"). Over
+  11.5 s the stops and moves are squeezed alike, never below 0.5 s each
+  (`planTour`, `TOUR` in `mapTour.js`).
+- B6 handicap, 5.5 s with the chart (down, up), 4.0 s without (first,
+  steady).
+- B7 end card, 5.0 s, and the poster (its last frame at x3): a green
+  header card with the year, the handle, "So far in {year}" while the
+  year is still going, the dog and "dogleg.io"; up to six numbers as
+  tiles, two across; the golfer's `www.dogleg.io/j/{username}/r` on a
+  green button ("Make your own year in golf"); a finishing hole with its
+  flag under it. No "season print" band (removed in round 1).
+Both caps are 60 s (`CAPS`); the longest possible plan is 59.5 s, and
+over a cap the planner drops parts in `DROP_ORDER`. A 1-round film is 4
+parts, about 17 s.
 
 **Data flow.** `getYearWrap` → `buildFilmData({ recap, wrap, username,
 today })` → `forAudience(film, 'app')` and `forAudience(film, 'share',

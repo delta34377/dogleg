@@ -87,19 +87,187 @@ Last updated: 2026-12-03
   URL check and the phone check (founder steps 4 and 5). Details, the
   video kill switch and known limits:
   [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).
-- **Year film feedback round 1 and the "Daylight" look (2026-12-03):** on
-  `claude/sleepy-carson-xx3ek6`, not live (no PR yet). The founder's notes
-  on their own film, the look they picked from three drafts, and the fixes
-  from its review: in the film's section
-  [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03),
-  before its known limits.
-  Before it merges: tell the ads session about the restyled landing card
-  and preview picture (same URLs), and get the founder's yes on the
-  Privacy 3.6 wording for the stand-in picture's weeks in a row (Known
-  limits).
+- **Year film: founder feedback round 1 and the Daylight look (built
+  2026-12-03):** on `claude/sleepy-carson-xx3ek6`, **not live yet**: it
+  waits for the founder's "merge it" (then, once live, they watch their
+  film once on the phone and share it once). The founder's notes on their
+  own film, the look they picked from three drafts, the fixes from its
+  review and the final checks:
+  [below](#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-not-live-yet).
+  Before it merges, the ads session hears about the restyled landing card
+  and the new preview picture (same URLs, no flow or conversion change).
+  Still open, the founder's call: the Privacy 3.6 wording for the stand-in
+  picture's weeks in a row (proposed in the film's Known limits).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
+
+## Year film: founder feedback round 1 and the Daylight look (built 2026-12-03, not live yet)
+
+Built on 2026-12-03 on `claude/sleepy-carson-xx3ek6` (code as of
+`0b05414`), on top of the live film (PR #26). **Not live yet: it waits for
+the founder's "merge it".** There is no SQL to paste (`year_wrap.sql` is
+unchanged) and the video kill switch works as before. The film's code map
+and rules: [ai_context.md](ai_context.md#year-in-review-the-film); its
+known limits: in the film's section
+[below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).
+
+**What the founder will see after the merge.**
+- The film in Dogleg's own look ("Daylight"): white, the app's greens, gray
+  text, one orange flag, big numbers and titles in Outfit ExtraBold, the
+  dog large on the cover, the end card and the poster, and a dogleg hole
+  drawn from above on the cover and under the end card's link.
+- Slower where they asked: the best-ball card holds 8.0 s; birdies land
+  one at a time and the full grid stays at least 3 s; every count runs 1,
+  2, 3 ... with "1 birdie", not "1 birdies".
+- The season of shots as towers of rounds, one column per month; the best
+  round on a green card with its scorecard as a white app-style card; the
+  courses as a list (name, "N rounds", a bar that long).
+- The map zooms in on groups of nearby courses, so short trips show, and
+  rests at least 1.6 s on each close-up.
+- The end card without the "season print" band. Films run up to 60 s
+  (the longest possible plan is 59.5 s).
+- The Feed banner, the `/j/{username}/r` landing (a white card) and the
+  link preview picture (`og-recap-v2.png`) in the same look.
+
+**Founder steps.**
+1. Say "merge it".
+2. After it is live: watch your film once on your phone, to the end, and
+   share it once with "Send to my golf group".
+
+**Before the merge (not a founder step):** the ads session hears about the
+restyled landing card and the new preview picture's file name
+(`og-recap-v2.png`). URLs, routes, gclid, gtag, the conversions and the
+sign-up flow are unchanged.
+
+**Still open for the founder (their call, any time):** Privacy 3.6's third
+paragraph lists "weeks in a row" on the stand-in picture, which no longer
+shows it when it stands in for the film's picture. The policy says more
+than the picture shows, never less. The proposed wording is in the
+film's Known limits (below); the policy text is not edited until the
+founder approves it.
+
+
+**What changed.** From the founder's notes on their own film: the
+best-ball card holds 8.0 s; birdies land one at a time (under 3 a
+second) and the finished grid holds at least 3 s (the part is 6.5 to
+9.5 s); every count runs 1, 2, 3 ... with the singular at 1 (count-ups no
+longer start at 10); the map's camera zooms in on groups of nearby courses
+(`mapTour.js`; the map is 8.0 to 11.5 s) and its replay never stops at the
+same place twice in a row; the end card's season print is gone; both caps
+are 60 s (longest plan 59.5 s; `rich` 56.0 s). Then the founder picked the
+"Daylight" look: white, Dogleg's greens, gray text, one orange flag,
+Outfit ExtraBold for big numbers and titles (in place of Instrument
+Serif), the dog on the cover, the end card and the poster, a dogleg hole
+drawn from above, the best round's scorecard as a white app-style card on
+a green card, and the courses as a labelled list (name, "N rounds", a bar
+that long). The Feed banner, the `/j/{username}/r` landing (a white card),
+"Add rounds" and the link preview picture (`og-recap-v2.png`) follow it.
+
+Fixes from the Daylight review (same branch):
+- Less like the other golf app's film: B2 is now the season as towers of
+  rounds (one column per month, each round a block as tall as its strokes,
+  biggest at the bottom; "11 rounds in 9 months" under it), not rows of
+  per-hole bars with "N rounds · N holes"; the cover says "My season in
+  golf", never "My season, hole by hole".
+- Short phones: the player passes the film the band between its bars. At
+  390x664 and 375x553 in Safari the cover's hole is drawn smaller towards
+  its green, the end card's hole smaller under the link (left out at
+  375x553), and the end card's header card and tiles start 24 or 48 u
+  lower. The poster and the video never change.
+- The birdie grid never cuts a club name mid-word (two lines up to 16
+  holes, else whole words); a club named after a state keeps "GC" or "CC"
+  ("Colorado GC", never "Colorado" under "Across 3 states").
+- The map: the label two nearby clubs share is the replay caption's club
+  while it is on; a close-up names its state in a free corner; a label an
+  arc still crosses sits on a white tag; its border layers are cached by
+  the view they paint (the app and share films shared one cache keyed by
+  the view's index, so a share frame could show the app film's borders).
+- Layout: 2 to 4 clubs sit in the middle of the frame, with bigger rows; a
+  shared private best round is centred on its green card; a two-line
+  milestone tag ends above the to-par; the end card's year steps down
+  when the display face doesn't load; a lite film's lone 12-hole round
+  shows its holes and strokes on the end card; the save sheet's white
+  poster has an edge; the preview picture's hole sits wholly inside it,
+  clear of the landing's crop.
+- Privacy 3.6 is unchanged: nothing new is shown (the corner state is a
+  public course's own state, one of "the states" 3.6 lists; in the shared
+  film only clubs with public rounds have a pin, so it is never a
+  private-only club's state; with such a club the courses part names no
+  state, and the corner is then the only state the shared film names),
+  and B2 no longer carries any hole score.
+
+Fixes from the second Daylight review (same branch):
+- The stand-in picture (v1's share card, when the film's poster can't be
+  drawn or the engine fails on the end screen) has no WEEK STREAK tile:
+  the streak counts private rounds, so it could tell a private round's
+  week. See Known limits for the 3.6 wording this asks of the founder.
+- Count-ups: the unit waits past the widest count still to come in its
+  run (its number of digits, and at the total's length its first digit),
+  not the widest of the whole length, so "shots" sits much closer while a
+  four-digit count slows to its total; it still never moves with each
+  number (`unitSlots`, `unitXFollow`).
+- The hole-of-the-year line sits about 23 u under four rows of two-line
+  club names (13-16 badges) or five rows (17-20), not 9 u, so it no longer
+  reads as one more row (`holeLineY`).
+- The pars version of the birdies part (no birdies, 5 or more pars) sits
+  in the middle of its band with fewer than 8 rounds, with bigger squares
+  for 4 or fewer (`parsGrid`).
+- The map: labels keep 10 u from each other and 16 u from every other pin
+  where they can (`LABEL_GAP`, `PIN_AIR`), so two clubs a few miles apart
+  no longer read as one two-line block; they fade in once the camera is
+  at rest, never while it is still zooming; a close-up's corner state is
+  ink2 (6.9:1 on the card; ink3 was 4.4:1).
+
+Fixes from the third Daylight review (same branch):
+- The map's camera rests at least 1.6 s on every close-up, its labels
+  fully in for 1.45 s (`TOUR.zoomRest`): a close-up with one stop holds
+  that stop longer (it was at rest for 0.85 s, its labels fully in for
+  0.7 s, against 1.7 s for a close-up of two stops). The opening view of
+  the whole map pays for it first, from 1.5 s down to 1.0 s (its pins and
+  their names pop in a little faster, all in before the camera moves);
+  only then is the replay squeezed into 11.5 s, every stop and move alike
+  (so the longest plan is still 59.5 s; a replay with three one-stop
+  close-ups and five moves is still squeezed, to about 1.25 s each).
+- On the whole map a club's name is never on another club's row beside
+  its pin (within 40 u, `ROW_AIR`), nor nearer than 10 u to another name;
+  with no such place the name is left out of that view (the replay's
+  caption names the club). A close-up's card still names every club it
+  can. (Two clubs' names had stacked as one block, the first on the row
+  of the other club's pins.)
+- The scorecard: nine hole columns of 30.4 u and a 38.4 u OUT / IN column
+  (was ten of 31.2 u), so "OUT" keeps about 5 u from the card's rounded
+  corner instead of touching it.
+- A milestone tag that needs two lines breaks where the lines are most
+  even ("First time" / "under 80"), never leaving the number alone on the
+  second line (seen with the system sans when Outfit doesn't load).
+- The replay's stops: with more than 6 trips between groups of courses,
+  6 trips spread over the season, each another place than the one before
+  (they were sampled evenly and a pick that repeated the place before it
+  dropped, so 10 trips back and forth gave 2 stops).
+- Comments: the orange's uses in `theme.js` (the map's newest arc and its
+  ring too).
+- Privacy 3.6 is unchanged: these change timing and layout only (the
+  shared replay's stops still come from public rounds alone, and the whole
+  map can only name fewer clubs).
+
+**Final checks** (2026-12-03, on the code of `0b05414`; the docs commit
+after it changes docs only):
+- Jest: 155 suites, 2,821 tests passed, 1 todo. The same with the clock
+  moved to 2027-02-10 (a setup file kept outside the repo).
+- ESLint: 0 errors, the 2 known AuthContext warnings. Production build OK.
+  API tests (`node --test`): 76 of 76.
+- Against a build of the live code: main bundle 66 B gzip smaller, CSS
+  284 B gzip smaller, the `/recap` chunk 64.4 KB gzip (was 55.9 KB). The
+  service worker precaches 37 files, about 714 KB to download (was 36
+  files and 687 KB): Outfit (14 KB) and the dog (25 KB) in place of
+  Instrument Serif (21 KB).
+- The MP4 in headless Chromium through the app's own encoder, for the
+  40-round persona `rich`: H.264 High, 1080 x 1920, 30 fps, 56.0 s (the
+  plan), moov before mdat, no audio, 7.0 MB, about 11 s to make; with no
+  WebCodecs the button shares the 1080 x 1920 poster instead.
+- The founder's own film was rendered the same way for their preview
+  (files kept outside the repo, never committed).
 
 ## Loop 2 and the share picture (2026-12-02, live since 2026-12-03)
 
@@ -937,110 +1105,11 @@ handicap" fits next to its number and "HANDICAP" on the end card and the
 1080x1920 poster, and the new golfer's app film marks both the handicap
 part and the end card "Different in your video".
 
-**Film feedback round 1 and the "Daylight" look (2026-12-03, on the branch, not live)**
-
-On `claude/sleepy-carson-xx3ek6`. From the founder's notes on their own
-film: the best-ball card holds 8.0 s; birdies land one at a time (under 3
-a second) and the finished grid holds at least 3 s (the part is 6.5 to
-9.5 s); every count runs 1, 2, 3 ... with the singular at 1 (count-ups no
-longer start at 10); the map's camera zooms in on groups of nearby courses
-(`mapTour.js`; the map is 8.0 to 11.5 s) and its replay never stops at the
-same place twice in a row; the end card's season print is gone; both caps
-are 60 s (longest plan 59.5 s; `rich` 56.0 s). Then the founder picked the
-"Daylight" look: white, Dogleg's greens, gray text, one orange flag,
-Outfit ExtraBold for big numbers and titles (in place of Instrument
-Serif), the dog on the cover, the end card and the poster, a dogleg hole
-drawn from above, the best round's scorecard as a white app-style card on
-a green card, and the courses as a labelled list (name, "N rounds", a bar
-that long). The Feed banner, the `/j/{username}/r` landing (a white card),
-"Add rounds" and the link preview picture (`og-recap-v2.png`) follow it.
-
-Fixes from the Daylight review (same branch):
-- Less like the other golf app's film: B2 is now the season as towers of
-  rounds (one column per month, each round a block as tall as its strokes,
-  biggest at the bottom; "11 rounds in 9 months" under it), not rows of
-  per-hole bars with "N rounds · N holes"; the cover says "My season in
-  golf", never "My season, hole by hole".
-- Short phones: the player passes the film the band between its bars. At
-  390x664 and 375x553 in Safari the cover's hole is drawn smaller towards
-  its green, the end card's hole smaller under the link (left out at
-  375x553), and the end card's header card and tiles start 24 or 48 u
-  lower. The poster and the video never change.
-- The birdie grid never cuts a club name mid-word (two lines up to 16
-  holes, else whole words); a club named after a state keeps "GC" or "CC"
-  ("Colorado GC", never "Colorado" under "Across 3 states").
-- The map: the label two nearby clubs share is the replay caption's club
-  while it is on; a close-up names its state in a free corner; a label an
-  arc still crosses sits on a white tag; its border layers are cached by
-  the view they paint (the app and share films shared one cache keyed by
-  the view's index, so a share frame could show the app film's borders).
-- Layout: 2 to 4 clubs sit in the middle of the frame, with bigger rows; a
-  shared private best round is centred on its green card; a two-line
-  milestone tag ends above the to-par; the end card's year steps down
-  when the display face doesn't load; a lite film's lone 12-hole round
-  shows its holes and strokes on the end card; the save sheet's white
-  poster has an edge; the preview picture's hole sits wholly inside it,
-  clear of the landing's crop.
-- Privacy 3.6 is unchanged: nothing new is shown (the corner state is a
-  public course's own state, one of "the states" 3.6 lists; in the shared
-  film only clubs with public rounds have a pin, so it is never a
-  private-only club's state; with such a club the courses part names no
-  state, and the corner is then the only state the shared film names),
-  and B2 no longer carries any hole score.
-
-Fixes from the second Daylight review (same branch):
-- The stand-in picture (v1's share card, when the film's poster can't be
-  drawn or the engine fails on the end screen) has no WEEK STREAK tile:
-  the streak counts private rounds, so it could tell a private round's
-  week. See Known limits for the 3.6 wording this asks of the founder.
-- Count-ups: the unit waits past the widest count still to come in its
-  run (its number of digits, and at the total's length its first digit),
-  not the widest of the whole length, so "shots" sits much closer while a
-  four-digit count slows to its total; it still never moves with each
-  number (`unitSlots`, `unitXFollow`).
-- The hole-of-the-year line sits about 23 u under four rows of two-line
-  club names (13-16 badges) or five rows (17-20), not 9 u, so it no longer
-  reads as one more row (`holeLineY`).
-- The pars version of the birdies part (no birdies, 5 or more pars) sits
-  in the middle of its band with fewer than 8 rounds, with bigger squares
-  for 4 or fewer (`parsGrid`).
-- The map: labels keep 10 u from each other and 16 u from every other pin
-  where they can (`LABEL_GAP`, `PIN_AIR`), so two clubs a few miles apart
-  no longer read as one two-line block; they fade in once the camera is
-  at rest, never while it is still zooming; a close-up's corner state is
-  ink2 (6.9:1 on the card; ink3 was 4.4:1).
-
-Fixes from the third Daylight review (same branch):
-- The map's camera rests at least 1.6 s on every close-up, its labels
-  fully in for 1.45 s (`TOUR.zoomRest`): a close-up with one stop holds
-  that stop longer (it was at rest for 0.85 s, its labels fully in for
-  0.7 s, against 1.7 s for a close-up of two stops). The opening view of
-  the whole map pays for it first, from 1.5 s down to 1.0 s (its pins and
-  their names pop in a little faster, all in before the camera moves);
-  only then is the replay squeezed into 11.5 s, every stop and move alike
-  (so the longest plan is still 59.5 s; a replay with three one-stop
-  close-ups and five moves is still squeezed, to about 1.25 s each).
-- On the whole map a club's name is never on another club's row beside
-  its pin (within 40 u, `ROW_AIR`), nor nearer than 10 u to another name;
-  with no such place the name is left out of that view (the replay's
-  caption names the club). A close-up's card still names every club it
-  can. (Two clubs' names had stacked as one block, the first on the row
-  of the other club's pins.)
-- The scorecard: nine hole columns of 30.4 u and a 38.4 u OUT / IN column
-  (was ten of 31.2 u), so "OUT" keeps about 5 u from the card's rounded
-  corner instead of touching it.
-- A milestone tag that needs two lines breaks where the lines are most
-  even ("First time" / "under 80"), never leaving the number alone on the
-  second line (seen with the system sans when Outfit doesn't load).
-- The replay's stops: with more than 6 trips between groups of courses,
-  6 trips spread over the season, each another place than the one before
-  (they were sampled evenly and a pick that repeated the place before it
-  dropped, so 10 trips back and forth gave 2 stops).
-- Comments: the orange's uses in `theme.js` (the map's newest arc and its
-  ring too).
-- Privacy 3.6 is unchanged: these change timing and layout only (the
-  shared replay's stops still come from public rounds alone, and the whole
-  map can only name fewer clubs).
+**Feedback round 1 and the "Daylight" look (built 2026-12-03, not live yet):**
+what changed, the fixes from its review, the founder steps and the final
+checks are in
+[their own section](#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-not-live-yet).
+The known limits below cover both.
 
 **Known limits**
 - One leftover in the shared film's privacy, rare: with more than 40

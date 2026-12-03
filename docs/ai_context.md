@@ -93,7 +93,7 @@ picks the frame:
 | Path | Page | Notes |
 |---|---|---|
 | `/` | Feed (signed in), `LandingPage` (signed out) | `AppShell` keeps the Feed mounted (hidden) on other tabs, so Back returns to the same scroll spot |
-| `/add` | `CourseSearch` then `ScoreEntry`, then `PostRoundModal` | Add Round tab |
+| `/add` | `CourseSearch` then `ScoreEntry`, then `PostRoundModal` | Add Round tab. The form's "Who'd you play with?" picks are saved right after the round (`partnersService.addRoundPartners`); `PostRoundModal` leads with the round's share picture (`RoundShareHero`). See [Loop 2](#loop-2-tagging-in-add-round-the-sign-up-code-first-round-notes-the-share-picture) |
 | `/stats` | `StatsPage` | `get_user_stats` RPC |
 | `/my-rounds` | `MyRounds` | `get_my_rounds_with_everything` RPC |
 | `/profile` | `Profile` | your own profile: edit details, avatar, manual handicap, your Weekly Card Book (`#card-book`) |
@@ -101,10 +101,10 @@ picks the frame:
 | `/courses/:courseId` | `CoursePage` | leaderboard, `get_course_page` RPC |
 | `/search-users` | `SearchUsers` | find golfers to follow |
 | `/rounds/:roundId` | `SingleRound` | short code or round id. Signed in: inside `AppShell`. Signed out: `PublicShell` with read-only data from `get_public_round`; a shared link's `?via=<username>&ch=share` saves the sharer as the visitor's pending invite |
-| `/login` | `AuthScreen` | returns you to the page you came from |
+| `/login` | `AuthScreen` | returns you to the page you came from. After an email sign-up that needs confirming, the check-email panel also takes the 6-digit code from the email (`AuthContext.verifySignupCode`) |
 | `/reset-password` | `ResetPassword` | |
 | `/terms`, `/privacy` | legal pages | the Privacy page has the analytics on/off switch |
-| `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds. If you already posted a round at that course within a day of that date, it first offers "Link my 88" (links that round instead) or "It's a different round", so the same game isn't logged twice. `&claim=1` (score in the history state, `{ claimScore }`; an older `&score=` is still read): opened by a claim, with the claimer's score filled in and the banner "Your round from @mike's scorecard. Check it and tap Save Round." |
+| `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds. If you already posted a round at that course within a day of that date, it first offers "Link my 88" (links that round instead) or "It's a different round", so the same game isn't logged twice. `&claim=1` (score in the history state, `{ claimScore }`; an older `&score=` is still read): opened by a claim, with the claimer's score filled in and the banner "Your round from @mike's scorecard. Check it and tap Save Round." In both, the friend whose round it is shows as a fixed "@mike ✓" chip in the form's "Who'd you play with?", and the form's picks are saved after `link_partner_round` (which tags mike back), keeping him on |
 | `/recap` (`?year=YYYY`) | `YearRecap` | "Your 2026 on Dogleg": tap-through story and share image, `get_year_recap`; Feed banner Dec 1 – Jan 15 once `get_year_recap` answers with at least one round (`checkRecapReady`), link on Profile |
 | `/join/:username` (`?ch=<channel>`) | `InvitePage` | invite link: signed out, "x invited you" and the invite (and its channel) is remembered; signed in, the inviter's profile |
 | `/handicap` | `HandicapPage` (`src/pages/`) | the handicap calculator, the Google Ads landing page for handicap searches. Public: signed out in `PublicShell`, signed in inside the shell. "Coming soon" until `handicap_page.sql` is in. See [Handicap calculator and recent rounds](#handicap-calculator-and-recent-rounds) |
@@ -177,7 +177,11 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   followers when a round earns a big badge), `friend_round` (to mutual
   follows), `mention`, `reply` ("also commented"), `partner_tag` (two
   messages: "played with you... Log your score" and "logged their score from
-  your round"). `message` is a full sentence that starts with the actor's
+  your round"), `leaderboard`, and from `first_round_notes.sql`:
+  `invite_first_round` ("jake posted their first round at … You brought them
+  to Dogleg, so give them a welcome 👋", to the golfer who brought them;
+  see [Loop 2](#loop-2-tagging-in-add-round-the-sign-up-code-first-round-notes-the-share-picture)).
+  `message` is a full sentence that starts with the actor's
   username. RESTRICTIVE policies hide the newer kinds while their round is
   private/hidden or a golfer is banned. `NotificationDropdown.js` renders each.
 - **New tables (`social_growth.sql`):** `email_preferences` (the newsletter
@@ -530,7 +534,8 @@ the app behaves exactly as before.
   `/j/...` like `/join/...`; `InvitePage` sends sign-ups on as
   `from: /join/<username>`.
 - **Shared rounds credit the sharer.** `buildRoundShareUrl(round, { via,
-  channel })` makes `/rounds/<code>?via=<sharer>&ch=share` (ShareModal;
+  channel })` makes `/rounds/<code>?via=<sharer>&ch=share` (ShareModal and
+  the post-round picture's Share and Copy link;
   the partner picker's round link uses `ch=partner`). `via` is whoever taps
   Share, not always the owner. On the public round page a valid `?via`
   saves a pending invite for the sharer (`SingleRound.js`, marked
@@ -681,11 +686,11 @@ show on 'ready').
 
 ## Claim your round
 
-December 2026, built on the branch, not live yet
+December 2026, merged as PR #23 and #24 (live once its SQL is pasted)
 ([growth_plan.md](growth_plan.md) section 6; 6.11 lists where the build
-differs from the spec). Database: `database/claim_links.sql`, pasted last,
+differs from the spec). Database: `database/claim_links.sql`, pasted
 after the December `social_growth.sql`, `weekly_card.sql` and
-`growth_tracking.sql` (it checks; order, checks, kill switch and rollback
+`growth_tracking.sql`, and before loop 2's `first_round_notes.sql` (it checks; order, checks, kill switch and rollback
 in [database/README.md](../database/README.md), "Claim your round"). Until
 it is in, every new call fails as a missing function and the app behaves
 exactly as before.
@@ -945,9 +950,13 @@ for shares and page views (listed under
 - the token alphabet: `src/utils/claimToken.js`, `api/_lib/claimPreview.js`
   and `claim_links.sql`;
 - the notification types: `NOTIFICATION_PREF_TYPES`
-  (`services/notificationsService.js`), the `notification_prefs` CHECK and
-  `set_notification_pref` in `claim_links.sql`, and `social_growth.sql`'s
-  known types;
+  (`services/notificationsService.js`), the switches in
+  `NotificationSettings.js`, the maps in `NotificationDropdown.js`
+  (`NOTIFICATION_ICONS`, `FALLBACK_TEXT`, `STARTS_WITH_USERNAME`,
+  `NO_ROUND_LINE`), the `notification_prefs` CHECK and
+  `set_notification_pref` in `claim_links.sql`, `social_growth.sql`'s
+  known types, and `first_round_notes.sql`'s PART 1 list (it refuses to run
+  until `claim_links.sql` knows `invite_first_round`);
 - the invite channels: `INVITE_CHANNELS` and the three lists in
   `growth_tracking.sql`.
 
@@ -957,6 +966,255 @@ sign-up details, hole 6 and re-runs, taking a claimer off) and
 `test_scoreboard_20_claims.sql`;
 Jest files next to each component and util; `api/_lib/claimPreview.test.js`
 and `vercelConfig.test.js` for the preview and the rewrite order.
+
+## Loop 2: tagging in Add Round, the sign-up code, first-round notes, the share picture
+
+December 2026, built in the worktree branch `loop2-work`, not merged
+([growth_plan.md](growth_plan.md) section 2, loop 2; as built in 6.12).
+Database: `database/first_round_notes.sql`, pasted after the latest
+`claim_links.sql` and only after the app is merged (the merge puts the
+Privacy Policy that describes the note live; order, checks, kill switch
+and rollback in [database/README.md](../database/README.md), "First-round
+notes"). Parts A, B and D need no new SQL.
+
+**A. "Who'd you play with?" inside the score form.**
+- `PartnerPicker` has a **pending mode** (`pending`, `value`, `onChange`,
+  `locked`, `disabled`, `notice`) used by `ScoreEntry`, between the note
+  and Save Round. It shares the chips, follower search and names UI with
+  the saved mode (`PartnerControls` inside `PartnerPicker.js`), so the rules
+  are the same (7 at most including `locked`, followers only, names cleaned
+  and counted once). It reads `getRecentPartners(8)` (and followers on a
+  search) and never writes; it renders nothing while the partners SQL is
+  missing, and while `getRecentPartners` is on its way it already shows
+  the heading, search and "+ Add a friend" (only the chips wait, so Save
+  Round moves 40 px at most, not 200). `locked` is the tagger in a
+  tag/claim flow ("@mike ✓"), never in `value`. Its ref has
+  `commitDraft()`: ScoreEntry calls it on Save Round so a name still in the
+  name box ("Add" not tapped) is added with the same rules and goes with
+  the picks; it returns `null` (ScoreEntry stops the save) when that text
+  `looksLikeContact`. The saved picker's `needsSave()`/`save()` include
+  such a name too (Done / View round / "Save changes"); both take
+  `{ draft: false }`, which `PostRoundModal.handleDismiss` and
+  `TagGroupSheet.dismiss` pass, so Escape / a tap outside doesn't save a
+  half-typed name. `PartnerControls` exposes
+  `draftName()`/`clearDraft()`/`refuseDraft()`.
+- Names only: `partnersService.looksLikeContact(name)` (an "@" inside a
+  word, an "@" before a domain-like word as in "dave @ gmail.com", "at …
+  dot …" or "at gmail.com" spelled out, "(at)"/"[at]"/"(dot)" and a
+  full-width "＠" read as at/dot/@ first, or 7+ digits; "Dave @ work" and
+  "Dave @ St. Andrews" pass; a heuristic) makes `withName` refuse it; "Add", the search's
+  "Add … by name" (hidden for such text) and Save Round show
+  `CONTACT_NOT_NAME` ("Just their name, please (no email or phone
+  number)."). In the saved picker, Done refuses such a draft once and the
+  second tap leaves without it. `PartnerControls` gives the name box a red
+  border while that message shows and scrolls the message into view
+  (`block: 'nearest'`) 350 ms after it appears (after the keyboard). Not enforced in SQL (`set_round_partners`
+  lives in `social_growth.sql`; a re-paste of it was avoided).
+- The search box and the name box are `text-base` (16 px: iPhone Safari
+  zooms into smaller inputs); the search results call
+  `scrollIntoView({ block: 'nearest' })` when they open.
+- `ScoreEntry` calls `onComplete(row, { partners })` (second argument new),
+  also after "Post without photo". A date more than 7 days before today's
+  UTC date (`postedTooLateToNotify`, the same sum as
+  `dogleg_round_backdated` at save time) shows "Played a week or more
+  ago, so tagging won't notify anyone." (a hint; the database's 7-day rule
+  is the real one).
+- `CourseSearch.savePicks` saves them right after the round (after
+  `link_partner_round` in a tag/claim flow, worked or not) through
+  `partnersService.addRoundPartners(roundId, { partnerIds, names },
+  { stopped })`: it reads the round's partners, puts the picks after them
+  (trimmed to 7, no write if nothing is new) and calls
+  `set_round_partners` with the whole list, because that function
+  **replaces** the list. One retry after 2 s unless the error is
+  `missing` or 22023/42501/P0002. Each try is raced against
+  `PICKS_ATTEMPT_MS` (10 s; supabase-js has no time limit): a try that
+  runs out counts as `{ code: 'timeout' }` (retryable), and its
+  `stopped()` then answers true, so its late read never writes. The wait
+  for `after` (the link) is raced too, but if the link hasn't answered in
+  10 s nothing is read or written at all (`failed`, `timeout`): a list
+  read before the link commits lacks the friend it tags back, and
+  `set_round_partners` would delete that row and their partner_tag note.
+  So `done` always settles (about 22 s at worst, 10 s when the link
+  stalls, 32 s when the link answers just in time and the tries then
+  stall). State `picksSave`
+  (`saving`/`saved`/`failed`/`missing`, with a `done` promise) goes to
+  `PostRoundModal` as `pendingPartners`; `partnersReady` is false while it
+  saves. CourseSearch does this (not the modal) because it outlives the
+  modal, so a quick Done never loses the picks (and a Done after a
+  failed save waits for the picker to have them; see below).
+- `PostRoundModal` shows "Saving who you played with…" meanwhile, then the
+  saved picker with `announceSaved` ("✓ Saved.") and the names' claim links
+  (`ClaimLinks`) at once; on `failed`, the picker gets `retryPicks` and
+  `retryError` (the picks shown unsaved with the reason and "Try again";
+  Done / View round try once more). Until the picker has read the round
+  (`pickerRead`, from the saved picker's `onReadState('loading' | 'ready'
+  | 'hidden')`, reported from a layout effect after its
+  `useImperativeHandle`, and 'loading' again on unmount), `failed` shows
+  "Who you played with isn't saved yet. Waiting for a connection…"
+  instead (the link hasn't answered, so `partnersReady` is false, or the
+  read is slow); `failed` with `pickerRead === 'hidden'` shows "We
+  couldn't save who you played with." (the picks are lost). `leave()`
+  with `failed` and `pickerRead` still 'loading' waits for the read
+  (`whenPickerRead(CLOSE_WAIT_MS)`, via `savePicksOnceRead`), then saves
+  through the picker's `needsSave()` / `save()`; 'hidden' stays once (the
+  line says why); still 'loading' after 5 s stays once with
+  `unreadPicksNote` ("Tap Done again to leave without saving who you
+  played with.", near the button tapped), and the next tap leaves without
+  waiting. When `leave()` was waiting for a running save that failed
+  (`picksSettled`), it also waits up to `CLOSE_WAIT_MS` for the read (so
+  the note doesn't flash before a quick read) and then stays: the picker
+  shows the picks with "Try again", or the note if it still hasn't read.
+  The read arriving clears the note. `dismissedRef`: Escape
+  or a tap outside while `leave()` (or `openShare`) is still waiting makes
+  it go nowhere afterwards (no `navigate` from a closed screen). `leave()` waits for a running save
+  (bounded by `PICKS_ATTEMPT_MS` above), and so does `handleDismiss`
+  (Escape / backdrop, `leaving = 'close'`), but for `CLOSE_WAIT_MS` (5 s)
+  at most: it stays if the save failed within that time (the picker shows
+  "Try again"), and otherwise closes (once the save worked, or when the
+  timer runs out; a `settled` flag stops a second `onClose`). While
+  closing waits, "Saving who you played with…" shows under the hero
+  (the one in the partners area is hidden), Done reads "Saving…", and the
+  hero's Share / Save image / Copy link stay enabled (`disabled={!!leaving
+  && leaving !== 'close'}`; only the fallback Share button is off, via
+  `fallbackDisabled`). A button under the picture's buttons ("Dave isn't
+  on Dogleg yet: send their link ↓"; two or three names joined, then "N
+  friends") scrolls to `[data-claim-links]` (the wrapper around
+  `ClaimLinks` in the saved picker). It shows only when the form's picks
+  are `saved` (or `failed` and then saved by the picker, `picksHandled`),
+  the round can have claim links (not private, not
+  `postedTooLateToNotify`), and `ClaimLinks` reports `'links'` through
+  `onClaimState(kind, openNames)` (passed through `PartnerPicker`;
+  `claimStateOf` in `ClaimLinks.js`: `'links'` with the names that have an
+  open link, `'legacy'` for the old "Send Jake this round" buttons, else
+  `'none'`, and `'none'` on unmount); the line lists only the form's names
+  among those open names. So never with claims off/unavailable, before
+  `claim_links.sql` (legacy buttons share written words), after a failed
+  save not tried again, or for a name removed since.
+
+**B. The 6-digit sign-up code.** `AuthContext.verifySignupCode(email,
+code)` calls `supabase.auth.verifyOtp({ email, token, type: 'signup' })`
+(digits only, trimmed email; never throws). After an email sign-up with no
+session, `AuthScreen` swaps the form (and Google, the divider and the
+bottom toggle) for the check-email panel: the kept green success text, "We
+sent it to …" and "Not there? Check your spam or junk folder.", the claim
+and invite lines reworded to "Confirm your email to …", the code box (no
+placeholder digits; `inputMode="numeric"`,
+`autoComplete="one-time-code"`, 6-10 digits, Confirm from 6), "Wrong email?
+Start again" (disarms, empty form) and "Already confirmed? Sign in" (sign-in
+with the email filled in). Nothing is disarmed when the code is tried, so
+the armed claim or saved tap goes through in this tab. Focusing the code
+box scrolls Confirm into view after 350 ms (the numeric keypad has no
+return key); the two text buttons are `min-h-[44px]`. `trackSignUpIfNew`
+and attribution run off the signed-in user as with the link. Errors map to
+three fixed sentences (`describeSignupCodeError`: 429/`over_*` → too many
+tries; 403/`otp_expired`/"expired|invalid" → didn't work; else → couldn't
+check); Supabase's words never show. The message
+(`#signup-code-error`, `role="alert"`) sits between the code box and
+Confirm, the box gets `border-red-500` (and `focus:border-red-500`, so it
+stays red under the focus ring) while it shows, and an effect on
+`codeError` scrolls Confirm into view (`block: 'nearest'`), so the box,
+the message and Confirm all stay above the keypad (Enter keeps the box
+focused). Nothing is stored in the browser. No
+resend button (the app has none for sign-up). Needs `{{ .Token }}` in the
+Supabase "Confirm signup" email template. `mountedRef` is set to true on
+mount (React's development double mount left it false).
+
+**C. `invite_first_round` ("your friend posted their first round").**
+- `first_round_notes.sql`: AFTER INSERT trigger `trg_dogleg_round_social_invite`
+  on `rounds` (its name sorts after `trg_dogleg_round_social`, so it fires
+  second and sees that trigger's notes) runs
+  `dogleg_invite_first_round_note()`: a `referrals` lookup first; then the
+  switch (`app_settings` `first_round_notes`), once per invitee
+  (`invite_first_round_notes`, ids only, RLS on, no grants); hidden or
+  backdated rounds decide nothing. Outcomes: `not_first`, `private`,
+  `banned`, `already_told` (the inviter already has a `friend_round`,
+  `milestone` or `partner_tag` note from the invitee about that round),
+  `capped` (5 `sent` per inviter per 24 h, advisory lock per inviter),
+  `sent`, and `muted` when `dogleg_notify` declines (switched off). The
+  whole body is wrapped so a problem only logs a WARNING. On a first paste
+  the file locks `rounds` first (SHARE ROW EXCLUSIVE, 3 s timeout) before
+  touching `notifications`, so it can't deadlock with a round being
+  posted; a re-paste whose type CHECK already has the kind doesn't touch
+  `notifications`, and a re-paste doesn't lock `invite_first_round_notes`
+  either (its index and RLS are created only when missing: `CREATE INDEX
+  IF NOT EXISTS` and `ENABLE ROW LEVEL SECURITY` lock the table even when
+  there is nothing to do); every lock wait catches `lock_not_available` and
+  `deadlock_detected`. A record is written the first time a fresh round of
+  a referred golfer is checked while the switch is on: for a golfer who had
+  posted before (before the paste, while switched off, or before the
+  referral), that is their next fresh round, as `not_first`.
+- "First round": no other visible round that wasn't backdated, and,
+  once `rnd.created_at` is more than 30 days after `auth.users.created_at`,
+  no other visible round at all (backdated rounds are set aside only in
+  the first 30 days, as social_growth's welcome; a golfer with no rounds
+  is told at any age).
+- Dedup is "skip if they already heard" (`already_told`), plus `trg_dogleg_invite_note_take_back`
+  (AFTER INSERT on `notifications` WHEN `type = 'partner_tag'`): a partner
+  note from the invitee about that round (the form's tagging, the claim
+  flow's "logged their score") deletes the first-round note. A golfer who
+  switched off Playing partners keeps it (the prefs trigger skipped the
+  partner note). Untagging later deletes the partner note and nothing
+  brings the first-round note back.
+- RESTRICTIVE policy `dogleg_invite_notifications_visible` hides it while
+  the round is private/hidden or the invitee is banned.
+- Frontend: `NOTIFICATION_PREF_TYPES`, the "Invited friends' first rounds"
+  switch in `NotificationSettings` (hidden for the page load if saving it
+  answers 22023, i.e. an older `claim_links.sql`;
+  `resetNotificationSettingsForTests` resets that), and the
+  `NotificationDropdown` maps (icon 🏌️, starts with the username, no
+  "Course • score" line, taps to the round).
+
+**D. The share picture up front.**
+- `utils/roundShareImage.js` holds the drawing moved out of `ShareModal`
+  (same picture: printed round link, "{username} posted a score", course,
+  date/place, score, vs par, Dogleg Score, top badge, scorecard or tiles;
+  never partner names), plus `makeRoundShareImage` (PNG blob + object URL,
+  1080x1350), `imageFile`, `canShareImageFile`, `isAppleTouchDevice`,
+  `shareImageWithLink` (`navigator.share({ files: [png], text: url })`, no
+  title, no words), `saveImage` and `copyText`. Photo and logo load at
+  once, with 4 s (default; the hero passes 1.5 s, then 6 s for a late
+  photo; ShareModal 20 s) and 2 s limits; `makeRoundShareImage` also
+  returns `photo` ('drawn', 'missing' or 'none'); no 2D canvas throws
+  "Canvas unavailable".
+- `components/RoundShareHero.js`, at the top of `PostRoundModal` under the
+  Dogleg Score: a grey "Making your picture…" box, then the picture (4:5,
+  `.round-share-hero` in `index.css`: at most `calc(40svh - 40px)` wide,
+  `vh` where `svh` isn't supported, so Share and Save/Copy stay above the
+  fold down to a 375x553 viewport) and the buttons: phones that can share
+  files get Share, Save image and Copy link; others get Save image (a
+  download) and Copy link; iPhones and in-app browsers (`isInAppBrowser`)
+  without file sharing get Copy link and "Press and hold the picture to
+  save it." Copy link is enabled while drawing. It draws after the screen
+  paints, waits for the Dogleg Score (or 2 s, `PICTURE_WAIT_MS` in the
+  modal), redraws when the score or a photo arrives (keeping the old
+  picture) and once more for a photo that missed the 1.5 s wait, and a
+  first draw that fails or takes over 8 s swaps in the old green Share
+  button (`openShare` → `ShareModal`). The modal keeps that failure
+  (`alreadyFailed` / `onFailed`), so closing the Share card doesn't draw or
+  count `post_round_image` again, and the photo tile's hint then reads
+  "Show your friends the course" (and a photo added shows as a
+  `RoundPhoto`, as on master). `shareRound` is memoised. On iPhone, Save
+  image is `saveImage({ apple: true })`: the share sheet with the file
+  only, and `round_share { method: 'save_image' }` counts whatever app was
+  picked there.
+- `ShareModal` draws through the module (waiting up to 20 s for the
+  photo); its "Share Image" now sends the same file + link with no words
+  (`buildShareText` is gone), and is left out (with its hint line) when
+  `previewUrl === 'error'`. "Copy for group chat" is unchanged.
+- Private rounds: a new round can't be private (no control), and
+  `ShareModal` has no private-round rule, so neither does the picture.
+
+**Tests:** `database/tests/test_loop2_10..50_*.sql` (the note, dedup, caps
+and switches, simultaneous posts through `dblink`, visibility, re-runs and
+type lists); Jest: `PartnerPicker.test.js`, `ScoreEntry.test.js`,
+`CourseSearch.picks.test.js`, `partnersService.test.js`,
+`PostRoundModal.share.test.js`, `RoundShareHero.test.js`,
+`utils/roundShareImage.test.js`, `ShareModal.test.js`,
+`AuthScreen.code.test.js`, `AuthContext.test.js`,
+`NotificationSettings.test.js`, `NotificationDropdown.test.js`,
+`notificationsService.test.js`. In jsdom the canvas has no 2D context, so
+PostRoundModal tests that don't mock `utils/roundShareImage` see the
+fallback Share button (and print "Not implemented: getContext").
 
 ## Analytics and error reporting
 
@@ -989,7 +1247,13 @@ and `vercelConfig.test.js` for the preview and the rewrite order.
   `claim_link_share` (`kind`, `method`), `claim_page_view` (`kind`),
   `claim_name_pick`, `claim_signup_start` (`method`), `claim_done`
   (`new_account`), `claim_post_done`, `claim_name_removed` and
-  `notif_pref_change` (`type`, `on`). Page views of `/c/<token>` do reach
+  `notif_pref_change` (`type`, `on`), and loop 2's `partners_saved` with
+  `source: 'score_entry'` (`golfers`, `names`: counts of the form's
+  picks), `partners_save_failed` (`source`), `post_round_image` (`status`:
+  ready or failed, once per post-round screen), `round_share` (`from`:
+  post_round or share_modal; `method`: share_sheet, save_image or
+  copy_link; only when it worked) and `signup_code_verify` (`status`: ok,
+  invalid, rate_limited or failed). Page views of `/c/<token>` do reach
   Google Analytics and Vercel Analytics with the token in the address (the
   gtag setup was left alone for the ads rules). (`card_strip_toggle` and
   `weekly_cup_toggle` belong to the strip's and the Cup's feed modes, which

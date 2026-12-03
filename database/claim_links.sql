@@ -295,7 +295,7 @@ ALTER TABLE public.notification_prefs
   DROP CONSTRAINT IF EXISTS notification_prefs_type_check,
   ADD CONSTRAINT notification_prefs_type_check CHECK (
     type IN ('reaction', 'comment', 'follow', 'invite_joined', 'welcome', 'friend_round', 'milestone',
-             'mention', 'reply', 'partner_tag', 'leaderboard', 'all'));
+             'mention', 'reply', 'partner_tag', 'leaderboard', 'invite_first_round', 'all'));
 
 ALTER TABLE public.notification_prefs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.notification_prefs FROM PUBLIC, anon, authenticated;
@@ -366,7 +366,8 @@ END $prefs_trigger$;
 -- Switch one kind of notification off (p_on = false) or back on (true) for
 -- the signed-in golfer. Kinds: reaction, comment, follow, invite_joined,
 -- welcome, friend_round, milestone, mention, reply, partner_tag,
--- leaderboard, or all ("Mute all"). Returns { off: [kinds now switched
+-- leaderboard, invite_first_round (first_round_notes.sql, December 2026),
+-- or all ("Mute all"). Returns { off: [kinds now switched
 -- off, sorted] }. Notifications already in the bell stay there.
 -- Errors: 42501 not signed in; 22023 an unknown kind or no on/off given.
 CREATE OR REPLACE FUNCTION public.set_notification_pref(p_type text, p_on boolean)
@@ -382,7 +383,7 @@ BEGIN
     RAISE EXCEPTION 'Sign in first' USING ERRCODE = '42501';
   END IF;
   IF v_type NOT IN ('reaction', 'comment', 'follow', 'invite_joined', 'welcome', 'friend_round', 'milestone',
-                    'mention', 'reply', 'partner_tag', 'leaderboard', 'all') THEN
+                    'mention', 'reply', 'partner_tag', 'leaderboard', 'invite_first_round', 'all') THEN
     RAISE EXCEPTION 'Unknown notification type' USING ERRCODE = '22023';
   END IF;
   IF p_on IS NULL THEN

@@ -20,6 +20,7 @@ jest.mock('../services/supabase', () => ({
       signOut: jest.fn(),
       signUp: jest.fn(),
       updateUser: jest.fn(),
+      verifyOtp: jest.fn(),
     },
     from: jest.fn(),
     rpc: jest.fn(),
@@ -316,5 +317,91 @@ describe('after sign-in, how a new golfer found Dogleg is stored once', () => {
     expect(await screen.findByText('profile for alex_fairway')).toBeInTheDocument()
     await waitFor(() => expect(JSON.parse(localStorage.getItem(FIRST_VISIT_KEY)).sent).toBe(true))
     expect(supabase.rpc).not.toHaveBeenCalledWith('record_signup_attribution', expect.anything())
+  })
+})
+
+// ---- The 6-digit code from the "Confirm signup" email (AuthScreen's panel) ----
+describe('verifySignupCode', () => {
+  function grabAuth() {
+    let auth
+    function Grab() {
+      auth = useAuth()
+      return null
+    }
+    render(<AuthProvider><Grab /></AuthProvider>)
+    return () => auth
+  }
+
+  beforeEach(() => {
+    supabase.auth.verifyOtp.mockReset()
+    // Signed out until the code works
+    supabase.auth.getSession.mockResolvedValue({ data: { session: null } })
+  })
+
+  it('asks Supabase to confirm the sign-up with the email and the digits only', async () => {
+    const session = { user: authUser, access_token: 't' }
+    supabase.auth.verifyOtp.mockResolvedValue({ data: { user: authUser, session }, error: null })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+
+    let reply
+    await act(async () => { reply = await auth().verifySignupCode('  jake@example.com ', '123 456') })
+
+    expect(supabase.auth.verifyOtp).toHaveBeenCalledTimes(1)
+    expect(supabase.auth.verifyOtp).toHaveBeenCalledWith({ email: 'jake@example.com', token: '123456', type: 'signup' })
+    expect(reply).toEqual({ data: { user: authUser, session }, error: null })
+  })
+
+  it("passes Supabase's error back as it is", async () => {
+    const error = { status: 403, code: 'otp_expired', message: 'Token has expired or is invalid' }
+    supabase.auth.verifyOtp.mockResolvedValue({ data: { user: null, session: null }, error })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+    let reply
+    await act(async () => { reply = await auth().verifySignupCode('jake@example.com', '000000') })
+    expect(reply.error).toBe(error)
+  })
+
+  it('never throws (offline, or nothing typed)', async () => {
+    const offline = new TypeError('Failed to fetch')
+    supabase.auth.verifyOtp.mockRejectedValue(offline)
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+    let reply
+    await act(async () => { reply = await auth().verifySignupCode(undefined, null) })
+    expect(reply).toEqual({ data: null, error: offline })
+    expect(supabase.auth.verifyOtp).toHaveBeenCalledWith({ email: '', token: '', type: 'signup' })
+  })
+
+  it('the sign-in it causes is an ordinary one: the new account is counted once and a claim armed in this tab stays armed', async () => {
+    const newUser = { ...authUser, created_at: new Date().toISOString() }
+    let listener
+    supabase.auth.onAuthStateChange.mockImplementation((callback) => {
+      listener = callback
+      return { data: { subscription: { unsubscribe: jest.fn() } } }
+    })
+    // What Supabase does: the SIGNED_IN event is sent before verifyOtp answers
+    supabase.auth.verifyOtp.mockImplementation(async () => {
+      const session = { user: newUser, access_token: 't', expires_at: null }
+      await listener('SIGNED_IN', session)
+      return { data: { user: newUser, session }, error: null }
+    })
+    window.gtag = jest.fn()
+    storePendingClaim({ token: 'k7fx9mqa2bcd', rowId: '11111111-1111-4111-8111-111111111111', score: 91, poster: 'mike' })
+    armPendingClaim(readPendingClaim())
+    try {
+      const auth = grabAuth()
+      await waitFor(() => expect(auth()).toBeTruthy())
+      expect(auth().user).toBeNull()
+
+      await act(async () => { await auth().verifySignupCode('jake@example.com', '123456') })
+
+      await waitFor(() => expect(auth().user).toEqual(newUser))
+      expect(window.gtag.mock.calls.filter(([, name]) => name === 'sign_up')).toHaveLength(1)
+      expect(peekPendingClaimArmed()).toBe(readPendingClaim().savedAt)
+    } finally {
+      delete window.gtag
+      sessionStorage.clear()
+    }
   })
 })

@@ -20,9 +20,9 @@ jest.mock('./PartnerPicker', () => {
   const { forwardRef, useImperativeHandle } = jest.requireActual('react')
   return forwardRef(function MockPartnerPicker({ round, source, onSaved }, ref) {
     useImperativeHandle(ref, () => ({
-      needsSave: () => mockPicker.needsSave(),
-      save: async () => {
-        const ok = await mockPicker.save()
+      needsSave: (options) => mockPicker.needsSave(options),
+      save: async (options) => {
+        const ok = await mockPicker.save(options)
         if (ok) onSaved?.(mockPicker.list)
         return ok
       },
@@ -150,5 +150,8 @@ test('Escape also saves a picked list on the way out', async () => {
   fireEvent.keyDown(document, { key: 'Escape' })
   await settle()
   expect(mockPicker.save).toHaveBeenCalledTimes(1)
+  // ...but not a name still in the name box (closing is how golfers cancel)
+  expect(mockPicker.needsSave).toHaveBeenCalledWith({ draft: false })
+  expect(mockPicker.save).toHaveBeenCalledWith({ draft: false })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })

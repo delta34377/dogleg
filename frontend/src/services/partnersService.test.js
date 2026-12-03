@@ -1,6 +1,6 @@
 import {
-  partnersService, resetPartnersAvailability, normalizePartner, withPartners, cleanPartnerName,
-  partnerShareText, roundShareUrl, prefillFromRound, partnerLabel, roundPlace,
+  partnersService, resetPartnersAvailability, normalizePartner, withPartners, cleanPartnerName, looksLikeContact,
+  partnerShareText, roundShareUrl, prefillFromRound, partnerLabel, roundPlace, mergePartnerLists,
 } from './partnersService'
 import { supabase } from './supabase'
 import { roundsService } from './roundsService'
@@ -280,6 +280,24 @@ describe('helpers', () => {
     expect(cleanPartnerName(null)).toBe('')
   })
 
+  test('looksLikeContact: an email address or a phone number is not a name', () => {
+    for (const contact of ['dave@gmail.com', 'dave@work', 'Dave (dave@x.co)', '5551234567', '(555) 123-4567',
+      '+44 7700 900123', 'Dave 555 1234 567',
+      // Spaced out or spelled out
+      'dave @ gmail.com', 'dave @gmail.com', 'Dave @ mail.example.co', 'dave at gmail dot com',
+      'Dave AT yahoo DOT com', 'dave at gmail.com', 'Dave at work.co.uk',
+      // Bracketed, or with a full-width @
+      'dave (at) gmail (dot) com', 'dave [at] gmail [dot] com', 'dave(at)gmail.com', 'Dave [AT] yahoo.com',
+      'dave\uff20gmail.com', 'dave \uff20 gmail.com']) {
+      expect([contact, looksLikeContact(contact)]).toEqual([contact, true])
+    }
+    for (const name of ['Dave', 'Big Al', '@dave', 'Dave @ work', 'Dave 2', 'Jake Smith Jr.', "O'Neil", '', null, 'Room 101',
+      'Dave @ St. Andrews', 'Jim at Pebble', 'Pat at the club', 'Dot', 'Jim at Pebble. Beach', 'Al at St. Andrews', 'Dottie at Riviera',
+      'Dave (at the club)', 'Pat (Dot)', 'Jean-Luc', 'Zo\u00eb', 'Jos\u00e9 Mar\u00eda', '\uae40\ubbfc\uc218']) {
+      expect([name, looksLikeContact(name)]).toEqual([name, false])
+    }
+  })
+
   test('share text with and without an invite link', () => {
     expect(partnerShareText({ place: 'Torrey Pines', roundUrl: 'https://x/rounds/K7', inviteUrl: 'https://x/join/tiger' }))
       .toBe('I logged our round at Torrey Pines on Dogleg. See the card and log your score: https://x/rounds/K7 Join me: https://x/join/tiger')
@@ -309,5 +327,103 @@ describe('roundPlace', () => {
     expect(roundPlace({ course_name: 'BETHPAGE BLACK', club_name: '' })).toBe('Bethpage Black')
     expect(roundPlace({ course_name: 'Unknown Course', club_name: null })).toBeNull()
     expect(roundPlace(null)).toBeNull()
+  })
+})
+
+// "Who'd you play with?" picks from the score form, saved right after the
+// round: set_round_partners replaces the list, so the picks are added to
+// whoever is already on the round (the friend a tag or claim link tagged
+// back, say)
+describe('addRoundPartners and mergePartnerLists', () => {
+  const JEN = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  const jenRow = { ...mikeRow(), partner_id: JEN, username: 'jen', full_name: null }
+  // get_round_partners answers with `current`, set_round_partners with what it was sent
+  const answer = (current, { setError = null, readError = null } = {}) => {
+    supabase.rpc.mockImplementation(async (name, args) => {
+      if (name === 'get_round_partners') return readError ? { data: null, error: readError } : { data: { [R1]: current }, error: null }
+      if (name === 'set_round_partners') {
+        if (setError) return { data: null, error: setError }
+        const rows = [
+          ...args.p_partner_ids.map((id) => (id === MIKE ? mikeRow() : { ...jenRow, partner_id: id })),
+          ...args.p_names.map((n) => ({ ...jakeRow, partner_name: n })),
+        ]
+        return { data: { [R1]: rows }, error: null }
+      }
+      return { data: null, error: { message: 'unexpected' } }
+    })
+  }
+  const setCalls = () => supabase.rpc.mock.calls.filter(([name]) => name === 'set_round_partners')
+
+  test('keeps whoever is on the round first, then the picks', async () => {
+    answer([mikeRow()])
+    const { data, error } = await partnersService.addRoundPartners(R1, { partnerIds: [JEN], names: ['Jake'] })
+    expect(error).toBeNull()
+    expect(setCalls()).toEqual([['set_round_partners', { p_round_id: R1, p_partner_ids: [MIKE, JEN], p_names: ['Jake'] }]])
+    expect(data.map(partnerLabel)).toEqual(['@mike', '@jen', 'Jake'])
+  })
+
+  test('golfers by id and names in any case count once; nothing new, nothing written', async () => {
+    answer([mikeRow(), jakeRow])
+    const { data, error } = await partnersService.addRoundPartners(R1, { partnerIds: [MIKE, MIKE], names: ['  JAKE ', 'jake'] })
+    expect(error).toBeNull()
+    expect(setCalls()).toHaveLength(0)
+    expect(data.map(partnerLabel)).toEqual(['@mike', 'Jake'])
+  })
+
+  test('over 7: the newest picks are left off, never anyone already on the round', async () => {
+    const six = ['A1', 'B2', 'C3', 'D4', 'E5', 'F6'].map((n) => ({ ...jakeRow, partner_name: n }))
+    answer(six)
+    await partnersService.addRoundPartners(R1, { partnerIds: [JEN], names: ['Jake', 'Dave'] })
+    expect(setCalls()[0][1]).toEqual({ p_round_id: R1, p_partner_ids: [JEN], p_names: ['A1', 'B2', 'C3', 'D4', 'E5', 'F6'] })
+  })
+
+  test('passes errors on (reading or saving) and never throws', async () => {
+    answer([], { readError: { code: '08006', message: 'offline' } })
+    let reply = await partnersService.addRoundPartners(R1, { partnerIds: [JEN] })
+    expect(reply.data).toBeNull()
+    expect(reply.error).toMatchObject({ code: '08006', missing: false })
+    expect(setCalls()).toHaveLength(0)
+
+    answer([], { setError: { code: '22023', message: 'Follow jen to tag them.' } })
+    reply = await partnersService.addRoundPartners(R1, { partnerIds: [JEN] })
+    expect(reply).toEqual({ data: null, error: expect.objectContaining({ code: '22023', message: 'Follow jen to tag them.' }) })
+
+    supabase.rpc.mockRejectedValue(new Error('network down'))
+    reply = await partnersService.addRoundPartners(R1, { names: ['Jake'] })
+    expect(reply.error).toMatchObject({ message: 'network down' })
+  })
+
+  test('stopped: asked once the list is read; when it says stop, nothing is written', async () => {
+    answer([mikeRow()])
+    const stopped = jest.fn(() => true)
+    const reply = await partnersService.addRoundPartners(R1, { partnerIds: [JEN], names: ['Jake'] }, { stopped })
+    expect(stopped).toHaveBeenCalledTimes(1)
+    expect(reply).toEqual({ data: null, error: expect.objectContaining({ code: 'stopped', missing: false }) })
+    expect(setCalls()).toHaveLength(0)
+
+    stopped.mockReturnValue(false)
+    const saved = await partnersService.addRoundPartners(R1, { partnerIds: [JEN] }, { stopped })
+    expect(saved.error).toBeNull()
+    expect(setCalls()).toHaveLength(1)
+  })
+
+  test('a database without playing partners: missing, nothing written', async () => {
+    answer([], { readError: MISSING })
+    const reply = await partnersService.addRoundPartners(R1, { names: ['Jake'] })
+    expect(reply.error.missing).toBe(true)
+    expect(setCalls()).toHaveLength(0)
+  })
+
+  test('mergePartnerLists on its own', () => {
+    const current = [mikeRow()]
+    const { list, added } = mergePartnerLists(current, [
+      { partner_id: MIKE }, { partner_id: JEN }, { partner_id: null, partner_name: '  Jake  ' }, { partner_id: null, partner_name: 'JAKE' }, null,
+      { partner_id: null, partner_name: '   ' },
+    ])
+    expect(added).toBe(2)
+    expect(list.map((p) => p.partner_id || p.partner_name)).toEqual([MIKE, JEN, 'Jake'])
+    // The list it was given is left alone
+    expect(current).toHaveLength(1)
+    expect(mergePartnerLists(null, null)).toEqual({ list: [], added: 0 })
   })
 })

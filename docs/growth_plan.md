@@ -31,9 +31,9 @@ Golf is played in groups of 2-4, mostly the same people every weekend, and every
   - If someone he invited posts a first round, he gets one note telling him.
 - **Why it matters:** 62% of ad sign-ups don't post in week 1, 12 of 99 accounts never confirmed, and tags are lost when the post-round screen closes.
 - **Honest K:** It amplifies loop 1. Moving "posted within 7 days" from 38% to 50% adds about 1.2 posters per 10 ad sign-ups, and each of them feeds loop 1.
-- **Build:** About 5 days.
+- **Build:** About 5 days. **As built (Dec 2, 2026), with the share picture up front: [6.12](#612-loop-2-and-the-share-picture-as-built-dec-2-2026).**
 - **Founder rules:**
-  - Tagging an older round saves names only, with no notification and no link.
+  - Tagging an older round saves names only, with no notification and no link. (As built, loop 1's rule was kept instead: golfers and names are tagged and linked with no notification. A question for the founder in [project_status.md](project_status.md#loop-2-and-the-share-picture-2026-12-02-not-merged).)
   - The `invite_first_round` note goes once per invitee ever, at most 5 a day, with its own switch. It never goes for a private, hidden or backdated round.
 
 **3. The scorecard is the link (preview renderer plus a win button)**
@@ -183,7 +183,7 @@ At about 10-15 rounds a week, judge on counts of 30-40 events, not on decimals. 
 
 ## 6. First build spec: "Claim your round" v1
 
-> **Built on the branch (Dec 2, 2026), not live yet.** What differs from
+> **Built on the branch (Dec 2, 2026), merged as PR #23 and #24.** What differs from
 > this spec, and why: [6.11](#611-as-built-dec-2-2026). The spec below is
 > kept as written.
 
@@ -508,3 +508,197 @@ this spec, and why:
 addresses (the Google tag was left alone because of the ads rules);
 Vercel Analytics gets just `/c`. The claimer's score never goes in an
 address (it travels in the page's history state).
+
+### 6.12 Loop 2 and the share picture: as built (Dec 2, 2026)
+
+Built in the worktree branch `loop2-work` (on top of master with PR #23
+and #24); not committed or merged, SQL not pasted. Founder steps:
+[project_status.md](project_status.md), "Loop 2 and the share picture"
+(the app is merged first, which puts the new Privacy Policy live, and
+`first_round_notes.sql` is pasted only after that). SQL order, checks,
+kill switch and rollback:
+[database/README.md](../database/README.md), "First-round notes".
+
+On top of loop 2 (section 2), the founder asked on Dec 2 for the round's
+share picture to show by itself right after Save Round, so more golfers
+send it by text or social. That is part D below.
+
+**A. Tag your group inside score entry**
+- "👥 Who'd you play with?" now sits in the Add Round form, between "Add
+  a note" and Save Round: recent partners as chips, a search of golfers who
+  follow you, and "+ Add a friend who's not on Dogleg". Same rules as the
+  post-round picker (at most 7, followers only, never yourself, names
+  tidied and counted once). The form saves nothing itself; the picks are
+  saved right after the round, keeping anyone already on it. A name typed
+  in the name box but not added with "Add" goes too when Save Round is
+  tapped (and on the post-round screen, when Done or View round is).
+- The post-round screen then shows "✓ Saved." and the claim links for
+  every name straight away (no extra tap), and still lets the golfer edit
+  the list.
+- In a round logged from a tag or a claim, the friend whose round it is
+  shows first as a fixed chip ("@mike ✓"); the picks are saved after the
+  two rounds are linked, so mike stays on. If the link hasn't answered
+  within 10 seconds (a stalled connection), nothing is saved from the
+  form (a list read before the link lands would take mike off again): the
+  post-round screen says "Who you played with isn't saved yet. Waiting
+  for a connection…" and, once the link answers, the picker shows the
+  picks with "Try again".
+- A round played more than a week ago shows "Played a week or more ago,
+  so tagging won't notify anyone." (counted from the UTC date, like the
+  database, so it matches what happens when the round saves). The
+  database's rule, unchanged from loop 1: golfers and names are both saved on such a round and linked
+  quietly, nobody is told. (Section 2 said "names only" for an older
+  round; the build kept loop 1's rule.)
+- If saving the picks fails (after one automatic retry for a dropped
+  connection; each try gives up after 10 seconds, so a stalled connection
+  always ends, and a try that gave up doesn't write later), the round
+  stays posted and the post-round picker shows the picks again with the
+  reason and "Try again" (the "send their link" line comes back once that
+  works). Until the picker has read the round, "Who you played with isn't
+  saved yet. Waiting for a connection…" shows instead, and Done or View
+  round waits up to 5 seconds for that read, then saves the picks through
+  the picker; if it still hasn't come, the screen stays once with "Tap
+  Done again to leave without saving who you played with." (so one tap
+  never drops them without a word; a Done that was waiting for the save
+  when it failed does the same). If the picker can't read the round at
+  all, the picks are lost and the screen says "We couldn't save who you
+  played with." Closing the post-round screen (Escape, a tap outside) while they
+  are still saving waits up to 5 seconds for the save ("Saving who you
+  played with…" under the picture, whose Share, Save image and Copy link
+  keep working), so a quick failure still shows "Try again"; after that
+  it closes anyway, as before, and a later failure is only counted.
+  Closing it while Done or View round waits cancels them: the golfer
+  stays on Add Round.
+- Names only: a "name" that looks like an email address or a phone number
+  (an "@" inside a word or before something like "gmail.com", an address
+  spelled out as "dave at gmail dot com" or "dave (at) gmail (dot) com", a
+  full-width "＠", or 7 or more digits; a best guess) is refused
+  with "Just their name, please (no email or phone number)." in both
+  pickers, and Save Round stops on it (the message is scrolled into view
+  above the keyboard, and the box turns red). The database doesn't check
+  this (`set_round_partners` is in `social_growth.sql`, which isn't being
+  pasted again for this).
+- The heading, search and "+ Add a friend" show at once; only the recent
+  chips wait for the database, so Save Round moves down by one chip row
+  (40 px) at most when they arrive, not 200 px. The search and name boxes
+  are 16 px (iPhone Safari zooms into smaller boxes), and the search
+  results scroll into view when they open.
+- Closing the post-round screen or the "Tag your group" sheet with Escape
+  or a tap outside saves changes to the list but not a half-typed name in
+  the name box (Done, View round and "Save changes" still add it).
+- "Tag your group" in the round card's menu was already built in loop 1.
+
+**B. The 6-digit email code**
+- After an email sign-up, the "check your email" panel has a code box
+  ("Got a 6-digit code in the email? Type it here."), a Confirm button,
+  "Wrong email? Start again" and "Already confirmed? Sign in" (each 44 px
+  tall to tap). Focusing the code box brings Confirm into view (the number
+  keypad has no return key). The code
+  signs in in the same tab, so a claim, a tapped reaction or an invite
+  waiting in this browser goes through. The link in the email still works.
+- No "resend" button: the app has never had one for sign-up, and the
+  plan said to add one only if it existed.
+- Wrong or old code: "That code didn't work. Check the numbers and try
+  again, or tap the link in the email." Too many tries: "Too many tries.
+  Wait a minute, then try again." Supabase's own words never show. The
+  message sits right under the digits, above Confirm, the box turns red
+  (and stays red while it has focus), and Confirm is scrolled back into
+  view, so all three show above the number keypad.
+- Live only once the founder adds `{{ .Token }}` to Supabase's "Confirm
+  signup" email; until then the email has no code and the box's wording
+  doesn't promise one. The new Privacy Policy sentence ("The email that
+  confirms your address has a link and a code") goes live with the
+  merge, so the founder steps add `{{ .Token }}` straight after the
+  merge, in the same sitting.
+
+**C. "Your friend posted their first round"**
+- New notification kind `invite_first_round`: "jake posted their first
+  round at Rancho Park Golf Course. You brought them to Dogleg, so give
+  them a welcome 👋". Tapping it opens the round. No score.
+- The inviter comes from `public.referrals`: a sign-up from an invite
+  link, from a friend's shared round (`?via=`), or from a claim link.
+- "First round": no other round that isn't hidden and wasn't entered
+  after the fact; rounds entered after the fact are set aside only in the
+  invitee's first 30 days (after that, a golfer with any round on their
+  profile isn't announced, as `not_first`).
+- Once per invitee ever (a small ids-only record, written for each
+  invitee's first fresh round once this is live, sent or not; for an
+  invitee who had already posted before the paste or while the switch was
+  off, at their next fresh round, as `not_first`), at most 5 a day per
+  golfer, never for a private, hidden or backdated round, never if either
+  account is banned, with its own switch ("Invited friends' first rounds"
+  in Profile → Notifications) and Mute all. Kill switch: `app_settings`
+  `first_round_notes`.
+- Dedup, as decided: **skip if they already heard; a later partner note
+  from the invitee takes it back.** If the inviter already got
+  a note from the invitee about that round (for example "posted their
+  first round on Dogleg", which goes to some followers: while the
+  invitee's account is new, for a notable badge, or when they follow each
+  other), this one isn't sent. If the invitee then tags the inviter on that
+  round (the form's tagging, or the claim flow's "logged their score"),
+  that partner note takes the first-round note back. So the inviter gets
+  one note about that round, not two. (If the invitee later takes the
+  inviter off the round, that partner note goes and the first-round note
+  does not come back.)
+- A private first round uses the note up quietly; backdated rounds don't
+  use it up.
+
+**D. The share picture up front**
+- Right after Save Round, the post-round screen leads with the round's
+  picture (the same one the Share card draws), drawn on the phone (about
+  a quarter of a second in desktop Chromium), with a grey "Making your picture…" box until then.
+  Under it: a big green **Share** (the phone's share sheet with the picture
+  and the round's link, nothing else written), then **Save image** and
+  **Copy link** (Copy link works while the picture is still being drawn).
+  Computers get Save image (a download) and Copy link; iPhones and other
+  apps' built-in browsers (Instagram, Facebook...) without picture sharing
+  get Copy link and "Press and hold the picture to save it."
+- A slow photo doesn't hold the picture back: it waits 1.5 seconds for
+  the photo, and if the photo comes later it's drawn again with it.
+- The picture is sized from the visible screen height, so the picture,
+  Share and the Save/Copy row are all in view without scrolling in a
+  375x553 viewport (an iPhone SE in Safari with its bars), 375x667 and
+  390x844 (measured in Chromium with the Dogleg Score showing). Under
+  them: "Add a photo" (it goes on the picture too), then the Dogleg Score
+  details, badges, handicap, "Who'd you play with?" with the claim links,
+  the caption, Invite friends, View round / Done. When the form had names
+  of friends not on Dogleg (and the round can have claim links: not
+  private, not entered more than a week after playing), a line right
+  under Save image / Copy link, "Dave isn't on Dogleg yet: send their
+  link ↓", scrolls down to the claim links (about 1,200 px down the
+  screen otherwise). The round's Share link can't be used to claim a
+  score; the claim link can. The line shows only once those names' claim
+  links are on the screen, so never when claims are switched off (the
+  kill switch) or unavailable, before `claim_links.sql` is in (the old
+  "Send Jake this round" shares written words), when saving the names
+  failed (until "Try again" saves them), or for a name taken off since.
+- If the picture can't be drawn (or takes over 8 seconds), today's green
+  Share button (the Share card) takes its place for the rest of that
+  screen, the photo tile says "Show your friends the course" instead, and
+  a photo added is shown by itself, as before. When the Share card can't
+  draw the picture either, it shows "Preview unavailable" and leaves out
+  Share Image (it used to show it greyed out); Copy Link and Copy for
+  group chat still work.
+- The Share card's own "Share Image" now sends the picture and link with
+  no words too (it used to add "I shot 88 at …!").
+- The picture never shows playing partners' names. A new round is never
+  private (the app has no private switch), and the Share card has no
+  private-round rule, so neither does the picture.
+- The link is the Share card's (`?via=<you>&ch=share`), so sign-ups from
+  it credit the golfer.
+
+**How to judge it** (counts only, Google Analytics and the weekly
+scoreboard; section 4's targets are unchanged):
+- the tag rate (section 4) before and after: tagging in the form is the
+  fix section 4 names for a tag rate under 15%;
+- `partners_saved` with `source: 'score_entry'` vs the post-round picker's;
+- `round_share` with `from: 'post_round'` per `post_round_image`
+  `{ status: 'ready' }` (how many golfers who see the picture send it),
+  split by `method` (share sheet, save image, copy link). On iPhone, Save
+  image opens the share sheet with only the picture and counts
+  `save_image` whatever app is picked there, so some of those are shares;
+- `signup_code_verify` by `status`, and the scoreboard's unconfirmed
+  accounts (target under 5%, now 12%);
+- the first-round record's outcomes (`database/README.md`, "How to check
+  it worked") and how many golfers switch the new note off (guardrail:
+  10%).

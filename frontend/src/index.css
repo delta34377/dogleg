@@ -26,3 +26,17 @@
     animation: none;
   }
 }
+
+/* The share picture at the top of the post-round screen (RoundShareHero.js):
+   4:5, its width taken from the screen's height so Share, Save image and
+   Copy link stay in view on a small phone (an iPhone SE in Safari shows
+   about 553px). svh is the height with the browser's bars showing; plain vh
+   (the height with them hidden) where svh isn't known. */
+.round-share-hero {
+  max-width: min(100%, calc(40vh - 40px));
+}
+@supports (height: 1svh) {
+  .round-share-hero {
+    max-width: min(100%, calc(40svh - 40px));
+  }
+}

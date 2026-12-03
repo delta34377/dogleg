@@ -137,7 +137,7 @@ describe('what each kind says', () => {
 
   test('every kind has an icon, and unknown kinds get a bell', () => {
     for (const type of ['follow', 'reaction', 'comment', 'invite_joined', 'milestone', 'friend_round',
-      'mention', 'reply', 'partner_tag', 'welcome', 'leaderboard']) {
+      'mention', 'reply', 'partner_tag', 'welcome', 'leaderboard', 'invite_first_round']) {
       expect(notificationIcon(type)).not.toBe('🔔')
     }
     expect(notificationIcon('something_new')).toBe('🔔')
@@ -159,6 +159,8 @@ describe('where each kind goes', () => {
     ['partner_tag', '/add?with=r1', { round_id: 'r1', round }],
     ['partner_tag', '/rounds/ABC12', { round_id: 'r1', round, message: 'mark logged their score from your round: 88' }],
     ['leaderboard', '/rounds/ABC12', { round_id: 'r1', round }],
+    ['invite_first_round', '/rounds/ABC12', { round_id: 'r1', round }],
+    ['invite_first_round', '/rounds/r1', { round_id: 'r1', round: { ...round, short_code: null } }],
     ['welcome', '/profile/alex', {}],
     ['welcome', null, { actor: null, actor_id: null }],
     ['something_new', '/rounds/ABC12', { round_id: 'r1', round }],
@@ -355,5 +357,58 @@ describe('Return the favor', () => {
   test('no reaction or comment notifications: no lookup at all', async () => {
     await openWith([notif('follow', { actor: actor('bea'), actor_id: 'bea-id' })])
     expect(notificationsService.getLatestRoundsToReactTo).not.toHaveBeenCalled()
+  })
+})
+
+// "jake posted their first round at ..." to the golfer who brought them to
+// Dogleg (database/first_round_notes.sql)
+describe("a friend you brought in posted their first round", () => {
+  const MESSAGE = 'jake posted their first round at Rancho Park Golf Course. You brought them to Dogleg, so give them a welcome 👋'
+  const round = { id: 'r7', short_code: 'FIRST7', course_name: 'Rancho Park Golf Course', total_score: 97 }
+  const firstRound = (extra = {}) => notif('invite_first_round', {
+    actor: actor('jake'), actor_id: 'jake-id', round_id: 'r7', round, message: MESSAGE, ...extra,
+  })
+
+  test("the server's sentence, with the name in bold once", () => {
+    expect(describeNotification(firstRound())).toEqual({
+      actorName: 'jake',
+      text: 'posted their first round at Rancho Park Golf Course. You brought them to Dogleg, so give them a welcome 👋',
+    })
+    // Without a place
+    expect(describeNotification(firstRound({ message: 'jake posted their first round. You brought them to Dogleg, so give them a welcome 👋' })))
+      .toEqual({ actorName: 'jake', text: 'posted their first round. You brought them to Dogleg, so give them a welcome 👋' })
+    // Renamed since: the old name is still dropped
+    expect(describeNotification(firstRound({ actor: actor('jake_golfs') })))
+      .toEqual({ actorName: 'jake_golfs', text: expect.stringMatching(/^posted their first round at Rancho Park/) })
+    // No message (never expected): the fallback
+    expect(describeNotification(firstRound({ message: null }))).toEqual({ actorName: 'jake', text: 'posted their first round' })
+  })
+
+  test('its icon', () => {
+    expect(notificationIcon('invite_first_round')).toBe('🏌️')
+  })
+
+  test('in the menu: bold name, the icon, no score line, no buttons, and it opens the round', async () => {
+    await openWith([firstRound()])
+    const row = rowWith('posted their first round at Rancho Park Golf Course. You brought them to Dogleg, so give them a welcome 👋')
+    expect(within(row).getByText('jake')).toHaveClass('font-semibold')
+    expect(within(row).getAllByText('jake')).toHaveLength(1)
+    expect(within(row).getByTestId('notification-icon')).toHaveTextContent('🏌️')
+    // The sentence leaves the score out on purpose; no "Course • 97" line
+    expect(within(row).queryByText(/97/)).not.toBeInTheDocument()
+    expect(within(row).queryByRole('button')).not.toBeInTheDocument()
+
+    fireEvent.click(row)
+    expect(path()).toBe('/rounds/FIRST7')
+    expect(screen.queryByText('Last 30 days')).not.toBeInTheDocument()
+  })
+
+  test('not shown once its round is gone or hidden from them', async () => {
+    await openWith([
+      firstRound({ round: null }),
+      notif('follow', { actor: actor('bea'), actor_id: 'bea-id' }),
+    ])
+    expect(screen.queryByText(/posted their first round/)).not.toBeInTheDocument()
+    expect(screen.getByText('started following you')).toBeInTheDocument()
   })
 })

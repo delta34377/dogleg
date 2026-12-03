@@ -69,18 +69,395 @@ Last updated: 2026-12-02
   uploads and Google sign-in with the worker on, a device with Screen
   Time "Limit Adult Websites" on, and the grey splash and card on real
   WebKit with `main.js` blocked).
-- **Claim your round v1 (2026-12-02):** built on the branch, not merged,
-  SQL not pasted. Founder steps (privacy wording, a Supabase redirect URL,
-  the paste order, three yes/no defaults): [below](#claim-your-round-v1-2026-12-02-built-on-the-branch-not-live).
+- **Claim your round v1 (2026-12-02):** merged as PR #23 (and PR #24,
+  "adding someone saves at once"). Founder steps (privacy wording, a
+  Supabase redirect URL, the paste order, three yes/no defaults):
+  [below](#claim-your-round-v1-2026-12-02-merged-as-pr-23-and-24).
+- **Loop 2 and the share picture (2026-12-02):** built in the worktree
+  branch `loop2-work`, not committed or merged, SQL not pasted. Tagging
+  inside Add Round, the 6-digit sign-up code, the "your friend posted their
+  first round" note, and the round's picture shown by itself after Save
+  Round with a big Share button. Founder steps:
+  [below](#loop-2-and-the-share-picture-2026-12-02-not-merged).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
 
-## Claim your round v1 (2026-12-02, built on the branch, not live)
+## Loop 2 and the share picture (2026-12-02, not merged)
+
+Built in the worktree branch `loop2-work` from [growth_plan.md](growth_plan.md)
+section 2 (loop 2) and the founder's Dec 2 ask about the share picture.
+As built, and where it differs from the plan: growth plan
+[6.12](growth_plan.md#612-loop-2-and-the-share-picture-as-built-dec-2-2026).
+Not committed, not merged, SQL not pasted.
+
+**What it does.**
+- **Tag your group inside Add Round.** "👥 Who'd you play with?" sits right
+  above Save Round (recent partners, search of followers, names of friends
+  not on Dogleg). The picks are saved right after the round; the post-round
+  screen then shows "✓ Saved." and the claim links for any names at once.
+  A name typed in the name box but not added with "Add" goes too when
+  Save Round (or, on the post-round screen, Done) is tapped. The name box
+  takes names only: an email address or a phone number gets "Just their
+  name, please (no email or phone number)." and isn't saved.
+- **The share picture up front.** Right after Save Round the round's
+  picture is the first thing on the screen (drawn on the phone; about a
+  quarter of a second in desktop Chromium), with a big green Share (the phone's share sheet: the picture and
+  the round's link, no words), Save image and Copy link (which works while
+  the picture is still being drawn). If the picture can't be drawn,
+  today's Share button takes its place. When the form had names of
+  friends not on Dogleg, a line under those buttons ("Dave isn't on
+  Dogleg yet: send their link ↓") jumps down to their claim links, since
+  the round's Share link can't be used to claim a score. The line shows
+  only once those links are on the screen (not while claims are switched
+  off, before `claim_links.sql` is in, or if saving the names failed and
+  wasn't tried again).
+- **The 6-digit sign-up code.** After an email sign-up, the "check your
+  email" screen takes the code from the confirmation email, in the same tab,
+  so a claim, a tapped reaction or an invite waiting in this browser goes
+  through. The link in the email still works.
+- **"Your friend posted their first round."** The golfer who brought
+  someone to Dogleg (an invite link, a round they shared, or a claim link)
+  gets one note when that golfer
+  posts their first round. Once per golfer ever, at most 5 a day, never for
+  a private, hidden or backdated round, its own switch in Profile →
+  Notifications ("Invited friends' first rounds").
+
+**Founder steps** (in this order: the app must be merged before
+`first_round_notes.sql` is pasted, because the merge is what puts the new
+Privacy Policy live):
+0. **Approve the Privacy Policy wording** below (it is in
+   `PrivacyPolicy.js`, dated December 3, 2026). It goes live with the
+   merge in step 1, so merging first means it is live before step 4's
+   `first_round_notes.sql`, which is what starts the notes.
+1. **Merge the app.** The new Privacy Policy, tagging in Add Round, the
+   share picture, the code box, the "Invited friends' first rounds" switch
+   and the bell's handling of the new note all go live with it. Tagging
+   and the picture need no SQL beyond what is already there. (Until step
+   4's `claim_links.sql`, the new switch hides itself if flipped; nothing
+   else changes.)
+2. **Straight after the merge is live, in the same sitting: Supabase →
+   Authentication → Emails → "Confirm signup":** under the confirm link
+   add `<p>Or type this code: {{ .Token }}</p>` and Save. Not before the
+   merge (nobody should get a code before the app has the box), and not
+   later: the new Privacy Policy says the email has a link and a code.
+3. **Supabase → Authentication → Sign In / Providers → Email:** check
+   "Email OTP Length" is 6 (the app says "6-digit code"; it accepts 6-10
+   digits). Leave the expiry as it is.
+4. **SQL, only after the merge** (Supabase → SQL Editor, each whole file,
+   then Run; details in [database/README.md](../database/README.md),
+   "First-round notes"):
+   - If the "Claim your round" files are not pasted yet: paste
+     `social_growth.sql`, `weekly_card.sql`, `growth_tracking.sql`, then
+     `claim_links.sql`, as already planned (`claim_links.sql` now includes
+     the new kind).
+   - If they are already in: paste `claim_links.sql` again (one word added
+     to two lists; safe, keeps every switch). Last line `claims | ok`.
+   - Then paste `first_round_notes.sql` (new). Last line
+     `first round notes | ok`. Never before the merge: until then the live
+     Privacy Policy says nothing about the note or its record, Profile has
+     no switch for it, and the old app shows the note with the round's
+     score.
+   - `social_growth.sql` changed only in a list; no need to paste it now.
+5. **Test with a second account:** sign up by email from a friend's invite
+   link, type the code in the same tab (you land signed in, following the
+   friend), post a round dated today; the friend gets "… posted their first
+   round at …" once. Then on a phone: post a round, see the picture
+   straight away, tap Share and text it to yourself (picture and link, no
+   words). Also try Share into Instagram and WhatsApp.
+
+Kill switch for the notes (one line, nothing deleted):
+`update public.app_settings set value = jsonb_set(value, '{enabled}', 'false') where key = 'first_round_notes';`
+
+**Privacy Policy wording** (for the founder to approve; in
+`PrivacyPolicy.js`, the first paragraph in 3.1, the emails sentence in 4
+and the picture sentence in 3.2):
+- Section 3.1, after the invite paragraph: "When you post your first round,
+  the friend who brought you to Dogleg (by an invite link, a round they
+  shared, or a claim link) gets one notification saying you posted it and
+  at which course, so they can welcome you. It isn't sent for a private or
+  hidden round, or for a round you add more than a week after playing it,
+  and they can turn these notifications off in Profile, Notifications. So
+  that this happens at most once, Dogleg keeps a small record the first
+  time it checks a round of yours: the first round you post within a
+  week of playing it that isn't hidden (if you had already posted a
+  round, for example before this started, the next such round): your
+  account, your friend's account, that round, when, and whether the
+  notification was sent (or why not, for example because it wasn't your
+  first round, the round was private, your friend had turned these off,
+  or one of the accounts was suspended). It is kept even if you delete
+  that round, nobody can see it in the app, and it is deleted when either
+  account is deleted."
+- Section 4, emails: "The email that confirms your address has a link and a
+  code; either one confirms your account."
+- Section 3.2, sharing: "The picture of your round that you can share
+  from the app is made on your phone or computer; Dogleg doesn't upload or
+  keep it."
+- Nothing new for tagging inside Add Round (the same names and tags as
+  today, entered a step earlier).
+
+**Questions for the founder** (built as described; each is a small change):
+- Five places still share pre-written words, all from before the
+  link-only rule:
+  1. the Share card's "Copy for group chat" ("I shot 88 at …" and the
+     squares);
+  2. the Invite button's sentence (Profile, the Feed, the Share card, and
+     the post-round screen, where it now sits under the picture's
+     link-only Share; making it link-only too is one line);
+  3. until `claim_links.sql` is pasted, the post-round picker's "Send Jake
+     this round" ("I logged our round at … on Dogleg. See the card and log
+     your score: …"; the form's names now reach that screen with no extra
+     tap, but the new "send their link ↓" line doesn't point at it);
+  4. the year in review's Share ("My 2026 on Dogleg: 12 rounds, best round
+     84 … Track your golf with me on Dogleg: <link>", with the picture);
+     the other team is rebuilding the year in review, so this is theirs to
+     change;
+  5. the weekly card reveal's Share ("My Dogleg card · … · +3 (…)", the
+     squares, "Play along: <link>").
+  Keep or change?
+- The golfer whose first round is announced can't stop that note; only
+  the friend who brought them can switch it off (the round is public
+  anyway, and the Privacy Policy wording below tells them about the
+  note). Fine, or give the new golfer a switch too?
+- Tagging an older round (played more than a week before it's posted):
+  growth plan section 2 says "names only, with no notification and no
+  link". The build keeps the "Claim your round" rule instead: golfers on
+  Dogleg are still tagged and the two rounds linked, silently (nobody is
+  notified), and names are kept on the card (with no claim links: those
+  are only for rounds posted within a week of playing them). OK, or
+  switch to names only?
+- The post-round Share uses the Share card's link channel (`ch=share`).
+  Give it its own (e.g. `postround`) to count its sign-ups separately?
+- With the picture drawn, the post-round screen no longer leads to the
+  Share card, so its "Copy for group chat" (the emoji scorecard) can't be
+  reached from there any more (it still is from every round card). When
+  the picture can't be drawn, the fallback Share button opens the Share
+  card, "Copy for group chat" included. Fine, or add it back (it has
+  pre-written words, see the first question)?
+- Names typed for friends not on Dogleg: the app now refuses an email
+  address or a phone number, but the database doesn't (that check would
+  go in `set_round_partners`, in `social_growth.sql`, which would mean
+  pasting `social_growth.sql`, `weekly_card.sql` and `growth_tracking.sql`
+  again). Add it to the next release that pastes those anyway?
+
+**Known limits:**
+- No "resend" for the confirmation email (the app never had one; "Wrong
+  email? Start again" sends the form again). Reloading the page loses the
+  code box; the link in the email still works.
+- If saving the form's picks fails and the post-round picker then can't
+  read the round either, the picks are lost (the round is posted); the
+  screen says "We couldn't save who you played with." Each try at saving
+  them gives up after 10 seconds (one retry 2 s later), so a stalled
+  connection ends in "Try again" within about 22 s (up to 32 s in a round
+  logged from a tag whose link answers just under 10 s before the
+  connection stalls), once the picker has read the round. A try that gave
+  up doesn't write later (unless its write was already on its way). In a
+  round logged from a tag or claim, the picks are saved only once the
+  link to the friend's round has answered (it tags the friend back, and a
+  list read before it lands would take them off again); if it hasn't
+  answered within 10 s, nothing is saved from the form, and once the link
+  answers the picker shows the picks with "Try again". Until the picker
+  has read the round after a failed save (the link hasn't answered, or
+  the read is slow), the screen says "Who you played with isn't saved
+  yet. Waiting for a connection…". Done or View round tapped then waits
+  up to 5 more seconds for that read and saves the picks through the
+  picker; if the read still hasn't come, the screen stays once with "Tap
+  Done (or View round) again to leave without saving who you played
+  with.", and that second tap leaves without them (the round and the
+  link are kept). Done tapped while the picks were still saving does the
+  same when that save fails (it waits up to 5 s more for the read, then
+  stays: with the picks and "Try again" once read, or with that line).
+  Closing the screen
+  (Escape, a tap outside) at that point closes it at once and loses the
+  picks.
+  Closing the post-round screen while the picks are still saving waits
+  for the save for 5 seconds at most, with "Saving who you played with…"
+  under the picture (whose Share, Save image and Copy link still work),
+  and Done reads "Saving…": a quick failure keeps the screen with "Try
+  again"; after 5 s it closes anyway, as it did before, and a failure
+  after that is only counted (`partners_save_failed`). Done and View
+  round themselves wait for the save (it always ends, as above); closing
+  the screen while they wait cancels them, so the golfer stays on Add
+  Round. `partners_save_failed` can also count a save whose write landed
+  just after its try gave up.
+- A name left in the follower search box (not the name box) is not added
+  by Save Round: the search can't tell a half-typed username from a name.
+  "Add “Dave” by name" under it adds it with one tap.
+- Recent-partner chips still arrive after the rest of "Who'd you play
+  with?" on a slow connection, so Save Round can move down by one row of
+  chips (40 px; it was 200 px before this fix).
+- In a round logged from a tag or claim, "@mike ✓" shows in the form even
+  if linking the two rounds then fails (mike is then not on the round).
+- If the picture can't be drawn on the first try, it isn't tried again on
+  that screen, even after the Share card is closed (the old Share button
+  stays, and `post_round_image` counts it once).
+- The shared picture is a PNG of about 1 MB (the same as the Share card's).
+- On iPhone, some apps take only the picture from the share sheet and drop
+  the link. The picture prints the round's address
+  (`www.dogleg.io/rounds/<code>`), and Copy link is right under Share.
+- While a photo uploads, "Adding your photo…" shows on the picture and on
+  the photo tile under it (only one is read out to screen readers).
+- The Share card (from round cards, the Feed and round pages) now shows
+  its preview once the full-size picture is drawn; before, a smaller
+  picture showed a moment sooner. On a slow phone the preview can appear
+  a little later than before.
+- On iPhone, "Save image" opens the share sheet with just the picture
+  (Safari can't download straight to Photos), and it is counted as
+  `round_share` `save_image` whatever is picked there, so some of those
+  are really shares. Read that number with this in mind.
+- At 320x568 (the smallest iPhones) the "send their link" line sits just
+  under the fold, below Save image / Copy link.
+- First-round notes: a capped note (6th first round in a day for one
+  golfer) is never sent later; an invite recorded after the invitee's
+  first round never produces a note; a golfer brought in who had already
+  posted a fresh round before `first_round_notes.sql` was pasted (or while
+  its switch was off) gets no note, and their record (`not_first`) is
+  written at the next fresh round they post, with that round's id, so at
+  launch most records will be of this kind; a "banned" outcome stays even if the
+  account is unbanned later. If the invitee tags the inviter on that round
+  (the partner note takes the first-round note back) and then takes them
+  off again, the inviter is left with neither note (the same as the claim
+  flow's "logged their score" today). Rounds entered after the fact are
+  set aside only in the invitee's first 30 days: after that, a golfer
+  with any round on their profile isn't announced (`not_first`). Two
+  fresh rounds saved in one statement (the app never does this) are both
+  `not_first`.
+- The "Played a week or more ago" hint in Add Round uses the same
+  calendar as the database (the UTC date when the round is saved), so in
+  US evenings it can show for a round played exactly 7 local days ago
+  (the wording is true either way).
+- Inside Instagram, Facebook and other apps' browsers without picture
+  sharing, the post-round screen offers Copy link and "Press and hold the
+  picture to save it" (a download often does nothing there), as on iPhone.
+- "Wrong email? Start again" empties the whole form (the username may be
+  held by the first, unconfirmed sign-up, so it isn't kept).
+- Not checked here (needs real devices or production): real iOS and
+  Android share sheets (whether Instagram or WhatsApp drop the link
+  that goes with the picture); "Press and hold the picture to save it" in
+  Instagram's and Facebook's in-app browsers on iPhone (the picture is a
+  `blob:` address there); the code box with a real phone keyboard;
+  Postgres 17 (the harness is 16); a real Supabase "Confirm signup" email
+  with `{{ .Token }}` in it.
+
+**Fixes after the final check** (Dec 3): in a round logged from a tag or
+claim, the form's picks are no longer saved from a list read before the
+link to the friend's round answered (after a stall of more than 10 s
+that list lacked the friend, and saving it took them and their "logged
+their score" note off the round); a save try that gave up no longer
+writes later; Escape after Done or View round no longer moves the golfer
+to My Rounds once the save lands; the "send their link" line also shows
+after the picks are saved with "Try again"; the founder steps now merge
+the app (and with it the Privacy Policy) before `first_round_notes.sql`;
+"(at)", "[at]", "(dot)" and a full-width "＠" are read as an address in
+the name box; the wrong-code box stays red while it has focus; Done or
+View round tapped while the picks are still unread waits for the picker
+to read them (or says "Tap Done again to leave without saving who you
+played with."); Back (or any other way off Add Round) while Done or View
+round waits no longer moves the golfer again once the save lands.
+
+**Checks run** (Dec 3, final tree, before committing):
+- Jest, full: 127 suites, 2,030 passed, 1 todo.
+- ESLint: 0 errors; only the 2 known AuthContext warnings.
+- Production build: compiles; main bundle 252.44 kB gzip (master: 250.15 kB).
+- Link-preview API tests: 60 of 60.
+- SQL: the full suite in the 3 CI variants (`int[]`/`date`,
+  `jsonb`/`timestamptz`, `text[]`/`timestamp`): 79 of 79 each.
+- Chromium (Supabase mocked, scratch folder `loop2/final_fixer_r1/`): a
+  15 s stall after Save Round in a tag flow (and a link that takes 12 s or
+  25 s on the server) keeps @mike on the round; 12 s after posting the
+  screen says "Who you played with isn't saved yet. Waiting for a
+  connection…", then the picker shows @mike, @jen_r and Dave with "Try
+  again", which (or Done) saves all three; the same 15 s stall on the
+  build before this fix lost @mike. Done then Escape stays on Add Round
+  (before: moved to My Rounds 1 s after closing); a 25 s stall with Dave
+  taken off before Done writes nothing (before: two late saves put Dave
+  back).
+
+**Checks run** (Dec 3, after the third review's fixes):
+- Jest, full: 127 suites, 2,015 passed, 1 todo.
+- ESLint: 0 errors; only the 2 known AuthContext warnings.
+- Production build: compiles; main bundle 252.3 kB gzip (master: 250.2 kB).
+- Link-preview API tests: 60 of 60.
+- SQL: the six `test_loop2_*` files in all 12 column-type variants (32 of
+  32 steps each), with new cases for the 30-day rule (an invitee 120 days
+  in with only late rounds is `not_first`; one with no rounds, and one 29
+  days in after a late round, are told); the full suite on `int[]` scores
+  and `date` played_at: 79 of 79.
+- Chromium (Supabase mocked, scratch folder `loop2/fixer_r3/`): with
+  claims switched off (`reason: 'off'`) the "send their link" line no
+  longer shows; with set_round_partners never answering, Escape closes
+  the screen after 5 s, with "Saving who you played with…" in view under
+  the picture and Share / Save image / Copy link still on (a 12 s save:
+  closed at 5.1 s); Done with a stalled save ends in "Try again" with
+  every button on again; a wrong code with the keypad up (375x553,
+  375x667, 390x844) shows the message between the box and Confirm, in
+  view, with a red ring on the box; "dave @ gmail.com" and "dave at gmail
+  dot com" are refused as names.
+
+**Checks run** (Dec 3, after the second review's fixes; the Dec 2 runs
+are below):
+- Jest, full: 127 suites, 1999 passed, 1 todo.
+- ESLint: 0 errors; only the 2 known AuthContext warnings.
+- Production build: compiles; main bundle 252.2 kB gzip (master: 250.2 kB).
+- Link-preview API tests: 60 of 60.
+- SQL: the six `test_loop2_*` files in all 12 column-type variants (32 of
+  32 steps each), with a new case: pasting `first_round_notes.sql` again
+  while an invited golfer's round holds the record table neither waits
+  nor stops (it fails, as it should, with the old file); the full suite on
+  `int[]` scores and `date` played_at: 79 of 79.
+- Chromium (Supabase mocked, scratch folder `loop2/fixer_r2/ux/`): the
+  "send their link" line at 320x568, 375x667 and 390x844 (tapping it
+  brings "Send to the group chat" to 68-276 px from the top); recent
+  partners 3 s late at 375x667 (Save Round moves 40 px, was 200); an
+  email in the name box stops Save Round with the message (box is 16 px);
+  Escape while the picks are saving and then failing keeps the screen
+  with "Try again".
+
+**Checks run** (Dec 2, in the worktree, with all three parts together,
+after the first review's fixes):
+- Jest, full: 127 suites, 1,980 tests passed (1 todo), no failures.
+- ESLint: 0 errors; only the 2 known AuthContext warnings.
+- Production build: compiles (same 2 warnings); main bundle 252.3 kB gzip
+  (master: 250.2 kB).
+- Link-preview API tests: 60 of 60.
+- SQL: the six new `test_loop2_*` files in all 12 column-type variants
+  (32 of 32 steps each, including every migration applied twice; the
+  `dblink` cases ran in all 12), and the full suite on the production-like
+  variant (`int[]` scores, `date` played_at): 79 of 79. The new lock-order
+  case fails as it should (the file is stopped by a deadlock) when the
+  file's early lock on rounds is taken out.
+- Chromium against the production build with Supabase mocked (screenshots
+  in the scratch folder `loop2/sheets/` and `loop2/fixer_r1/ux/shots/`): a
+  plain post with a recent partner and a name at 390x844, 375x667 and
+  375x553 (picture on screen 0.24-0.34 s after Save Round in desktop
+  Chromium; picture, Share and Save/Copy all above the fold at all three:
+  at 375x553 the picture is 181x226 and Save/Copy ends at 515 px, the
+  panel at 525); "Dave" typed and not added, then Save Round: saved
+  (`partners_saved` names 1) with his claim link on the post-round screen;
+  a photo whose download hangs: picture after about 2 s instead of 4 s,
+  Copy link usable throughout; a picture that can't be drawn: the Share
+  button, "Show your friends the course" on the photo tile, and after
+  opening and closing the Share card no second draw and one
+  `post_round_image`; no picture sharing on Android Chrome (Save image,
+  Copy link) and on iPhone (Copy link, "Press and hold").
+- Chromium, before those fixes (the first walk, not repeated after them):
+  Share sends exactly the picture file and the link; a private round; a
+  backdated round (the hint, picks saved quietly); the claim flow from
+  `/c/<link>` (score 91 in the history state, "@mike ✓", mike kept when
+  the picks are saved); an email sign-up from a claim link typing the code
+  (a wrong code shows the plain copy, the right one signs in, the claim
+  goes through in the same tab, `sign_up` and the Ads conversion fire
+  once); the bell note opening the round; the Profile switch. Jest covers
+  the later changes to these (the check-email panel's wording, the hint's
+  calendar).
+
+## Claim your round v1 (2026-12-02, merged as PR #23 and #24)
 
 Built on `claude/sleepy-carson-xx3ek6` from
 [growth_plan.md](growth_plan.md) section 6 (section 6.11 lists where the
-build differs from the spec). Not merged, and none of its SQL is pasted.
+build differs from the spec). Merged as PR #23 and #24 on Dec 2, 2026;
+its SQL goes in with the steps below (loop 2's founder steps also cover
+it).
 
 **What it does.** Mike types "Jake" and "Dave" in "Who'd you play with?"
 and sends one link to his group chat (or each friend their own link),
@@ -118,16 +495,17 @@ with the claim links and the privacy wording.
 
 **Founder steps to go live** (details, checks and rollback:
 [database/README.md](../database/README.md), "Claim your round"):
-1. Approve the Privacy Policy wording (`PrivacyPolicy.js`, marked FOUNDER
-   APPROVAL NEEDED): the "Names your playing partners type." paragraph
+1. Done: the founder approved this Privacy Policy wording on Dec 2, 2026
+   (`PrivacyPolicy.js` now says so where it used to say FOUNDER APPROVAL
+   NEEDED): the "Names your playing partners type." paragraph
    (growth plan 6.7, plus "and the usernames of golfers who already
    claimed theirs", since the group page shows them, and two sentences on
    what is kept after "Remove my name" and on the poster seeing whether
    each link was opened, plus what happens when a claimer is taken off),
    the claim sentence under "Invites" in section 1, the Notifications
    sentence in section 4 and the browser storage and sign-up details
-   sentences in section 6. It goes live with the app (step 3), before the
-   SQL, so approve it first and paste the SQL (step 4) the same day.
+   sentences in section 6 (live since the merge, ahead of the SQL; paste
+   the SQL soon, step 4).
 2. Supabase → Authentication → URL Configuration → Redirect URLs: allow
    `https://www.dogleg.io/c/**`.
 3. Merge the app.
@@ -431,6 +809,8 @@ These come from the branch's commit messages (`git log 76adfc1..`):
 - **Public round page and link previews:**
   - Shared links work signed out, read-only, through `get_public_round`.
   - The share text is honest: "I shot" only for your own round.
+    (Replaced Dec 2026: Share Image now sends the picture and the link
+    only, no words.)
   - A Vercel function serves Open Graph tags to preview bots.
 - **Lists:** the Feed, My Rounds and profiles no longer fetch a page twice
   or skip one. A failed load shows Retry. Other people's private rounds
@@ -548,9 +928,15 @@ These come from the branch's commit messages (`git log 76adfc1..`):
    ads session, then paste the four files in the order database/README.md
    gives ("The handicap calculator") and do its checks.
    0b. Claim your round v1: the founder steps in [Claim your round
-   v1](#claim-your-round-v1-2026-12-02-built-on-the-branch-not-live)
+   v1](#claim-your-round-v1-2026-12-02-merged-as-pr-23-and-24)
    (privacy wording, redirect URL, merge, four SQL files, a test claim),
    then run `database/scoreboard/claims.sql` weekly.
+   0c. Loop 2 and the share picture: commit and open the pull request,
+   then the founder steps in [Loop 2 and the share
+   picture](#loop-2-and-the-share-picture-2026-12-02-not-merged) (privacy
+   wording, merge, the `{{ .Token }}` line in the Confirm signup email
+   straight after, then `claim_links.sql` again and `first_round_notes.sql`
+   (never before the merge), a second-account test).
 
 1. Run the November SQL in production and do its checks
    ([database/README.md](../database/README.md)), then merge this branch to

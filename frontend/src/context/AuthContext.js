@@ -464,6 +464,21 @@ export const AuthProvider = ({ children }) => {
     }
   }
 
+  // The code in the "Confirm signup" email ({{ .Token }}), typed in the same
+  // tab: confirms the account and signs in, so whatever this browser was
+  // holding (a claim, a tapped reaction, an invite) is applied here. The
+  // link in the email keeps working; this is a second way in. Only the
+  // digits are sent (a pasted "123 456" works). Never throws.
+  const verifySignupCode = async (email, code) => {
+    try {
+      const token = String(code ?? '').replace(/\D/g, '')
+      const { data, error } = await supabase.auth.verifyOtp({ email: String(email ?? '').trim(), token, type: 'signup' })
+      return { data, error }
+    } catch (error) {
+      return { data: null, error }
+    }
+  }
+
   const signInWithGoogle = async () => {
     try {
       const { data, error } = await supabase.auth.signInWithOAuth({
@@ -534,6 +549,7 @@ export const AuthProvider = ({ children }) => {
     signIn,
     signInWithPhone,
     verifyPhoneOTP,
+    verifySignupCode,
     signInWithGoogle,
     signOut,
     resetPassword,

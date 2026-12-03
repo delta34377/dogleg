@@ -19,7 +19,9 @@ jest.mock('../context/AuthContext', () => ({
 }))
 jest.mock('../services/partnersService', () => ({
   ...jest.requireActual('../services/partnersService'),
-  partnersService: { loadTaggedRound: jest.fn(), linkPartnerRound: jest.fn() },
+  // (the score form's "Who'd you play with?" reads the recent partners;
+  // CourseSearch.picks.test.js covers saving picks)
+  partnersService: { loadTaggedRound: jest.fn(), linkPartnerRound: jest.fn(), getRecentPartners: jest.fn(), addRoundPartners: jest.fn() },
 }))
 jest.mock('../services/roundsService', () => ({
   roundsService: { saveRound: jest.fn() },
@@ -87,6 +89,7 @@ const renderAt = async (path, state = undefined) => {
 }
 
 beforeEach(() => {
+  partnersService.getRecentPartners.mockResolvedValue({ data: [], error: null })
   createRoundId.mockReturnValue(NEW_ROUND)
   roundsService.saveRound.mockImplementation(async (round) => ({ data: { id: round.id, total_score: 91 }, error: null }))
   partnersService.loadTaggedRound.mockImplementation(async (id, userId, { score }) => taggedWithScore(score))

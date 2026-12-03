@@ -86,7 +86,7 @@ const scoredCount = (r) => (Array.isArray(r.scores) ? r.scores.filter((s) => s !
 // Holes a round counts for in the totals
 const roundHoles = (r) => (isInt(r.holes) ? r.holes : scoredCount(r))
 
-// The strokes a round is drawn with in B2 and the season print: the sum of
+// The strokes a round is drawn with in B2: the sum of
 // its scored holes when it is hole by hole, else its total
 export function drawnStrokes(r) {
   if (Array.isArray(r.scores) && scoredCount(r) > 0) {

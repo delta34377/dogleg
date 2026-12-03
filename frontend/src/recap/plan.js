@@ -313,14 +313,21 @@ export function birdieTiming(cells) {
 
 // The unit for each count on the way up, one per cell landing: the cells
 // landed so far, as B4 names them ("1 birdie", "2 birdies", then "3
-// birdies & eagles" once an eagle has landed); the "+N more" cell adds the rest
-function countUnits(cells) {
+// birdies & eagles" once an eagle has landed); the "+N more" cell adds the
+// rest. `hidePrivate` (the share film, when the year mixes kinds): a private
+// round's cell counts as a birdie on the way up, so the moment the unit
+// changes never tells which private hole was the eagle (Privacy 3.6: a
+// private round's birdies show by hole number only); the true unit comes
+// with the last cell. (A year of one kind names that kind all the way: it
+// says nothing about any one cell.)
+export function countUnits(cells, { hidePrivate = false } = {}) {
   const c = { birdies: 0, eagles: 0, aces: 0 }
   const out = []
   for (const cell of cells) {
     if (cell.more) break
-    if (cell.kind === 'ace') c.aces += 1
-    else if (cell.kind === 'eagle') c.eagles += 1
+    const kind = hidePrivate && cell.private ? 'birdie' : cell.kind
+    if (kind === 'ace') c.aces += 1
+    else if (kind === 'eagle') c.eagles += 1
     else c.birdies += 1
     out.push(underParUnit(c))
   }
@@ -425,6 +432,8 @@ function planBirdies(film) {
     if (gridLine) facts.push(`holeline:${gridLine}`)
     const yardsSuffix = gridLine && variant === 'few' && Number.isInteger(hero.yards) && !/yard/.test(gridLine) ? ` · ${hero.yards} yards` : null
     const timing = birdieTiming(cells.length)
+    // (a year of more than one kind: "birdies & eagles")
+    const mixedKinds = [counts.birdies, counts.eagles, counts.aces].filter((k) => k > 0).length > 1
     return {
       id: 'birdies',
       variant,
@@ -438,7 +447,7 @@ function planBirdies(film) {
         n,
         nText: formatCount(n),
         unit,
-        units: countUnits(cells),
+        units: countUnits(cells, { hidePrivate: film.audience === 'share' && mixedKinds }),
         including,
         cells,
         line: gridLine,
@@ -481,11 +490,11 @@ function planBirdies(film) {
 
 // ---- B5 Courses --------------------------------------------------------------------------
 
+// The list's rows come in 0.15 s apart, each bar growing in 0.5 s
 export function tilesTiming(tiles) {
   let lastEnd = 0.5
   tiles.forEach((t, k) => {
-    const h = t.skyline ? t.skyline.values.length : 1
-    lastEnd = Math.max(lastEnd, 0.5 + 0.15 * k + 0.3 + 0.012 * (h - 1) + 0.2)
+    lastEnd = Math.max(lastEnd, 0.5 + 0.15 * k + 0.5)
   })
   const captionAt = Math.max(2.6, lastEnd + 0.2)
   return { lastEnd, captionAt, settle: captionAt + 0.4 }
@@ -519,16 +528,18 @@ function planCourses(film) {
     // Share, every club private-only: no tile, no state, only the title on an
     // empty frame for 6 s. Leave the part out (the end card still counts them)
     if (shownClubs.length === 0) return null
+    // One row of the list per club: its name, its rounds ("14 rounds") and,
+    // as a number, the length of its bar (the club's holes are no longer
+    // drawn here, only on the one-club card)
     const tiles = shownClubs.map((c) => ({
       name: c.short || null,
       count: tileCount(c.rounds),
-      skyline: skylineView(c.skyline),
+      rounds: c.rounds,
     }))
     if (n > 12) tiles.push({ more: moreCell(n - 11) })
     const facts = [`clubs:${n}`]
     shownClubs.forEach((c) => {
       facts.push(`club:${c.clubKey}`, `clubrounds:${c.clubKey}:${c.rounds}`)
-      if (c.skyline) facts.push(`skyline:${c.skyline.courseKey}`)
     })
     if (film.states.onlyCode) facts.push(`state:${film.states.onlyCode}`)
     else if (film.states.count >= 2) facts.push(`states:${film.states.count}`)

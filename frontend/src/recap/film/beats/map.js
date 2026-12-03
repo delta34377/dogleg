@@ -21,18 +21,47 @@ import { COLORS } from '../theme'
 import { out, seg } from '../ease'
 import { fitText, measure, paint, roundRectPath } from '../text'
 import { MAP_BOX, OVERVIEW, baseProjection, cameraAt, toScreen, viewRect } from '../../mapTour'
+import { nationalProjection } from '../albers'
+import { segmentHitsBox } from './handicap'
 import { COL_W, X0, big, ctxScale, dot, drawWatermark, faded, fillRound, sans } from '../kit'
 
 export { MAP_BOX }
+// Labels stay in the map box; on the card (a close-up, or a map drawn as
+// close as a metro area) they keep 8 u inside its edge, which they used to
+// run up to
 const LABEL_BOUNDS = [24, 180, 336, 500]
+const CARD_LABEL_BOUNDS = [32, 188, 328, 492]
 const MAX_LABELS = 8
-// The replay's arcs: green lines this wide
-export const ARC_WIDTH = 2
+const CARD_R = 18
+// The replay's arcs (founder feedback round 2: the settled arcs, faded to a
+// third in light green on the light map, all but vanished): green-700, at
+// least this wide (7.5 px in the 1080 video) and 3 u in a close-up, so a
+// line is never a hairline nor fat at any zoom. The arc being drawn is
+// orange (the flag's colour) until the next one starts; then it settles to
+// green, never below SETTLED_ALPHA
+export const ARC_WIDTH = 2.5
+export const ARC_WIDTH_CLOSE = 3
+export const SETTLED_ALPHA = 0.85
+export const arcWidth = (view) => ARC_WIDTH + (ARC_WIDTH_CLOSE - ARC_WIDTH) * seg(Math.log(view.s), 0, Math.log(4))
 
 const overlaps = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 const inside = (a, b) => a[0] >= b[0] && a[2] <= b[2] && a[1] >= b[1] && a[3] <= b[3]
 
-export function placeLabels(pins, measureFn) {
+// (does a polyline pass through a label's box, with 2 u of air? Its first
+// and last 20 u leave or reach a pin, so run beside that pin's label)
+const END_AIR = 20
+const crossesBox = (box, lines) => lines.some((pts) => pts.some((q, i) => {
+  if (i === 0) return false
+  const a = pts[i - 1]
+  const near = (p) => Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) < END_AIR || Math.hypot(p[0] - pts[pts.length - 1][0], p[1] - pts[pts.length - 1][1]) < END_AIR
+  if (near(a) && near(q)) return false
+  return segmentHitsBox(a, q, box, 2)
+}))
+
+// lines: the arcs drawn in the view (screen u). A label goes beside, above
+// or below its pin where no arc runs through it, else where it first fits
+// (a diagonal place, away from its pin, only when no straight one fits)
+export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS) {
   const placed = []
   // Every pin may wear a ring (r 7.5 while the replay stops there, r 9 round
   // the app's most-played pin): labels keep clear of it
@@ -57,9 +86,10 @@ export function placeLabels(pins, measureFn) {
       { x: x - d, y: y - d - 2, align: 'right', box: [x - d - w, y - d - 13, x - d, y - d] },
       { x: x - d, y: y + d + 11, align: 'right', box: [x - d - w, y + d, x - d, y + d + 13] },
     ]
-    const ok = candidates.find((c) => inside(c.box, LABEL_BOUNDS)
+    const fits = candidates.filter((c) => inside(c.box, bounds)
       && !placed.some((b) => overlaps(b, c.box))
       && !taken.some((b, i) => pins[i] !== pin && overlaps(b, c.box)))
+    const ok = fits.find((c) => candidates.indexOf(c) < 4 && !crossesBox(c.box, lines)) || fits[0]
     if (ok) {
       placed.push(ok.box)
       labelled.push(pin)
@@ -90,7 +120,8 @@ export function arcPoints(a, b, side, n = 24) {
 
 // The land: states filled pale gray with white borders, like a light map
 // app (a regional map shows only a few states, often one: its borders are
-// a little wider so they still read; verify round 2)
+// a little wider so they still read; verify round 2). The sea is the
+// frame's white; closer in, the land fades into the card (bordersAlpha)
 const BORDERS = Object.freeze({ regional: { color: COLORS.white, width: 1.5 }, national: { color: COLORS.white, width: 1 } })
 
 // (zoomed in on a national map, the few borders left in view are drawn as
@@ -135,9 +166,13 @@ function haloText(ctx, text, x, y, { px, family, weight = 600, color, align = 'l
 
 // Borders and arcs are drawn inside the map box only: a state or the
 // border with Mexico that runs past it would otherwise cross the title, the
-// replay caption and the watermark (verify round 3)
+// replay caption and the watermark (verify round 3). The box's corners are
+// rounded like the card's, so an arc that leaves a close-up never pokes
+// past a corner
 export function clipToMap(ctx) {
   const [[x0, y0], [x1, y1]] = MAP_BOX
+  roundRectPath(ctx, x0, y0, x1 - x0, y1 - y0, CARD_R)
+  ctx.clip()
   ctx.beginPath()
   ctx.rect(x0, y0, x1 - x0, y1 - y0)
   ctx.clip()
@@ -147,9 +182,6 @@ export function clipToMap(ctx) {
 function paintBorders(ctx, rings, view, scope) {
   ctx.save()
   try {
-    const [[x0, y0], [x1, y1]] = MAP_BOX
-    roundRectPath(ctx, x0, y0, x1 - x0, y1 - y0, 18)
-    ctx.clip()
     clipToMap(ctx)
     strokeRings(ctx, rings, view, scope)
   } finally {
@@ -178,16 +210,18 @@ function drawPolyline(ctx, pts, k) {
 
 // The end line: one line at 15 u when it fits (baseline 522); otherwise two,
 // broken after the colon ("Farthest from Papago:" / "Coyote Hills, 344
-// miles"), so a long pair of names never cuts off the miles (verify round 3)
+// miles"), so a long pair of names never cuts off the miles (verify round 3).
+// Measured at the weight it is drawn at
 export const END_LINE_Y = 522
 export const END_LINES_Y = [518, 537]
+const LINE_WEIGHT = 600
 export function fitEndLine(mctx, d, family) {
   if (!d.endLine) return null
-  if (measure(mctx, d.endLine, 15, family) <= COL_W || !Array.isArray(d.endParts)) {
-    const one = fitText(mctx, d.endLine, COL_W, { px: 15, minPx: 13, family })
-    return [{ ...one, y: END_LINE_Y }]
+  const fit = (s) => fitText(mctx, s, COL_W, { px: 15, minPx: 13, family, weight: LINE_WEIGHT })
+  if (measure(mctx, d.endLine, 15, family, LINE_WEIGHT) <= COL_W || !Array.isArray(d.endParts)) {
+    return [{ ...fit(d.endLine), y: END_LINE_Y }]
   }
-  return d.endParts.map((part, i) => ({ ...fitText(mctx, part, COL_W, { px: 15, minPx: 13, family }), y: END_LINES_Y[i] }))
+  return d.endParts.map((part, i) => ({ ...fit(part), y: END_LINES_Y[i] }))
 }
 
 // An arc between two points of the whole map (base u), bending to its usual
@@ -216,17 +250,33 @@ function labelsAt(tour, t, cam) {
   return { set: cam.at, alpha: 1 }
 }
 
-// The state borders fade out as the camera zooms in: the basemap is drawn
-// for the whole country, and in a close-up of a few towns its simplified
-// coastlines and borders would be a few straight lines in the wrong place
-export const bordersAlpha = (view) => 1 - seg(Math.log(view.s), Math.log(3), Math.log(10))
+// The land (its fill and the state borders) fades out as the camera zooms
+// in, gone by 3x: the basemap is drawn for the whole country, and closer in
+// its simplified coastlines and borders are a few straight lines in the
+// wrong place (founder feedback round 2: coastal courses "in the sea"). A
+// regional map drawn about as close as a metro area (`baseZoom`, its scale
+// over the national map's) is a close-up from the start: a plain card
+export const LAND_FADE = Object.freeze({ from: 1.5, to: 3, regionalFrom: 12, regionalTo: 24 })
+export const bordersAlpha = (view, baseZoom = 1) => (1 - seg(Math.log(view.s), Math.log(LAND_FADE.from), Math.log(LAND_FADE.to)))
+  * (1 - seg(Math.log(baseZoom * view.s), Math.log(LAND_FADE.regionalFrom), Math.log(LAND_FADE.regionalTo)))
 
-// The land is the map's card; in a close-up, as the land fades out, the card
-// fills in plain (as a regional map fills it), so the pins and arcs still
-// sit on it and its edge still frames them
+// As the land fades out, the map's card fills in plain, in the land's own
+// colour (as a metro-area map, all land, fills it): the pins and arcs still
+// sit on it, its edge still frames them, and nothing draws a coastline
 function paintCloseUpCard(ctx) {
   const [[x0, y0], [x1, y1]] = MAP_BOX
-  fillRound(ctx, x0, y0, x1 - x0, y1 - y0, 18, COLORS.track)
+  fillRound(ctx, x0, y0, x1 - x0, y1 - y0, CARD_R, COLORS.track)
+}
+
+// Arc i at t: null before it starts, else how much of it is drawn (k) and
+// how far it has settled from orange (the replay's newest arc, until the
+// next one starts or the replay ends) to green
+function arcState(tour, i, t) {
+  const a = tour.arcs[i]
+  if (!a || t < a.at) return null
+  const next = tour.arcs[i + 1]
+  const until = next ? next.at : (tour.replayEnd ?? a.at + a.dur)
+  return { k: out(seg(t, a.at, a.at + a.dur)), settle: seg(t, until, until + 0.3) }
 }
 
 const mapBeat = {
@@ -235,6 +285,9 @@ const mapBeat = {
     const d = beat.data
     const tour = d.tour && Array.isArray(d.tour.views) ? d.tour : NO_TOUR
     const project = baseProjection(d.scope, d.pins.map((p) => [p.lng, p.lat]))
+    // (a regional map's scale over the national map's: a few for a region
+    // of a few states, about 100 for a metro area)
+    const baseZoom = d.scope === 'regional' && Number.isFinite(project.k) ? project.k / nationalProjection(MAP_BOX).k : 1
     const pins = d.pins.map((p) => ({ ...p, base: project([p.lng, p.lat]) }))
     // Borders on the whole map (base u), each ring with its box: only rings
     // that reach into one of the camera's views are kept
@@ -266,20 +319,31 @@ const mapBeat = {
       const a = tour.arcs[Math.max(0, i - 1)]
       if (a && a.view > 0) shownIn[a.view].push(st.clubKey)
     })
+    const byKey = new Map(pins.map((p) => [p.clubKey, p]))
+    const stops = d.stops.map((s) => ({ ...s, base: byKey.get(s.clubKey).base }))
+    const arcs = stops.slice(1).map((s, i) => arcInView(stops[i].base, s.base, i % 2 ? -1 : 1, tour.views[tour.arcs[i]?.view ?? 0] || OVERVIEW))
+    // The arcs on screen while the camera rests on view k: up to its last
+    // arc (the whole map, back for the end line, has them all)
+    const arcsIn = (k) => {
+      let last = -1
+      tour.arcs.forEach((a, i) => { if (a.view === k) last = i })
+      return k === 0 ? arcs : arcs.slice(0, last + 1)
+    }
     const labels = tour.views.map((v, k) => {
       const first = (pin) => (shownIn[k].includes(pin.clubKey) ? shownIn[k].indexOf(pin.clubKey) : Infinity)
       const ordered = pins.map((pin, i) => ({ pin, i })).sort((a, b) => (first(a.pin) - first(b.pin)) || a.i - b.i).map((x) => x.pin)
       const shown = ordered.map((pin) => ({ ...pin, xy: toScreen(pin.base, v) })).filter((pin) => inMapBox(pin.xy))
-      const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f, 600))
-      const byKey = new Map(shown.map((pin) => [pin.clubKey, pin]))
-      return [...placed.entries()].map(([key, l]) => ({ ...l, clubKey: key, dx: l.x - byKey.get(key).xy[0], dy: l.y - byKey.get(key).xy[1] }))
+      const lines = arcsIn(k).map((pts) => pts.map((q) => toScreen(q, v)))
+      const onCard = bordersAlpha(v, baseZoom) < 0.5
+      const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f, LINE_WEIGHT), lines, onCard ? CARD_LABEL_BOUNDS : LABEL_BOUNDS)
+      const byKeyHere = new Map(shown.map((pin) => [pin.clubKey, pin]))
+      return [...placed.entries()].map(([key, l]) => ({ ...l, clubKey: key, dx: l.x - byKeyHere.get(key).xy[0], dy: l.y - byKeyHere.get(key).xy[1] }))
     })
-    const byKey = new Map(pins.map((p) => [p.clubKey, p]))
-    const stops = d.stops.map((s) => ({ ...s, base: byKey.get(s.clubKey).base }))
-    const arcs = stops.slice(1).map((s, i) => arcInView(stops[i].base, s.base, i % 2 ? -1 : 1, tour.views[tour.arcs[i]?.view ?? 0] || OVERVIEW))
     const endLines = fitEndLine(env.measure, d, f)
+    // The replay captions ("Feb 7 · Papago"), fitted at the weight they are drawn at
+    const captions = d.stops.map((s) => (s.caption ? fitText(env.measure, s.caption, COL_W, { px: 15, minPx: 13, family: f, weight: LINE_WEIGHT }) : null))
     const layerKey = `map:${d.scope}:${pins.map((p) => `${p.base[0].toFixed(1)},${p.base[1].toFixed(1)}`).join(';')}`
-    return { pins, byKey, rings, labels, stops, arcs, endLines, tour, layerKey }
+    return { pins, byKey, rings, labels, stops, arcs, endLines, captions, tour, layerKey, baseZoom }
   },
   draw(ctx, t, beat, prep) {
     const d = beat.data
@@ -290,10 +354,10 @@ const mapBeat = {
     const cam = cameraAt(tour, t)
     const view = cam.view
 
-    const closeUp = 1 - bordersAlpha(view)
-    if (closeUp > 0) faded(ctx, base, out(seg(t, 0, 0.8)) * closeUp, () => paintCloseUpCard(ctx))
+    const land = bordersAlpha(view, p.baseZoom || 1)
+    if (land < 1) faded(ctx, base, out(seg(t, 0, 0.8)) * (1 - land), () => paintCloseUpCard(ctx))
     if (p.rings.length) {
-      faded(ctx, base, out(seg(t, 0, 0.8)) * bordersAlpha(view), () => {
+      faded(ctx, base, out(seg(t, 0, 0.8)) * land, () => {
         // A resting camera's borders come from the layer cache; a moving one's are drawn
         const layer = cam.at !== null && prep.layers
           ? prep.layers.get(`${p.layerKey}:${cam.at}`, ctxScale(ctx), 360, 640, (lctx) => paintBorders(lctx, p.rings, view, d.scope))
@@ -311,17 +375,25 @@ const mapBeat = {
     ctx.save()
     try {
       clipToMap(ctx)
-      // The replay: arcs between the stops, in date order, each drawn in its view
-      ctx.strokeStyle = COLORS.green
-      ctx.lineWidth = ARC_WIDTH
+      // The replay: arcs between the stops, in date order, each drawn in its
+      // view; the settled ones first, so the newest (orange) is on top
+      ctx.lineWidth = arcWidth(view)
       ctx.lineCap = 'round'
-      p.arcs.forEach((pts, i) => {
-        const a = tour.arcs[i]
-        if (!a || t < a.at) return
-        const k = out(seg(t, a.at, a.at + a.dur))
-        const dim = 1 - 0.65 * seg(t, a.at + a.dur, a.at + a.dur + 0.3)
-        faded(ctx, base, dim, () => drawPolyline(ctx, pts.map((q) => toScreen(q, view)), k))
-      })
+      ctx.lineJoin = 'round'
+      const states = p.arcs.map((_, i) => arcState(tour, i, t))
+      const order = states.map((_, i) => i).filter((i) => states[i]).sort((a, b) => (states[b].settle - states[a].settle) || a - b)
+      for (const i of order) {
+        const st = states[i]
+        const pts = p.arcs[i].map((q) => toScreen(q, view))
+        if (st.settle < 1) {
+          ctx.strokeStyle = COLORS.flag
+          faded(ctx, base, 1 - st.settle, () => drawPolyline(ctx, pts, st.k))
+        }
+        if (st.settle > 0) {
+          ctx.strokeStyle = COLORS.panel
+          faded(ctx, base, SETTLED_ALPHA * st.settle, () => drawPolyline(ctx, pts, st.k))
+        }
+      }
 
       // Pins pop in on the whole map, then ride with the camera
       p.pins.forEach((pin, i) => {
@@ -331,10 +403,10 @@ const mapBeat = {
         const [x, y] = toScreen(pin.base, view)
         if (x < 14 || x > 346 || y < 170 || y > 510) return
         // A green pin with a white edge (the app's most-played pin bigger, ringed)
-        dot(ctx, x, y, (pin.big ? 6.5 : 4.5) * k, COLORS.white)
-        dot(ctx, x, y, (pin.big ? 5 : 3.25) * k, COLORS.green)
+        dot(ctx, x, y, (pin.big ? 6.5 : 5) * k, COLORS.white)
+        dot(ctx, x, y, (pin.big ? 5 : 3.75) * k, COLORS.panel)
         if (pin.big) {
-          ctx.strokeStyle = COLORS.green
+          ctx.strokeStyle = COLORS.panel
           ctx.lineWidth = 1.5
           ctx.beginPath()
           ctx.arc(x, y, 9 * k, 0, Math.PI * 2)
@@ -369,14 +441,14 @@ const mapBeat = {
     }
 
     if (active >= 0 && n >= 2) {
-      const stop = p.stops[active]
       const s = tour.stopAt[active]
-      if (stop.caption) faded(ctx, base, seg(t, s, s + 0.15), () => paint(ctx, stop.caption, X0, 158, { px: 15, family: f, weight: 600, color: COLORS.ink2 }))
+      const cap = p.captions && p.captions[active]
+      if (cap) faded(ctx, base, seg(t, s, s + 0.15), () => paint(ctx, cap.text, X0, 158, { px: cap.px, family: f, weight: LINE_WEIGHT, color: COLORS.ink2 }))
     }
     // The end line is fully in from tour.endAt + 0.4 to the next beat's
     // cross-fade (1.65 s; beats.test.js checks >= 1.5 s)
     if (p.endLines) {
-      faded(ctx, base, seg(t, tour.endAt, tour.endAt + 0.4), () => p.endLines.forEach((l) => paint(ctx, l.text, X0, l.y, { px: l.px, family: f, weight: 600, color: COLORS.ink })))
+      faded(ctx, base, seg(t, tour.endAt, tour.endAt + 0.4), () => p.endLines.forEach((l) => paint(ctx, l.text, X0, l.y, { px: l.px, family: f, weight: LINE_WEIGHT, color: COLORS.ink })))
     }
     drawWatermark(ctx, prep, d.watermark)
   },

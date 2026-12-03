@@ -31,12 +31,11 @@ export function rowsLayout(count) {
   return { step, namePx, countPx: namePx >= 15 ? 15 : 13, barH, barDy: step >= 32 ? 9 : 5, top: ROWS_TOP }
 }
 
-// A tile's rounds: the number in its count ("14 rounds"); 0 when unknown
-export function tileRounds(tile) {
-  if (Number.isFinite(tile.rounds)) return tile.rounds
-  const m = /\d[\d,]*/.exec(String(tile.count || ''))
-  return m ? Number(m[0].replace(/,/g, '')) : 0
-}
+// A row's rounds: the plan's number (the same the count says); 0 when unknown
+export const tileRounds = (tile) => (Number.isFinite(tile.rounds) && tile.rounds > 0 ? tile.rounds : 0)
+
+// How long a row's bar is: its rounds over the most any club has, of the column
+export const barLength = (rounds, most) => (rounds > 0 && most > 0 ? (COL_W * rounds) / most : 0)
 
 function prepareTiles(d, env) {
   const tiles = d.tiles
@@ -49,8 +48,7 @@ function prepareTiles(d, env) {
     // A name gets the row's width less its count; without a name the count
     // is the row's label
     const name = tile.name ? fitText(env.measure, tile.name, COL_W - countW - 16, { px: layout.namePx, minPx: 13, family: f, weight: 700 }) : null
-    const r = tileRounds(tile)
-    return { name, count: tile.count, frac: r > 0 ? r / most : 0 }
+    return { name, count: tile.count, rounds: tileRounds(tile), barW: barLength(tileRounds(tile), most) }
   })
   return { layout, rows, timing: tilesTiming(tiles) }
 }
@@ -58,9 +56,10 @@ function prepareTiles(d, env) {
 function drawTiles(ctx, t, d, p, prep, base) {
   const f = sans(prep)
   const { layout, rows, timing } = p
-  // The title comes in, whole, with the first row (a count running behind
-  // the rows read "1 course" over two bars; verify round 2)
-  faded(ctx, base, seg(t, 0.8, 1.1), () => {
+  // The title comes in, whole, just before the first row (a count running
+  // behind the rows read "1 course" over two bars; verify round 2; a bar
+  // growing under no title read as a glitch; founder feedback round 2)
+  faded(ctx, base, seg(t, 0.2, 0.5), () => {
     big(ctx, prep, coursesTitle(d.n), X0, 130, { px: 44, color: COLORS.ink })
   })
   if (d.statesLine) {
@@ -83,7 +82,7 @@ function drawTiles(ctx, t, d, p, prep, base) {
     const barY = nameY + layout.barDy - layout.barH / 2 + 2
     const g = out(seg(t, start, start + 0.5))
     fillRound(ctx, X0, barY, COL_W, layout.barH, layout.barH / 2, COLORS.track)
-    if (row.frac > 0) fillRound(ctx, X0, barY, Math.max(layout.barH, COL_W * row.frac * g), layout.barH, layout.barH / 2, COLORS.green)
+    if (row.barW > 0) fillRound(ctx, X0, barY, Math.max(layout.barH, row.barW * g), layout.barH, layout.barH / 2, COLORS.green)
     faded(ctx, base, seg(t, start + 0.1, start + 0.35), () => {
       if (row.name) {
         paint(ctx, row.name.text, X0, nameY, { px: row.name.px, family: f, weight: 700, color: COLORS.ink })
@@ -144,6 +143,42 @@ function drawOne(ctx, t, d, p, prep, base) {
   if (d.count) faded(ctx, base, seg(t, countAt, countAt + 0.4), () => paint(ctx, d.count, X0, 478, { px: 15, family: f, color: COLORS.ink2 }))
 }
 
+// The lite film knows how many clubs, not which: one flag on its green each
+// (up to 12, six to a row), in the middle of the frame, all up by 1.0 s
+// (the frame used to be the title alone for 3 s)
+export function liteFlags(n) {
+  const count = Math.max(0, Math.min(12, n))
+  const perRow = Math.min(6, Math.max(1, count))
+  const rows = Math.ceil(count / perRow)
+  const step = COL_W / perRow
+  const rx = Math.min(30, step * 0.34)
+  const pitch = rx * 2.2 + 30
+  const y0 = 350 - ((rows - 1) * pitch) / 2
+  return Array.from({ length: count }, (_, k) => {
+    const row = Math.floor(k / perRow)
+    const inRow = Math.min(perRow, count - row * perRow)
+    const x0 = 180 - (inRow * step) / 2
+    return { x: x0 + step * ((k % perRow) + 0.5), y: y0 + row * pitch, rx }
+  })
+}
+
+function drawLiteFlags(ctx, t, n, base) {
+  const items = liteFlags(n)
+  items.forEach((it, k) => {
+    const s = 0.35 + (items.length > 1 ? (0.45 * k) / (items.length - 1) : 0)
+    const g = out(seg(t, s, s + 0.2))
+    if (g <= 0) return
+    faded(ctx, base, g, () => {
+      ctx.beginPath()
+      ctx.ellipse(it.x, it.y, it.rx, it.rx * 0.32, 0, 0, Math.PI * 2)
+      ctx.fillStyle = COLORS.soft
+      ctx.fill()
+      dot(ctx, it.x, it.y, 2, COLORS.ink)
+    })
+    flag(ctx, it.x, it.y, { h: it.rx * 1.6, pw: it.rx * 0.6, ph: it.rx * 0.38, lw: 1.5, k: g })
+  })
+}
+
 const courses = {
   id: 'courses',
   prepare(beat, env) {
@@ -159,6 +194,7 @@ const courses = {
     else if (beat.variant === 'one') drawOne(ctx, t, d, p, prep, base)
     else {
       faded(ctx, base, seg(t, 0.35, 0.75), () => big(ctx, prep, d.title, X0, 130, { px: 44, color: COLORS.ink }))
+      drawLiteFlags(ctx, t, d.n, base)
     }
     drawWatermark(ctx, prep, d.watermark)
   },

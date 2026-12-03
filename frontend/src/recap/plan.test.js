@@ -532,8 +532,8 @@ describe('private beats and notInVideo', () => {
       const same = JSON.stringify(endOf(planOf(id))) === JSON.stringify(endOf(planOf(id, 'share')))
       expect([id, notInVideo(planOf(id), planOf(id, 'share')).has('end')]).toEqual([id, !same])
     }
-    // the season print under the cells (share order, private rounds as
-    // tallies) is no chip on its own
+    // the share order of the rounds (private rounds as tallies) is no chip
+    // on its own: the end card draws no round (it had a season print)
     expect(notInVideo(planOf('richPrivate'), planOf('richPrivate', 'share')).has('end')).toBe(false)
     // a value or the small change that differs is one
     const edited = (edit) => {

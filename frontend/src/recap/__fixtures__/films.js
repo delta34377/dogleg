@@ -69,9 +69,9 @@ export function privateVariant(id, mutate) {
   return buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today })
 }
 
-// Read a share frame's bars back into strokes: B2 and the season print draw
-// a hole-by-hole round as one bar per hole, `strokes * p - min(0.35p, 0.6)`
-// wide. Returns the decoded stroke run as 'a,b,c,...' (what a viewer could
+// Read a share frame's bars back into strokes: B2 (and the end card's old
+// season print) draws a hole-by-hole round as one bar per hole,
+// `strokes * p - min(0.35p, 0.6)` wide. Returns the decoded stroke run as 'a,b,c,...' (what a viewer could
 // measure off a video frame or the poster).
 export function decodeBars(widths) {
   const ws = widths.filter((w) => w > 0.3)

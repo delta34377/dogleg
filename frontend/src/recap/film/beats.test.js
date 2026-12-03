@@ -10,11 +10,12 @@ import { drawFilm } from './drawFilm'
 import { stillTime } from './timeline'
 import { BEATS } from './beats'
 import { MIN_RANGE, chartGeometry, segmentHitsBox } from './beats/handicap'
-import { ARC_WIDTH, arcInBox, arcPoints, bordersAlpha } from './beats/map'
-import { MIN_ARC, toScreen, viewRect } from '../mapTour'
+import { ARC_WIDTH, SETTLED_ALPHA, arcInBox, arcPoints, bordersAlpha } from './beats/map'
+import { MIN_ARC, cameraAt, toScreen, viewRect } from '../mapTour'
 import { createLayerCache } from './layers'
-import { UNIT_GAP, X0, countUp, countWidth } from './kit'
-import { CTA, HEAD, TILES, TILES_BOTTOM } from './beats/end'
+import { GLIDE, HOLE_GREEN, HOLE_PATH, HOLE_WIDTH, UNIT_GAP, X0, countUp, countWidth, holeBox } from './kit'
+import { CTA, DOG, FINISH, HANDLE_Y, HEAD, TILES, TILES_BOTTOM, YEAR_Y } from './beats/end'
+import { COVER } from './beats/cover'
 
 let mock
 beforeAll(() => { mock = installCanvasMock() })
@@ -216,7 +217,8 @@ describe('the map draws its borders and arcs inside the map box only', () => {
     return false
   }
 
-  test.each([['mapMixed', 'app'], ['mapMixed', 'share'], ['rich', 'app'], ['typical', 'share'], ['richPrivate', 'app']])('%s, %s: every border stroke is clipped to the box', async (id, audience) => {
+  // (maps that keep their land: a metro-sized one is a plain card, below)
+  test.each([['mapMixed', 'app'], ['rich', 'share'], ['rich', 'app'], ['richPrivate', 'app']])('%s, %s: every border stroke is clipped to the box', async (id, audience) => {
     const plan = planOf(id, audience)
     const beat = plan.beats.find((b) => b.id === 'map')
     expect(beat).toBeTruthy()
@@ -263,17 +265,20 @@ describe('the map draws its borders and arcs inside the map box only', () => {
 
   // Founder feedback round 1: on the lower-48 map the hops between clubs
   // in one metro area, or within one winter-trip area, drew lines of
-  // 0 to 2 u. Read off the frames: each arc, once drawn and before it dims,
-  // is a stroke at least MIN_ARC long
+  // 0 to 2 u. Read off the frames: each arc, once drawn and while it is the
+  // newest (orange, full strength), is a stroke at least MIN_ARC long
+  // wherever the camera rests (it shrinks only while the camera flies out)
   test.each([['roadTrip', 'app'], ['roadTrip', 'share'], ['rich', 'app'], ['richPrivate', 'app'], ['typical', 'share'], ['mapMixed', 'app']])('%s, %s: every replayed arc is drawn at least MIN_ARC long', async (id, audience) => {
     const plan = planOf(id, audience)
     const beat = plan.beats.find((b) => b.id === 'map')
     const prep = await prepOf(plan, { layers: null })
     const lens = []
     for (let t = 0; t < beat.dur; t += 1 / 30) {
+      if (cameraAt(beat.data.tour, t).move) continue
       const ctx = createRecordingCtx()
       BEATS.map.draw(ctx, t, beat, prep)
-      // complete arcs at full strength: 25-point polylines stroked ARC_WIDTH wide, alpha 1
+      // complete arcs at full strength (the newest, orange): 25-point
+      // polylines stroked at least ARC_WIDTH wide, alpha 1
       let pts = []
       let alpha = 1
       let width = 1
@@ -282,7 +287,7 @@ describe('the map draws its borders and arcs inside the map box only', () => {
         else if (e[0] === 'set:lineWidth') width = e[1]
         else if (e[0] === 'beginPath') pts = []
         else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
-        else if (e[0] === 'stroke' && width === ARC_WIDTH && alpha >= 0.99 && pts.length === 25) {
+        else if (e[0] === 'stroke' && width >= ARC_WIDTH && alpha >= 0.99 && pts.length === 25) {
           lens.push(Math.hypot(pts[24][0] - pts[0][0], pts[24][1] - pts[0][1]))
         }
       }
@@ -318,11 +323,16 @@ describe('the map draws its borders and arcs inside the map box only', () => {
   })
 
   // In a close-up of a few towns the simplified state borders are a few
-  // straight lines in the wrong place (coastal courses "in the sea")
-  test('the borders fade out in a close-up', async () => {
+  // straight lines in the wrong place (coastal courses "in the sea"; founder
+  // feedback round 2: gone by 3x, and a metro-sized regional map is plain)
+  test('the land fades out in a close-up', async () => {
     expect(bordersAlpha({ s: 1 })).toBe(1)
-    expect(bordersAlpha({ s: 3 })).toBe(1)
+    expect(bordersAlpha({ s: 1.5 })).toBe(1)
+    expect(bordersAlpha({ s: 3 })).toBe(0)
     expect(bordersAlpha({ s: 56 })).toBe(0)
+    // a regional map of a few states keeps its land; a metro area's is a plain card
+    expect(bordersAlpha({ s: 1 }, 5.7)).toBe(1)
+    expect(bordersAlpha({ s: 1 }, 84)).toBe(0)
     const plan = planOf('roadTrip')
     const beat = plan.beats.find((b) => b.id === 'map')
     const prep = await prepOf(plan, { layers: null })
@@ -338,6 +348,58 @@ describe('the map draws its borders and arcs inside the map box only', () => {
     expect(rings(logAt(beat.dur - 0.6))).toBeGreaterThan(10)
     // the card stays under the close-up, filled plain
     expect(closeUp.some((e) => e[0] === 'set:fillStyle' && e[1] === COLORS.track)).toBe(true)
+    // a metro-sized regional map draws no land at all, only its card
+    const metro = planOf('typical')
+    const metroBeat = metro.beats.find((b) => b.id === 'map')
+    expect(metroBeat.variant).toBe('regional')
+    const metroPrep = await prepOf(metro, { layers: null })
+    const ctx = createRecordingCtx()
+    BEATS.map.draw(ctx, metroBeat.dur - 0.6, metroBeat, metroPrep)
+    expect(rings(ctx.__log)).toBe(0)
+    expect(ctx.__log.some((e) => e[0] === 'set:fillStyle' && e[1] === COLORS.track)).toBe(true)
+  })
+
+  // Founder feedback round 2: the settled arcs, dimmed to 35% in light
+  // green, all but vanished on the light map. Every arc stroke is at least
+  // ARC_WIDTH wide; the newest is orange, the others green-700 at
+  // SETTLED_ALPHA (never under 0.7) once settled
+  test.each([['roadTrip', 'app'], ['richPrivate', 'app'], ['rich', 'share'], ['typical', 'app']])('%s, %s: the replay\'s arcs stay clearly visible', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'map')
+    const prep = await prepOf(plan, { layers: null })
+    const arcStrokes = (t) => {
+      const ctx = createRecordingCtx()
+      BEATS.map.draw(ctx, t, beat, prep)
+      const out = []
+      let pts = 0
+      let alpha = 1
+      let width = 1
+      let color = null
+      for (const e of ctx.__log) {
+        if (e[0] === 'set:globalAlpha') alpha = e[1]
+        else if (e[0] === 'set:lineWidth') width = e[1]
+        else if (e[0] === 'set:strokeStyle') color = e[1]
+        else if (e[0] === 'beginPath' || e[0] === 'moveTo') pts = e[0] === 'moveTo' ? 1 : 0
+        else if (e[0] === 'lineTo') pts += 1
+        else if (e[0] === 'stroke' && pts >= 2 && pts <= 25 && (color === COLORS.panel || color === COLORS.flag)) out.push({ alpha, width, color })
+      }
+      return out
+    }
+    const { arcs, replayEnd } = beat.data.tour
+    expect(arcs.length).toBeGreaterThan(0)
+    expect(SETTLED_ALPHA).toBeGreaterThanOrEqual(0.7)
+    // at the end line: every arc, green-700, clearly visible
+    const end = arcStrokes(beat.dur - 0.6)
+    expect(end).toHaveLength(arcs.length)
+    end.forEach((s) => expect(s).toEqual({ alpha: SETTLED_ALPHA, width: expect.any(Number), color: COLORS.panel }))
+    end.forEach((s) => expect(s.width).toBeGreaterThanOrEqual(ARC_WIDTH))
+    // while the replay runs: the newest arc orange at full strength
+    for (let i = 0; i < arcs.length; i++) {
+      const until = i + 1 < arcs.length ? arcs[i + 1].at : replayEnd
+      const mid = arcStrokes((arcs[i].at + arcs[i].dur + until) / 2)
+      expect(mid.filter((s) => s.color === COLORS.flag)).toEqual([expect.objectContaining({ alpha: 1 })])
+      expect(mid.filter((s) => s.color === COLORS.panel)).toHaveLength(i)
+    }
   })
 
   // Two clubs a few u apart share one label: in a close-up it is the
@@ -371,6 +433,62 @@ test('the best-ball card, bestBall persona: app (4 rounds) vs share (3 public ro
   expect(app.bestball.slice(0, 4)).toEqual(['My best-ball card', expect.any(String), 'Encanto Golf Course', 'My best score on every hole, from 4 rounds'])
   expect(share.bestball.slice(0, 4)).toEqual(['My best-ball card', expect.any(String), 'Encanto Golf Course', 'My best score on every hole, from 3 rounds'])
   expect(Number(share.bestball[1])).toBeGreaterThan(Number(app.bestball[1]))
+})
+
+// The courses list (founder feedback round 2): each bar is sized from the
+// plan's own number of rounds, never read back out of the "14 rounds" text
+describe('the courses list: every bar as long as its rounds', () => {
+  test.each([['rich', 'app'], ['rich', 'share'], ['typical', 'app'], ['roadTrip', 'app'], ['twoClubs', 'share'], ['big', 'app']])('%s, %s', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'courses')
+    expect(beat && beat.variant).toBe('tiles')
+    const tiles = beat.data.tiles.filter((t) => !t.more)
+    // the plan carries the number; its count says the same
+    tiles.forEach((t) => {
+      expect(Number.isInteger(t.rounds) && t.rounds > 0).toBe(true)
+      expect(t.count).toBe(t.rounds === 1 ? '1 round' : `${formatCount(t.rounds)} rounds`)
+      expect(t.skyline).toBeUndefined()
+    })
+    const prep = await prepOf(plan)
+    const { rows, layout } = prep.byBeat.courses
+    const most = Math.max(...tiles.map((t) => t.rounds))
+    // the bars as drawn on the settled frame: green fills on the rows' tracks
+    const ctx = createRecordingCtx()
+    BEATS.courses.draw(ctx, stillTime(beat) - beat.start, beat, prep)
+    const fills = []
+    let color = null
+    let pts = []
+    for (const e of ctx.__log) {
+      if (e[0] === 'set:fillStyle') color = e[1]
+      else if (e[0] === 'beginPath') pts = []
+      else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
+      else if (e[0] === 'fill' && color === COLORS.green && pts.length) {
+        const xs = pts.map((q) => q[0])
+        fills.push(Math.max(...xs) - Math.min(...xs))
+      }
+    }
+    const bars = rows.filter((r) => !r.more)
+    expect(fills).toHaveLength(bars.length)
+    bars.forEach((row, k) => {
+      const want = (312 * tiles[k].rounds) / most
+      expect(row.barW).toBeCloseTo(want, 6)
+      // (a bar is never shorter than its own rounded ends)
+      expect(fills[k]).toBeCloseTo(Math.max(layout.barH, want), 1)
+    })
+    // the longest bar is the club with the most rounds, the full column
+    const longest = fills.indexOf(Math.max(...fills))
+    expect(tiles[longest].rounds).toBe(most)
+    expect(fills[longest]).toBeCloseTo(312, 1)
+  })
+
+  test('a tile without a number draws no bar (the text is never parsed)', async () => {
+    const plan = planOf('typical')
+    const beat = plan.beats.find((b) => b.id === 'courses')
+    const odd = { ...beat, data: { ...beat.data, tiles: beat.data.tiles.map((t, i) => (i === 1 ? { ...t, rounds: undefined } : t)) } }
+    const prep = await prepOf({ ...plan, beats: plan.beats.map((b) => (b === beat ? odd : b)) })
+    expect(prep.byBeat.courses.rows[1].barW).toBe(0)
+    expect(prep.byBeat.courses.rows[0].barW).toBeCloseTo(312, 6)
+  })
 })
 
 test('lite beats', async () => {
@@ -499,7 +617,12 @@ test('countWidth: the widest count on the way to 712 is 699, not 712', () => {
   expect(countWidth(w, 1204)).toBeCloseTo(widest2, 6)
 })
 
-test('B2 counting up to 712 shots: "shots" always clears the number, never moves while counting', async () => {
+// Founder feedback round 2: the unit waited past the widest the whole
+// count could reach ("1 shot" with "shot" 200 u away). It now sits past the
+// widest count of the shown count's length: it clears the number, never
+// jitters with a digit, only glides right when the count gains a digit,
+// then settles next to the total
+test('B2 counting up to 712 shots: "shots" always clears the number and only moves on a new digit', async () => {
   const plan = planOf('typical')
   const beat = plan.beats.find((b) => b.id === 'shots')
   beat.data = { ...beat.data, shots: 712, shotsText: '712' }
@@ -507,7 +630,8 @@ test('B2 counting up to 712 shots: "shots" always clears the number, never moves
   const measuring = proportionalCtx()
   prep.byBeat.shots = BEATS.shots.prepare(beat, { fonts: TEST_FONTS, measure: measuring, layers: null, basemap: null, logo: null })
   const heroW = (s) => { measuring.font = `96px ${TEST_FONTS.display}`; return measuring.measureText(s).width }
-  const xs = new Set()
+  const xs = []
+  const settled = []
   let counted = 0
   for (let t = 0; t <= beat.dur; t += 0.02) {
     const ctx = createRecordingCtx()
@@ -526,10 +650,26 @@ test('B2 counting up to 712 shots: "shots" always clears the number, never moves
     expect(unit).toBeTruthy()
     expect(hero.x).toBe(X0)
     expect(unit.x).toBeGreaterThanOrEqual(Math.round((X0 + heroW(hero.text) + UNIT_GAP) * 100) / 100 - 0.01)
-    if (t < 4.4) xs.add(unit.x)
+    if (t < 4.4) xs.push({ t, x: unit.x, len: hero.text.replace(/,/g, '').length })
+    if (t > 4.4 + GLIDE + 0.02) settled.push(unit.x)
   }
   expect(counted).toBeGreaterThan(100)
-  expect(xs.size).toBe(1)
+  // settled: next to the total
+  expect(settled.length).toBeGreaterThan(0)
+  settled.forEach((x) => expect(x).toBeCloseTo(X0 + heroW('712') + UNIT_GAP, 1))
+  // while counting: never back left; away from a new digit, one place per
+  // length of the count (no jitter with each number)
+  xs.slice(1).forEach((p, i) => expect(p.x).toBeGreaterThanOrEqual(xs[i].x - 0.01))
+  const newDigit = xs.filter((p, i) => i > 0 && p.len > xs[i - 1].len).map((p) => p.t)
+  expect(newDigit).toHaveLength(2)
+  const rest = new Map()
+  xs.filter((p) => !newDigit.some((tc) => p.t > tc - GLIDE - 0.05 && p.t < tc + 0.05))
+    .forEach((p) => rest.set(p.len, (rest.get(p.len) || new Set()).add(p.x.toFixed(2))))
+  expect(rest.get(3).size).toBe(1)
+  rest.forEach((set) => expect(set.size).toBe(1))
+  // "1 shot" has its unit next to a one-digit number, not past "699"
+  const first = xs.find((p) => p.len === 1)
+  expect(first.x).toBeLessThan(X0 + heroW('99') + UNIT_GAP)
 })
 
 // Verify round 2: on the end card (the poster, the MP4's last frame) each
@@ -582,6 +722,37 @@ test.each(['typical', 'rich', 'richPrivate', 'parsOnly', 'roadTrip', 'bestBall',
       expect(seen).toEqual(everyOne ? Array.from({ length: total }, (_, k) => k + 1) : seen)
     }
   }
+})
+
+// Founder feedback round 2: under a grid the hole-of-the-year line was fitted
+// to one line and cut ("Birdie on the 2nd-hardest hole at The Par..."). It
+// wraps instead, before " at <club>" when it can; never an ellipsis
+describe('the hole-of-the-year line is never cut short', () => {
+  const LONG = 'Birdie on the 2nd-hardest hole at Raptor Course @ Grayhawk Golf Club'
+  test.each([['rich', 'app'], ['rich', 'share'], ['typical', 'app'], ['roadTrip', 'app']])('%s, %s', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'birdies')
+    expect(['few', 'grid']).toContain(beat.variant)
+    for (const line of [beat.data.line, LONG]) {
+      const odd = { ...beat, data: { ...beat.data, line, yardsSuffix: null } }
+      const prep = await prepOf({ ...plan, beats: plan.beats.map((b) => (b === beat ? odd : b)) })
+      const p = prep.byBeat.birdies
+      expect(p.lines.join(' ')).toBe(line)
+      expect(p.lines.join(' ')).not.toContain('…')
+      expect(p.lines.length).toBeLessThanOrEqual(2)
+      expect(p.linePx).toBeGreaterThanOrEqual(13)
+      // every line fits the column (the recording ctx: 0.5 em a character)
+      p.lines.forEach((l) => expect(l.length * p.linePx * 0.5).toBeLessThanOrEqual(312))
+      // (a long club goes to the second line whole)
+      expect(line === LONG ? p.lines : null).toEqual(line === LONG ? ['Birdie on the 2nd-hardest hole', 'at Raptor Course @ Grayhawk Golf Club'] : null)
+      // drawn, both lines clear of the watermark
+      const ctx = createRecordingCtx()
+      BEATS.birdies.draw(ctx, odd.dur - 0.5, odd, prep)
+      const ys = ctx.__log.filter((e) => e[0] === 'fillText' && p.lines.includes(String(e[1]))).map((e) => e[3])
+      expect(ys).toHaveLength(p.lines.length)
+      expect(Math.max(...ys)).toBeLessThanOrEqual(572 - 20)
+    }
+  })
 })
 
 // A year with 14 birdies. The count shows 1 when the first circle
@@ -681,5 +852,83 @@ describe('end card: every stat label reads with its own number, inside its own t
     // (under 100: 1 first; a count in the hundreds or thousands may first show a few)
     counted.forEach((c) => expect([c.label, firsts.get(c.label) <= (c.count >= 100 ? 5 : 1)]).toEqual([c.label, true]))
     expect(end.data.cells.filter((c) => /&|HANDICAP|BEST/.test(c.label)).every((c) => c.count === null)).toBe(true)
+  })
+
+  // Founder feedback round 2: a counted tile showed its pale fill for about
+  // 0.2 s before its first number. In every frame a counted tile's fill is
+  // drawn, its number is too
+  test.each(['typical', 'rich', 'roadTrip'])('%s: no counted tile is ever empty', async (id) => {
+    const plan = planOf(id, 'share')
+    const end = plan.beats.find((b) => b.id === 'end')
+    const prep = await prepOf(plan)
+    const counted = prep.byBeat.end.tiles.filter((c) => Number.isInteger(c.count))
+    expect(counted.length).toBeGreaterThan(0)
+    for (let t = 0; t < end.dur; t += 1 / 60) {
+      const ctx = createRecordingCtx()
+      BEATS.end.draw(ctx, t, end, prep)
+      let pts = []
+      const fills = []
+      for (const e of ctx.__log) {
+        if (e[0] === 'beginPath') pts = []
+        else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
+        else if (e[0] === 'fill' && pts.length) fills.push([Math.min(...pts.map((q) => q[0])), Math.min(...pts.map((q) => q[1]))])
+      }
+      const nums = ctx.__log.filter((e) => e[0] === 'fillText').map((e) => [e[2], e[3]])
+      for (const c of counted) {
+        const tile = fills.some(([x, y]) => Math.abs(x - c.tx) < 0.01 && Math.abs(y - c.ty) < 0.01)
+        const num = nums.some(([x, y]) => x === c.vx && Math.abs(y - c.vy) < 0.01)
+        expect([c.label, t, !tile || num]).toEqual([c.label, t, true])
+      }
+    }
+  })
+})
+
+// Founder feedback round 2: the poster (the share film's last frame) had
+// 88 u of white over its header card, and the hole under the link (and on
+// the cover) ran out of the frame
+describe('the end card and the cover fill the frame; their holes sit inside it', () => {
+  test('the holes are wholly inside the frame, 8 u or more from every edge', () => {
+    for (const box of [holeBox(), holeBox({ ...FINISH })]) {
+      expect(box[0]).toBeGreaterThanOrEqual(8)
+      expect(box[1]).toBeGreaterThanOrEqual(8)
+      expect(box[2]).toBeLessThanOrEqual(352)
+      expect(box[3]).toBeLessThanOrEqual(632)
+    }
+    // the cover's fairway stays under the handle (its green and flag to the
+    // right of the longest handle); the end card's hole under the link
+    expect(Math.min(...HOLE_PATH.map(([, y]) => y)) - HOLE_WIDTH / 2).toBeGreaterThan(COVER.handleY + 4)
+    expect(HOLE_GREEN.x - HOLE_GREEN.r).toBeGreaterThan(X0 + 21 * 15 * 0.6)
+    expect(holeBox({ ...FINISH })[1]).toBeGreaterThan(CTA.y + CTA.h)
+  })
+
+  test.each(['typical', 'rich', 'thinTotal', 'v1Only'])('%s: the poster has no empty band at the top or the bottom', async (id) => {
+    const plan = planOf(id, 'share')
+    const prep = await prepOf(plan)
+    const ctx = createRecordingCtx()
+    drawFilm(ctx, plan.total - 0.001, prep, 3, (beatId, e) => { throw e })
+    // the header card starts within the frame's top 40 u, the hole ends in its last 24 u
+    expect(HEAD.y).toBeLessThanOrEqual(40)
+    expect(holeBox({ ...FINISH })[3]).toBeGreaterThanOrEqual(616)
+    // every word is in the player's content zone (y 80-545), the dog above the handle
+    expect(YEAR_Y - 72 * 0.72).toBeGreaterThanOrEqual(80)
+    expect(DOG.y + DOG.size).toBeLessThanOrEqual(HANDLE_Y - 17)
+    expect(CTA.y + CTA.h).toBeLessThanOrEqual(545)
+    let font = null
+    const words = []
+    for (const e of ctx.__log) {
+      if (e[0] === 'set:font') font = e[1]
+      if (e[0] === 'fillText') words.push({ text: String(e[1]), top: e[3] - fontPx(font) * 0.72, y: e[3] })
+    }
+    expect(words.length).toBeGreaterThan(5)
+    expect(words.filter((w) => w.top < 80 - 0.5 || w.y > 545)).toEqual([])
+  })
+
+  test('a 20-character handle fits the header card whole, at 15 u or more', async () => {
+    const plan = planOf('typical', 'share')
+    const end = plan.beats.find((b) => b.id === 'end')
+    const long = { ...end, data: { ...end.data, handle: '@abcdefghij_klmnopqrs' } }
+    const prep = await prepOf({ ...plan, beats: plan.beats.map((b) => (b === end ? long : b)) })
+    expect(prep.byBeat.end.name.text).toBe('@abcdefghij_klmnopqrs')
+    expect(prep.byBeat.end.name.px).toBeGreaterThanOrEqual(15)
   })
 })

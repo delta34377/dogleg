@@ -5,13 +5,23 @@
 
 import { COLORS } from '../theme'
 import { inout, inoutTimeAt, out, seg } from '../ease'
-import { fitText, paint } from '../text'
+import { fitText, paint, trackedWidth } from '../text'
 import { formatCount } from '../../format'
 import { liteGeometry, rowGeometry } from '../rows'
-import { COL_W, X0, caps, countUnit, countUp, drawWatermark, faded, fillRound, heroWithUnit, sans, unitFor, unitXAt } from '../kit'
+import { COL_W, X0, caps, countUnit, countUp, drawWatermark, faded, fillRound, heroWithUnit, sans, unitFor, unitXFollow } from '../kit'
 
 const REVEAL = [0.4, 4.4]
 const GROW = 0.12
+
+// Seven rows or more with short labels (months): the labels go on the left
+// of the tracks, which then get the rows' whole height (rows.js)
+const INLINE_FROM = 7
+const INLINE_MAX = 40
+export function labelColumn(env, labels) {
+  if (labels.length < INLINE_FROM) return 0
+  const widest = Math.max(0, ...labels.map((l) => (l ? trackedWidth(env.measure, String(l).toUpperCase(), 13, env.fonts.sans, 600) : 0)))
+  return widest <= INLINE_MAX ? Math.ceil(widest) + 10 : 0
+}
 
 // A mark stands on its row's floor (yc + A), 2h tall when grown (g = 1)
 export function drawMark(ctx, m, g, color, floor) {
@@ -42,8 +52,9 @@ const shots = {
     const f = env.fonts.sans
     // The unit never runs into a count on its way up (kit.countUnit)
     const unit = countUnit(env, d.shots, d.shotsText, { unit: d.unit })
+    const labelW = labelColumn(env, d.rows.map((r) => r.label))
     if (d.mode === 'lite') {
-      const geo = liteGeometry(d.rows)
+      const geo = liteGeometry(d.rows, undefined, { labelW })
       const count = Math.max(1, geo.count)
       return {
         unit,
@@ -54,34 +65,34 @@ const shots = {
         footerY: Math.min(524, geo.bottom + 28),
       }
     }
-    const geo = rowGeometry(d.rows)
+    const geo = rowGeometry(d.rows, undefined, { labelW })
     const total = Math.max(1, geo.totalStrokes)
     const passAt = new Map()
     geo.rows.forEach((row) => row.marks.forEach((m) => {
       passAt.set(m, inoutTimeAt(m.s0 / total, REVEAL[0], REVEAL[1]))
     }))
-    const labels = geo.rows.map((r) => (r.label ? fitText(env.measure, String(r.label).toUpperCase(), COL_W - 30, { px: 13, minPx: 13, family: f, weight: 500 }).text : null))
+    const labels = geo.rows.map((r) => (r.label ? fitText(env.measure, String(r.label).toUpperCase(), COL_W - 30, { px: 13, minPx: 13, family: f, weight: 600 }).text : null))
     return { unit, lite: false, geo, passAt, labels, footerY: Math.min(524, geo.bottom + 28) }
   },
   draw(ctx, t, beat, prep) {
     const d = beat.data
     const p = prep.byBeat.shots
     const base = ctx.globalAlpha
-    const k = inout(seg(t, REVEAL[0], REVEAL[1]))
-    const shown = t >= REVEAL[1] ? d.shots : countUp(d.shots, k)
+    const shownAt = (tt) => (tt >= REVEAL[1] ? d.shots : countUp(d.shots, inout(seg(tt, REVEAL[0], REVEAL[1]))))
+    const shown = shownAt(t)
     // Nothing until the first stroke counts: "0 shots" would read as a fact;
     // then 1 ("1 shot"), 2, 3 ... on the eased clock, so even thousands start low
     if (shown >= 1) {
-      heroWithUnit(ctx, prep, { text: formatCount(shown), unit: unitFor(shown, d.unit, d.unitOne), px: p.unit.px, unitX: unitXAt(t, { ...p.unit, doneAt: REVEAL[1] }) })
+      heroWithUnit(ctx, prep, { text: formatCount(shown), unit: unitFor(shown, d.unit, d.unitOne), px: p.unit.px, unitX: unitXFollow(t, { ...p.unit, doneAt: REVEAL[1] }, shownAt) })
     }
 
     // Each month's track: a pale band the bars stand in, its floor a line
     const A = p.geo.A
     p.geo.rows.forEach((row, i) => {
       if (p.labels[i]) caps(ctx, prep, p.labels[i], X0, row.labelY)
-      fillRound(ctx, X0, row.yc - A - 1, COL_W, 2 * A + 2, Math.min(4, A), COLORS.mist)
+      fillRound(ctx, p.geo.x0, row.yc - A - 1, p.geo.width, 2 * A + 2, Math.min(4, A), COLORS.mist)
       ctx.fillStyle = COLORS.leaf
-      ctx.fillRect(X0, row.yc + A, COL_W, 1)
+      ctx.fillRect(p.geo.x0, row.yc + A, p.geo.width, 1)
     })
     if (p.lite) {
       p.geo.rows.forEach((row) => row.blocks.forEach((b) => {

@@ -5,7 +5,7 @@
 
 import { COLORS, DISPLAY_WEIGHT } from './theme'
 import { clamp01, out, seg } from './ease'
-import { drawTracked, measure, paint, roundRectPath } from './text'
+import { drawTracked, measure, paint, roundRectPath, trackedWidth } from './text'
 import { drawNote } from './notation'
 import { formatCount } from '../format'
 
@@ -75,16 +75,31 @@ export function pill(ctx, prep, text, x, y, { px = 13, weight = 700, color, fill
 //
 // A wide rounded fairway from the tee, bending once, to a round green with
 // the pin. A dotted line (the ball's way) traces from the tee to the cup as
-// `k` goes 0 -> 1; the ball sits at its head. Purely decorative.
+// `k` goes 0 -> 1; the ball sits at its head. Purely decorative. The cover's
+// hole is wholly inside the frame, its tee 16 u off the bottom (it used to
+// run out of the frame there; founder feedback round 2)
 
-export const HOLE_PATH = Object.freeze([[66, 720], [66, 574], [226, 484]])
-export const HOLE_GREEN = Object.freeze({ x: 276, y: 462, r: 44 })
+export const HOLE_PATH = Object.freeze([[62, 592], [62, 548], [206, 476]])
+export const HOLE_GREEN = Object.freeze({ x: 262, y: 462, r: 40 })
+export const HOLE_WIDTH = 64
 export const HOLE_BUNKERS = Object.freeze([
-  { x: 308, y: 516, rx: 18, ry: 9, rot: -0.3 },
-  { x: 128, y: 478, rx: 14, ry: 8, rot: -0.5 },
+  { x: 306, y: 506, rx: 16, ry: 8, rot: -0.3 },
+  { x: 132, y: 558, rx: 13, ry: 7, rot: -0.45 },
 ])
 
-export function drawHole(ctx, { path = HOLE_PATH, green = HOLE_GREEN, bunkers = HOLE_BUNKERS, width = 92, k = 1, fairway = COLORS.soft, rough = null, greenFill = COLORS.leaf, trace = COLORS.bright, ball = true } = {}) {
+// Every point the hole paints (fairway, green, bunkers, flag) as a box:
+// [x0, y0, x1, y1] (for tests: it must sit inside the frame)
+export function holeBox({ path = HOLE_PATH, green = HOLE_GREEN, bunkers = HOLE_BUNKERS, width = HOLE_WIDTH, flagH = 46, flagW = 20 } = {}) {
+  const xs = []
+  const ys = []
+  path.forEach(([x, y]) => { xs.push(x - width / 2, x + width / 2); ys.push(y - width / 2, y + width / 2) })
+  xs.push(green.x - green.r, green.x + green.r + flagW)
+  ys.push(green.y - green.r, green.y + green.r, green.y - flagH)
+  bunkers.forEach((b) => { const r = Math.max(b.rx, b.ry); xs.push(b.x - r, b.x + r); ys.push(b.y - r, b.y + r) })
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+}
+
+export function drawHole(ctx, { path = HOLE_PATH, green = HOLE_GREEN, bunkers = HOLE_BUNKERS, width = HOLE_WIDTH, k = 1, fairway = COLORS.soft, rough = null, greenFill = COLORS.leaf, trace = COLORS.bright, ball = true } = {}) {
   ctx.save()
   try {
     ctx.lineJoin = 'round'
@@ -170,9 +185,13 @@ export function drawWatermark(ctx, prep, wm, { onPanel = false } = {}) {
 // The display face's digits are proportional ('1' is narrower than '0'), so
 // a count on its way up can be wider than the total it lands on ('1,000' on
 // the way to '1,117'). Beats that count work out in prepare how wide the
-// count can ever get (countWidth) and keep the unit past that while it
-// counts, then let it settle next to the final number (unitXAt). Static
-// heroes pass the measured x too, so nothing is measured per frame.
+// count can get with each number of digits (countUnit's byLen) and keep the
+// unit past that while it counts, so it never touches the number nor
+// jitters with each digit; it glides on when the count gains a digit, then
+// settles next to the final number (unitXFollow). (It used to wait past the
+// widest the whole count could reach: "1 shot" had "shot" 200 u away;
+// founder feedback round 2.) Static heroes pass the measured x too, so
+// nothing is measured per frame.
 
 export const UNIT_GAP = 10
 export const HERO_PX = 96
@@ -206,11 +225,24 @@ export function countWidth(measureFn, n) {
   return max
 }
 
-// Where a counting hero's unit sits at local time t: past the widest the
-// count can be until `doneAt`, then settling next to the final number
-export function unitXAt(t, { maxX, finalX, doneAt, settle = 0.4 }) {
-  if (t <= doneAt) return maxX
-  return maxX + (finalX - maxX) * out(seg(t, doneAt, doneAt + settle))
+// Where a counting hero's unit sits at local time t, given the count shown
+// at any time (shownAt): past the widest count of the shown count's length
+// until `doneAt`, then next to the final number. A move glides over GLIDE s
+// (no state: the mean of where it should be over a GLIDE s window): to the
+// right it sets off early and is there when the new digit is, to the left
+// (the settle) it sets off once the count is done, so it never touches it
+export const GLIDE = 0.16
+const digitsOf = (k) => String(Math.max(0, Math.floor(k))).length
+export function unitXFollow(t, { byLen, maxX, finalX, doneAt }, shownAt) {
+  const at = (tt) => (tt > doneAt ? finalX : (byLen && byLen[digitsOf(shownAt(Math.max(0, tt)))]) ?? maxX)
+  const n = 8
+  let ahead = 0
+  let behind = 0
+  for (let k = 0; k < n; k++) {
+    ahead += at(t + (GLIDE * k) / (n - 1))
+    behind += at(t - (GLIDE * k) / (n - 1))
+  }
+  return Math.max(ahead, behind) / n
 }
 
 // A count on its way up to n: 0 (nothing drawn) until a whole one counts,
@@ -238,7 +270,14 @@ export function countUnit(env, n, finalText, { px = HERO_PX, x = X0, unit = null
   while (size > HERO_MIN_PX && !fits(size)) size -= 4
   const w = widthAt(size)
   const finalX = x + w(finalText) + UNIT_GAP
-  return { maxX: Math.max(finalX, x + countWidth(w, n) + UNIT_GAP), finalX, px: size }
+  const maxX = Math.max(finalX, x + countWidth(w, n) + UNIT_GAP)
+  // byLen[L]: past the widest count of L digits on the way up (all of them,
+  // 10 ... 99, below the total's length; up to the total at its length)
+  const top = Math.max(0, Math.floor(Number(n) || 0))
+  const D = digitsOf(top)
+  const byLen = [null]
+  for (let L = 1; L <= D; L++) byLen.push(L === D ? maxX : x + countWidth(w, 10 ** L - 1) + UNIT_GAP)
+  return { maxX, finalX, byLen, px: size }
 }
 
 export function heroWithUnit(ctx, prep, { text, finalText = text, unit, unitX = null, y = 150, px = HERO_PX, unitPx = 17, unitColor = COLORS.ink2, color = COLORS.green, x = X0 }) {
@@ -251,8 +290,16 @@ export function heroWithUnit(ctx, prep, { text, finalText = text, unit, unitX = 
 
 // ---- Tracked caps label ------------------------------------------------------------
 
-export function caps(ctx, prep, text, x, y, color = COLORS.ink3, { px = 13, weight = 600, align = 'left' } = {}) {
-  drawTracked(ctx, String(text).toUpperCase(), x, y, { px, family: sans(prep), weight, color, align })
+export function caps(ctx, prep, text, x, y, color = COLORS.ink3, { px = 13, weight = 600, align = 'left', em = 0.12 } = {}) {
+  drawTracked(ctx, String(text).toUpperCase(), x, y, { px, family: sans(prep), weight, color, align, em })
+}
+
+// The tracking (em) at which caps fit `room`: 0.12 when they do, tighter
+// down to none for a long label in a narrow place
+export function capsEm(mctx, text, room, family, { px = 13, weight = 600 } = {}) {
+  const s = String(text ?? '').toUpperCase()
+  for (const em of [0.12, 0.09, 0.06, 0.03]) if (trackedWidth(mctx, s, px, family, weight, em) <= room) return em
+  return 0
 }
 
 // ---- The scorecard ------------------------------------------------------------------

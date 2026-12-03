@@ -11,7 +11,7 @@ import { out, seg } from '../ease'
 import { fitText, measure, paint, wrapText } from '../text'
 import { circle } from '../notation'
 import { birdieTiming } from '../../plan'
-import { COL_W, X0, UNIT_GAP, big, caps, countUnit, countUp, dot, drawWatermark, faded, fillRound, flag, heroWithUnit, measureBig, sans, unitFor, unitXAt } from '../kit'
+import { COL_W, X0, UNIT_GAP, big, caps, countUnit, countUp, dot, drawWatermark, faded, fillRound, flag, heroWithUnit, measureBig, sans, unitFor, unitXFollow } from '../kit'
 import { formatCount } from '../../format'
 
 // Cell centres and sizes by layout
@@ -29,16 +29,17 @@ export function birdieLayout(count) {
   // 3 u they read as part of the ring)
   if (count <= 12) {
     const xs = [76, 180, 284]
-    return { r: 15, numPx: 18, clubDy: 32, monthDy: 48, cells: Array.from({ length: count }, (_, i) => ({ x: xs[i % 3], y: 206 + Math.floor(i / 3) * 66 + 16 })) }
+    return { r: 15, numPx: 17, clubDy: 33, monthDy: 49, cells: Array.from({ length: count }, (_, i) => ({ x: xs[i % 3], y: 206 + Math.floor(i / 3) * 66 + 16 })) }
   }
   // 13 to 20 cells, four across, the block centred between the hero (and
-  // its "Including" line) and the hole-of-year line at 500
+  // its "Including" line) and the hole-of-year lines from 492. The badge is
+  // 14 u with its number at 14 u, so "17" keeps clear of the ring
   const n = Math.min(count, 20)
   const rows = Math.ceil(n / 4)
-  const blockH = (rows - 1) * 56 + 13 + 31 + 3
-  const y0 = Math.round(341 - blockH / 2 + 13)
+  const blockH = (rows - 1) * 56 + 14 + 32 + 3
+  const y0 = Math.round(336 - blockH / 2 + 14)
   const xs = [63, 141, 219, 297]
-  return { r: 13, numPx: 16, clubDy: 31, monthDy: null, cells: Array.from({ length: n }, (_, i) => ({ x: xs[i % 4], y: y0 + Math.floor(i / 4) * 56 })) }
+  return { r: 14, numPx: 14, clubDy: 32, monthDy: null, cells: Array.from({ length: n }, (_, i) => ({ x: xs[i % 4], y: y0 + Math.floor(i / 4) * 56 })) }
 }
 
 function prepareOne(d, env) {
@@ -104,6 +105,24 @@ function drawOne(ctx, t, d, p, prep, base) {
   }
 }
 
+// The hole-of-the-year line, never cut short (founder feedback round 2: "...
+// at The Par..."): one line at 15 u (or 14) when it fits, else two, broken
+// before " at <club>" (or " on the course") when both halves fit, else
+// wherever the words allow; 14 and 13 u before a third line
+export function fitHoleLine(m, text, family, { px = 15, minPx = 13, weight = 600 } = {}) {
+  if (!text) return { lines: [], px }
+  const fits = (s, size) => measure(m, s, size, family, weight) <= COL_W
+  for (let size = px; size >= px - 1; size -= 1) if (fits(text, size)) return { lines: [text], px: size }
+  const at = text.lastIndexOf(' at ') > 0 ? text.lastIndexOf(' at ') : text.indexOf(' on the course')
+  for (let size = px; size >= minPx; size -= 1) {
+    if (at > 0 && fits(text.slice(0, at), size) && fits(text.slice(at + 1), size)) return { lines: [text.slice(0, at), text.slice(at + 1)], px: size }
+    const w = wrapText(m, text, COL_W, 2, { px: size, family, weight })
+    if (w.fits) return { lines: w.lines, px: size }
+  }
+  return { lines: wrapText(m, text, COL_W, 3, { px: minPx, family, weight }).lines, px: minPx }
+}
+export const HOLE_LINE_STEP = 20
+
 function prepareCells(d, env) {
   const cells = d.cells
   const layout = birdieLayout(cells.length)
@@ -114,15 +133,13 @@ function prepareCells(d, env) {
   const withYards = d.yardsSuffix ? `${d.line}${d.yardsSuffix}` : null
   const text = withYards && measure(m, withYards, 15, f, 600) <= COL_W ? withYards : d.line
   // (no line: a private birdie shared in a year of birdies only)
-  const lineFit = !text ? { lines: [] } : d.cells.length <= 6
-    ? wrapText(m, text, COL_W, 2, { px: 15, family: f, weight: 600 })
-    : { lines: [fitText(m, text, COL_W, { px: 15, minPx: 15, family: f, weight: 600 }).text] }
+  const lineFit = fitHoleLine(m, text, f)
   // Club names fitted to the cell (about 13 / 11 / 9 characters)
   const cellW = cells.length <= 6 ? 100 : cells.length <= 12 ? 96 : 74
   const clubs = cells.map((c) => (c.club ? fitText(m, c.club, cellW, { px: 13, minPx: 13, family: f, weight: 600 }).text : null))
   // The hero counts as the cells land: the moment the last one has
   const doneAt = timing.starts[cells.length - 1] + 0.3
-  return { layout, timing, lines: lineFit.lines, clubs, unit: { ...countUnit(env, d.n, d.nText, { unit: d.unit }), doneAt } }
+  return { layout, timing, lines: lineFit.lines, linePx: lineFit.px, clubs, unit: { ...countUnit(env, d.n, d.nText, { unit: d.unit }), doneAt } }
 }
 
 function drawCells(ctx, t, d, p, prep, base) {
@@ -132,17 +149,20 @@ function drawCells(ctx, t, d, p, prep, base) {
   const count = cells.length
   // One more as each circle lands (1, 2, 3 ...); the "+N more" cell adds
   // the rest. Nothing until the first lands: "0 birdies" would read as a fact
-  let landed = 0
-  let more = false
-  cells.forEach((cell, k) => {
-    if (t < timing.starts[k] + 0.3) return
-    if (cell.more) more = true
-    else landed += 1
-  })
-  const shown = more || landed >= count ? d.n : landed
+  const shownAt = (tt) => {
+    let landed = 0
+    let more = false
+    cells.forEach((cell, k) => {
+      if (tt < timing.starts[k] + 0.3) return
+      if (cell.more) more = true
+      else landed += 1
+    })
+    return more || landed >= count ? d.n : landed
+  }
+  const shown = shownAt(t)
   if (shown >= 1) {
     const unit = shown === d.n ? d.unit : ((d.units && d.units[shown - 1]) || d.unit)
-    heroWithUnit(ctx, prep, { text: formatCount(shown), unit, px: p.unit.px, unitX: unitXAt(t, p.unit) })
+    heroWithUnit(ctx, prep, { text: formatCount(shown), unit, px: p.unit.px, unitX: unitXFollow(t, p.unit, shownAt) })
   }
   if (d.including) {
     faded(ctx, base, seg(t, 0.4, 0.8), () => paint(ctx, d.including, X0, 184, { px: 15, family: f, color: COLORS.ink2 }))
@@ -181,8 +201,8 @@ function drawCells(ctx, t, d, p, prep, base) {
     })
   })
   faded(ctx, base, seg(t, timing.lineAt, timing.lineAt + 0.4), () => {
-    const y0 = count <= 6 ? 470 : 500
-    p.lines.forEach((line, i) => paint(ctx, line, X0, y0 + i * 20, { px: 15, family: f, weight: 600, color: COLORS.ink }))
+    const y0 = count <= 6 ? 470 : count <= 12 ? 500 : 492
+    p.lines.forEach((line, i) => paint(ctx, line, X0, y0 + i * HOLE_LINE_STEP, { px: p.linePx || 15, family: f, weight: 600, color: COLORS.ink }))
   })
 }
 
@@ -203,10 +223,12 @@ export function parsGrid(rows) {
 function drawPars(ctx, t, d, p, prep, base) {
   const f = sans(prep)
   const total = d.rows.reduce((a, r) => a + r.pars, 0)
-  const filled = Math.max(0, Math.min(total, Math.floor(total * seg(t, 0.6, 3.6) + 1e-9)))
+  const filledAt = (tt) => Math.max(0, Math.min(total, Math.floor(total * seg(tt, 0.6, 3.6) + 1e-9)))
+  const filled = filledAt(t)
   // The count runs with the squares, from 1 ("1 par") to the total
-  const shown = filled >= total ? d.p : countUp(d.p, filled / Math.max(1, total))
-  if (shown >= 1) heroWithUnit(ctx, prep, { text: formatCount(shown), unit: unitFor(shown, d.unit, d.unitOne), px: p.unit.px, unitX: unitXAt(t, p.unit) })
+  const shownAt = (tt) => (filledAt(tt) >= total ? d.p : countUp(d.p, filledAt(tt) / Math.max(1, total)))
+  const shown = shownAt(t)
+  if (shown >= 1) heroWithUnit(ctx, prep, { text: formatCount(shown), unit: unitFor(shown, d.unit, d.unitOne), px: p.unit.px, unitX: unitXFollow(t, p.unit, shownAt) })
   if (d.mostLine) faded(ctx, base, seg(t, 0.4, 0.8), () => paint(ctx, d.mostLine, X0, 184, { px: 15, family: f, color: COLORS.ink2 }))
   const g = p.grid
   let k = 0
@@ -220,16 +242,34 @@ function drawPars(ctx, t, d, p, prep, base) {
   })
 }
 
+// The lite film knows how many, not which holes: one plain badge each (up
+// to 12, six to a row), as big as the row allows, in the middle of the
+// frame (they used to be 12 u dots under the number over an empty frame)
+export function liteBadges(n) {
+  const count = Math.max(0, Math.min(12, n))
+  const perRow = Math.min(6, Math.max(1, count))
+  const rows = Math.ceil(count / perRow)
+  const step = COL_W / perRow
+  const r = Math.min(34, step * 0.36)
+  const pitch = 2 * r + 18
+  const y0 = 330 - ((rows - 1) * pitch) / 2
+  return Array.from({ length: count }, (_, k) => {
+    const row = Math.floor(k / perRow)
+    const inRow = Math.min(perRow, count - row * perRow)
+    const x0 = 180 - (inRow * step) / 2
+    return { x: x0 + step * ((k % perRow) + 0.5), y: y0 + row * pitch, r }
+  })
+}
+
 function drawLite(ctx, t, d, p, prep) {
   heroWithUnit(ctx, prep, { text: d.nText, unit: d.unit, unitX: p.unitX })
-  const step = COL_W / Math.max(1, d.circles)
-  ctx.lineWidth = 1.5
+  ctx.lineWidth = 2
   ctx.strokeStyle = COLORS.green
-  for (let k = 0; k < d.circles; k++) {
+  liteBadges(d.circles).forEach((b, k) => {
     const g = out(seg(t, 0.6 + 0.12 * k, 0.9 + 0.12 * k))
-    dot(ctx, X0 + step * (k + 0.5), 268, 12 * g, COLORS.soft)
-    circle(ctx, X0 + step * (k + 0.5), 268, 12, g)
-  }
+    dot(ctx, b.x, b.y, b.r * g, COLORS.soft)
+    circle(ctx, b.x, b.y, b.r, g)
+  })
 }
 
 const birdies = {

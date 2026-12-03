@@ -19,7 +19,7 @@ export const BEST_CARD = Object.freeze({ x: 10, y: 84, w: 340, h: 470, r: 28 })
 export const CARD_ON_GREEN = Object.freeze({ ...SCORECARD, head: COLORS.soft, headText: COLORS.deep, parBand: COLORS.white, edge: COLORS.white })
 
 // Where things sit. Without a card the round is set lower and bigger, in
-// the middle of the paper (it used to leave the lower 60% empty for 5 s;
+// the middle of the card (it used to leave the lower 60% empty for 5 s;
 // verify round 2)
 const WITH_CARD = Object.freeze({ eyebrow: 128, scorePx: 150, score: 282, tag: 240, course: 314, date: 336, outIn: 392 })
 const NO_CARD = Object.freeze({ eyebrow: 200, scorePx: 160, score: 360, tag: 318, course: 400, date: 422, outIn: 470 })

@@ -8,15 +8,14 @@
 // 'app' returns the film unchanged (the golfer's own view; toggles ignored).
 // 'share':
 // - private rounds keep only their numbers: no date, course or club name or
-//   key, and no hole-by-hole card (scores, pars, yards, out/in), so B2 and
-//   the season print draw them as tally gates of their total, never one bar
-//   per hole; they still count in the totals and their month stays for
+//   key, and no hole-by-hole card (scores, pars, yards, out/in), so B2
+//   draws them as tally gates of their total, never one bar per hole; they still count in the totals and their month stays for
 //   month rows; their B4 cells keep only the hole number (as every cell does
 //   with course names off; the holes were found from the app film);
 // - the rounds go in their own order (shareOrder): month by month, a
 //   month's public rounds in date order, then its private rounds by id, so
 //   nothing drawn in round order (B2's rows and bars, ROUND n, the pars
-//   rows, the B4 cells, the season print) tells where a private round's day
+//   rows, the B4 cells) tells where a private round's day
 //   falls among the public rounds' days; the B4 cells and pars rows are
 //   worked out again in that order;
 // - a private hero keeps only its score and a tag read off that score

@@ -10,7 +10,7 @@
 // included, and a course's hole lengths taken from its newest round, from
 // whatever tees. The share film used to take its tile order, map pin order,
 // skylines and yards line from that, its B2 rows, ROUND n, B4 cells and
-// season print from the rounds' date order, its hole of the year from a
+// the end card's (since removed) season print from the rounds' date order, its hole of the year from a
 // private hole's stroke index, its best-ball card from a private round's
 // score, and a private best round's milestone tag from its place in the
 // year: each pair below told the shared films apart.
@@ -442,8 +442,15 @@ const PAIRS = [
   ],
 ]
 
+// Pairs the golfer's own film no longer draws either, though their data
+// differs: the courses list stopped drawing each club's holes (founder
+// feedback round 2: bars of rounds), so a private round's tees at one of
+// several clubs reach no frame of either film. The pair stays, so a list
+// that draws holes again is checked; its data must still differ
+const APP_DATA_ONLY = new Set(['the tees of a private round'])
+
 describe('the shared film never depends on where or when a private round was played', () => {
-  test.each(PAIRS.map(([name, specs, move, opts], k) => [name, specs, move, opts, k]))('%s', async (_, specs, move, opts = {}, k) => {
+  test.each(PAIRS.map(([name, specs, move, opts], k) => [name, specs, move, opts, k]))('%s', async (name, specs, move, opts = {}, k) => {
     const pid = `4000000${k}`
     // (a series built from each year's own rounds, as get_year_wrap does)
     const own = (sp) => {
@@ -453,9 +460,9 @@ describe('the shared film never depends on where or when a private round was pla
     }
     const a = year(pid, specs, own(specs))
     const b = year(pid, move(specs), own(move(specs)))
-    // (each pair really differs in the golfer's own film)
-    expect(JSON.stringify(planFilm(forAudience(a, 'app'), { audience: 'app' })))
-      .not.toBe(JSON.stringify(planFilm(forAudience(b, 'app'), { audience: 'app' })))
+    // (each pair really differs in the golfer's own film, or in its data)
+    const mine = (x) => (APP_DATA_ONLY.has(name) ? forAudience(x, 'app') : planFilm(forAudience(x, 'app'), { audience: 'app' }))
+    expect(JSON.stringify(mine(a))).not.toBe(JSON.stringify(mine(b)))
     expect(await differences(a, b)).toEqual([])
   }, 120000)
 })

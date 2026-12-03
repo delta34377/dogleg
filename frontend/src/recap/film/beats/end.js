@@ -1,36 +1,49 @@
 // B7 End card, the poster (5.0 s): the thing people post. A green header
 // card with the dog, the brand, the year and the golfer's handle; up to six
-// numbers as tiles; the personal invite link as a green button. It never
-// fades out: the poster PNG is its last frame. (The old "season print" band
-// of every stroke read as TV static and is gone; founder feedback round 1.
-// The tiles fill its room.)
+// numbers as tiles; the personal invite link as a green button; the
+// finishing hole under it. It never fades out: the poster PNG is its last
+// frame. (The old "season print" band of every stroke read as TV static and
+// is gone; founder feedback round 1. The tiles fill its room.)
+//
+// Founder feedback round 2: the poster had 88 u of empty white over the
+// header card and the hole ran out of the frame at the bottom and left. The
+// card, tiles and link now start 40 u from the top, clear of the player's
+// top bar on a 375 x 667 phone. Every word stays in the player's content
+// zone (y 80-545, which a shorter screen's bars never cover): the year
+// leads the card, the brand signs its last line on the right. The link
+// still ends by 528 (clear of a story's reply bar), and the hole sits
+// wholly inside the frame under it, 14 u off the bottom.
 
 import { COLORS } from '../theme'
 import { inout, out, seg } from '../ease'
 import { fitText, measure, paint } from '../text'
 import { formatCount } from '../../format'
-import { X0, big, caps, countUp, countWidth, drawDog, drawHole, faded, fillRound, measureBig, sans, unitFor } from '../kit'
+import { X0, big, caps, capsEm, countUp, countWidth, drawDog, drawHole, faded, fillRound, measureBig, sans, unitFor } from '../kit'
 
-// The header card
-export const HEAD = Object.freeze({ x: 16, y: 88, w: 328, h: 180, r: 26 })
-export const DOG = Object.freeze({ x: 224, y: 102, size: 110 })
-export const BRAND_Y = 124
-export const YEAR_Y = 196
+// The header card: the year, the handle and "So far" on the left, the dog
+// on the right (clear of the year and above the handle, which may then use
+// the card's whole width), the brand under the dog
+export const HEAD = Object.freeze({ x: 16, y: 40, w: 328, h: 196, r: 28 })
+export const DOG = Object.freeze({ x: 220, y: 50, size: 114 })
+export const YEAR_Y = 136
 export const YEAR_PX = 72
-export const HANDLE_Y = 230
-export const SO_FAR_Y = 252
+export const HANDLE_Y = 186
+export const SO_FAR_Y = 214
+// (the brand on the card's last line, on the right, under the dog)
+export const BRAND_Y = SO_FAR_Y
 // Stat tiles: two across, 150 u wide with 12 u between them, 7 u between
 // rows; how tall they are depends on how many rows fill the room (endTiles)
-export const TILES = Object.freeze({ top: 280, w: 150, gapY: 7, x: [24, 186] })
+export const TILES = Object.freeze({ top: 252, w: 150, gapY: 7, x: [24, 186] })
 // The link button
-export const CTA = Object.freeze({ y: 470, h: 54 })
-// The hole across the foot of the card, under the link (decoration, below
-// the safe zone): fairway from the left edge, bending up to the green
+export const CTA = Object.freeze({ y: 470, h: 56 })
+// The finishing hole under the link (decoration): from its tee on the left,
+// along the fairway, bending up to the green and the flag, all of it inside
+// the frame (8 u or more from every edge)
 export const FINISH = Object.freeze({
-  path: [[-60, 604], [176, 604], [262, 584]],
-  green: { x: 300, y: 580, r: 32 },
-  bunkers: [{ x: 238, y: 624, rx: 16, ry: 8, rot: -0.25 }],
-  width: 54,
+  path: [[46, 604], [166, 604], [250, 588]],
+  green: { x: 292, y: 584, r: 28 },
+  bunkers: [{ x: 214, y: 572, rx: 13, ry: 6, rot: -0.2 }, { x: 330, y: 610, rx: 9, ry: 5, rot: -0.4 }],
+  width: 40,
 })
 const VALUE_PX = 30
 
@@ -40,12 +53,13 @@ const VALUE_PX = 30
 // caps label sit together, centred in the tile.
 export const TILES_BOTTOM = CTA.y - 12
 const CAP = 0.72 // the display face's cap height, per px
-const LABEL_DY = (vpx) => Math.round(Math.max(17, vpx * 0.42))
+// (the label clears a comma's tail: "2,241" over SHOTS)
+const LABEL_DY = (vpx) => Math.round(Math.max(18, vpx * 0.44))
 export function endTiles(cells) {
   const rows = Math.max(1, Math.ceil(cells.length / 2))
   const gap = TILES.gapY
   const h = (TILES_BOTTOM - TILES.top - (rows - 1) * gap) / rows
-  const vpx = h >= 140 ? 88 : h >= 76 ? 44 : VALUE_PX
+  const vpx = h >= 140 ? 88 : h >= 100 ? 56 : h >= 76 ? 44 : h >= 62 ? 40 : VALUE_PX
   const block = vpx * CAP + LABEL_DY(vpx)
   return cells.map((c, i) => {
     const row = Math.floor(i / 2)
@@ -66,7 +80,7 @@ const endCard = {
     const d = beat.data
     const f = env.fonts.sans
     // (the handle has the card's width less its padding; the dog sits above it)
-    const name = d.handle ? fitText(env.measure, d.handle, 288, { px: 22, minPx: 15, family: f, weight: 700 }) : null
+    const name = d.handle ? fitText(env.measure, d.handle, 288, { px: 24, minPx: 15, family: f, weight: 700 }) : null
     const tiles = endTiles(d.cells).map((c) => {
       // A number (with its ↓ change) wider than its tile steps down in size;
       // its baseline stays. A count is measured at the widest it gets on its
@@ -79,7 +93,9 @@ const endCard = {
       }
       let vpx = c.vpx
       while (vpx > 26 && widthAt(vpx) + extraW > room) vpx -= 2
-      return { ...c, vpx, valueW: measureBig(env.measure, c.value, vpx, env.fonts.display) }
+      // A long label ("BIRDIES & EAGLES") tracks tighter to stay in its tile
+      const em = Math.min(capsEm(env.measure, c.label, room, f), c.labelOne ? capsEm(env.measure, c.labelOne, room, f) : 0.12)
+      return { ...c, vpx, em, valueW: measureBig(env.measure, c.value, vpx, env.fonts.display) }
     })
     const cta1 = fitText(env.measure, d.cta.line1, 288, { px: 13, minPx: 13, family: f, weight: 600 })
     const cta2 = fitText(env.measure, d.cta.line2, 288, { px: 17, minPx: 13, family: f, weight: 800 })
@@ -98,7 +114,7 @@ const endCard = {
     // the year and the handle in white
     fillRound(ctx, HEAD.x, HEAD.y, HEAD.w, HEAD.h, HEAD.r, COLORS.panel)
     drawDog(ctx, prep, DOG.x, DOG.y, DOG.size)
-    paint(ctx, d.brand, 36, BRAND_Y, { px: 15, family: f, weight: 800, color: COLORS.mint })
+    paint(ctx, d.brand, HEAD.x + HEAD.w - 20, BRAND_Y, { px: 15, family: f, weight: 800, color: COLORS.mint, align: 'right' })
     big(ctx, prep, d.year, 33, YEAR_Y, { px: YEAR_PX, color: COLORS.white })
     if (p.name) paint(ctx, p.name.text, 36, HANDLE_Y, { px: p.name.px, family: f, weight: 700, color: COLORS.white })
     if (d.soFar) paint(ctx, d.soFar, 36, SO_FAR_Y, { px: 13, family: f, weight: 600, color: COLORS.mint })
@@ -110,12 +126,13 @@ const endCard = {
       const a = 0.4 + 0.08 * i
       faded(ctx, base, seg(t, a - 0.1, a + 0.2), () => fillRound(ctx, c.tx, c.ty, c.tw, c.th, 16, COLORS.mist))
       if (Number.isInteger(c.count)) {
-        const shown = t >= a + 1.0 ? c.count : countUp(c.count, inout(seg(t, a, a + 1.0)))
-        // Nothing until the first one counts: "0 HOLES" would read as a fact
-        if (shown < 1) return
-        faded(ctx, base, seg(t, a, a + 0.2), () => {
+        // From 1 as the tile comes in (never "0 HOLES", which would read as
+        // a fact, nor an empty tile while the count is still 0)
+        if (t < a - 0.1 || c.count < 1) return
+        const shown = t >= a + 1.0 ? c.count : Math.max(1, countUp(c.count, inout(seg(t, a, a + 1.0))))
+        faded(ctx, base, seg(t, a - 0.1, a + 0.2), () => {
           big(ctx, prep, shown === c.count ? c.value : formatCount(shown), c.vx, c.vy, { px: c.vpx, color: COLORS.green })
-          caps(ctx, prep, unitFor(shown, c.label, c.labelOne), c.lx, c.ly, COLORS.ink2)
+          caps(ctx, prep, unitFor(shown, c.label, c.labelOne), c.lx, c.ly, COLORS.ink2, { em: c.em })
         })
         return
       }
@@ -123,14 +140,14 @@ const endCard = {
         big(ctx, prep, c.value, c.vx, c.vy, { px: c.vpx, color: COLORS.green })
         if (c.extra) paint(ctx, c.extra, c.vx + c.valueW + 6, c.vy, { px: 15, family: f, weight: 700, color: COLORS.greenText })
       })
-      faded(ctx, base, seg(t, a, a + 0.3), () => caps(ctx, prep, c.label, c.lx, c.ly, COLORS.ink2))
+      faded(ctx, base, seg(t, a, a + 0.3), () => caps(ctx, prep, c.label, c.lx, c.ly, COLORS.ink2, { em: c.em }))
     })
 
     // The link, as a green button
     faded(ctx, base, seg(t, 1.6, 2.0), () => {
       fillRound(ctx, X0, CTA.y, 312, CTA.h, 16, COLORS.panel)
-      paint(ctx, p.cta1.text, 40, CTA.y + 21, { px: 13, family: f, weight: 600, color: COLORS.mint })
-      paint(ctx, p.cta2.text, 40, CTA.y + 41, { px: p.cta2.px, family: f, weight: 800, color: COLORS.white })
+      paint(ctx, p.cta1.text, 40, CTA.y + 22, { px: 13, family: f, weight: 600, color: COLORS.mint })
+      paint(ctx, p.cta2.text, 40, CTA.y + 43, { px: p.cta2.px, family: f, weight: 800, color: COLORS.white })
     })
   },
 }

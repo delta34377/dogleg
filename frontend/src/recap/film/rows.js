@@ -9,6 +9,11 @@
 //   pitch is under 0.9 u a gate becomes one bar, alternating heights, so the
 //   rhythm stays visible).
 // Lengths are proportional to strokes: the busiest row spans the full width.
+//
+// Rows are labelled above their track; with many rows (7 or more, short
+// labels) the label goes on the left of the track instead (`labelW`), so a
+// ten-month year's bars are three times taller than the few units a label
+// line left them (founder feedback round 2).
 
 import { clamp } from './ease'
 
@@ -62,18 +67,27 @@ export function roundMarks(r, x0, yc, A, p, s0, extra = {}) {
   return { marks, x, s }
 }
 
-// rows: [{ label, rounds: [{ strokes, scores|null }] }]
-export function rowGeometry(rows, box = ROWS_BOX) {
-  const n = Math.max(1, rows.length)
+// The rows' vertical layout: label above (`labelW` 0) or on the left
+function rowFrame(n, box, labelW) {
   const step = Math.min(56, (box.bottom - box.top) / n)
-  const A = clamp((step - 22) / 2, 4, 14)
+  if (!labelW) return { step, A: clamp((step - 22) / 2, 4, 14), x0: box.x0, width: box.width, yc: (top, A) => top + 16 + A, labelY: (top) => top + 13 }
+  const A = clamp((step - 8) / 2, 4, 14)
+  return { step, A, x0: box.x0 + labelW, width: box.width - labelW, yc: (top) => top + step / 2, labelY: (top) => top + step / 2 + 4.5 }
+}
+
+// rows: [{ label, rounds: [{ strokes, scores|null }] }]; labelW: the label
+// column's width when labels go on the left (0: above)
+export function rowGeometry(rows, box = ROWS_BOX, { labelW = 0 } = {}) {
+  const n = Math.max(1, rows.length)
+  const fr = rowFrame(n, box, labelW)
+  const { step, A } = fr
   const widest = Math.max(1, ...rows.map((r) => rowLength(r.rounds)))
-  const p = box.width / widest
+  const p = fr.width / widest
   let s = 0
   const out = rows.map((row, i) => {
     const rowTop = box.top + i * step
-    const yc = rowTop + 16 + A
-    let x = box.x0
+    const yc = fr.yc(rowTop, A)
+    let x = fr.x0
     const marks = []
     row.rounds.forEach((r, k) => {
       if (k > 0) {
@@ -84,13 +98,15 @@ export function rowGeometry(rows, box = ROWS_BOX) {
       x = res.x
       s = res.s
     })
-    return { label: row.label, labelY: rowTop + 13, rowTop, yc, x1: x, marks }
+    return { label: row.label, labelY: fr.labelY(rowTop), rowTop, yc, x1: x, marks }
   })
   const last = out[out.length - 1]
   return {
     step,
     A,
     p,
+    x0: fr.x0,
+    width: fr.width,
     rows: out,
     totalStrokes: s,
     bottom: last ? last.yc + A : box.top,
@@ -98,24 +114,24 @@ export function rowGeometry(rows, box = ROWS_BOX) {
 }
 
 // The lite film: one block per round (strokes per round are unknown)
-export function liteGeometry(rows, box = ROWS_BOX) {
+export function liteGeometry(rows, box = ROWS_BOX, { labelW = 0 } = {}) {
   const n = Math.max(1, rows.length)
-  const step = Math.min(56, (box.bottom - box.top) / n)
-  const A = clamp((step - 22) / 2, 4, 14)
+  const fr = rowFrame(n, box, labelW)
+  const { step, A } = fr
   const most = Math.max(1, ...rows.map((r) => r.blocks))
-  const w = Math.min(18, (box.width - 6 * (most - 1)) / most)
+  const w = Math.min(18, (fr.width - 6 * (most - 1)) / most)
   const gap = w < 18 ? Math.max(1, w / 3) : 6
   let k = 0
   const out = rows.map((row, i) => {
     const rowTop = box.top + i * step
-    const yc = rowTop + 16 + A
+    const yc = fr.yc(rowTop, A)
     const blocks = []
     for (let b = 0; b < row.blocks; b++) {
-      blocks.push({ x: box.x0 + b * (w + gap), w, h: A, yc, k })
+      blocks.push({ x: fr.x0 + b * (w + gap), w, h: A, yc, k })
       k += 1
     }
-    return { label: row.label, labelY: rowTop + 13, yc, blocks }
+    return { label: row.label, labelY: fr.labelY(rowTop), yc, blocks }
   })
   const last = out[out.length - 1]
-  return { step, A, rows: out, count: k, bottom: last ? last.yc + A : box.top }
+  return { step, A, x0: fr.x0, width: fr.width, rows: out, count: k, bottom: last ? last.yc + A : box.top }
 }

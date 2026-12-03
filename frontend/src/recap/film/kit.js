@@ -130,14 +130,18 @@ export function unitXAt(t, { maxX, finalX, doneAt, settle = 0.4 }) {
 }
 
 // A count on its way up to n: 0 (nothing drawn) until a whole one counts,
-// then never 1 to 9, so a plural unit never reads "1 shots" or "1 pars"
-// for a frame (verify round 3); it starts at 10, as the end card's counts
-export const COUNT_START = 10
+// then 1, 2, 3 ... as frac grows, never past n. It used to jump from
+// nothing to 10 (so "1 shots" never showed), and a year of 14 birdies read
+// 10, 10, 10, 11 ... 14 (founder feedback round 1); now each beat draws the
+// unit singular at 1 (unitFor) instead
 export function countUp(n, frac) {
-  const v = Math.floor(n * frac + 1e-9)
-  if (v < 1) return 0
-  return Math.min(n, Math.max(Math.min(COUNT_START, n), v))
+  const top = Math.max(0, Math.floor(Number(n) || 0))
+  const v = Math.floor(top * clamp01(frac) + 1e-9)
+  return Math.min(top, Math.max(0, v))
 }
+
+// The unit next to a count: `one` at exactly 1 (when there is one), else the plural
+export const unitFor = (count, many, one) => (count === 1 && one ? one : many)
 
 // For a beat's prepare: the unit's x for a count up to n (and for its final
 // text), at the hero's size

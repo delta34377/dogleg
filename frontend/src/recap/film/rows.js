@@ -1,4 +1,5 @@
-// The geometry of "every shot" (B2) and the end card's season print. Pure.
+// The geometry of "every shot" (B2). Pure. (The end card's season print
+// that also used it is gone: founder feedback round 1.)
 //
 // Each round is drawn from its own strokes:
 // - a hole-by-hole round is one bar per scored hole, as wide as its strokes
@@ -117,74 +118,4 @@ export function liteGeometry(rows, box = ROWS_BOX) {
   })
   const last = out[out.length - 1]
   return { step, A, rows: out, count: k, bottom: last ? last.yc + A : box.top }
-}
-
-// The season print (B7): every round in date order in one band, at one
-// stroke pitch. A long year wraps onto a few lines inside the band so a
-// stroke never shrinks to nothing; the hero round is marked by the caller.
-// rounds: [{ strokes, scores|null, hero, under: [indexes of scored holes under par] }]
-export function seasonPrint(rounds, { top, bottom, x0 = 24, width = 312 }) {
-  const height = Math.max(8, bottom - top)
-  const total = rowLength(rounds)
-  const maxLines = Math.max(1, Math.floor(height / 18))
-  let lines = 1
-  while (lines < maxLines && width / (total / lines) < 0.35) lines += 1
-  // Split into `lines` runs of whole rounds, about equal in strokes
-  const groups = []
-  let cur = []
-  let acc = 0
-  const target = total / lines
-  rounds.forEach((r, i) => {
-    const len = roundStrokes(r) + (cur.length ? ROUND_GAP : 0)
-    if (cur.length && acc + len / 2 > target * (groups.length + 1) && groups.length < lines - 1) {
-      groups.push(cur)
-      cur = []
-    }
-    cur.push({ r, i })
-    acc += len
-  })
-  if (cur.length) groups.push(cur)
-  const lineH = height / groups.length
-  const A = Math.min((lineH - 8) / 2, 30)
-  const widest = Math.max(1, ...groups.map((g) => rowLength(g.map((x) => x.r))))
-  const p = width / widest
-  const marks = []
-  const dots = []
-  let s = 0
-  groups.forEach((g, li) => {
-    const yc = top + lineH * li + lineH / 2 + 2
-    let x = x0
-    g.forEach(({ r }, k) => {
-      if (k > 0) x += ROUND_GAP * p
-      const res = roundMarks(r, x, yc, A, p, s, { hero: r.hero === true })
-      res.marks.forEach((m) => {
-        marks.push(m)
-        if (m.type === 'bar' && m.hole !== undefined && (r.under || []).includes(m.hole)) {
-          dots.push({ x: m.x + m.w / 2, y: yc - m.h - 3, s0: m.s0 })
-        }
-      })
-      x = res.x
-      s = res.s
-    })
-  })
-  return { top, bottom, height, lines: groups.length, A, p, marks, dots, totalStrokes: s }
-}
-
-// The lite season print: the lite blocks in one band
-export function liteSeasonPrint(months, { top, bottom, x0 = 24, width = 312 }) {
-  const count = months.reduce((a, n) => a + (n > 0 ? n : 0), 0)
-  const height = Math.max(8, bottom - top)
-  const gap = 4
-  const w = count ? Math.min(18, (width - gap * (count - 1)) / count) : 18
-  const h = Math.min(height - 8, 40)
-  const yc = top + height / 2
-  const blocks = []
-  let k = 0
-  months.forEach((n) => {
-    for (let b = 0; b < n; b++) {
-      blocks.push({ x: x0 + k * (w + gap), w, h: h / 2, yc, k })
-      k += 1
-    }
-  })
-  return { top, bottom, height, blocks, count }
 }

@@ -1,11 +1,14 @@
-import { birdieTiming, chartXs, notInVideo, planFilm } from './plan'
+import { BIRDIE_PACE, birdieTiming, chartXs, notInVideo, planFilm } from './plan'
 import { forAudience } from './audience'
-import { CAPS, DEFAULT_TOGGLES, SETTLE_MARGIN, XF } from './contracts'
+import { BEAT_DURATIONS, CAPS, DEFAULT_TOGGLES, MAP_MAX_DUR, SETTLE_MARGIN, XF } from './contracts'
 import { PERSONA_IDS, YEAR, buildPersona } from './__fixtures__/personas'
 import { normalizeRecap } from '../services/recapService'
 import { normalizeWrap } from './normalizeWrap'
 import { buildFilmData } from './derive'
-import { ALL_TOGGLES, filmOf, planOf } from './__fixtures__/films'
+import { ALL_TOGGLES, audienceFilm, filmOf, planOf } from './__fixtures__/films'
+import { MIN_ARC, PLACE_MILES, haversineMiles, toScreen, tourGeometry } from './mapTour'
+
+const MIN_ZOOM_SEEN = 3
 
 const shape = (plan) => plan.beats.map((b) => `${b.id}(${b.variant})`).join(' ')
 const ids = (plan) => plan.beats.map((b) => b.id)
@@ -14,18 +17,20 @@ const cellsOf = (plan) => plan.beats.find((b) => b.id === 'end').data.cells.map(
 
 const EXPECTED = {
   thinTotal: ['cover(default) best(nocard) courses(one) end(default)', 16.75],
-  thinHbh: ['cover(default) best(card) birdies(one) courses(one) end(default)', 24.4],
+  thinHbh: ['cover(default) best(card) birdies(one) courses(one) end(default)', 26.1],
   backfill: ['cover(default) shots(rounds) best(nocard) courses(one) end(default)', 22.9],
   twoClubs: ['cover(default) shots(months) best(nocard) courses(tiles) map(regional) handicap(first) end(default)', 35.2],
   // (no 1 January index: a first handicap, with no chart, in the share film)
-  typical: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.35,
-    'cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(first) end(default)', 40.85],
-  noUsername: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.35,
-    'cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(first) end(default)', 40.85],
-  upIndex: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(up) end(default)', 42.35],
-  lateRise: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.35],
-  steadyIndex: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(steady) end(default)', 40.85],
-  rich: ['cover(default) shots(months) best(card) bestball(card) birdies(grid) courses(tiles) map(national) handicap(down) end(default)', 50.0],
+  typical: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.85,
+    'cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(first) end(default)', 41.35],
+  noUsername: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.85,
+    'cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(first) end(default)', 41.35],
+  upIndex: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(up) end(default)', 42.85],
+  lateRise: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.85],
+  steadyIndex: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(steady) end(default)', 41.35],
+  rich: ['cover(default) shots(months) best(card) bestball(card) birdies(grid) courses(tiles) map(national) handicap(down) end(default)', 56.0],
+  // (founder feedback round 1: a season of trips; the map's camera visits two groups of courses)
+  roadTrip: ['cover(default) shots(months) best(nocard) bestball(card) birdies(few) courses(tiles) map(national) handicap(down) end(default)', 53.8],
   v1Bare: ['cover(default) end(default)', 7.45],
 }
 
@@ -43,7 +48,7 @@ describe('planFilm: the expected plans', () => {
   test('typical in share with names and map off', () => {
     const plan = planOf('typical', 'share', { courseNames: false, map: false, handicap: true })
     expect(shape(plan)).toBe('cover(default) shots(months) best(nocard) birdies(few) courses(tiles) handicap(first) end(default)')
-    expect(plan.total).toBeCloseTo(33.2, 2)
+    expect(plan.total).toBeCloseTo(33.7, 2)
   })
 
   test('the chart sets the handicap beat\'s length', () => {
@@ -132,21 +137,42 @@ describe('the cells and the 1- and 2-round rules', () => {
   })
 
   // Verify round 3: with 14-20 cells the hole-of-the-year line was fully in
-  // for only 0.3-0.4 s before the grid faded
-  test('the hole-of-the-year line stays readable for at least 1.7 s in every layout', () => {
-    for (const cells of [2, 6, 7, 12, 14, 15, 20]) {
-      const variant = cells <= 6 ? 'few' : 'grid'
-      const dur = variant === 'few' ? 6.0 : 6.5
-      const { lineAt, settle } = birdieTiming(cells)
-      expect(dur - XF - (lineAt + 0.4)).toBeGreaterThanOrEqual(1.7)
-      expect(settle).toBeLessThanOrEqual(dur - SETTLE_MARGIN)
+  // for only 0.3-0.4 s before the grid faded. Founder feedback round 1: the
+  // cells still landed 6 a second (14 in 2.4 s) and the grid held 1.8 s
+  test('the birdie cells land at most about 3 a second at first, and the finished grid holds 3 s', () => {
+    for (let cells = 2; cells <= 20; cells++) {
+      const t = birdieTiming(cells)
+      // the first six cells (or all of a short layout) at most 3 a second
+      for (let k = 1; k < Math.min(cells, 6); k++) expect(t.starts[k] - t.starts[k - 1]).toBeGreaterThanOrEqual(1 / 3 - 1e-9)
+      // later cells never land faster than 6 a second, and they never slow down
+      for (let k = 1; k < cells; k++) expect(t.starts[k] - t.starts[k - 1]).toBeGreaterThanOrEqual(1 / 6)
+      for (let k = 2; k < cells; k++) expect(t.starts[k] - t.starts[k - 1]).toBeLessThanOrEqual(t.starts[k - 1] - t.starts[k - 2] + 0.002)
+      // the finished grid and its line: fully in, then at least 3 s before the cross-fade
+      expect(t.dur - XF - (t.lineAt + 0.4)).toBeGreaterThanOrEqual(3.0 - 1e-9)
+      expect(t.settle).toBeLessThanOrEqual(t.dur - SETTLE_MARGIN)
+      // a 20-cell grid still settles inside the longest birdies beat
+      expect(t.dur).toBeLessThanOrEqual(cells <= 6 ? BEAT_DURATIONS.birdies.few : BEAT_DURATIONS.birdies.grid)
     }
+    expect(birdieTiming(14).starts.slice(0, 3)).toEqual([BIRDIE_PACE.first, 0.94, 1.28])
     for (const id of ['rich', 'richPrivate']) {
       const b = planOf(id).beats.find((x) => x.id === 'birdies')
       expect(b.variant).toBe('grid')
-      expect(b.dur).toBe(6.5)
+      expect(b.dur).toBe(9.5)
       expect(b.data.line).toBe('Hole in one')
-      expect(b.dur - XF - (birdieTiming(b.data.cells.length).lineAt + 0.4)).toBeGreaterThanOrEqual(1.7)
+      expect(b.dur - XF - (birdieTiming(b.data.cells.length).lineAt + 0.4)).toBeGreaterThanOrEqual(3.0)
+    }
+  })
+
+  // Founder feedback round 1: "best-ball card slide goes too quickly", "the
+  // birdies card goes too quickly". Each holds, finished, before the cross-fade
+  test.each(PERSONA_IDS)('%s: the best-ball card holds 3.5 s and every birdies layout 3 s, fully drawn', (id) => {
+    for (const audience of ['app', 'share']) {
+      const beats = planOf(id, audience).beats
+      beats.filter((b) => b.id === 'bestball').forEach((b) => {
+        expect(b.dur).toBe(8.0)
+        expect(b.dur - XF - b.settle).toBeGreaterThanOrEqual(3.5)
+      })
+      beats.filter((b) => b.id === 'birdies').forEach((b) => expect([b.variant, b.dur - XF - b.settle >= 3.0 - 1e-9]).toEqual([b.variant, true]))
     }
   })
 
@@ -362,7 +388,7 @@ describe('exclude, caps and timing', () => {
     const full = planOf('typical')
     const plan = planFilm(forAudience(filmOf('typical'), 'app'), { audience: 'app', exclude: ['birdies'] })
     expect(ids(plan)).toEqual(['cover', 'shots', 'best', 'courses', 'map', 'handicap', 'end'])
-    expect(plan.total).toBeCloseTo(full.total - 6.0 + XF, 6)
+    expect(plan.total).toBeCloseTo(full.total - full.beats.find((b) => b.id === 'birdies').dur + XF, 6)
     expect(plan.beats.find((b) => b.id === 'courses').start).toBeCloseTo(full.beats.find((b) => b.id === 'birdies').start, 6)
   })
 
@@ -379,25 +405,43 @@ describe('exclude, caps and timing', () => {
     }
   })
 
-  test('caps are 55 s and real plans stay under them', () => {
-    expect(CAPS).toEqual({ share: 55, app: 55 })
-    for (const id of PERSONA_IDS) {
-      expect(planOf(id, 'app').total).toBeLessThanOrEqual(CAPS.app)
-      expect(planOf(id, 'share').total).toBeLessThanOrEqual(CAPS.share)
-    }
+  // Founder feedback round 1: the slower best-ball card, birdies and the
+  // map's camera made the longest plan 59.5 s; the caps went from 55 s to
+  // 60 s (every story's limit), so nothing a film had before is dropped
+  test('caps are 60 s, the longest possible plan fits, and no real plan drops a beat', () => {
+    expect(CAPS).toEqual({ share: 60, app: 60 })
+    const longest = Math.max(...Object.values(BEAT_DURATIONS.cover)) + Math.max(...Object.values(BEAT_DURATIONS.shots))
+      + Math.max(...Object.values(BEAT_DURATIONS.best)) + Math.max(...Object.values(BEAT_DURATIONS.bestball))
+      + Math.max(...Object.values(BEAT_DURATIONS.birdies)) + Math.max(...Object.values(BEAT_DURATIONS.courses))
+      + MAP_MAX_DUR + Math.max(...Object.values(BEAT_DURATIONS.handicap)) + BEAT_DURATIONS.end.default - 8 * XF
+    expect(longest).toBeCloseTo(59.5, 6)
+    expect(longest).toBeLessThanOrEqual(Math.min(CAPS.app, CAPS.share))
+    jest.isolateModules(() => {
+      jest.doMock('./contracts', () => ({ ...jest.requireActual('./contracts'), CAPS: Object.freeze({ share: Infinity, app: Infinity }) }))
+      const { planFilm: uncapped } = require('./plan')
+      for (const id of PERSONA_IDS) {
+        for (const audience of ['app', 'share']) {
+          const plan = planOf(id, audience)
+          expect(plan.total).toBeLessThanOrEqual(CAPS[audience])
+          const all = uncapped(audienceFilm(id, audience), { audience })
+          expect([id, audience, ids(plan)]).toEqual([id, audience, ids(all)])
+        }
+      }
+    })
+    jest.dontMock('./contracts')
   })
 
   test('over a cap, beats drop in DROP_ORDER (synthetic caps)', () => {
     jest.isolateModules(() => {
-      // (rich is 50.0 s: 45.35 s without the best-ball card, 37.7 s without the map too)
-      jest.doMock('./contracts', () => ({ ...jest.requireActual('./contracts'), CAPS: Object.freeze({ share: 40, app: 46 }) }))
-      const { planFilm: plan40 } = require('./plan')
-      const app = plan40(forAudience(filmOf('rich'), 'app'), { audience: 'app' })
+      // (rich is 56.0 s: 48.35 s without the best-ball card, 40.7 s without the map too)
+      jest.doMock('./contracts', () => ({ ...jest.requireActual('./contracts'), CAPS: Object.freeze({ share: 45, app: 49 }) }))
+      const { planFilm: plan45 } = require('./plan')
+      const app = plan45(forAudience(filmOf('rich'), 'app'), { audience: 'app' })
       expect(ids(app)).toEqual(['cover', 'shots', 'best', 'birdies', 'courses', 'map', 'handicap', 'end'])
-      expect(app.total).toBeLessThanOrEqual(46)
-      const share = plan40(forAudience(filmOf('rich'), 'share', DEFAULT_TOGGLES), { audience: 'share' })
+      expect(app.total).toBeLessThanOrEqual(49)
+      const share = plan45(forAudience(filmOf('rich'), 'share', DEFAULT_TOGGLES), { audience: 'share' })
       expect(ids(share)).toEqual(['cover', 'shots', 'best', 'birdies', 'courses', 'handicap', 'end'])
-      expect(share.total).toBeLessThanOrEqual(40)
+      expect(share.total).toBeLessThanOrEqual(45)
     })
     jest.dontMock('./contracts')
   })
@@ -579,5 +623,112 @@ describe('chartXs: by day in the app, by month in share (verify round 2)', () =>
     expect(b.facts.some((f) => f.startsWith('low:'))).toBe(false)
     // the golfer's own film keeps its season low
     expect(planOf('upIndex').beats.find((x) => x.id === 'handicap').data.chart.lowLabel).toBe('Low 11.6')
+  })
+})
+
+// Founder feedback round 1: "the map needs to zoom in if only showing part
+// of the country since the short travel lines don't really show up well if
+// it's close by". Their clubs were in two metro areas and a few states
+// apart: on the lower-48 map the hops inside each area were
+// 0-2 u long, and three stops in a row were the same club
+describe("the map's camera", () => {
+  const tourOf = (plan) => {
+    const m = plan.beats.find((b) => b.id === 'map')
+    if (!m) return null
+    const geo = tourGeometry(m.data.pins, m.data.scope)
+    const xy = m.data.stops.map((s) => geo.xy[geo.index.get(s.clubKey)])
+    const tour = m.data.tour
+    const chords = tour.arcs.map((a, i) => {
+      const v = tour.views[a.view]
+      const [p, q] = [toScreen(xy[i], v), toScreen(xy[i + 1], v)]
+      return Math.round(Math.hypot(p[0] - q[0], p[1] - q[1]) * 10) / 10
+    })
+    return { m, tour, chords, pin: (s) => m.data.pins.find((p) => p.clubKey === s.clubKey) }
+  }
+
+  test.each(PERSONA_IDS)('%s: every replayed arc is at least MIN_ARC long in the view it is drawn in', (id) => {
+    for (const audience of ['app', 'share']) {
+      for (const toggles of audience === 'app' ? [DEFAULT_TOGGLES] : ALL_TOGGLES) {
+        const r = tourOf(planOf(id, audience, toggles))
+        if (!r) continue
+        const { m, tour, chords, pin } = r
+        expect(tour.arcs).toHaveLength(Math.max(0, m.data.stops.length - 1))
+        chords.forEach((c) => expect([id, audience, c >= MIN_ARC]).toEqual([id, audience, true]))
+        // never the same club, or one within PLACE_MILES, twice in a row
+        m.data.stops.slice(1).forEach((s, i) => expect(haversineMiles(pin(s), pin(m.data.stops[i]))).toBeGreaterThanOrEqual(PLACE_MILES))
+        // 8.0 to 11.5 s, the end line fully in for 1.65 s, on the whole map
+        expect(m.dur).toBeGreaterThanOrEqual(8.0)
+        expect(m.dur).toBeLessThanOrEqual(MAP_MAX_DUR)
+        expect(m.dur - XF - (tour.endAt + 0.4)).toBeGreaterThanOrEqual(1.65 - 1e-9)
+        const last = tour.moves[tour.moves.length - 1] || { to: 0, t1: 0 }
+        expect(last.to).toBe(0)
+        expect(last.t1).toBeLessThanOrEqual(tour.endAt)
+        // each arc starts once the camera rests on its view
+        tour.arcs.forEach((a) => {
+          const moving = tour.moves.find((mv) => a.at > mv.t0 + 1e-9 && a.at < mv.t1 - 1e-9)
+          expect(moving).toBeUndefined()
+        })
+        // numbers only: the camera says nothing a name or a date could
+        expect(JSON.stringify(tour)).not.toMatch(/"[^"]*[A-Za-z][^"]*"\s*[,}\]]/)
+      }
+    }
+  })
+
+  test('a season of trips (roadTrip): the camera zooms in on both groups of nearby clubs', () => {
+    for (const audience of ['app', 'share']) {
+      const { m, tour, chords } = tourOf(planOf('roadTrip', audience))
+      expect(m.variant).toBe('national')
+      expect(m.data.stops.map((s) => s.caption)).toEqual([
+        'Feb 7 · Cypress Hollow', 'Feb 12 · Gulf Pines', 'Apr 18 · Harbor Field', 'Sep 5 · Lantern Hill', 'Oct 3 · Bluebonnet Ranch', 'Nov 7 · Orange Grove',
+      ])
+      // Naples and Boston each get a close-up; the long trips are drawn on the whole map
+      expect(tour.views).toHaveLength(3)
+      expect(tour.arcs.map((a) => a.view)).toEqual([1, 0, 2, 0, 0])
+      expect(tour.views[1].s).toBeGreaterThan(50)
+      expect(tour.views[2].s).toBeGreaterThan(50)
+      // on the whole map the Naples hop would be about 2 u
+      expect(chords[0]).toBeGreaterThan(100)
+      expect(tour.moves.map((mv) => [mv.from, mv.to])).toEqual([[0, 1], [1, 0], [0, 2], [2, 0]])
+      expect(m.dur).toBe(11.2)
+    }
+  })
+
+  test('a one-metro year (typical) reads on the whole map: no camera move', () => {
+    const { m, tour, chords } = tourOf(planOf('typical'))
+    expect(m.variant).toBe('regional')
+    expect(tour.views).toHaveLength(1)
+    expect(tour.moves).toEqual([])
+    expect(Math.min(...chords)).toBeGreaterThanOrEqual(MIN_ARC)
+  })
+
+  test('a two-state year: the metro hops zoom in, the drive between states does not', () => {
+    const p = buildPersona('50000002', [
+      { c: 'papago', on: `${YEAR}-02-07`, score: 90 },
+      { c: 'encanto', on: `${YEAR}-03-07`, score: 91 },
+      { c: 'torrey', on: `${YEAR}-04-11`, score: 92 },
+      { c: 'rancho', on: `${YEAR}-05-09`, score: 93 },
+      { c: 'kenmac', on: `${YEAR}-06-13`, score: 88 },
+      { c: 'grayhawk', on: `${YEAR}-07-11`, score: 89 },
+    ], { tenure: { joined_on: '2025-06-01', rounds_before_year: 12 } })
+    const film = buildFilmData({ recap: normalizeRecap(p.raw, YEAR), wrap: normalizeWrap(p.raw.wrap), username: p.username, today: p.today })
+    for (const audience of ['app', 'share']) {
+      const { m, tour, chords } = tourOf(planFilm(forAudience(film, audience), { audience }))
+      expect(m.variant).toBe('regional')
+      expect(m.data.stops).toHaveLength(6)
+      // Papago -> Encanto (8 miles) and Ken McDonald -> Grayhawk (21) in the Phoenix close-up
+      expect(tour.arcs[0].view).toBe(tour.arcs[4].view)
+      expect(tour.views[tour.arcs[0].view].s).toBeGreaterThan(MIN_ZOOM_SEEN)
+      // San Diego -> Los Angeles (110 miles) reads on the whole map
+      expect(tour.arcs[2].view).toBe(0)
+      expect(Math.min(...chords)).toBeGreaterThanOrEqual(MIN_ARC)
+    }
+  })
+
+  test('the shared camera never depends on a private round (richPrivate shares what rich does)', () => {
+    const shared = (id) => planOf(id, 'share').beats.find((b) => b.id === 'map').data
+    expect(shared('richPrivate').tour).toEqual(shared('rich').tour)
+    expect(shared('richPrivate').stops).toEqual(shared('rich').stops)
+    // the app film's own map does replay the private round's club
+    expect(planOf('richPrivate').beats.find((b) => b.id === 'map').data.stops.map((s) => s.clubKey)).toContain('club-coyote')
   })
 })

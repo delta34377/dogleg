@@ -1,15 +1,16 @@
-// B4 Birdies (or Pars), 4.0-6.5 s. The year's holes under par circled one by
+// B4 Birdies (or Pars), 6.0-9.5 s. The year's holes under par circled one by
 // one in date order (hole number, club, month), the hole of the year marked
-// in accent green with the one warm dot. Layouts by count: `one` (a big
-// circle and the hole's story), `few` (2-6), `grid` (7+). With no hole under
-// par, `pars`: only the pars are drawn, never the holes that weren't.
+// in accent green with the one warm dot; the count goes up by one as each
+// circle lands. Layouts by count: `one` (a big circle and the hole's
+// story), `few` (2-6), `grid` (7+). With no hole under par, `pars`: only the
+// pars are drawn, never the holes that weren't.
 
 import { COLORS } from '../theme'
 import { out, seg } from '../ease'
 import { fitText, measure, paint, wrapText } from '../text'
 import { circle } from '../notation'
 import { birdieTiming } from '../../plan'
-import { COL_W, X0, UNIT_GAP, caps, countUnit, countUp, display, dot, drawWatermark, faded, flag, heroWithUnit, sans, unitXAt } from '../kit'
+import { COL_W, X0, UNIT_GAP, caps, countUnit, countUp, display, dot, drawWatermark, faded, flag, heroWithUnit, sans, unitFor, unitXAt } from '../kit'
 import { formatCount } from '../../format'
 
 // Cell centres and sizes by layout
@@ -38,10 +39,6 @@ export function birdieLayout(count) {
   const xs = [63, 141, 219, 297]
   return { r: 13, numPx: 16, clubDy: 31, monthDy: null, cells: Array.from({ length: n }, (_, i) => ({ x: xs[i % 4], y: y0 + Math.floor(i / 4) * 56 })) }
 }
-
-// Small numbers don't count up (a count from 1 to 2 only flashes "1
-// birdies"): they fade in, whole, as the first hole lands. As on the end card.
-export const COUNT_FROM = 10
 
 function prepareOne(d, env) {
   const m = env.measure
@@ -122,7 +119,7 @@ function prepareCells(d, env) {
   const cellW = cells.length <= 6 ? 100 : cells.length <= 12 ? 96 : 74
   const clubs = cells.map((c) => (c.club ? fitText(m, c.club, cellW, { px: 13, minPx: 13, family: f }).text : null))
   // The hero counts as the cells land: the moment the last one has
-  const doneAt = 0.6 + (cells.length - 1) * timing.step + 0.3
+  const doneAt = timing.starts[cells.length - 1] + 0.3
   return { layout, timing, lines: lineFit.lines, clubs, unit: { ...countUnit(env, d.n, d.nText), doneAt } }
 }
 
@@ -131,17 +128,19 @@ function drawCells(ctx, t, d, p, prep, base) {
   const { layout, timing } = p
   const cells = d.cells
   const count = cells.length
-  let done = 0
+  // One more as each circle lands (1, 2, 3 ...); the "+N more" cell adds
+  // the rest. Nothing until the first lands: "0 birdies" would read as a fact
+  let landed = 0
+  let more = false
   cells.forEach((cell, k) => {
-    const s = 0.6 + k * timing.step
-    if (t >= s + 0.3) done += 1
+    if (t < timing.starts[k] + 0.3) return
+    if (cell.more) more = true
+    else landed += 1
   })
-  if (d.n >= COUNT_FROM) {
-    const shown = done >= count ? d.n : countUp(d.n, done / count)
-    // Nothing until the first hole lands: "0 birdies" would read as a fact
-    if (shown >= 1) heroWithUnit(ctx, prep, { text: formatCount(shown), unit: d.unit, unitX: unitXAt(t, p.unit) })
-  } else {
-    faded(ctx, base, seg(t, 0.9, 1.2), () => heroWithUnit(ctx, prep, { text: d.nText, unit: d.unit, unitX: p.unit.finalX }))
+  const shown = more || landed >= count ? d.n : landed
+  if (shown >= 1) {
+    const unit = shown === d.n ? d.unit : ((d.units && d.units[shown - 1]) || d.unit)
+    heroWithUnit(ctx, prep, { text: formatCount(shown), unit, unitX: unitXAt(t, p.unit) })
   }
   if (d.including) {
     faded(ctx, base, seg(t, 0.4, 0.8), () => paint(ctx, d.including, X0, 184, { px: 15, family: f, color: COLORS.cream64 }))
@@ -150,7 +149,7 @@ function drawCells(ctx, t, d, p, prep, base) {
   cells.forEach((cell, k) => {
     const pos = layout.cells[k]
     if (!pos) return
-    const s = 0.6 + k * timing.step
+    const s = timing.starts[k]
     if (t < s) return
     if (cell.more) {
       faded(ctx, base, seg(t, s, s + 0.3), () => paint(ctx, cell.more, pos.x, pos.y + 5, { px: 15, family: f, color: COLORS.cream, align: 'center' }))
@@ -194,12 +193,9 @@ function drawPars(ctx, t, d, p, prep, base) {
   const f = sans(prep)
   const total = d.rows.reduce((a, r) => a + r.pars, 0)
   const filled = Math.max(0, Math.min(total, Math.floor(total * seg(t, 0.6, 3.6) + 1e-9)))
-  if (d.p >= COUNT_FROM) {
-    const shown = filled >= total ? d.p : countUp(d.p, filled / Math.max(1, total))
-    if (shown >= 1) heroWithUnit(ctx, prep, { text: formatCount(shown), unit: d.unit, unitX: unitXAt(t, p.unit) })
-  } else {
-    faded(ctx, base, seg(t, 0.6, 0.9), () => heroWithUnit(ctx, prep, { text: d.pText, unit: d.unit, unitX: p.unit.finalX }))
-  }
+  // The count runs with the squares, from 1 ("1 par") to the total
+  const shown = filled >= total ? d.p : countUp(d.p, filled / Math.max(1, total))
+  if (shown >= 1) heroWithUnit(ctx, prep, { text: formatCount(shown), unit: unitFor(shown, d.unit, d.unitOne), unitX: unitXAt(t, p.unit) })
   if (d.mostLine) faded(ctx, base, seg(t, 0.4, 0.8), () => paint(ctx, d.mostLine, X0, 184, { px: 15, family: f, color: COLORS.cream64 }))
   const g = p.grid
   let k = 0

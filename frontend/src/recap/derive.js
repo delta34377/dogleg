@@ -22,7 +22,7 @@ import {
   EYEBROW_BEST, EYEBROW_MINE, EYEBROW_NINE, TAG_COURSE_BEST, TAG_PERSONAL_BEST,
   dogChip, tagBroke, tagFirstUnder, toParText,
 } from './copy'
-import { sampleEvenly } from './normalizeWrap'
+import { MAX_STOPS, haversineMiles, pickStops, tourGeometry } from './mapTour'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const isInt = (v) => Number.isInteger(v)
@@ -595,15 +595,7 @@ export function deriveHandicap({ recap, wrap, year, today, rounds, lite }) {
 
 // ---- Map (A5-A7) ------------------------------------------------------------------
 
-const EARTH_MILES = 3958.8
-const RAD = Math.PI / 180
-
-export function haversineMiles(a, b) {
-  const dLat = (b.lat - a.lat) * RAD
-  const dLng = (b.lng - a.lng) * RAD
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLng / 2) ** 2
-  return 2 * EARTH_MILES * Math.asin(Math.min(1, Math.sqrt(h)))
-}
+export { haversineMiles }
 
 // The lower 48 + DC
 export const MAP_BOUNDS = Object.freeze({ latMin: 24.0, latMax: 49.5, lngMin: -125.0, lngMax: -66.5 })
@@ -617,7 +609,7 @@ export function onMap(c) {
 export const REGIONAL_MILES = 900
 // (6 stops: 0.6 s per caption is about the least that reads; at 10 they
 // flashed by in 0.36 s; verify round 2)
-export const MAX_STOPS = 6
+export { MAX_STOPS }
 
 const cmpAsc = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 const cmpDesc = (a, b) => cmpAsc(b, a)
@@ -678,8 +670,11 @@ export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app
       if (seq.length && seq[seq.length - 1].clubKey === r.clubKey) continue
       seq.push({ roundId: r.id, clubKey: r.clubKey, on: r.on, short: names ? byKey.get(r.clubKey).short : null, private: r.private === true })
     }
-    stops = sampleEvenly(seq, MAX_STOPS)
-    if (stops.length < 2) stops = []
+    // One stop per place in a row, every trip to another group of courses
+    // kept, never the same place twice in a row (mapTour.js; founder
+    // feedback round 1: the evenly sampled stops were the same club three
+    // times in a row, and hops between clubs a mile apart drew no line at all)
+    stops = pickStops(seq, tourGeometry(pins, span <= REGIONAL_MILES ? 'regional' : 'national'), MAX_STOPS)
   }
 
   const anchor = pins[0]

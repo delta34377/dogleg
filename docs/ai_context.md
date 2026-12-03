@@ -1310,7 +1310,7 @@ the main bundle):
   off. Nothing in it depends on
   where or when a private round was played: its rounds go month by month,
   public ones in date order then private ones by id (`shareOrder`; B2's
-  rows and bars, `ROUND n`, the B4 cells and pars rows, the season print);
+  rows and bars, `ROUND n`, the B4 cells and pars rows);
   course tiles, map pins and skylines (course, tees, yards line, pars)
   come from public rounds only, never the course row's pars
   (`get_year_wrap` ranks clubs and courses, and picks a course's hole
@@ -1339,7 +1339,14 @@ the main bundle):
   chip, "Different in your video" also on a handicap beat whose kind,
   number, line or chart start/end/month labels differ in the share plan
   (what the shared chart simply leaves out, its in-between points and the
-  "Low", doesn't count), and on an end card whose cells differ), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
+  "Low", doesn't count), and on an end card whose cells differ), `mapTour.js`
+  (the map's camera: groups of nearby courses (60 miles), "places" (clubs
+  within 2 miles of a club played more are one), the replay stops
+  (`pickStops`: a stop for every trip to another group, never the same
+  place twice in a row) and the views and timing (`planTour`: each arc is
+  drawn where it is at least 40 u long, on the whole map or zoomed in on
+  its group, and the camera ends on the whole map; the map beat is 8.0 to
+  11.5 s)), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
   `format.js`, `states.js`, `contracts.js` (the frozen shapes and
   constants).
 - Drawing: `recap/film/` (`prepare.js`, `validate.js`, `drawFilm.js`,

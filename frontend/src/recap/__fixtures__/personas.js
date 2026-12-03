@@ -40,6 +40,18 @@ export const CLUBS = {
   cabo: { club_key: 'club-cabo', name: 'Cabo Real Golf Club', lat: 23.021, lng: -109.715, state: null, country: 'Mexico' },
   dobson: { club_key: 'club-dobson', name: 'Dobson Ranch Golf Course', lat: null, lng: null, state: 'AZ', country: 'USA' },
   coyote: { club_key: 'club-coyote', name: 'Coyote Hills Golf Course', lat: 33.889, lng: -117.903, state: 'CA', country: 'USA' },
+  // roadTrip: a metro of five clubs (two of them 1.2 miles apart), a winter
+  // trip to three clubs near each other, two one-club trips (made up)
+  harbor: { club_key: 'club-harbor', name: 'Harbor Field Golf Club', lat: 42.25, lng: -71.0, state: 'MA', country: 'USA' },
+  tidewater: { club_key: 'club-tidewater', name: 'Tidewater Links', lat: 42.265, lng: -71.012, state: 'MA', country: 'USA' },
+  lantern: { club_key: 'club-lantern', name: 'Lantern Hill Golf Club', lat: 42.47, lng: -71.06, state: 'MA', country: 'USA' },
+  quarry: { club_key: 'club-quarry', name: 'Quarry Brook Golf Club', lat: 42.15, lng: -71.25, state: 'MA', country: 'USA' },
+  millpond: { club_key: 'club-millpond', name: 'Mill Pond Golf Course', lat: 42.05, lng: -70.9, state: 'MA', country: 'USA' },
+  cypress: { club_key: 'club-cypress', name: 'Cypress Hollow Golf Club', lat: 26.14, lng: -81.76, state: 'FL', country: 'USA' },
+  egret: { club_key: 'club-egret', name: 'Egret Point Golf Club', lat: 26.28, lng: -81.75, state: 'FL', country: 'USA' },
+  gulfpines: { club_key: 'club-gulfpines', name: 'Gulf Pines Golf Course', lat: 26.02, lng: -81.7, state: 'FL', country: 'USA' },
+  orangegrove: { club_key: 'club-orangegrove', name: 'Orange Grove Golf Club', lat: 28.55, lng: -81.38, state: 'FL', country: 'USA' },
+  bluebonnet: { club_key: 'club-bluebonnet', name: 'Bluebonnet Ranch Golf Club', lat: 30.27, lng: -97.74, state: 'TX', country: 'USA' },
 }
 
 const yardsFor = (pars, seed) => pars.map((p, i) => {
@@ -82,6 +94,16 @@ export const COURSES = {
   cabo: { club: 'cabo', course_key: 'course-cabo', course: 'Cabo Real', num_holes: 18, pars: P72, si: siFor(11), tee_yards: yardsFor(P72, 18) },
   dobson: { club: 'dobson', course_key: 'course-dobson', course: 'Dobson Ranch', num_holes: 18, pars: P72, si: null, tee_yards: null },
   coyote: { club: 'coyote', course_key: 'course-coyote', course: 'Coyote Hills', num_holes: 18, pars: P72, si: siFor(13), tee_yards: yardsFor(P72, 20) },
+  harbor: { club: 'harbor', course_key: 'course-harbor', course: 'Harbor Field', num_holes: 18, pars: P72, si: siFor(2), tee_yards: yardsFor(P72, 3) },
+  tidewater: { club: 'tidewater', course_key: 'course-tidewater', course: 'Tidewater', num_holes: 18, pars: P72, si: siFor(3), tee_yards: yardsFor(P72, 4) },
+  lantern: { club: 'lantern', course_key: 'course-lantern', course: 'Lantern Hill', num_holes: 18, pars: P72, si: siFor(4), tee_yards: yardsFor(P72, 5) },
+  quarry: { club: 'quarry', course_key: 'course-quarry', course: 'Quarry Brook', num_holes: 18, pars: P72, si: siFor(5), tee_yards: yardsFor(P72, 6) },
+  millpond: { club: 'millpond', course_key: 'course-millpond', course: 'Mill Pond', num_holes: 18, pars: P72, si: siFor(6), tee_yards: yardsFor(P72, 7) },
+  cypress: { club: 'cypress', course_key: 'course-cypress', course: 'Cypress Hollow', num_holes: 18, pars: P72, si: siFor(7), tee_yards: yardsFor(P72, 8) },
+  egret: { club: 'egret', course_key: 'course-egret', course: 'Egret Point', num_holes: 18, pars: P72, si: siFor(8), tee_yards: yardsFor(P72, 9) },
+  gulfpines: { club: 'gulfpines', course_key: 'course-gulfpines', course: 'Gulf Pines', num_holes: 18, pars: P72, si: siFor(9), tee_yards: yardsFor(P72, 10) },
+  orangegrove: { club: 'orangegrove', course_key: 'course-orangegrove', course: 'Orange Grove', num_holes: 18, pars: P72, si: siFor(10), tee_yards: yardsFor(P72, 11) },
+  bluebonnet: { club: 'bluebonnet', course_key: 'course-bluebonnet', course: 'Bluebonnet Ranch', num_holes: 18, pars: P72, si: siFor(11), tee_yards: yardsFor(P72, 12) },
 }
 
 // ---- Hole scores ------------------------------------------------------------------
@@ -596,6 +618,35 @@ function build() {
     tenure: { joined_on: '2024-03-01', rounds_before_year: 25 },
     handicap: { start: 15.8, end: 12.4 },
     series: RICH_SERIES,
+  })
+
+  // A season of trips (founder feedback round 1): a winter week near
+  // Naples, a summer at home round Boston (Harbor Field and Tidewater are
+  // 1.2 miles apart), Austin in October, Orlando in November
+  P.roadTrip = persona('10000019', [
+    { c: 'cypress', on: '2026-02-07', score: 92, hbh: true, specials: { 3: 2 }, dog: 5.0 },
+    { c: 'egret', on: '2026-02-09', score: 90, dog: 5.2 },
+    { c: 'gulfpines', on: '2026-02-12', score: 94, dog: 4.6 },
+    { c: 'cypress', on: '2026-02-14', score: 89, dog: 5.5 },
+    { c: 'harbor', on: '2026-04-18', score: 91, hbh: true, specials: { 8: 4 }, dog: 5.1 },
+    { c: 'tidewater', on: '2026-05-02', score: 88, dog: 5.9 },
+    { c: 'harbor', on: '2026-05-16', score: 90, dog: 5.4 },
+    { c: 'lantern', on: '2026-05-30', score: 87, hbh: true, specials: { 13: 4 }, dog: 6.1 },
+    { c: 'tidewater', on: '2026-06-13', score: 86, dog: 6.3 },
+    { c: 'quarry', on: '2026-06-27', score: 89, dog: 5.6 },
+    { c: 'harbor', on: '2026-07-11', score: 85, hbh: true, specials: { 4: 4 }, dog: 6.6 },
+    { c: 'millpond', on: '2026-07-25', score: 88, dog: 5.8 },
+    { c: 'tidewater', on: '2026-08-08', score: 84, dog: 6.7 },
+    { c: 'harbor', on: '2026-08-22', score: 86, dog: 6.2 },
+    { c: 'lantern', on: '2026-09-05', score: 87, dog: 6.0 },
+    { c: 'bluebonnet', on: '2026-10-03', score: 90, dog: 5.3 },
+    { c: 'bluebonnet', on: '2026-10-04', score: 88, dog: 5.7 },
+    { c: 'orangegrove', on: '2026-11-07', score: 86, hbh: true, specials: { 2: 3 }, dog: 6.4 },
+    { c: 'orangegrove', on: '2026-11-08', score: 85, dog: 6.5 },
+  ], {
+    tenure: VETERAN,
+    handicap: { start: 14.2, end: 13.1 },
+    series: [{ on: '2026-04-18', index: 14.0 }, { on: '2026-07-11', index: 13.5 }, { on: '2026-11-08', index: 13.1 }],
   })
 
   P.richPrivate = persona('10000011', [

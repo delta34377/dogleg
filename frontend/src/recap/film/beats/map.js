@@ -1,6 +1,11 @@
-// The map (8.0 s, both audiences when it has 2+ pins): the courses of the
-// year on a map of the lower 48, then the season replayed in date order,
-// an arc from each course to the next, and one line about distance.
+// The map (8.0-11.5 s, both audiences when it has 2+ pins): the courses of
+// the year on a map of the lower 48 (or of their region), then the season
+// replayed in date order, an arc from each course to the next, and one line
+// about distance. A camera (recap/mapTour.js) draws each arc where it reads:
+// on the whole map when it is long enough there, else zoomed in on the group
+// of nearby courses it belongs to (or the two groups it joins), and comes
+// back to the whole map for the end line (founder feedback round 1: trips
+// between nearby clubs drew lines too short to see).
 // In the shared film every pin is the same size (no "home" spot); labels,
 // dated replay captions and the end line need course names on.
 //
@@ -15,15 +20,12 @@
 import { COLORS } from '../theme'
 import { out, seg } from '../ease'
 import { fitText, measure, paint } from '../text'
-import { nationalProjection, regionalProjection } from '../albers'
+import { MAP_BOX, OVERVIEW, baseProjection, cameraAt, toScreen, viewRect } from '../../mapTour'
 import { COL_W, X0, ctxScale, display, dot, drawWatermark, faded, sans } from '../kit'
 
-export const MAP_BOX = Object.freeze([[24, 180], [336, 500]])
+export { MAP_BOX }
 const LABEL_BOUNDS = [24, 180, 336, 500]
 const MAX_LABELS = 8
-const REPLAY = [1.8, 5.4]
-// When the end line fades in (seconds into the beat)
-export const END_LINE_IN = Object.freeze([5.6, 6.0])
 
 const overlaps = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 const inside = (a, b) => a[0] >= b[0] && a[2] <= b[2] && a[1] >= b[1] && a[3] <= b[3]
@@ -89,14 +91,22 @@ export function arcPoints(a, b, side, n = 24) {
 // handful of pins; verify round 2)
 const BORDERS = Object.freeze({ regional: { color: COLORS.cream25, width: 1 }, national: { color: COLORS.hair, width: 0.8 } })
 
-function strokeRings(ctx, rings, scope) {
-  const b = BORDERS[scope] || BORDERS.national
+// (zoomed in on a national map, the few borders left in view are drawn as
+// a regional map's)
+function strokeRings(ctx, rings, view, scope) {
+  const b = scope === 'regional' || view.s >= 1.5 ? BORDERS.regional : BORDERS.national
+  const rect = viewRect(view)
   ctx.strokeStyle = b.color
   ctx.lineWidth = b.width
   ctx.lineJoin = 'round'
   ctx.beginPath()
   for (const ring of rings) {
-    ring.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+    if (!overlaps(ring.box, rect) && !inside(ring.box, rect) && !inside(rect, ring.box)) continue
+    ring.pts.forEach((q, i) => {
+      const [x, y] = toScreen(q, view)
+      if (i) ctx.lineTo(x, y)
+      else ctx.moveTo(x, y)
+    })
     ctx.closePath()
   }
   ctx.stroke()
@@ -112,11 +122,11 @@ export function clipToMap(ctx) {
   ctx.clip()
 }
 
-function paintBorders(ctx, rings, scope) {
+function paintBorders(ctx, rings, view, scope) {
   ctx.save()
   try {
     clipToMap(ctx)
-    strokeRings(ctx, rings, scope)
+    strokeRings(ctx, rings, view, scope)
   } finally {
     ctx.restore()
   }
@@ -155,13 +165,47 @@ export function fitEndLine(mctx, d, family) {
   return d.endParts.map((part, i) => ({ ...fitText(mctx, part, COL_W, { px: 15, minPx: 13, family }), y: END_LINES_Y[i] }))
 }
 
+// An arc between two points of the whole map (base u), bending to its usual
+// side unless that takes it out of the box in the view it is drawn in
+export function arcInView(a, b, side, view) {
+  const inBox = (pts) => pts.filter((q) => inMapBox(toScreen(q, view))).length
+  const first = arcPoints(a, b, side)
+  if (inBox(first) === first.length) return first
+  const other = arcPoints(a, b, -side)
+  return inBox(other) > inBox(first) ? other : first
+}
+
+// When pin i of n pops in (all in by 1.45 s, before the replay at 1.5 s)
+const popAt = (i, n) => 0.4 + (0.8 * i) / Math.max(1, n)
+
+const NO_TOUR = Object.freeze({ views: [OVERVIEW], moves: [], stopAt: [], arcs: [], replayEnd: null, endAt: 5.6 })
+
+// Which view's labels show, and how far in: they ride with their pins, fade
+// out as the camera starts to move and in as it comes to rest
+function labelsAt(tour, t, cam) {
+  if (cam.move) {
+    const m = cam.move
+    if (t < m.t0 + 0.15) return { set: m.from, alpha: 1 - seg(t, m.t0, m.t0 + 0.15) }
+    return { set: m.to, alpha: seg(t, m.t1 - 0.2, m.t1) }
+  }
+  return { set: cam.at, alpha: 1 }
+}
+
+// The state borders fade out as the camera zooms in: the basemap is drawn
+// for the whole country, and in a close-up of a few towns its simplified
+// coastlines and borders would be a few straight lines in the wrong place
+export const bordersAlpha = (view) => 1 - seg(Math.log(view.s), Math.log(3), Math.log(10))
+
 const mapBeat = {
   id: 'map',
   prepare(beat, env) {
     const d = beat.data
-    const lonlats = d.pins.map((p) => [p.lng, p.lat])
-    const project = d.scope === 'regional' ? regionalProjection(lonlats, MAP_BOX) : nationalProjection(MAP_BOX)
-    const pins = d.pins.map((p) => ({ ...p, xy: project([p.lng, p.lat]) }))
+    const tour = d.tour && Array.isArray(d.tour.views) ? d.tour : NO_TOUR
+    const project = baseProjection(d.scope, d.pins.map((p) => [p.lng, p.lat]))
+    const pins = d.pins.map((p) => ({ ...p, base: project([p.lng, p.lat]) }))
+    // Borders on the whole map (base u), each ring with its box: only rings
+    // that reach into one of the camera's views are kept
+    const rects = tour.views.map((v) => viewRect(v))
     const rings = []
     for (const state of env.basemap?.states || []) {
       for (const ring of state.rings || []) {
@@ -176,96 +220,126 @@ const mapBeat = {
           if (y < minY) minY = y
           if (y > maxY) maxY = y
         }
-        // (only rings that reach into the map box: the rest are clipped away)
-        if (maxX >= MAP_BOX[0][0] && minX <= MAP_BOX[1][0] && maxY >= MAP_BOX[0][1] && minY <= MAP_BOX[1][1]) rings.push(pts)
+        const box = [minX, minY, maxX, maxY]
+        if (rects.some((r) => overlaps(box, r) || inside(box, r))) rings.push({ pts, box })
       }
     }
     const f = env.fonts.sans
-    const labels = placeLabels(pins, (s) => measure(env.measure, s, 13, f))
+    // Each view's labels, placed clear of each other and of the pins there.
+    // In a close-up the stops shown in it go first (two clubs a mile apart
+    // share one label: the one the caption names, not the one played more)
+    const shownIn = tour.views.map(() => [])
+    d.stops.forEach((st, i) => {
+      const a = tour.arcs[Math.max(0, i - 1)]
+      if (a && a.view > 0) shownIn[a.view].push(st.clubKey)
+    })
+    const labels = tour.views.map((v, k) => {
+      const first = (pin) => (shownIn[k].includes(pin.clubKey) ? shownIn[k].indexOf(pin.clubKey) : Infinity)
+      const ordered = pins.map((pin, i) => ({ pin, i })).sort((a, b) => (first(a.pin) - first(b.pin)) || a.i - b.i).map((x) => x.pin)
+      const shown = ordered.map((pin) => ({ ...pin, xy: toScreen(pin.base, v) })).filter((pin) => inMapBox(pin.xy))
+      const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f))
+      const byKey = new Map(shown.map((pin) => [pin.clubKey, pin]))
+      return [...placed.entries()].map(([key, l]) => ({ ...l, clubKey: key, dx: l.x - byKey.get(key).xy[0], dy: l.y - byKey.get(key).xy[1] }))
+    })
     const byKey = new Map(pins.map((p) => [p.clubKey, p]))
-    const stops = d.stops.map((s) => ({ ...s, xy: byKey.get(s.clubKey).xy }))
-    const arcs = stops.slice(1).map((s, i) => arcInBox(stops[i].xy, s.xy, i % 2 ? -1 : 1))
+    const stops = d.stops.map((s) => ({ ...s, base: byKey.get(s.clubKey).base }))
+    const arcs = stops.slice(1).map((s, i) => arcInView(stops[i].base, s.base, i % 2 ? -1 : 1, tour.views[tour.arcs[i]?.view ?? 0] || OVERVIEW))
     const endLines = fitEndLine(env.measure, d, f)
-    const layerKey = `map:${d.scope}:${pins.map((p) => `${p.xy[0].toFixed(1)},${p.xy[1].toFixed(1)}`).join(';')}`
-    return { pins, rings, labels, stops, arcs, endLines, layerKey }
+    const layerKey = `map:${d.scope}:${pins.map((p) => `${p.base[0].toFixed(1)},${p.base[1].toFixed(1)}`).join(';')}`
+    return { pins, byKey, rings, labels, stops, arcs, endLines, tour, layerKey }
   },
   draw(ctx, t, beat, prep) {
     const d = beat.data
     const p = prep.byBeat.map
     const base = ctx.globalAlpha
     const f = sans(prep)
+    const tour = p.tour
+    const cam = cameraAt(tour, t)
+    const view = cam.view
 
     if (p.rings.length) {
-      faded(ctx, base, out(seg(t, 0, 0.8)), () => {
-        const layer = prep.layers ? prep.layers.get(p.layerKey, ctxScale(ctx), 360, 640, (lctx) => paintBorders(lctx, p.rings, d.scope)) : null
+      faded(ctx, base, out(seg(t, 0, 0.8)) * bordersAlpha(view), () => {
+        // A resting camera's borders come from the layer cache; a moving one's are drawn
+        const layer = cam.at !== null && prep.layers
+          ? prep.layers.get(`${p.layerKey}:${cam.at}`, ctxScale(ctx), 360, 640, (lctx) => paintBorders(lctx, p.rings, view, d.scope))
+          : null
         if (layer) ctx.drawImage(layer, 0, 0, 360, 640)
-        else paintBorders(ctx, p.rings, d.scope)
+        else paintBorders(ctx, p.rings, view, d.scope)
       })
     }
     faded(ctx, base, seg(t, 0.2, 0.6), () => paint(ctx, d.title, X0, 130, { px: 44, family: display(prep), color: COLORS.cream }))
 
-    // The replay: arcs between the stops, in date order
     const n = p.stops.length
-    const step = n >= 2 ? (REPLAY[1] - REPLAY[0]) / n : 0
     let active = -1
-    if (n >= 2) {
-      ctx.save()
-      try {
-        clipToMap(ctx)
-        ctx.strokeStyle = COLORS.cream
-        ctx.lineWidth = 1.2
-        ctx.lineCap = 'round'
-        p.arcs.forEach((pts, i) => {
-          const s = REPLAY[0] + (i + 1) * step
-          if (t < s) return
-          const drawn = Math.min(0.35, step)
-          const k = out(seg(t, s, s + drawn))
-          const a = 1 - 0.65 * seg(t, s + drawn, s + drawn + 0.3)
-          faded(ctx, base, a, () => drawPolyline(ctx, pts, k))
-        })
-      } finally {
-        ctx.restore()
-      }
-      p.stops.forEach((s, i) => { if (t >= REPLAY[0] + i * step) active = i })
-    }
+    tour.stopAt.forEach((at, i) => { if (t >= at) active = i })
 
-    // Pins pop in, then their labels
-    p.pins.forEach((pin, i) => {
-      const s = 0.6 + (1.2 * i) / Math.max(1, p.pins.length)
-      const k = out(seg(t, s, s + 0.25))
-      if (k <= 0) return
-      dot(ctx, pin.xy[0], pin.xy[1], (pin.big ? 5 : 3) * k, COLORS.cream)
-      if (pin.big) {
-        ctx.strokeStyle = COLORS.cream
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.arc(pin.xy[0], pin.xy[1], 8 * k, 0, Math.PI * 2)
-        ctx.stroke()
-      }
-      const label = p.labels.get(pin.clubKey)
-      if (label) {
-        faded(ctx, base, seg(t, s + 0.1, s + 0.4), () => paint(ctx, label.text, label.x, label.y, { px: 13, family: f, color: COLORS.cream85, align: label.align }))
-      }
-    })
-
-    if (active >= 0) {
-      const stop = p.stops[active]
-      const s = REPLAY[0] + active * step
-      faded(ctx, base, seg(t, s, s + 0.15) * (1 - seg(t, REPLAY[1], REPLAY[1] + 0.2)), () => {
-        ctx.strokeStyle = COLORS.cream
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.arc(stop.xy[0], stop.xy[1], 7, 0, Math.PI * 2)
-        ctx.stroke()
+    ctx.save()
+    try {
+      clipToMap(ctx)
+      // The replay: arcs between the stops, in date order, each drawn in its view
+      ctx.strokeStyle = COLORS.cream
+      ctx.lineWidth = 1.2
+      ctx.lineCap = 'round'
+      p.arcs.forEach((pts, i) => {
+        const a = tour.arcs[i]
+        if (!a || t < a.at) return
+        const k = out(seg(t, a.at, a.at + a.dur))
+        const dim = 1 - 0.65 * seg(t, a.at + a.dur, a.at + a.dur + 0.3)
+        faded(ctx, base, dim, () => drawPolyline(ctx, pts.map((q) => toScreen(q, view)), k))
       })
-      if (stop.caption) {
-        faded(ctx, base, seg(t, s, s + 0.15), () => paint(ctx, stop.caption, X0, 158, { px: 15, family: f, color: COLORS.cream }))
+
+      // Pins pop in on the whole map, then ride with the camera
+      p.pins.forEach((pin, i) => {
+        const s = popAt(i, p.pins.length)
+        const k = out(seg(t, s, s + 0.25))
+        if (k <= 0) return
+        const [x, y] = toScreen(pin.base, view)
+        if (x < 14 || x > 346 || y < 170 || y > 510) return
+        dot(ctx, x, y, (pin.big ? 5 : 3) * k, COLORS.cream)
+        if (pin.big) {
+          ctx.strokeStyle = COLORS.cream
+          ctx.lineWidth = 1
+          ctx.beginPath()
+          ctx.arc(x, y, 8 * k, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+      })
+      // Labels of the view the camera rests on (or is leaving)
+      const ls = labelsAt(tour, t, cam)
+      if (ls.set !== null && ls.alpha > 0) {
+        for (const l of p.labels[ls.set] || []) {
+          const pin = p.byKey.get(l.clubKey)
+          const s = popAt(p.pins.indexOf(pin), p.pins.length)
+          const [x, y] = toScreen(pin.base, view)
+          faded(ctx, base, ls.alpha * seg(t, s + 0.1, s + 0.4), () => paint(ctx, l.text, x + l.dx, y + l.dy, { px: 13, family: f, color: COLORS.cream85, align: l.align }))
+        }
       }
+      if (active >= 0 && n >= 2) {
+        const stop = p.stops[active]
+        const s = tour.stopAt[active]
+        const end = tour.replayEnd ?? s
+        faded(ctx, base, seg(t, s, s + 0.15) * (1 - seg(t, end, end + 0.2)), () => {
+          const [x, y] = toScreen(stop.base, view)
+          ctx.strokeStyle = COLORS.cream
+          ctx.lineWidth = 1
+          ctx.beginPath()
+          ctx.arc(x, y, 7, 0, Math.PI * 2)
+          ctx.stroke()
+        })
+      }
+    } finally {
+      ctx.restore()
     }
-    // The end line is fully in from END_LINE_IN[1] to the next beat's
-    // cross-fade (8.0 s beat: 1.65 s; plan.test.js checks >= 1.5 s)
+
+    if (active >= 0 && n >= 2) {
+      const stop = p.stops[active]
+      const s = tour.stopAt[active]
+      if (stop.caption) faded(ctx, base, seg(t, s, s + 0.15), () => paint(ctx, stop.caption, X0, 158, { px: 15, family: f, color: COLORS.cream }))
+    }
+    // The end line is fully in from tour.endAt + 0.4 to the next beat's
+    // cross-fade (1.65 s; beats.test.js checks >= 1.5 s)
     if (p.endLines) {
-      faded(ctx, base, seg(t, END_LINE_IN[0], END_LINE_IN[1]), () => p.endLines.forEach((l) => paint(ctx, l.text, X0, l.y, { px: l.px, family: f, color: COLORS.cream })))
+      faded(ctx, base, seg(t, tour.endAt, tour.endAt + 0.4), () => p.endLines.forEach((l) => paint(ctx, l.text, X0, l.y, { px: l.px, family: f, color: COLORS.cream })))
     }
     drawWatermark(ctx, prep, d.watermark)
   },

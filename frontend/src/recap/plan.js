@@ -10,13 +10,13 @@
 // Pure. Shapes: Plan and Beat in recap/contracts.js.
 
 import {
-  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, XF,
+  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, MAP_MAX_DUR, XF,
 } from './contracts'
 import {
-  BESTBALL_EYEBROW, BRAND, CELL, CTA_LINE, EYEBROW_BEST, EYEBROW_NINE, IN, OUT, PARS_UNIT, SHOTS_UNIT, SITE,
+  BESTBALL_EYEBROW, BRAND, CELL, CTA_LINE, EYEBROW_BEST, EYEBROW_NINE, IN, OUT, PARS_UNIT, PAR_UNIT, SHOTS_UNIT, SHOT_UNIT, SITE,
   UNIT_FIRST, UNIT_INDEX, bestBallLine, captionBest, captionBestBall, captionBirdies, captionBirdiesLite,
   captionCover, captionCoursesLite, captionCoursesOne, captionCoursesTiles, captionEnd, captionHandicap,
-  captionMap, captionPars, captionShots, chartMonthLabel, coursesTitle, coverSubtitle, downArrow,
+  captionMap, captionPars, captionShots, cellLabelOne, chartMonthLabel, coursesTitle, coverSubtitle, downArrow,
   farthestParts, farthestText, handicapLine, handle, holeCapsLabel, holeOfYearLine, includingAces, lowLabel, monthRowLabel,
   moreCell, mostParsLine, oneCountLine, oneHolesLine, parYardsLine, privateHoleLine, replayCaption, roundLabel, shotsFooter,
   soFarLine, statesLine, tileCount, underParCell, underParUnit, watermarkLeft, within25Line,
@@ -24,6 +24,7 @@ import {
 import { dayLabel, dayLong, formatCount, formatIndex, monthLong, monthOf, monthShort } from './format'
 import { stateName } from './states'
 import { drawnStrokes } from './derive'
+import { planTour } from './mapTour'
 import { printedInviteLink } from '../utils/invite'
 
 const r2 = (v) => Math.round(v * 1000) / 1000
@@ -176,6 +177,7 @@ function planShots(film, audience) {
         shots: film.totals.shots,
         shotsText: formatCount(film.totals.shots),
         unit: SHOTS_UNIT,
+        unitOne: SHOT_UNIT,
         footer: shotsFooter(film.totals.rounds, film.totals.holes),
         rows,
         watermark: watermark(film),
@@ -199,6 +201,7 @@ function planShots(film, audience) {
       shots: film.totals.shots,
       shotsText: formatCount(film.totals.shots),
       unit: SHOTS_UNIT,
+      unitOne: SHOT_UNIT,
       footer: shotsFooter(film.totals.rounds, film.totals.holes),
       rows: rows.map(({ label, rounds }) => ({ label, rounds })),
       watermark: watermark(film),
@@ -254,6 +257,9 @@ function planBest(film) {
 
 // ---- Best-ball card ------------------------------------------------------------------
 
+// The card prints by about 4.0 s and then holds, fully drawn, for 3.6 s
+// before the cross-fade (BEAT_DURATIONS.bestball.card 8.0 s; founder
+// feedback round 1: at 5.0 s it held 0.6 s)
 function planBestBall(film) {
   const bb = film.bestBall
   if (!bb || film.lite) return null
@@ -281,14 +287,44 @@ function planBestBall(film) {
 
 // ---- B4 Birdies / Pars ----------------------------------------------------------------
 
-// The cells print within 2.4 s whatever their number, so the hole-of-the-
-// year line ("Hole in one") is fully in by about 4.4 s and stays readable
-// for about 1.8 s before the cross-fade (it had 0.3-0.4 s with 14-20 cells;
-// verify round 3)
+// The birdie cells' clock (founder feedback round 1: 14 cells landed in
+// 2.4 s, the count ran with them, and the finished grid held 1.8 s). The
+// first six land 0.34 s apart (under 3 a second); a longer grid goes on at
+// that pace while every cell can still start by 4.9 s, then faster (20
+// cells: 0.19 s apart after the sixth). The hole-of-the-year line is fully
+// in 0.7 s after the last cell, and the finished grid holds at least 3 s
+// before the cross-fade: the beat is 6.5 s (2 cells) to 9.5 s (14 or more).
+export const BIRDIE_PACE = Object.freeze({ first: 0.6, step: 0.34, slow: 6, span: 4.3, hold: 3.0, minDur: 6.5 })
+
 export function birdieTiming(cells) {
-  const step = Math.min(0.28, 2.4 / Math.max(1, cells))
-  const lastEnd = 0.6 + (cells - 1) * step + 0.5
-  return { step, lastEnd, ringAt: lastEnd + 0.3, lineAt: lastEnd + 0.6, settle: lastEnd + 1.0 }
+  const n = Math.max(1, Math.floor(cells) || 1)
+  const { first, step, slow, span, hold, minDur } = BIRDIE_PACE
+  const slowGaps = Math.min(n - 1, slow - 1)
+  const fastGaps = n - 1 - slowGaps
+  const fast = fastGaps > 0 ? Math.min(step, (span - slowGaps * step) / fastGaps) : step
+  const starts = Array.from({ length: n }, (_, k) => r2(first + Math.min(k, slowGaps) * step + Math.max(0, k - slowGaps) * fast))
+  const lastEnd = starts[n - 1] + 0.5
+  const ringAt = lastEnd + 0.15
+  const lineAt = lastEnd + 0.3
+  const settle = lineAt + 0.4
+  const dur = Math.max(minDur, Math.ceil((settle + hold + XF) * 10 - 1e-6) / 10)
+  return { step, fast, starts, lastEnd, ringAt, lineAt, settle, dur }
+}
+
+// The unit for each count on the way up, one per cell landing: the cells
+// landed so far, as B4 names them ("1 birdie", "2 birdies", then "3
+// birdies & eagles" once an eagle has landed); the "+N more" cell adds the rest
+function countUnits(cells) {
+  const c = { birdies: 0, eagles: 0, aces: 0 }
+  const out = []
+  for (const cell of cells) {
+    if (cell.more) break
+    if (cell.kind === 'ace') c.aces += 1
+    else if (cell.kind === 'eagle') c.eagles += 1
+    else c.birdies += 1
+    out.push(underParUnit(c))
+  }
+  return out
 }
 
 // The `one` layout's second line: par and yards, without repeating what the
@@ -392,6 +428,7 @@ function planBirdies(film) {
     return {
       id: 'birdies',
       variant,
+      dur: timing.dur,
       settle: r2(timing.settle),
       private: cells.some((c) => c.private && (c.club || c.month)),
       facts,
@@ -401,6 +438,7 @@ function planBirdies(film) {
         n,
         nText: formatCount(n),
         unit,
+        units: countUnits(cells),
         including,
         cells,
         line: gridLine,
@@ -431,6 +469,7 @@ function planBirdies(film) {
         p: counts.pars,
         pText: formatCount(counts.pars),
         unit: PARS_UNIT,
+        unitOne: PAR_UNIT,
         mostLine: mostParsInRound ? mostParsLine(mostParsInRound) : null,
         rows: rows.map(({ label, pars }) => ({ label, pars })),
         watermark: watermark(film),
@@ -577,10 +616,14 @@ function planMap(film) {
   if (m.captions) m.stops.forEach((s) => facts.push(`stop:${s.roundId}`))
   if (m.farthest) facts.push(`farthest:${m.farthest.clubKey}`)
   else if (m.within25) facts.push(`within:${m.within25.k}`)
+  // The camera (mapTour.js): the whole map, then each arc in a view where it
+  // reads, then the whole map again for the end line; it sets the length
+  const tour = planTour(m.pins, stops, m.scope, { xf: XF, minDur: BEAT_DURATIONS.map[m.scope] || 8.0, maxDur: MAP_MAX_DUR })
   return {
     id: 'map',
     variant: m.scope,
-    settle: 6.0,
+    dur: tour.dur,
+    settle: r2(tour.endAt + 0.4),
     private: m.private === true,
     facts,
     heroFact: `map:${m.pins.length}`,
@@ -596,6 +639,7 @@ function planMap(film) {
         big: m.mostPlayedKey === p.clubKey,
       })),
       stops,
+      tour,
       endLine,
       endParts,
       watermark: watermark(film),
@@ -694,31 +738,20 @@ function planHandicap(film) {
 
 // ---- B7 End card -----------------------------------------------------------------------------
 
-export function seasonPrintRounds(film) {
-  const heroId = film.best?.hero?.id ?? null
-  return film.rounds.map((r) => {
-    const view = roundView(r)
-    const under = []
-    if (view.scores && Array.isArray(r.pars)) {
-      let k = 0
-      r.scores.forEach((s, i) => {
-        if (!Number.isInteger(s)) return
-        if (Number.isInteger(r.pars[i]) && s < r.pars[i]) under.push(k)
-        k += 1
-      })
-    }
-    return { ...view, hero: r.id === heroId, under }
-  })
-}
-
-// Cell baselines, 52 u apart: a 34 u number (cap height about 24.7 u), its
-// caps label 16 u under it (7 u of air between them), then 11 u of air
-// before the next row's number, so each label reads with the number above
-// it, never with the one below (verify round 2: at 44 u apart the label sat
-// 2.3 u over the next number)
-export const CELL_ROWS = [314, 366, 418]
+// The stat cells: a 40 u number (cap height about 29 u), its caps label
+// 18 u under it, rows 60 u apart (13 u of air from a label to the next
+// number), the block centred between the header (whose last line, "So far
+// in 2026", is at 275) and the link box (482). The season print band that
+// sat between them (every round, every stroke) read as TV static and is
+// gone (founder feedback round 1); the numbers grew into its room.
+export const CELL_PX = 40
+export const CELL_ROW_STEP = 60
 // A cell's label sits this far under its number (clear of a comma's tail)
-export const CELL_LABEL_DY = 16
+export const CELL_LABEL_DY = 18
+// The band the cells are centred in: from the top of the first number to
+// the last label's baseline
+export const CELL_BAND = Object.freeze({ top: 289, bottom: 468 })
+const CAP = 0.7265
 
 export function endCells(film, beats) {
   const has = (id) => beats.find((b) => b.id === id)
@@ -751,21 +784,40 @@ export function endCells(film, beats) {
   return cells.slice(0, 6)
 }
 
-// A lone cell (a one-round film: "97 / MY ROUND") is set big, 64 u, in the
-// middle of the band under the header, its label 18 u under it
-export const ONE_CELL = Object.freeze({ px: 64, baseline: 344, labelDy: 18 })
+// A lone cell (a one-round film: "97 / MY ROUND") is set big, 80 u, its
+// label 22 u under it, centred in the same band
+export const ONE_CELL = Object.freeze({ px: 80, labelDy: 22 })
 
-function placeCells(cells) {
-  if (cells.length === 1) return [{ ...cells[0], col: 0, row: 0, px: ONE_CELL.px, baseline: ONE_CELL.baseline, labelDy: ONE_CELL.labelDy }]
-  return cells.map((cell, i) => ({ ...cell, col: i % 2, row: Math.floor(i / 2), px: 34, baseline: CELL_ROWS[Math.floor(i / 2)], labelDy: CELL_LABEL_DY }))
+const centredTop = (blockH) => CELL_BAND.top + Math.max(0, (CELL_BAND.bottom - CELL_BAND.top - blockH) / 2)
+
+export function placeCells(cells) {
+  if (!cells.length) return []
+  if (cells.length === 1) {
+    const baseline = Math.round(centredTop(ONE_CELL.px * CAP + ONE_CELL.labelDy) + ONE_CELL.px * CAP)
+    return [{ ...cells[0], col: 0, row: 0, px: ONE_CELL.px, baseline, labelDy: ONE_CELL.labelDy }]
+  }
+  const rows = Math.ceil(cells.length / 2)
+  const capH = CELL_PX * CAP
+  const first = Math.round(centredTop(capH + (rows - 1) * CELL_ROW_STEP + CELL_LABEL_DY) + capH)
+  return cells.map((cell, i) => ({
+    ...cell, col: i % 2, row: Math.floor(i / 2), px: CELL_PX, baseline: first + CELL_ROW_STEP * Math.floor(i / 2), labelDy: CELL_LABEL_DY,
+  }))
+}
+
+// Which cells count up (their numbers run 1, 2, 3 ... to the total, the
+// label singular at 1): whole counts of 2 or more whose label has a
+// singular. Scores, indexes and BIRDIES & EAGLES fade in whole.
+const COUNTED = new Set([CELL.HOLES, CELL.BIRDIES, 'EAGLES', 'HOLES IN ONE', CELL.PARS, CELL.COURSES, CELL.SHOTS, CELL.ROUNDS])
+function withCounts(cells) {
+  return cells.map((c) => {
+    const n = Number(String(c.value).replace(/,/g, ''))
+    const counts = COUNTED.has(c.label) && Number.isInteger(n) && n >= 2 && cellLabelOne(c.label)
+    return counts ? { ...c, count: n, labelOne: cellLabelOne(c.label) } : { ...c, count: null, labelOne: null }
+  })
 }
 
 function planEnd(film, beats) {
-  const cells = placeCells(endCells(film, beats))
-  // (the print starts 12 u under the last label's baseline: 446-474 with
-  // three rows, 394-474 with two, 374-474 with one big cell)
-  const cellsBottom = cells.length ? Math.max(...cells.map((c) => c.baseline + c.labelDy)) : null
-  const printTop = cellsBottom === null ? 312 : Math.max(cellsBottom + 12, 366)
+  const cells = withCounts(placeCells(endCells(film, beats)))
   const link = printedInviteLink(film.username, 'recap') || SITE
   return {
     id: 'end',
@@ -780,13 +832,6 @@ function planEnd(film, beats) {
       brand: BRAND,
       soFar: film.complete ? null : soFarLine(film.year),
       cells,
-      print: {
-        top: printTop,
-        bottom: 474,
-        lite: film.lite,
-        rounds: film.lite ? [] : seasonPrintRounds(film),
-        months: film.lite ? film.monthRounds.slice() : null,
-      },
       cta: { line1: CTA_LINE, line2: link },
     },
   }

@@ -1,4 +1,4 @@
-import { liteGeometry, liteSeasonPrint, rowGeometry, rowLength, seasonPrint } from './rows'
+import { liteGeometry, rowGeometry, rowLength } from './rows'
 import { shotRows, planFilm } from '../plan'
 import { filmOf } from '../__fixtures__/films'
 
@@ -66,34 +66,12 @@ describe('rows', () => {
     expect(geo.rows[1].blocks[0].w).toBe(18)
   })
 
-  test('season print band heights: 28 / 80 / 108 / 100 u for 3 / 2 / 1 rows of cells and one big cell', () => {
-    const plan = (id) => planFilm(filmOf(id), { audience: 'app' }).beats.find((b) => b.id === 'end').data.print
-    const three = plan('typical')
-    expect(three.bottom - three.top).toBe(28)
-    const film = filmOf('thinTotal')
-    expect(plan('thinTotal').bottom - plan('thinTotal').top).toBe(100)
-    expect(film.rounds).toHaveLength(1)
-    const two = planFilm({ ...filmOf('thinHbh') }, { audience: 'app' }).beats.find((b) => b.id === 'end').data
-    expect(two.cells).toHaveLength(2)
-    expect(two.print.bottom - two.print.top).toBe(108)
-    const twoRows = planFilm(filmOf('backfill'), { audience: 'app' }).beats.find((b) => b.id === 'end').data
-    expect(Math.ceil(twoRows.cells.length / 2)).toBe(2)
-    expect(twoRows.print.bottom - twoRows.print.top).toBe(80)
-  })
-
-  test('the season print draws every round, the hero brighter, a dot over each hole under par', () => {
-    const print = seasonPrint([
-      { ...hbh([4, 3, 5, 4, 4, 3, 5, 4, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4]), hero: true, under: [1] },
-      { ...totals(95), hero: false, under: [] },
-    ], { top: 366, bottom: 474 })
-    expect(print.marks.filter((m) => m.hero)).toHaveLength(18)
-    expect(print.marks.filter((m) => !m.hero).length).toBeGreaterThan(0)
-    expect(print.dots).toHaveLength(1)
-    const many = seasonPrint(Array.from({ length: 150 }, () => ({ ...totals(90), under: [] })), { top: 366, bottom: 474 })
-    expect(many.lines).toBeGreaterThan(1)
-    expect(many.p).toBeGreaterThan(0.1)
-    expect(many.marks.every((m) => m.yc > 366 && m.yc < 474)).toBe(true)
-    const lite = liteSeasonPrint([0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0], { top: 312, bottom: 474 })
-    expect(lite.blocks).toHaveLength(3)
+  // Founder feedback round 1: the end card's season print (every round,
+  // every stroke in one band) read as TV static; the end card has none
+  test('the end card has no season print', () => {
+    for (const id of ['typical', 'thinTotal', 'thinHbh', 'backfill', 'v1Only']) {
+      const end = planFilm(filmOf(id), { audience: 'app' }).beats.find((b) => b.id === 'end').data
+      expect(end.print).toBeUndefined()
+    }
   })
 })

@@ -166,8 +166,11 @@ async function decodedFrames(plan) {
   }
   const out = []
   const end = plan.beats.find((b) => b.id === 'end')
+  // (the end card has no season print any more: founder feedback round 1;
+  // every narrow bar on the poster is still read back, in case one returns)
+  expect(end.data.print).toBeUndefined()
   out.push(decodeBars(rects(plan.total - 0.001)
-    .filter((r) => r.y >= end.data.print.top - 4 && r.y + r.h <= end.data.print.bottom + 4 && r.w > 0.3 && r.w < 20)
+    .filter((r) => r.y > 150 && r.y < 540 && r.w > 0.3 && r.w < 20 && r.h > 0.5)
     .map((r) => r.w)))
   const shots = plan.beats.find((b) => b.id === 'shots')
   if (shots) {
@@ -191,11 +194,9 @@ describe('a private round\'s scorecard never reaches the video or the poster', (
       // no private round carries a card into the share film
       expect(share.rounds.filter((r) => r.private && (r.scores || r.pars || r.yards || r.f9 !== null || r.b9 !== null))).toEqual([])
       const plan = planFilm(share, { audience: 'share' })
-      // the plan's own data: only public rounds are drawn bar by bar
+      // the plan's own data: the end card carries no round at all
       const end = plan.beats.find((b) => b.id === 'end')
-      const publicCards = app.rounds.filter((r) => !r.private && Array.isArray(r.scores) && r.scores.some(Number.isInteger)).length
-      expect(end.data.print.rounds.filter((r) => r.scores).length).toBe(publicCards)
-      expect(end.data.print.rounds.filter((r) => !r.scores && r.under.length)).toEqual([])
+      expect(JSON.stringify(end.data)).not.toMatch(/"scores"|"rounds"/)
       // and what a viewer could measure off the frames
       for (const decoded of await decodedFrames(plan)) {
         for (const card of cards) expect({ card, found: `,${decoded},`.includes(`,${card},`) }).toEqual({ card, found: false })

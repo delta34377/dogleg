@@ -452,6 +452,26 @@ describe('map (A5-A7)', () => {
     expect(filmOf('typical').datesReliable).toBe(true)
   })
 
+  // Founder feedback round 1: the evenly sampled stops were the same club
+  // three times in a row (three stops, no line), and hops between two clubs
+  // 1.3 miles apart drew lines too short to see
+  test('stops: a trip to each group of courses, never the same place twice in a row, clubs a mile apart are one place', () => {
+    const stops = filmOf('roadTrip').map.stops
+    expect(stops.map((s) => `${s.on} ${s.clubKey}`)).toEqual([
+      '2026-02-07 club-cypress', '2026-02-12 club-gulfpines', '2026-04-18 club-harbor', '2026-09-05 club-lantern',
+      '2026-10-03 club-bluebonnet', '2026-11-07 club-orangegrove',
+    ])
+    // a year at two clubs 1.2 miles apart and one 15 miles away: the close pair never makes a stop after the other
+    const clubs = [club('a', 42.25, -71.0, { rounds: 6 }), club('b', 42.265, -71.012, { rounds: 5 }), club('c', 42.47, -71.06)]
+    const rounds = ['a', 'b', 'a', 'b', 'c', 'a', 'b', 'a', 'b', 'a'].map((k, i) => fr({ id: `x${i}`, clubKey: k, on: `2026-0${1 + Math.floor(i / 2)}-${i % 2 ? '20' : '06'}` }))
+    const near = deriveMap(rounds, clubs).stops.map((s) => s.clubKey)
+    expect(near).toEqual(['a', 'c', 'a'])
+    // a metro of clubs 3.5 miles apart in a row is never one place (no chain)
+    const metro = Array.from({ length: 12 }, (_, i) => club(`m${i}`, 33 + i * 0.05, -112))
+    const visits = metro.map((c, i) => fr({ id: `m${i}`, clubKey: c.clubKey, on: `2026-${String(1 + i).padStart(2, '0')}-10` }))
+    expect(new Set(deriveMap(visits, metro).stops.map((s) => s.clubKey)).size).toBe(6)
+  })
+
   test('farthest from the most played club (10 miles or more), within 25 miles (4+ pins, k >= 2)', () => {
     const typical = filmOf('typical').map
     expect(typical.mostPlayedKey).toBe('club-papago')

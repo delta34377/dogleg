@@ -31,31 +31,47 @@ export const FPS = 30
 export const MIN_TEXT_U = 13
 
 /**
- * Length caps in seconds. Both are 55 s: the map and the best-ball card are in
- * the shared film too, and the longest possible plan is 50.0 s.
+ * Length caps in seconds. Both are 60 s, every story's limit: the map and the
+ * best-ball card are in the shared film too, and the longest possible plan is
+ * 59.5 s (founder feedback round 1: the best-ball card and the birdies hold
+ * longer, and the map's camera visits each group of nearby courses; it was
+ * 55 s with a longest plan of 50.0 s).
  */
-export const CAPS = Object.freeze({ share: 55, app: 55 })
+export const CAPS = Object.freeze({ share: 60, app: 60 })
 
 /** The order beats always appear in (a plan uses a subset, never reordered). */
 export const BEAT_ORDER = Object.freeze([
   'cover', 'shots', 'best', 'bestball', 'birdies', 'courses', 'map', 'handicap', 'end',
 ])
 
-/** Durations in seconds, by beat id and variant. `handicap` is keyed by chart / short. */
+/**
+ * Durations in seconds, by beat id and variant. `handicap` is keyed by chart / short.
+ * Three are worked out per film by plan.js and these are their bounds:
+ * `birdies.few` / `birdies.grid` are the longest (birdieTiming: the cells land
+ * at most about 3 a second and the finished grid holds 3 s), and `map` is the
+ * shortest (mapTour.js: the camera's visits; at most MAP_MAX_DUR).
+ */
 export const BEAT_DURATIONS = Object.freeze({
   cover: Object.freeze({ default: 2.8 }),
   shots: Object.freeze({ months: 6.5, rounds: 6.5, lite: 6.5 }),
   best: Object.freeze({ card: 7.5, nocard: 5.0 }),
-  bestball: Object.freeze({ card: 5.0 }),
-  birdies: Object.freeze({ one: 5.5, few: 6.0, grid: 6.5, pars: 5.0, lite: 4.0 }),
+  // 8.0 s: the card is fully printed by 4.0 s and holds 3.6 s before the
+  // cross-fade (founder feedback round 1: "goes too quickly" at 5.0 s)
+  bestball: Object.freeze({ card: 8.0 }),
+  // Each finished layout holds at least 3 s before the cross-fade (founder
+  // feedback round 1: 5.5 / 6.0 / 6.5 / 5.0 / 4.0 s "goes too quickly")
+  birdies: Object.freeze({ one: 7.2, few: 6.9, grid: 9.5, pars: 7.2, lite: 6.0 }),
   courses: Object.freeze({ tiles: 6.0, one: 5.0, lite: 3.0 }),
-  // 8.0 s: the end line ("Farthest apart: ...") fades in by 6.0 s and stays
-  // fully in for 1.65 s before the next beat's cross-fade (final pass round 1;
-  // it was 0.65 s at 7.0 s)
+  // At least 8.0 s: the end line ("Farthest apart: ...") stays fully in for
+  // 1.65 s before the next beat's cross-fade (final pass round 1); a replay
+  // with camera moves runs longer (mapTour.js)
   map: Object.freeze({ regional: 8.0, national: 8.0 }),
   handicap: Object.freeze({ chart: 5.5, short: 4.0 }),
   end: Object.freeze({ default: 5.0 }),
 })
+
+/** The map's longest duration (seconds): with it, the longest plan is 59.5 s. */
+export const MAP_MAX_DUR = 11.5
 
 /** Over a cap (never with real data), the planner drops beats in this order. */
 export const DROP_ORDER = Object.freeze(['bestball', 'map', 'handicap', 'courses', 'birdies'])
@@ -319,7 +335,8 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {{clubKey: string, short: (string|null), lat: number, lng: number, rounds: number, privateOnly: boolean}[]} pins
  *   lower-48 + DC clubs with coordinates (in share: clubs with >= 1 public round)
  * @property {{roundId: string, clubKey: string, on: string, short: (string|null)}[]} stops
- *   club changes in date order, same-club runs collapsed, <= 6 sampled evenly (MAX_STOPS); [] when !datesReliable
+ *   club changes in date order, runs at one place collapsed, <= 6 (MAX_STOPS), a stop for every trip to another
+ *   group of courses, never the same place twice in a row (mapTour.js pickStops); [] when !datesReliable
  * @property {boolean} captions          draw '{Mon D} · {short}' replay captions (names shown)
  * @property {boolean} labels            draw pin labels (names shown)
  * @property {string|null} mostPlayedKey (app only; null in share: equal pins)

@@ -7,7 +7,7 @@ import { inout, inoutTimeAt, out, seg } from '../ease'
 import { fitText, paint } from '../text'
 import { formatCount } from '../../format'
 import { liteGeometry, rowGeometry } from '../rows'
-import { COL_W, X0, caps, countUnit, countUp, drawWatermark, faded, heroWithUnit, sans, unitXAt } from '../kit'
+import { COL_W, X0, caps, countUnit, countUp, drawWatermark, faded, heroWithUnit, sans, unitFor, unitXAt } from '../kit'
 
 const REVEAL = [0.4, 4.4]
 const GROW = 0.12
@@ -67,9 +67,10 @@ const shots = {
     const base = ctx.globalAlpha
     const k = inout(seg(t, REVEAL[0], REVEAL[1]))
     const shown = t >= REVEAL[1] ? d.shots : countUp(d.shots, k)
-    // Nothing until the first stroke counts: "0 shots" would read as a fact
+    // Nothing until the first stroke counts: "0 shots" would read as a fact;
+    // then 1 ("1 shot"), 2, 3 ... on the eased clock, so even thousands start low
     if (shown >= 1) {
-      heroWithUnit(ctx, prep, { text: formatCount(shown), unit: d.unit, unitX: unitXAt(t, { ...p.unit, doneAt: REVEAL[1] }) })
+      heroWithUnit(ctx, prep, { text: formatCount(shown), unit: unitFor(shown, d.unit, d.unitOne), unitX: unitXAt(t, { ...p.unit, doneAt: REVEAL[1] }) })
     }
 
     p.geo.rows.forEach((row, i) => {

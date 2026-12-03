@@ -1,7 +1,7 @@
 // Per-beat strings at each beat's still time (instead of snapshots: the
 // Playwright sheets cover the look, these pin down what is said).
 
-import { DEFAULT_TOGGLES } from '../contracts'
+import { DEFAULT_TOGGLES, XF } from '../contracts'
 import { formatCount } from '../format'
 import { calls, createRecordingCtx, fontPx, installCanvasMock, texts, textsWithFonts } from '../__fixtures__/recordingCtx'
 import { TEST_FONTS, planOf, prepOf } from '../__fixtures__/films'
@@ -9,7 +9,8 @@ import { drawFilm } from './drawFilm'
 import { stillTime } from './timeline'
 import { BEATS } from './beats'
 import { MIN_RANGE, chartGeometry, segmentHitsBox } from './beats/handicap'
-import { arcInBox, arcPoints } from './beats/map'
+import { arcInBox, arcPoints, bordersAlpha } from './beats/map'
+import { MIN_ARC, toScreen, viewRect } from '../mapTour'
 import { createLayerCache } from './layers'
 import { UNIT_GAP, X0, countUp, countWidth } from './kit'
 
@@ -222,11 +223,11 @@ describe('the map draws its borders and arcs inside the map box only', () => {
       const prep = await prepOf(plan, { layers })
       const p = prep.byBeat.map
       expect(p.rings.length).toBeGreaterThan(0)
-      // only rings that reach into the box are kept
+      // only rings that reach into one of the camera's views are kept
+      const rects = p.tour.views.map(viewRect)
       p.rings.forEach((ring) => {
-        const xs = ring.map((q) => q[0])
-        const ys = ring.map((q) => q[1])
-        expect(Math.max(...xs) >= 24 && Math.min(...xs) <= 336 && Math.max(...ys) >= 180 && Math.min(...ys) <= 500).toBe(true)
+        const [x0, y0, x1, y1] = ring.box
+        expect(rects.some(([a, b, c, d]) => x1 >= a && x0 <= c && y1 >= b && y0 <= d)).toBe(true)
       })
       const before = mock.contexts.length
       const ctx = createRecordingCtx()
@@ -243,18 +244,108 @@ describe('the map draws its borders and arcs inside the map box only', () => {
     }
   })
 
-  test('arcs bend to the side that keeps them in the box', async () => {
-    for (const id of ['mapMixed', 'rich', 'typical', 'richPrivate', 'bestBall', 'twoClubs']) {
+  test('arcs bend to the side that keeps them in the box, in the view each is drawn in', async () => {
+    for (const id of ['mapMixed', 'rich', 'typical', 'richPrivate', 'bestBall', 'twoClubs', 'roadTrip']) {
       const plan = planOf(id, 'app')
       if (!plan.beats.some((b) => b.id === 'map')) continue
       const prep = await prepOf(plan)
-      prep.byBeat.map.arcs.flat().forEach(([x, y]) => {
+      const { arcs, tour } = prep.byBeat.map
+      arcs.forEach((pts, i) => pts.map((q) => toScreen(q, tour.views[tour.arcs[i].view])).forEach(([x, y]) => {
         expect(x).toBeGreaterThanOrEqual(24)
         expect(x).toBeLessThanOrEqual(336)
         expect(y).toBeGreaterThanOrEqual(180)
         expect(y).toBeLessThanOrEqual(500)
-      })
+      }))
     }
+  })
+
+  // Founder feedback round 1: on the lower-48 map the hops between clubs
+  // in one metro area, or within one winter-trip area, drew lines of
+  // 0 to 2 u. Read off the frames: each arc, once drawn and before it dims,
+  // is a stroke at least MIN_ARC long
+  test.each([['roadTrip', 'app'], ['roadTrip', 'share'], ['rich', 'app'], ['richPrivate', 'app'], ['typical', 'share'], ['mapMixed', 'app']])('%s, %s: every replayed arc is drawn at least MIN_ARC long', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'map')
+    const prep = await prepOf(plan, { layers: null })
+    const lens = []
+    for (let t = 0; t < beat.dur; t += 1 / 30) {
+      const ctx = createRecordingCtx()
+      BEATS.map.draw(ctx, t, beat, prep)
+      // complete arcs at full strength: 25-point polylines stroked at 1.2 u, alpha 1
+      let pts = []
+      let alpha = 1
+      let width = 1
+      for (const e of ctx.__log) {
+        if (e[0] === 'set:globalAlpha') alpha = e[1]
+        else if (e[0] === 'set:lineWidth') width = e[1]
+        else if (e[0] === 'beginPath') pts = []
+        else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
+        else if (e[0] === 'stroke' && width === 1.2 && alpha >= 0.99 && pts.length === 25) {
+          lens.push(Math.hypot(pts[24][0] - pts[0][0], pts[24][1] - pts[0][1]))
+        }
+      }
+    }
+    expect(lens.length).toBeGreaterThan(0)
+    expect(Math.min(...lens)).toBeGreaterThanOrEqual(MIN_ARC - 0.05)
+  })
+
+  test.each([['roadTrip', 'app'], ['rich', 'share'], ['richPrivate', 'app'], ['typical', 'app']])('%s, %s: in every view the labels clear each other and every pin', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const prep = await prepOf(plan)
+    const { labels, pins, tour } = prep.byBeat.map
+    // the recording ctx measures 0.5 em a character
+    const widthOf = (t) => t.length * 13 * 0.5
+    const hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+    let n = 0
+    labels.forEach((set, k) => {
+      const v = tour.views[k]
+      const boxes = set.map((l) => {
+        const [px, py] = toScreen(pins.find((p) => p.clubKey === l.clubKey).base, v)
+        const x = px + l.dx
+        const x0 = l.align === 'left' ? x : l.align === 'right' ? x - widthOf(l.text) : x - widthOf(l.text) / 2
+        return [x0, py + l.dy - 10, x0 + widthOf(l.text), py + l.dy + 2]
+      })
+      n += boxes.length
+      boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(hit(a, b)).toBe(false)))
+      pins.forEach((p) => {
+        const [x, y] = toScreen(p.base, v)
+        boxes.forEach((b) => expect(hit(b, [x - 4, y - 4, x + 4, y + 4])).toBe(false))
+      })
+    })
+    expect(n).toBeGreaterThan(0)
+  })
+
+  // In a close-up of a few towns the simplified state borders are a few
+  // straight lines in the wrong place (coastal courses "in the sea")
+  test('the borders fade out in a close-up', async () => {
+    expect(bordersAlpha({ s: 1 })).toBe(1)
+    expect(bordersAlpha({ s: 3 })).toBe(1)
+    expect(bordersAlpha({ s: 56 })).toBe(0)
+    const plan = planOf('roadTrip')
+    const beat = plan.beats.find((b) => b.id === 'map')
+    const prep = await prepOf(plan, { layers: null })
+    const closed = (t) => {
+      const ctx = createRecordingCtx()
+      BEATS.map.draw(ctx, t, beat, prep)
+      return ctx.__log.filter((e) => e[0] === 'closePath').length
+    }
+    expect(closed(beat.data.tour.arcs[0].at + 0.2)).toBe(0)
+    expect(closed(beat.dur - 0.6)).toBeGreaterThan(10)
+  })
+
+  // Two clubs a few u apart share one label: in a close-up it is the
+  // stop's own name (the caption's), not the club played more
+  test('in a close-up the stop shown there gets its own label', async () => {
+    const plan = planOf('richPrivate')
+    const beat = plan.beats.find((b) => b.id === 'map')
+    const prep = await prepOf(plan)
+    const { labels, tour } = prep.byBeat.map
+    const v = tour.arcs[0].view
+    expect(v).toBeGreaterThan(0)
+    expect(beat.data.stops[0].caption).toBe('Feb 7 · Papago')
+    expect(labels[v].map((l) => l.text)).toContain('Papago')
+    // the whole map keeps the clubs played most
+    expect(labels[0].map((l) => l.text)).toContain('Kierland')
   })
 
   test('arcInBox flips an arc that would leave the box', () => {
@@ -421,7 +512,7 @@ test('B2 counting up to 712 shots: "shots" always clears the number, never moves
       if (e[0] === 'set:font') font = e[1]
       if (e[0] !== 'fillText') continue
       if (fontPx(font) === 96 && /^[\d,]+$/.test(String(e[1]))) hero = { text: String(e[1]), x: e[2] }
-      if (String(e[1]) === beat.data.unit) unit = { x: e[2] }
+      if (String(e[1]) === beat.data.unit || String(e[1]) === beat.data.unitOne) unit = { x: e[2] }
     }
     if (!hero) continue
     counted += 1
@@ -439,35 +530,76 @@ test('B2 counting up to 712 shots: "shots" always clears the number, never moves
 // so "BEST ROUND" read as the label of the "2" below it. With the display
 // serif's cap height (about 0.73 em: 24.7 u at 34 u) and 13 u caps (about
 // 9 u high), every label must have clearly more air under it than over it.
-// Verify round 3: the counts started at 1 under a plural unit ("1 shots")
-test('countUp: nothing, then 10 or more, then the total', () => {
+// Verify round 3: the counts started at 1 under a plural unit ("1 shots"),
+// so they jumped from nothing to 10. Founder feedback round 1: "for mine it
+// randomly started at 10, and then only kept counting from 11-14". A count
+// now runs 1, 2, 3 ... and the unit is singular at 1
+test('countUp: nothing, then 1, 2, 3 ... to the total, never a jump to 10', () => {
   expect(countUp(712, 0)).toBe(0)
   expect(countUp(712, 0.001)).toBe(0)
-  expect(countUp(712, 0.0015)).toBe(10)
+  expect(countUp(712, 0.0015)).toBe(1)
+  expect(countUp(712, 0.003)).toBe(2)
   expect(countUp(712, 0.5)).toBe(356)
   expect(countUp(712, 1)).toBe(712)
-  expect(countUp(7, 0.2)).toBe(7)
+  expect(countUp(14, 1 / 14)).toBe(1)
+  expect(countUp(14, 2 / 14)).toBe(2)
+  expect(countUp(7, 0.2)).toBe(1)
+  expect(countUp(7, 3)).toBe(7)
 })
 
-test.each(['typical', 'rich', 'parsOnly'])('%s: no count on its way up shows 1 to 9 under a plural unit', async (id) => {
-  const plan = planOf(id)
-  const prep = await prepOf(plan)
-  for (const beat of plan.beats.filter((b) => ['shots', 'birdies'].includes(b.id))) {
-    const total = beat.id === 'shots' ? beat.data.shots : beat.data.n ?? beat.data.p
-    if (!(total >= 10)) continue
-    for (let t = 0; t <= beat.dur; t += 1 / 30) {
-      const ctx = createRecordingCtx()
-      BEATS[beat.id].draw(ctx, t, beat, prep)
-      const heroes = textsWithFonts(ctx).filter((x) => x.px === 96).map((x) => Number(x.text.replace(/,/g, '')))
-      heroes.forEach((v) => expect([beat.id, t, v >= 10]).toEqual([beat.id, t, true]))
+const SINGULAR = new Set(['shot', 'par', 'birdie', 'eagle', 'hole in one'])
+test.each(['typical', 'rich', 'richPrivate', 'parsOnly', 'roadTrip', 'bestBall', 'nineTwice'])('%s: every count runs 1, 2, 3 ... with the unit singular at 1', async (id) => {
+  for (const audience of ['app', 'share']) {
+    const plan = planOf(id, audience)
+    const prep = await prepOf(plan)
+    for (const beat of plan.beats.filter((b) => ['shots', 'birdies'].includes(b.id) && !['one', 'lite'].includes(b.variant))) {
+      const total = beat.id === 'shots' ? beat.data.shots : beat.data.n ?? beat.data.p
+      const seen = []
+      for (let t = 0; t <= beat.dur; t += 1 / 30) {
+        const ctx = createRecordingCtx()
+        BEATS[beat.id].draw(ctx, t, beat, prep)
+        const items = textsWithFonts(ctx)
+        const at = items.findIndex((x) => x.px === 96)
+        if (at < 0) continue
+        const v = Number(items[at].text.replace(/,/g, ''))
+        const unit = items[at + 1].text
+        expect([beat.id, v, SINGULAR.has(unit)]).toEqual([beat.id, v, v === 1])
+        if (seen[seen.length - 1] !== v) seen.push(v)
+      }
+      // it starts low, never goes down, and ends on the total
+      expect([beat.id, seen[0] <= 2]).toEqual([beat.id, true])
+      seen.slice(1).forEach((v, i) => expect(v).toBeGreaterThan(seen[i]))
+      expect(seen[seen.length - 1]).toBe(total)
+      // the birdies: one more per circle that lands, 1 to the total, every number
+      const everyOne = beat.id === 'birdies' && beat.variant !== 'pars' && total <= 20
+      expect(seen).toEqual(everyOne ? Array.from({ length: total }, (_, k) => k + 1) : seen)
     }
   }
 })
 
+// A year with 14 birdies. The count shows 1 when the first circle
+// lands, 2 with the second ... 14 with the last (it read 10, 10, 10, 11 ... 14)
+test('a grid of 14 birdies counts one per circle that lands', async () => {
+  const plan = planOf('rich')
+  const beat = plan.beats.find((b) => b.id === 'birdies')
+  const prep = await prepOf(plan)
+  const starts = prep.byBeat.birdies.timing.starts
+  expect(beat.data.cells).toHaveLength(14)
+  for (let k = 0; k < 14; k++) {
+    const ctx = createRecordingCtx()
+    BEATS.birdies.draw(ctx, starts[k] + 0.31, beat, prep)
+    const hero = textsWithFonts(ctx).find((x) => x.px === 96)
+    expect(hero.text).toBe(String(k + 1))
+  }
+  // the unit follows what has landed: an eagle and a hole in one make it "birdies & eagles"
+  expect(beat.data.units[0]).toBe('birdie')
+  expect(beat.data.units[13]).toBe('birdies & eagles')
+})
+
 describe('end card: every stat label reads with its own number', () => {
-  const NUM_CAP = 24.7
   const LABEL_CAP = 9
-  test.each(['typical', 'rich', 'thinHbh', 'thinTotal', 'backfill', 'upIndex', 'twoClubs', 'big', 'v1Only'])('%s', async (id) => {
+  const CAP = 0.7265
+  test.each(['typical', 'rich', 'thinHbh', 'thinTotal', 'backfill', 'upIndex', 'twoClubs', 'big', 'v1Only', 'roadTrip'])('%s', async (id) => {
     const plan = planOf(id, 'share')
     const end = plan.beats.find((b) => b.id === 'end')
     const prep = await prepOf(plan)
@@ -482,7 +614,7 @@ describe('end card: every stat label reads with its own number', () => {
     const cells = end.data.cells
     expect(cells.length).toBeGreaterThan(0)
     const cellX = (c) => (c.col === 0 ? 24 : 186)
-    const capOf = (c) => (NUM_CAP / 34) * c.px
+    const capOf = (c) => CAP * c.px
     const gaps = []
     for (const c of cells) {
       const num = items.find((i) => i.text === c.value && i.px === c.px && i.x === cellX(c))
@@ -498,11 +630,50 @@ describe('end card: every stat label reads with its own number', () => {
     // 14 u of air between the header and the first row of numbers
     const headerY = Math.max(...items.filter((i) => i.text === end.data.soFar || i.text === end.data.handle).map((i) => i.y))
     expect((cells[0].baseline - capOf(cells[0])) - headerY).toBeGreaterThanOrEqual(13.5)
-    // a one-round film: its one number big (64 u)
-    expect(cells.length === 1 ? cells[0].px : 34).toBe(cells.length === 1 ? 64 : cells[0].px)
-    // The season print starts under the last label; the link box under the print
-    const lastLabelY = Math.max(...cells.map((c) => c.baseline + c.labelDy))
-    expect(end.data.print.top).toBeGreaterThanOrEqual(lastLabelY + 10)
-    expect(end.data.print.bottom).toBeLessThanOrEqual(482)
+    // a one-round film: its one number big (80 u); else 40 u
+    expect(cells.map((c) => c.px)).toEqual(cells.map(() => (cells.length === 1 ? 80 : 40)))
+    // Founder feedback round 1: no season print (it read as TV static). The
+    // cells are centred between the header and the link box: no empty band
+    const top = Math.min(...cells.map((c) => c.baseline - capOf(c)))
+    const bottom = Math.max(...cells.map((c) => c.baseline + c.labelDy))
+    expect(end.data.print).toBeUndefined()
+    expect(Math.abs((top - 289) - (468 - bottom))).toBeLessThanOrEqual(1.5)
+    expect(bottom).toBeLessThanOrEqual(482 - 13)
+    // nothing else is drawn between the header and the link box (no bars)
+    // (the mowing stripes are 912 u long bands, drawn rotated, behind everything)
+    const rects = ctx.__log.filter((e) => e[0] === 'fillRect' && e[3] < 400 && e[2] > 260 && e[2] < 482)
+    expect(rects).toEqual([])
+  })
+
+  // Every counted cell runs 1, 2, 3 ... (eased, so thousands start low) and
+  // reads singular at 1; BIRDIES & EAGLES and the scores fade in whole
+  test.each(['rich', 'typical', 'roadTrip', 'thinHbh', 'parsOnly'])('%s: the counts start low, the label singular at 1', async (id) => {
+    const plan = planOf(id, 'share')
+    const end = plan.beats.find((b) => b.id === 'end')
+    const prep = await prepOf(plan)
+    const counted = end.data.cells.filter((c) => Number.isInteger(c.count))
+    const firsts = new Map()
+    for (let t = end.start + XF; t <= plan.total; t += 1 / 30) {
+      const ctx = createRecordingCtx()
+      drawFilm(ctx, t, prep, 1, (beatId, e) => { throw e })
+      let font = null
+      const items = []
+      for (const e of ctx.__log) {
+        if (e[0] === 'set:font') font = e[1]
+        if (e[0] === 'fillText') items.push({ text: String(e[1]), x: e[2], y: e[3], px: fontPx(font) })
+      }
+      for (const c of counted) {
+        const x = c.col === 0 ? 24 : 186
+        const num = items.find((i) => i.px === c.px && i.x === x && Math.abs(i.y - c.baseline) < 0.01)
+        if (!num) continue
+        const v = Number(num.text.replace(/,/g, ''))
+        if (!firsts.has(c.label)) firsts.set(c.label, v)
+        const label = items.find((i) => i.px === 13 && i.x === x && Math.abs(i.y - (c.baseline + c.labelDy)) < 0.01)
+        expect([c.label, v, label && label.text]).toEqual([c.label, v, v === 1 ? c.labelOne : c.label])
+      }
+    }
+    // (under 100: 1 first; a count in the hundreds or thousands may first show a few)
+    counted.forEach((c) => expect([c.label, firsts.get(c.label) <= (c.count >= 100 ? 5 : 1)]).toEqual([c.label, true]))
+    expect(end.data.cells.filter((c) => /&|HANDICAP|BEST/.test(c.label)).every((c) => c.count === null)).toBe(true)
   })
 })

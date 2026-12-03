@@ -236,7 +236,9 @@ also shows how to break a helper on purpose and put it back
 (`pg_get_functiondef`), and how to re-paste a migration with `\ir` to
 prove a re-run keeps a switch as set. `test_growth_82_year_wrap_perf.sql`
 times it for a golfer with 400 rounds (run with `VERBOSE=1` to see the
-timing).
+timing) and checks the capped lists: at most 60 handicap points, exactly
+the 49 spread days and each month's last rated day (also for a golfer
+with rated days in all 12 months).
 
 `test_00_smoke.sql` is a longer example. It posts rounds through the stats
 trigger, uses the feed, reactions and notifications, and checks that the

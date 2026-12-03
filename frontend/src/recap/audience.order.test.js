@@ -1,5 +1,9 @@
 // Final pass round 2: years that differ ONLY in where or when a private round
 // was played must give the same shared film, in every switch combination.
+// (Final pass round 3 added the handicap chart, built the way get_year_wrap
+// builds it, and a public best round's tag, a first season's and the
+// badges' own; round 4 a beginner's "Personal best", a private rated
+// round on 1 January and a tie between nines on different pars.)
 //
 // Each pair is built the way get_year_wrap builds it (buildPersona plays the
 // SQL's part): clubs and courses ranked by every round, private ones
@@ -35,6 +39,26 @@ function filmOf(p) {
 }
 
 const year = (pid, specs, opts = {}) => filmOf(buildPersona(pid, specs, { tenure: VETERAN, ...HANDICAP, ...opts }))
+
+// The handicap series the way get_year_wrap builds it: one point per day
+// with a rated round, private ones included, the index after that day (a
+// WHS-like index here: the best 40% of the last 20 differentials, from 3
+// rounds, the year's after `prior`, the differentials of earlier years),
+// and v1's start (the 1 January index, or null) and end
+function sqlHandicap(specs, start, prior = []) {
+  const rated = specs.filter((x) => x.rated !== false && (x.holes || 18) === 18)
+    .slice().sort((x, y) => (x.on < y.on ? -1 : x.on > y.on ? 1 : 0))
+  const indexOf = (diffs) => {
+    if (diffs.length < 3) return null
+    const last = diffs.slice(-20).sort((x, y) => x - y)
+    const k = Math.max(1, Math.min(8, Math.round(last.length * 0.4)))
+    return Math.round((last.slice(0, k).reduce((x, y) => x + y, 0) / k) * 0.96 * 10) / 10
+  }
+  const series = [...new Set(rated.map((x) => x.on))]
+    .map((on) => ({ on, index: indexOf([...prior, ...rated.filter((x) => x.on <= on).map((x) => x.score - 72)]) }))
+    .filter((pt) => pt.index !== null)
+  return { series, handicap: { start, end: series.length ? series[series.length - 1].index : null } }
+}
 
 // Everything the share plan says, and every canvas call drawn from it (every
 // 0.25 s, and the poster frame at 3x)
@@ -193,6 +217,187 @@ const PAIRS = [
     (specs) => specs.map((s, i) => (i === 7 ? { ...s, on: `${YEAR}-06-27` } : s)),
     { tenure: FIRST_SEASON },
   ],
+  // Final pass round 3. A private rated round before, on or after a public
+  // round's day in July (the map replays Jul 12): the chart had a point per
+  // rated day, so July had one or two points, a different one dropped, and
+  // a 'Low' could appear
+  [
+    'the day of a private rated round (handicap chart)',
+    [
+      { c: 'papago', on: `${YEAR}-03-01`, score: 92 },
+      { c: 'grayhawk', on: `${YEAR}-03-08`, score: 94 },
+      { c: 'papago', on: `${YEAR}-04-05`, score: 90 },
+      { c: 'encanto', on: `${YEAR}-05-03`, score: 88 },
+      { c: 'papago', on: `${YEAR}-06-14`, score: 86 },
+      { c: 'grayhawk', on: `${YEAR}-07-12`, score: 87 },
+      { c: 'kenmac', on: `${YEAR}-07-05`, score: 81, private: true },
+    ],
+    (specs) => specs.map((s, i) => (i === 6 ? { ...s, on: `${YEAR}-07-19` } : s)),
+    { sqlSeries: 16.4 },
+  ],
+  [
+    'a private rated round on a public round\'s day or a week later (handicap chart)',
+    [
+      { c: 'papago', on: `${YEAR}-03-01`, score: 92 },
+      { c: 'grayhawk', on: `${YEAR}-03-08`, score: 94 },
+      { c: 'papago', on: `${YEAR}-04-05`, score: 90 },
+      { c: 'encanto', on: `${YEAR}-05-03`, score: 88 },
+      { c: 'grayhawk', on: `${YEAR}-07-12`, score: 87 },
+      { c: 'kenmac', on: `${YEAR}-07-12`, score: 84, private: true },
+    ],
+    (specs) => specs.map((s, i) => (i === 5 ? { ...s, on: `${YEAR}-07-19` } : s)),
+    { sqlSeries: 16.4 },
+  ],
+  // A first season, no index on 1 January: the first index comes after the
+  // third rated round, a private one or a public one, and the start ("Down
+  // 3.1 since April") was that first index
+  [
+    'the day of a private rated round in the month of the first index',
+    [
+      { c: 'papago', on: `${YEAR}-04-01`, score: 98 },
+      { c: 'grayhawk', on: `${YEAR}-04-05`, score: 96 },
+      { c: 'papago', on: `${YEAR}-04-12`, score: 94 },
+      { c: 'encanto', on: `${YEAR}-04-19`, score: 93 },
+      { c: 'papago', on: `${YEAR}-05-03`, score: 90 },
+      { c: 'grayhawk', on: `${YEAR}-06-07`, score: 89 },
+      { c: 'kenmac', on: `${YEAR}-04-08`, score: 88, private: true },
+    ],
+    (specs) => specs.map((s, i) => (i === 6 ? { ...s, on: `${YEAR}-04-15` } : s)),
+    { tenure: FIRST_SEASON, sqlSeries: null },
+  ],
+  // Final pass round 4. No 1 January index (2 rated rounds the year before):
+  // the first index came after a private rated round on 1 January or on 3
+  // January. get_year_wrap's point for 1 January was taken for the year's
+  // start (it was told from v1's start by its date), so the shared film said
+  // "from 9.0 in January" with 5 points, or "from 11.0" with 4
+  [
+    'the day of a private rated round on 1 January, no 1 January index',
+    [
+      { c: 'kenmac', on: `${YEAR}-01-01`, score: 81, private: true },
+      { c: 'papago', on: `${YEAR}-01-10`, score: 90 },
+      { c: 'grayhawk', on: `${YEAR}-01-20`, score: 92 },
+      { c: 'papago', on: `${YEAR}-03-01`, score: 89 },
+      { c: 'encanto', on: `${YEAR}-05-03`, score: 91 },
+      { c: 'papago', on: `${YEAR}-07-12`, score: 88 },
+    ],
+    (specs) => specs.map((s, i) => (i === 0 ? { ...s, on: `${YEAR}-01-03` } : s)),
+    { tenure: { joined_on: `${YEAR - 1}-10-01`, rounds_before_year: 2 }, sqlSeries: null, sqlPrior: [20, 21] },
+  ],
+  // ... a public and a private rated round both on 1 January, or the private
+  // one on 3 January
+  [
+    'the day of a private rated round played on 1 January with a public one',
+    [
+      { c: 'kenmac', on: `${YEAR}-01-01`, score: 81, private: true },
+      { c: 'papago', on: `${YEAR}-01-01`, score: 90 },
+      { c: 'grayhawk', on: `${YEAR}-01-20`, score: 92 },
+      { c: 'papago', on: `${YEAR}-03-01`, score: 89 },
+      { c: 'encanto', on: `${YEAR}-05-03`, score: 91 },
+      { c: 'papago', on: `${YEAR}-07-12`, score: 88 },
+    ],
+    (specs) => specs.map((s, i) => (i === 0 ? { ...s, on: `${YEAR}-01-03` } : s)),
+    { tenure: { joined_on: `${YEAR - 1}-10-01`, rounds_before_year: 2 }, sqlSeries: null, sqlPrior: [20, 21] },
+  ],
+  // ... and with a 1 January index: that day's point goes into January
+  [
+    'the day of a private rated round on 1 January, with a 1 January index',
+    [
+      { c: 'kenmac', on: `${YEAR}-01-01`, score: 81, private: true },
+      { c: 'papago', on: `${YEAR}-01-10`, score: 90 },
+      { c: 'grayhawk', on: `${YEAR}-01-20`, score: 92 },
+      { c: 'papago', on: `${YEAR}-03-01`, score: 89 },
+      { c: 'encanto', on: `${YEAR}-05-03`, score: 91 },
+      { c: 'papago', on: `${YEAR}-07-12`, score: 88 },
+    ],
+    (specs) => specs.map((s, i) => (i === 0 ? { ...s, on: `${YEAR}-01-03` } : s)),
+    { sqlSeries: 19.5, sqlPrior: [20, 21, 19, 23, 18] },
+  ],
+  // A first season: a PUBLIC best round, the first under 80, with 4 rounds
+  // before it and a private round earlier or later in its month ("First
+  // time under 80" needs 5 rounds before it, counted in date order)
+  [
+    'the day of a private round in a public best round\'s month (first season)',
+    [
+      { c: 'papago', on: `${YEAR}-03-01`, score: 92 },
+      { c: 'grayhawk', on: `${YEAR}-03-08`, score: 94 },
+      { c: 'papago', on: `${YEAR}-04-05`, score: 90 },
+      { c: 'encanto', on: `${YEAR}-05-03`, score: 88 },
+      { c: 'papago', on: `${YEAR}-06-14`, score: 79, badges: ['broke_80', 'personal_best'] },
+      { c: 'grayhawk', on: `${YEAR}-06-07`, score: 86, private: true },
+    ],
+    (specs) => specs.map((s, i) => (i === 5 ? { ...s, on: `${YEAR}-06-21` } : s)),
+    { tenure: FIRST_SEASON },
+  ],
+  // A private 78 before or after a public 76 in June: it took "First time
+  // under 80" from the 76 when it came first (the badges as stats_layer.sql
+  // gives them: from every round played before, private ones included)
+  [
+    'the day of a private round that took a public best round\'s milestone',
+    [
+      ...[1, 5, 9].map((d, k) => ({ c: 'papago', on: `${YEAR}-0${3 + k}-${String(d).padStart(2, '0')}`, score: 86 + k })),
+      { c: 'papago', on: `${YEAR}-06-14`, score: 76, badges: ['personal_best'] },
+      { c: 'grayhawk', on: `${YEAR}-06-07`, score: 78, private: true, badges: ['personal_best', 'broke_80'] },
+    ],
+    (specs) => specs.map((s, i) => (i === 3 ? { ...s, badges: ['personal_best', 'broke_80'] }
+      : i === 4 ? { ...s, on: `${YEAR}-06-21`, badges: [] } : s)),
+  ],
+  // Final pass round 4. A first season whose earlier rounds were all nines:
+  // a public 101 in June, the year's best 18, and a private 106 the week
+  // before or after it. The engine gives "Personal best" only over an
+  // earlier 18 (and there is no "First time under N" above 100), so the 101
+  // got it only when the private 106 came first, which told a viewer that
+  // the undated June round came before June 14
+  [
+    'the day of a private 18 that made a public best round a personal best (nines before)',
+    [
+      ...[2, 5, 8, 11, 14, 17].map((d) => ({ c: 'papago', on: `${YEAR}-02-${String(d).padStart(2, '0')}`, score: 50, holes: 9 })),
+      { c: 'papago', on: `${YEAR}-06-14`, score: 101, badges: ['personal_best'] },
+      { c: 'papago', on: `${YEAR}-08-01`, score: 104 },
+      { c: 'papago', on: `${YEAR}-06-07`, score: 106, private: true },
+    ],
+    (specs) => specs.map((s, i) => (i === 6 ? { ...s, badges: [] } : i === 8 ? { ...s, on: `${YEAR}-06-21` } : s)),
+    { tenure: FIRST_SEASON },
+  ],
+  // A public 84 at Papago, the first round there ("Course best" needs an
+  // earlier one) unless a private March round was at Papago too
+  [
+    'the course of a private round before a public best round ("Course best")',
+    [
+      { c: 'encanto', on: `${YEAR}-02-01`, score: 92 },
+      { c: 'grayhawk', on: `${YEAR}-04-05`, score: 90 },
+      { c: 'papago', on: `${YEAR}-06-14`, score: 84, badges: ['course_pr'] },
+      { c: 'papago', on: `${YEAR}-03-08`, score: 95, private: true },
+    ],
+    (specs) => specs.map((s, i) => (i === 2 ? { ...s, badges: [] } : i === 3 ? { ...s, c: 'encanto' } : s)),
+  ],
+  // A private 79 ties a public 79 in June, before or after it: v1 picks the
+  // latest, so the shared best round was the public one (dated) or the
+  // private one (undated)
+  [
+    'the day of a private round that ties the best round',
+    [
+      ...[1, 5, 9, 13, 17].map((d, k) => ({ c: 'papago', on: `${YEAR}-0${3 + (k % 3)}-${String(d).padStart(2, '0')}`, score: 86 + k })),
+      { c: 'grayhawk', on: `${YEAR}-06-14`, score: 79 },
+      { c: 'encanto', on: `${YEAR}-06-07`, score: 79, private: true, badges: ['broke_80', 'personal_best'] },
+    ],
+    (specs) => specs.map((s, i) => (i === 5 ? { ...s, badges: ['broke_80', 'personal_best'] }
+      : i === 6 ? { ...s, on: `${YEAR}-06-21`, badges: [] } : s)),
+  ],
+  // Final pass round 4. A nines-only year: a private 40 on Rancho's front
+  // (par 35) and a public 41 on its back (par 36) are both +5, a tie for
+  // the best nine, before or after each other in May (the shared best was
+  // "41, +5 to par ... on May 9" or the undated "40")
+  [
+    'the day of a private best nine that ties a public nine against par',
+    [
+      { c: 'rancho', on: `${YEAR}-04-04`, score: 46, holes: 9 },
+      { c: 'rancho', on: `${YEAR}-05-09`, score: 41, holes: 9, back: true },
+      { c: 'rancho', on: `${YEAR}-06-06`, score: 47, holes: 9 },
+      { c: 'rancho', on: `${YEAR}-05-02`, score: 40, holes: 9, private: true },
+    ],
+    (specs) => specs.map((s, i) => (i === 3 ? { ...s, on: `${YEAR}-05-20` } : s)),
+    { tenure: FIRST_SEASON, handicap: {}, series: [] },
+  ],
   // A private round entered hole by hole or as a total (the cover's "My
   // season, hole by hole" counted it)
   [
@@ -210,8 +415,14 @@ const PAIRS = [
 describe('the shared film never depends on where or when a private round was played', () => {
   test.each(PAIRS.map(([name, specs, move, opts], k) => [name, specs, move, opts, k]))('%s', async (_, specs, move, opts = {}, k) => {
     const pid = `4000000${k}`
-    const a = year(pid, specs, opts)
-    const b = year(pid, move(specs), opts)
+    // (a series built from each year's own rounds, as get_year_wrap does)
+    const own = (sp) => {
+      if (!('sqlSeries' in opts)) return opts
+      const { sqlSeries, sqlPrior, ...rest } = opts
+      return { ...rest, ...sqlHandicap(sp, sqlSeries, sqlPrior) }
+    }
+    const a = year(pid, specs, own(specs))
+    const b = year(pid, move(specs), own(move(specs)))
     // (each pair really differs in the golfer's own film)
     expect(JSON.stringify(planFilm(forAudience(a, 'app'), { audience: 'app' })))
       .not.toBe(JSON.stringify(planFilm(forAudience(b, 'app'), { audience: 'app' })))
@@ -254,6 +465,25 @@ describe('what the shared film takes from public rounds', () => {
     expect(s.clubs[0].skyline).toEqual(expect.objectContaining({ kind: 'yards', values: COURSES.papago.tee_yards, totalYards: 6902 }))
     const courses = planFilm(s, { audience: 'share' }).beats.find((x) => x.id === 'courses')
     expect(courses.data.line).toBe('18 holes · 6,902 yards')
+  })
+
+  test('a public best round over nines: no "Personal best" with a private 18 in its month', () => {
+    const nines = [2, 5, 8, 11, 14, 17].map((d) => ({ c: 'papago', on: `${YEAR}-02-${String(d).padStart(2, '0')}`, score: 50, holes: 9 }))
+    const film = year('40000096', [
+      ...nines,
+      { c: 'papago', on: `${YEAR}-06-14`, score: 101, badges: ['personal_best'] },
+      { c: 'papago', on: `${YEAR}-06-07`, score: 106, private: true },
+    ], { tenure: FIRST_SEASON })
+    // the golfer's own film keeps it; the shared one has no tag at all
+    expect(film.best.tag).toBe('Personal best')
+    expect(forAudience(film, 'share').best.tag).toBeNull()
+    // a private 18 in an earlier month came first whatever its day: kept
+    const may = year('40000095', [
+      ...nines,
+      { c: 'papago', on: `${YEAR}-06-14`, score: 101, badges: ['personal_best'] },
+      { c: 'papago', on: `${YEAR}-05-07`, score: 106, private: true },
+    ], { tenure: FIRST_SEASON })
+    expect(forAudience(may, 'share').best.tag).toBe('Personal best')
   })
 
   test("a private best round's tag is only what its score says", () => {

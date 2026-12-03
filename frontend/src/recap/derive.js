@@ -164,22 +164,95 @@ export function tagFor(hero, earlier) {
   return null
 }
 
-function bestFromV2(rounds, recap, tenure) {
-  const picked = pickHero(rounds, recap?.best_round?.id ?? null)
-  if (!picked) return null
-  const { hero, eyebrow } = picked
+// The tag a PUBLIC best round gets in the shared film (audience.js
+// shareBest), read only from what the shared film shows of the other rounds,
+// so it never depends on the day or the course of a private round (final
+// pass round 3):
+// - the 5 rounds a milestone needs before it are counted in the shared
+//   film's order (shareOrder: a month's private rounds after its public
+//   ones), never by date: a private round earlier in the same month made
+//   the count;
+// - the badges were worked out when the round was posted, from every round
+//   played before it, private ones included, and a private round's day is
+//   not shown:
+//   - a private 18 in the same month that scored under the next of
+//     70/80/90/100 above the hero's score took "First time under N" from
+//     it when it came first;
+//   - any private 18 in the same month could give or take "Personal best":
+//     on a tie, and also when it scored above the hero but was the only
+//     earlier 18 there was (the engine gives "Personal best" only over an
+//     earlier 18, so a beginner whose earlier rounds were all nines got it
+//     only when the private 18 came first; final pass round 4);
+//   - any private 18 up to the hero's month could give or take "Course
+//     best" (a first round at that course), and its course is not shown.
+//   Those badges are left out then, and the tag says only what the score
+//   says.
+// A private best round's shared tag is only what its score says.
+export function shareTagFor(hero, rounds, roundsBefore = 0) {
+  if (!hero || hero.private) return scoreTag(hero)
+  const at = rounds.indexOf(hero)
+  const earlier = roundsBefore + rounds.filter((r, i) => r.month < hero.month
+    || (r.month === hero.month && !r.private && i < at)).length
+  const next = BREAKS.find((b) => b > hero.score) ?? hero.score + 1
+  const priv = rounds.filter((r) => r !== hero && r.private && (r.holes === 18 || r.counts) && r.month <= hero.month)
+  const sameMonth = priv.filter((r) => r.month === hero.month)
+  const noFirstUnder = sameMonth.some((r) => isInt(r.score) && r.score < next)
+  const badges = (hero.badges || []).filter((b) => !(noFirstUnder && b.startsWith('broke_'))
+    && !(sameMonth.length > 0 && b === 'personal_best')
+    && !(priv.length > 0 && b === 'course_pr'))
+  return tagFor({ ...hero, badges }, earlier)
+}
+
+function bestOf(hero, eyebrow, rounds, roundsBefore) {
   const toPar = toParFor(hero)
-  const earlier = (tenure?.rounds_before_year || 0) + rounds.indexOf(hero)
   return {
     hero,
     eyebrow,
     hasCard: hasFullCard(hero),
     toPar,
     notation: hero.pars ? (toPar !== null ? 'full' : 'circles') : 'none',
-    tag: tagFor(hero, earlier),
+    tag: tagFor(hero, roundsBefore + rounds.indexOf(hero)),
+    shareTag: shareTagFor(hero, rounds, roundsBefore),
     dogChip: dogChip(hero.dog),
     outIn: isInt(hero.f9) && isInt(hero.b9),
   }
+}
+
+// A public round that ties a private best round on the key it was picked
+// by (an 18: the same score and records flag; a nine: the same score
+// against par when every nine has a par, else the same score; pickHero),
+// the latest one. v1 and pickHero take the latest of tied rounds, so
+// whether the shared film showed a public best round (with its date) or an
+// undated private one told whether the private round came later; the
+// shared film shows this one instead (final pass round 3; round 4: a
+// private 40 on a par 35 ties a public 41 on a par 36)
+export function publicTwin(hero, rounds) {
+  if (!hero || !hero.private) return null
+  let ties
+  if (hero.holes === 18) {
+    ties = (r) => r.holes === 18 && r.score === hero.score && r.counts === hero.counts
+  } else if (hero.holes === 9) {
+    const allPar = rounds.every((r) => r.holes !== 9 || isInt(r.par))
+    ties = allPar
+      ? (r) => r.holes === 9 && r.score - r.par === hero.score - hero.par
+      : (r) => r.holes === 9 && r.score === hero.score
+  } else {
+    ties = (r) => r.score === hero.score
+  }
+  let twin = null
+  for (const r of rounds) {
+    if (!r.private && ties(r)) twin = r
+  }
+  return twin
+}
+
+function bestFromV2(rounds, recap, tenure) {
+  const picked = pickHero(rounds, recap?.best_round?.id ?? null)
+  if (!picked) return null
+  const before = tenure?.rounds_before_year || 0
+  const best = bestOf(picked.hero, picked.eyebrow, rounds, before)
+  const twin = publicTwin(picked.hero, rounds)
+  return { ...best, shareTwin: twin ? bestOf(twin, picked.eyebrow, rounds, before) : null }
 }
 
 // A v1 best round (lite film) as a FilmRound
@@ -229,7 +302,7 @@ function bestFromV1(recap) {
     hero = v1Hero(recap.best_dogleg_round, { holesKey: 'holes_played' })
   }
   if (!hero) return null
-  return { hero, eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null, dogChip: null, outIn: false }
+  return { hero, eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null, shareTag: null, shareTwin: null, dogChip: null, outIn: false }
 }
 
 // ---- Best-ball card (A8) -------------------------------------------------------
@@ -437,7 +510,7 @@ export function deriveHandicap({ recap, wrap, year, today, rounds, lite }) {
   const v1Start = num(v1.start)
   const none = {
     kind: null, chart: false, series: [], start: null, end, delta: null, sinceMonth: null,
-    low: null, lowOn: null, showLow: false, firstRounds: null,
+    low: null, lowOn: null, showLow: false, firstRounds: null, builtFrom: null,
   }
   if (end === null) return none
 
@@ -457,8 +530,12 @@ export function deriveHandicap({ recap, wrap, year, today, rounds, lite }) {
     }
   }
 
+  // (the 1 January point is v1's start index, marked as such: get_year_wrap
+  // also gives a point dated 1 January when a rated round was played that
+  // day, private ones included, and only this one is the year's start for
+  // the share film; audience.js shareHandicap, final pass round 4)
   const series = []
-  if (v1Start !== null) series.push({ on: `${year}-01-01`, index: v1Start })
+  if (v1Start !== null) series.push({ on: `${year}-01-01`, index: v1Start, start: true })
   for (const p of wrap?.handicap_series || []) {
     if (p && typeof p.on === 'string' && p.on.startsWith(String(year)) && num(p.index) !== null) {
       series.push({ on: p.on, index: p.index })
@@ -483,12 +560,13 @@ export function deriveHandicap({ recap, wrap, year, today, rounds, lite }) {
   const showLow = chart && series.length >= 3 && low < Math.min(start, end) - 0.05
 
   // A9: "Built from {k} rounds" only when every differential behind the
-  // first index is one of this year's rounds
-  let firstRounds = null
-  if (kind === 'first' && !wrap?.truncated && (wrap?.tenure?.rounds_before_year || 0) === 0
+  // first index is one of this year's rounds (builtFrom: the same whatever
+  // the kind, for the share film, whose kind can differ: audience.js)
+  let builtFrom = null
+  if (!wrap?.truncated && (wrap?.tenure?.rounds_before_year || 0) === 0
     && rounds.length > 0 && rounds.every((r) => r.holes === 18)) {
     const k = rounds.filter((r) => r.rated).length
-    if (k >= 3 && k <= 20) firstRounds = k
+    if (k >= 3 && k <= 20) builtFrom = k
   }
 
   return {
@@ -502,7 +580,8 @@ export function deriveHandicap({ recap, wrap, year, today, rounds, lite }) {
     low,
     lowOn,
     showLow,
-    firstRounds,
+    firstRounds: kind === 'first' ? builtFrom : null,
+    builtFrom,
   }
 }
 

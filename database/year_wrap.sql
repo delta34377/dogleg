@@ -24,10 +24,12 @@
 --         private_only,
 --       clubs_total,
 --       handicap_series (up to 60 points, one per date with a rated round:
---         the handicap index after that day's rounds).
+--         the handicap index after that day's rounds; with more than 60
+--         such dates, each month's last and 49 evenly spread ones).
 --     The `wrap` part reads only the signed-in golfer's own rounds of that
---     year (never a round a moderator hid; their own private rounds are in
---     it, flagged, because only they see the film in the app and the app
+--     year, and for rounds_before_year and the handicap index their earlier
+--     ones too (never a round a moderator hid; their own private rounds are
+--     in it, flagged, because only they see the film in the app and the app
 --     leaves private rounds' names, dates and cards out of anything shared),
 --     the public course list (clubs, courses, tees), their own profile
 --     (sign-up date, admin flag) and the app_settings row below. Never:
@@ -52,7 +54,8 @@
 --     database owner may call it.
 --
 -- HOW TO RUN (details, checks and rollback: database/README.md, "Year wrap v2")
---   Paste it LAST, after claim_links.sql. It needs social_growth.sql
+--   Paste it LAST, after claim_links.sql and first_round_notes.sql (it
+--   doesn't depend on first_round_notes.sql). It needs social_growth.sql
 --   (get_year_recap) and stats_layer.sql, and stops, changing nothing, if
 --   either is missing. Supabase dashboard -> SQL Editor -> New query ->
 --   paste this ENTIRE file -> Run. One transaction: if anything fails,
@@ -386,8 +389,10 @@ BEGIN
   course_rows AS (
     SELECT ro.course_key,
            (array_agg(ro.club_key ORDER BY ro.played_on DESC, ro.created_at DESC NULLS LAST, ro.id DESC))[1] AS club_key,
-           (array_agg(ro.course_t ORDER BY ro.played_on DESC, ro.created_at DESC NULLS LAST, ro.id DESC))[1] AS course,
-           (array_agg(ro.club_out ORDER BY ro.played_on DESC, ro.created_at DESC NULLS LAST, ro.id DESC))[1] AS club,
+           -- the names typed on its newest public round when it has one (as
+           -- club_rows; final pass round 3)
+           (array_agg(ro.course_t ORDER BY ro.is_private, ro.played_on DESC, ro.created_at DESC NULLS LAST, ro.id DESC))[1] AS course,
+           (array_agg(ro.club_out ORDER BY ro.is_private, ro.played_on DESC, ro.created_at DESC NULLS LAST, ro.id DESC))[1] AS club,
            count(*) AS rounds,
            count(*) FILTER (WHERE NOT ro.is_private) AS public_rounds,
            min(ro.total_score) FILTER (WHERE ro.counts) AS best,
@@ -432,10 +437,15 @@ BEGIN
     GROUP BY ro.club_key
   ),
   -- The handicap index after each day with a rated round (backfilled
-  -- same-day rounds collapse into one point). With more than 60 such days,
-  -- 60 evenly spread ones, always the first and the last.
+  -- same-day rounds collapse into one point). With more than 60 such days:
+  -- each month's last one (the shared film draws one point per month, the
+  -- index after its last rated day, which never depends on the order of
+  -- the month's rounds; final pass round 3) and 49 evenly spread ones,
+  -- always the first and the last. The last is also its month's last, so
+  -- never more than 60.
   rated_days AS (
-    SELECT d.played_on, row_number() OVER (ORDER BY d.played_on) AS rn, count(*) OVER () AS n
+    SELECT d.played_on, row_number() OVER (ORDER BY d.played_on) AS rn, count(*) OVER () AS n,
+           d.played_on = max(d.played_on) OVER (PARTITION BY extract(month FROM d.played_on)) AS month_last
     FROM (SELECT DISTINCT ro.played_on FROM rounds_out ro WHERE ro.rated) d
   ),
   points AS MATERIALIZED (
@@ -443,8 +453,9 @@ BEGIN
            public.dogleg_index_as_of(uid, (rd.played_on + 1)::timestamptz, '-infinity'::timestamptz, zero_id) AS idx
     FROM rated_days rd
     WHERE rd.n <= max_points
-       OR (rd.rn - 1) IN (SELECT round(j * (rd.n - 1) / (max_points - 1)::numeric)
-                          FROM generate_series(0, max_points - 1) AS j)
+       OR rd.month_last
+       OR (rd.rn - 1) IN (SELECT round(j * (rd.n - 1) / (max_points - 12)::numeric)
+                          FROM generate_series(0, max_points - 12) AS j)
   )
   SELECT jsonb_build_object(
     'version', 2,

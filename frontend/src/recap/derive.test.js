@@ -1,5 +1,5 @@
 import {
-  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, tagFor, toParFor,
+  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, publicTwin, shareTagFor, tagFor, toParFor,
 } from './derive'
 import { holeOfYearLine } from './copy'
 import { normalizeWrap } from './normalizeWrap'
@@ -124,6 +124,69 @@ describe('B3: the hero round', () => {
     expect(filmOf('thinHbh').best.dogChip).toBe('Dogleg Score 7.4')
     expect(filmOf('rich').best.dogChip).toBe('Dogleg Score 8.6 · Heater')
     expect(filmOf('typical').best.dogChip).toBeNull()
+  })
+})
+
+// Final pass round 3: the shared film's tag for a public best round, and
+// the public round that stands in for a tied private one
+describe('shareTagFor and publicTwin', () => {
+  const hero = fr({ id: 'h', on: '2026-06-14', month: 6, score: 76, badges: ['broke_80', 'personal_best', 'course_pr'] })
+  const pub = (id, month) => fr({ id, on: `2026-0${month}-01`, month, score: 90 })
+  const priv = (id, month, score, over = {}) => fr({ id, on: `2026-0${month}-20`, month, score, private: true, ...over })
+
+  test('the rounds before it are counted in the share order: a private round in its month never counts', () => {
+    const rounds = [pub('a', 3), pub('b', 4), pub('c', 5), priv('p', 6, 105), hero]
+    // (the app film counts it: 1 round before the year + 4)
+    expect(tagFor(hero, 1 + rounds.indexOf(hero))).toBe('First time under 80')
+    // 3 public rounds before it, the private one is after it in the share order
+    expect(shareTagFor(hero, rounds, 1)).toBe('Broke 80')
+    expect(shareTagFor(hero, rounds, 2)).toBe('First time under 80')
+  })
+
+  test('no milestone a private 18 in its month could have taken; no course best after any private 18 up to its month', () => {
+    const before = [pub('a', 3), pub('b', 4), pub('c', 5), pub('d', 5), pub('e', 5)]
+    // a private 78 in June: it took "First time under 80" when it came first
+    expect(shareTagFor(hero, [...before, priv('p', 6, 78), hero])).toBe('Broke 80')
+    // a private 85 in June can't have: the milestone stays, but not "Course best"
+    expect(shareTagFor({ ...hero, badges: ['course_pr'] }, [...before, priv('p', 6, 85), hero].map((r) => (r.id === 'h' ? { ...r, badges: ['course_pr'] } : r)))).toBe('Broke 80')
+    const h84 = fr({ id: 'h', on: '2026-06-14', month: 6, score: 84, badges: ['course_pr'] })
+    expect(shareTagFor(h84, [...before, h84])).toBe('Course best')
+    expect(shareTagFor(h84, [priv('p', 3, 95), ...before, h84])).toBeNull()
+    // a private round in a later month changes nothing; nor does a private nine
+    expect(shareTagFor(h84, [...before, h84, priv('p', 7, 95)])).toBe('Course best')
+    expect(shareTagFor(h84, [priv('p', 3, 45, { holes: 9, counts: false }), ...before, h84])).toBe('Course best')
+    // a private hero: only what its score says
+    expect(shareTagFor({ ...hero, private: true }, [...before, { ...hero, private: true }])).toBe('Broke 80')
+  })
+
+  test('a tied private best round gives way to the latest public round with the same holes and score', () => {
+    const p = priv('p', 6, 79)
+    const rounds = [fr({ id: 'q1', month: 3, on: '2026-03-01', score: 79 }), fr({ id: 'q2', month: 6, on: '2026-06-07', score: 79 }), fr({ id: 'q3', month: 6, on: '2026-06-08', score: 80 }), p]
+    expect(publicTwin(p, rounds).id).toBe('q2')
+    expect(publicTwin(rounds[1], rounds)).toBeNull()
+    expect(publicTwin(p, rounds.filter((r) => r.score !== 79 || r.private))).toBeNull()
+    expect(publicTwin(p, [fr({ id: 'u', score: 79, counts: false }), p])).toBeNull()
+    // through the film: the share film's best round is the public one, the app's the private one
+    const film = filmFrom([
+      raw('pub', '2026-06-07', 79, { counts: true, rated: true }),
+      raw('prv', '2026-06-21', 79, { counts: true, rated: true, private: true }),
+    ], { recap: { best_round: { id: 'prv', total_score: 79, played_at: '2026-06-21', is_private: true } } })
+    expect(film.best.hero.id).toBe('prv')
+    expect(film.best.shareTwin.hero.id).toBe('pub')
+  })
+
+  // Final pass round 4: a nines-only year ties nines on score against par
+  // (pickHero), so the twin is found on that key too
+  test('a tied private best nine gives way to the latest public nine with the same score against par', () => {
+    const nine = (id, month, score, par, over = {}) => fr({ id, on: `2026-0${month}-09`, month, holes: 9, score, par, ...over })
+    const p = nine('p', 5, 40, 35, { private: true, on: '2026-05-20' })
+    const rounds = [nine('a', 4, 46, 35), nine('b', 5, 41, 36), p, nine('c', 6, 47, 35)]
+    expect(pickHero(rounds).hero.id).toBe('p')
+    expect(publicTwin(p, rounds).id).toBe('b')
+    // without a par on every nine, pickHero ties on the score alone
+    const noPar = rounds.map((r) => (r.id === 'a' ? { ...r, par: null } : r))
+    expect(publicTwin(p, noPar)).toBeNull()
+    expect(publicTwin(p, [...noPar.slice(0, 1), nine('d', 5, 40, 36), p]).id).toBe('d')
   })
 })
 
@@ -269,7 +332,10 @@ describe('B6: handicap', () => {
   test('end is always v1\'s; the series gets today when it ends elsewhere', () => {
     const h = hcp(16.0, 14.2, [{ on: '2026-05-01', index: 15.1 }, { on: '2026-08-01', index: 14.6 }])
     expect(h.end).toBe(14.2)
-    expect(h.series[0]).toEqual({ on: '2026-01-01', index: 16.0 })
+    // (v1's start index, marked as the year's start: a point get_year_wrap
+    // dates 1 January is a day someone played)
+    expect(h.series[0]).toEqual({ on: '2026-01-01', index: 16.0, start: true })
+    expect(h.series.slice(1).some((p) => 'start' in p)).toBe(false)
     expect(h.series[h.series.length - 1]).toEqual({ on: '2026-12-14', index: 14.2 })
     expect(h.sinceMonth).toBe(1)
   })

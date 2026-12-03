@@ -22,7 +22,13 @@
 // - a private hero keeps only its score and a tag read off that score
 //   ("Broke 90"; never a milestone such as "First time under 80" or
 //   "Course best", which depend on other rounds and their order); no to-par,
-//   card, chip, course or date;
+//   card, chip, course or date; when a public round ties it, the shared
+//   hero is the latest such public round instead (publicTwin);
+// - a public hero's tag is its shareTag (derive.js shareTagFor): the rounds
+//   a milestone needs before it counted in the share order, and no badge
+//   that a private round's day or course could have given or taken ("First
+//   time under N" and "Personal best" with a private 18 in its month,
+//   "Course best" with one up to its month);
 // - the hole of the year is picked again from the cells as shared (a
 //   private cell has no stroke index or length to win with);
 // - clubs: private-only clubs lose their tile, name, state, coordinates and
@@ -43,11 +49,14 @@
 // - "My season, hole by hole" on the cover counts the rounds as shared
 //   (a private round is drawn as a total);
 // - the handicap beat goes when the "Your handicap" switch is off (every
-//   kind is shown when it is on, neutrally); its chart points keep their
-//   month and index but never their day (a dot placed by date gives back
-//   the day of every rated round, private ones included, and so the
-//   golfer's weekdays; plan.js spreads a month's points evenly), and the
-//   season low loses its date;
+//   kind is shown when it is on, neutrally); with a 1 January index, its
+//   chart has that start, then one point per month, the index after the
+//   month's last rated day, and never a day (a dot placed by date gives
+//   back the day of every rated round, private ones included, and so the
+//   golfer's weekdays; and a month's points, one per rated day, told where
+//   a private round's day fell among the public ones), and the low worked
+//   out from those points, with no date; without one, it is a first
+//   handicap, with no chart, start or change (shareHandicap);
 // - with course names off, every course and club name and short name is null.
 // v1's fan, partner and most-played names were never copied into the film.
 
@@ -106,8 +115,12 @@ export function shareOrder(rounds) {
     .map(({ r }) => r)
 }
 
-function shareBest(best, roundsById, names) {
-  if (!best) return null
+function shareBest(app, roundsById, names) {
+  if (!app) return null
+  // A private best round tied by a public one: the latest such public round
+  // (derive.js publicTwin), so the shared film is the same whichever came
+  // first
+  const { shareTwin, shareTag, ...best } = app.hero.private && app.shareTwin ? app.shareTwin : app
   const hero = roundsById.get(best.hero.id) || shareRound(best.hero, names)
   if (best.hero.private) {
     return {
@@ -124,7 +137,10 @@ function shareBest(best, roundsById, names) {
       tag: best.tag ? scoreTag(best.hero) : null,
     }
   }
-  return { ...best, hero }
+  // Its tag from what the shared film shows (derive.js shareTagFor): its
+  // place in the share order, and no badge a private round's day or course
+  // could have given or taken (final pass round 3)
+  return { ...best, hero, tag: shareTag === undefined ? best.tag : shareTag }
 }
 
 function shareHoles(holes, names) {
@@ -149,17 +165,67 @@ function shareHoles(holes, names) {
   }
 }
 
-// The chart's points without their days: { on: null, month: 'YYYY-MM',
-// index, start } (start: the 1 January point made from v1's start index,
-// not a day anyone played)
-function shareHandicap(h, year, on) {
-  const series = (h.series || []).map((p, i) => ({
-    on: null,
-    month: typeof p.on === 'string' ? p.on.slice(0, 7) : null,
-    index: p.index,
-    start: i === 0 && p.on === `${year}-01-01`,
-  }))
-  const out = { ...h, series, lowOn: null }
+// The handicap in the shared film.
+// - With a 1 January index (derive.js marks that point `start: true`; a
+//   point get_year_wrap dates 1 January is a day someone played, private
+//   rounds included, and goes into January like any other day): the app
+//   film's kind, start and change (v1's start and end, which no round's day
+//   moves), and a chart of the start, then ONE point per month, the index
+//   after the month's last rated day (or the film's day), which counts every
+//   round of that month whatever their order. Points are { on: null, month:
+//   'YYYY-MM', index, start }, never a day: get_year_wrap gives one point per
+//   rated day, so a month's points (how many, which one dropped, the low)
+//   told where a private round's day fell among the public rounds' days
+//   (final pass round 3); it always keeps each month's last rated day. The
+//   low is worked out again from those points (the app film's "Different
+//   in your video" says when it is not the app film's).
+// - Without one (fewer than 3 rated rounds before the year): a first
+//   handicap, the year's end index and "Built from k rounds" when every
+//   round behind it is this year's; no chart, start or change. The app
+//   film's start there is the first rated day's index, which counts only
+//   the rounds before it, so it moved with a private round's day (round 3);
+//   the first month's end gave the shared film another start and change
+//   than the golfer's own film, even the other direction (round 4). A first
+//   index that came this year is the golfer's first Dogleg handicap.
+// A lite film (no series) keeps v1's reading.
+export function shareHandicap(h, year, on) {
+  const series = h.series || []
+  const hasStart = series.length > 0 && series[0].start === true
+  const pts = hasStart ? [{ on: null, month: `${year}-01`, index: series[0].index, start: true }] : []
+  const lastOfMonth = new Map()
+  series.forEach((p, i) => {
+    if (hasStart && i === 0) return
+    const month = typeof p.on === 'string' ? p.on.slice(0, 7) : null
+    lastOfMonth.set(month, { on: null, month, index: p.index, start: false })
+  })
+  pts.push(...lastOfMonth.values())
+  let out = { ...h, series: pts, lowOn: null }
+  if (series.length && h.kind) {
+    if (hasStart) {
+      const low = Math.min(...pts.map((p) => p.index))
+      const chart = (h.kind === 'down' || h.kind === 'up') && pts.length >= 2
+      out = {
+        ...out,
+        low,
+        chart,
+        showLow: chart && pts.length >= 3 && low < Math.min(h.start, h.end) - 0.05,
+      }
+    } else {
+      const built = h.builtFrom !== undefined ? h.builtFrom : h.firstRounds
+      out = {
+        ...out,
+        kind: 'first',
+        series: [],
+        start: null,
+        delta: null,
+        sinceMonth: null,
+        low: null,
+        chart: false,
+        showLow: false,
+        firstRounds: Number.isInteger(built) ? built : null,
+      }
+    }
+  }
   return on ? out : { ...out, kind: null, chart: false, showLow: false }
 }
 

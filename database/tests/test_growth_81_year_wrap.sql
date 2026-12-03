@@ -19,7 +19,8 @@
 -- * Clubs: a 27-hole club is one club, 0,0 and out-of-range coordinates
 --   are null, a custom course has no coordinates, at most 40 clubs and 40
 --   courses (the most played); a custom course's typed state and name
---   come from its public rounds when it has any.
+--   come from its public rounds when it has any (its course row's names
+--   too).
 -- * The handicap series: one point per rated date, each the stats
 --   engine's index after that day, null points dropped, plus handicaps
 --   kept (negative).
@@ -565,6 +566,9 @@ SELECT tests.assert_eq(pg_temp.wclub(:'fw'::jsonb, 'course:name:farm club|farm 1
   'a custom course with public rounds: the public rounds'' state and name, never the newer private round''s');
 SELECT tests.assert_eq(pg_temp.wclub(:'fw'::jsonb, 'course:name:|hidden nine') ->> 'state', 'NV',
   '...a custom course played only in private rounds keeps its own state (the golfer''s own film)');
+-- Final pass round 3: the same for the course row's names
+SELECT tests.assert_eq(pg_temp.wcourse(:'fw'::jsonb, 'name:farm club|farm 1') ->> 'club', 'Farm Club',
+  '...and its course row''s club name is the public rounds'' too, never the newer private round''s');
 SELECT tests.assert_eq(position('Placeholder Club' IN :'w'), 0, 'a course row with the id ''-1'' is never used');
 
 -- 40 of 41 clubs and courses: the most played

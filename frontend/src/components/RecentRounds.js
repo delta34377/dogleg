@@ -196,9 +196,9 @@ async function countRatedRounds(userId) {
 }
 
 // How many of the golfer's rounds are in the film's year (null when the
-// count can't be read). A head count, never the Feed banner's cached
-// checkRecapReady: asked before any round is saved, that would keep saying
-// "no film" after they save some.
+// count can't be read). A fresh head count, never the Feed banner's
+// checkRecapReady, which answers from get_year_recap and is asked again only
+// when the banner mounts.
 async function countRoundsInYear(userId, year) {
   try {
     const { count, error } = await supabase

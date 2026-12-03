@@ -1,6 +1,6 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { buildFilmData } from '../../recap/derive'
-import { forAudience, listShareToggles } from '../../recap/audience'
+import { forAudience, listShareToggles, shareHandicap } from '../../recap/audience'
 import { planFilm, notInVideo as notInVideoOf } from '../../recap/plan'
 import { formatIndex, localDateString, monthShort } from '../../recap/format'
 import { loadFilmAssets } from '../../recap/film/fonts'
@@ -97,6 +97,14 @@ export function fallbackHandicapTile(handicap, on) {
   else if (h.kind === 'up' && h.start != null) sub = `from ${formatIndex(h.start)}`
   else if (h.kind === 'first') sub = 'first one'
   return { label: 'HANDICAP', value: formatIndex(h.end), sub }
+}
+
+// The tile from the handicap as the shared film has it (audience.js
+// shareHandicap), never the app film's: without a 1 January index the app
+// film's start is the first rated day's index, which moves with a private
+// round's day (final pass round 4)
+export function shareHandicapTile(film, on) {
+  return fallbackHandicapTile(film?.handicap ? shareHandicap(film.handicap, film.year, true) : null, on)
 }
 
 // ...and leaves out the best round's to-par when that round is private:
@@ -503,7 +511,7 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
             username,
             inviteUrl: buildShortInviteUrl(username, 'recap'),
             scale: 3,
-            handicap: fallbackHandicapTile(filmRef.current?.handicap, togglesRef.current.handicap !== false),
+            handicap: shareHandicapTile(filmRef.current, togglesRef.current.handicap !== false),
             // a private best round shows only its score in the shared film
             vsPar: fallbackVsPar(filmRef.current, recap),
           })
@@ -601,7 +609,7 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
   const rememberStoryShare = useCallback(() => {
     if (!storyShareRef) return
     storyShareRef.current = {
-      handicap: fallbackHandicapTile(filmRef.current?.handicap, togglesRef.current.handicap !== false),
+      handicap: shareHandicapTile(filmRef.current, togglesRef.current.handicap !== false),
       vsPar: fallbackVsPar(filmRef.current, recap),
     }
   }, [storyShareRef, recap])

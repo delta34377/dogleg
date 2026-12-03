@@ -1258,7 +1258,8 @@ the handicap shown in every direction in neutral words, and the
 `wrap` (version 2): the caller's rounds of that year (newest 150, oldest
 first) with 18-slot scores, pars and yards and the real par, courses (pars,
 stroke index, tee yards), clubs (coordinates, state, country), the
-handicap index after each rated day (60 points at most), tenure, and
+handicap index after each rated day (60 points at most; with more rated
+days, each month's last and 49 evenly spread), tenure, and
 `settings.video` (admins always true, else `app_settings.year_wrap.video`).
 `p_tz` is used for "today" and never stored. Its paste runs a self-test as
 every golfer with rounds and rolls everything back on any error. **The v1
@@ -1291,10 +1292,18 @@ the main bundle):
   card (its `scores`, `pars` and `yards` are null, so its bars are drawn
   from the total and can't be measured back into the card), no
   private-only club (not even its state) or map pin, no day in its
-  handicap chart (each point keeps its month and index; `plan.js`
-  `chartXs` spreads a month's points evenly, since a dot placed by date
-  would give back the weekday of every rated round) and no date for the
-  season low, nothing the golfer switched off. Nothing in it depends on
+  handicap chart (one point per month, the index after the month's last
+  rated day, which counts every round of the month whatever their order,
+  after the 1 January index, which `derive.js` marks `start: true` (a
+  point `get_year_wrap` dates 1 January is a day someone played and goes
+  into January); `shareHandicap` works the low and the chart out again
+  from those points; a dot placed by date would give back the weekday of
+  every rated round, and a point per rated day told where a private
+  round's day fell among the public ones; without a 1 January index the
+  shared beat is a first handicap with no chart, start or change, since
+  the golfer's own film starts from the first rated day's index, which a
+  private round's day moves) and no date for the season low, nothing the
+  golfer switched off. Nothing in it depends on
   where or when a private round was played: its rounds go month by month,
   public ones in date order then private ones by id (`shareOrder`; B2's
   rows and bars, `ROUND n`, the B4 cells and pars rows, the season print);
@@ -1302,14 +1311,26 @@ the main bundle):
   from public rounds only (`get_year_wrap` ranks clubs and courses, and
   picks a course's hole lengths, from every round); the hole of the year
   is picked from the cells as shared (a private cell has no stroke index
-  or length); the best-ball card is judged against public rounds; a
-  private best round's tag is only what its score says ("Broke 90", never
-  "First time under 80" or "Course best"); "hole by hole" on the cover
-  counts private rounds as totals;
+  or length), and a private one says only "Birdie", "Eagle" or "Hole in
+  one" (never its par); with more than 20 under-par holes the grid draws
+  the first 18 and the hole of the year, so its line never describes a
+  hole that isn't drawn; the best-ball card is judged against public
+  rounds; a private best round's tag is only what its score says ("Broke
+  90", never "First time under 80" or "Course best"), and when a public
+  round ties it, the shared best round is the latest such public round
+  (`derive.js` `publicTwin`); a public best round's tag is `shareTag`
+  (`shareTagFor`: the 5 rounds a milestone needs counted in the share
+  order, and no "First time under N", "Personal best" or "Course best"
+  badge that a private round's day or course could have given or taken,
+  since the badges were worked out from every earlier round, private ones
+  included: no "Personal best" at all with a private 18 in its month,
+  which made it one when it was the only earlier 18); "hole by hole" on the cover counts private rounds as totals;
+  shared pars rows are all `ROUND n` when one of them is a private round;
   `listShareToggles`, which lists "Course names" only when the share film
   has a name to take off), `plan.js` (`planFilm`: which parts play, their
   durations, captions, facts and the no-repeat rule; `notInVideo` for the
-  chip), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
+  chip, "Different in your video" also on a handicap beat whose kind,
+  line or chart labels differ in the share plan), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
   `format.js`, `states.js`, `contracts.js` (the frozen shapes and
   constants).
 - Drawing: `recap/film/` (`prepare.js`, `validate.js`, `drawFilm.js`,
@@ -1373,7 +1394,9 @@ as `{ files, text: link }`, "Send my link" as `{ url: link }`); no other golfer'
 copied); no weekday, time of day, tee time, `home`, `most played` or
 `go-to`; the only day dates in a share are the best round's and the map's
 replay (public rounds, names on; at most 6 replay stops, `MAX_STOPS`); the
-share handicap chart is placed by month, never by day; the share map's
+share handicap chart has the 1 January index and one point per month (its last), never a day,
+and without a 1 January index the shared beat is a first handicap (no chart, start or change; the
+poster's stand-in tile follows it, `FilmView.js` `shareHandicapTile`); the share map's
 distance line is the two named public clubs farthest apart ("Farthest
 apart: A and B, N miles", 10 miles or more), never measured from the
 golfer's most-played club; the shared film names no state when any club
@@ -1384,7 +1407,8 @@ whether the shared map replays is judged from public rounds' days only
 (`shareDatesReliable`); moving a private round to another club, course,
 tee or day of its month never changes the share plan or a drawn frame
 (`audience.order.test.js`, pairs built the way `get_year_wrap` ranks and
-picks); when the poster's fallback picture stands in for
+picks, its handicap series one point per rated day, and the badges as
+`stats_layer.sql` gives them); when the poster's fallback picture stands in for
 a private best round (the film's hero, or v1's `best_round` with
 `is_private`) it shows the score without its to-par (`fallbackVsPar`), and
 the v1 story's picture after an engine failure on the end screen keeps

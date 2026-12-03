@@ -1,7 +1,10 @@
 import { birdieTiming, chartXs, notInVideo, planFilm } from './plan'
 import { forAudience } from './audience'
 import { CAPS, DEFAULT_TOGGLES, SETTLE_MARGIN, XF } from './contracts'
-import { PERSONA_IDS } from './__fixtures__/personas'
+import { PERSONA_IDS, YEAR, buildPersona } from './__fixtures__/personas'
+import { normalizeRecap } from '../services/recapService'
+import { normalizeWrap } from './normalizeWrap'
+import { buildFilmData } from './derive'
 import { ALL_TOGGLES, filmOf, planOf } from './__fixtures__/films'
 
 const shape = (plan) => plan.beats.map((b) => `${b.id}(${b.variant})`).join(' ')
@@ -14,8 +17,11 @@ const EXPECTED = {
   thinHbh: ['cover(default) best(card) birdies(one) courses(one) end(default)', 24.4],
   backfill: ['cover(default) shots(rounds) best(nocard) courses(one) end(default)', 22.9],
   twoClubs: ['cover(default) shots(months) best(nocard) courses(tiles) map(regional) handicap(first) end(default)', 35.2],
-  typical: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.35],
-  noUsername: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.35],
+  // (no 1 January index: a first handicap, with no chart, in the share film)
+  typical: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.35,
+    'cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(first) end(default)', 40.85],
+  noUsername: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.35,
+    'cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(first) end(default)', 40.85],
   upIndex: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(up) end(default)', 42.35],
   lateRise: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.35],
   steadyIndex: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(steady) end(default)', 40.85],
@@ -25,19 +31,19 @@ const EXPECTED = {
 
 describe('planFilm: the expected plans', () => {
   test.each(Object.keys(EXPECTED))('%s, both audiences (default switches)', (id) => {
-    const [beats, total] = EXPECTED[id]
+    const [beats, total, shareBeats = beats, shareTotal = total] = EXPECTED[id]
     for (const audience of ['app', 'share']) {
       const plan = planOf(id, audience)
-      expect(shape(plan)).toBe(beats)
-      expect(plan.total).toBeCloseTo(total, 2)
+      expect(shape(plan)).toBe(audience === 'share' ? shareBeats : beats)
+      expect(plan.total).toBeCloseTo(audience === 'share' ? shareTotal : total, 2)
       expect(plan.audience).toBe(audience)
     }
   })
 
   test('typical in share with names and map off', () => {
     const plan = planOf('typical', 'share', { courseNames: false, map: false, handicap: true })
-    expect(shape(plan)).toBe('cover(default) shots(months) best(nocard) birdies(few) courses(tiles) handicap(down) end(default)')
-    expect(plan.total).toBeCloseTo(34.7, 2)
+    expect(shape(plan)).toBe('cover(default) shots(months) best(nocard) birdies(few) courses(tiles) handicap(first) end(default)')
+    expect(plan.total).toBeCloseTo(33.2, 2)
   })
 
   test('the chart sets the handicap beat\'s length', () => {
@@ -142,6 +148,86 @@ describe('the cells and the 1- and 2-round rules', () => {
       expect(b.data.line).toBe('Hole in one')
       expect(b.dur - XF - (birdieTiming(b.data.cells.length).lineAt + 0.4)).toBeGreaterThanOrEqual(1.7)
     }
+  })
+
+  // Final pass round 3: with more than 20 under-par holes the grid draws 19
+  // cells and '+N more'; a hole of the year after the 19th (a late ace) went
+  // into '+N more' while the line under the grid still described it
+  test('the hole of the year is always one of the drawn cells, marked once', () => {
+    const gridOf = (specials, aud) => {
+      const p = buildPersona('50000001', specials.map((sp, k) => ({
+        c: 'papago', on: `${YEAR}-${String(3 + Math.floor(k / 2)).padStart(2, '0')}-${k % 2 ? '20' : '06'}`, score: 86, hbh: true, specials: sp,
+      })), { tenure: { joined_on: '2025-06-01', rounds_before_year: 12 } })
+      const raw = JSON.parse(JSON.stringify(p.raw))
+      const film = buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today })
+      return planFilm(forAudience(film, aud), { audience: aud }).beats.find((b) => b.id === 'birdies')
+    }
+    const three = { 1: 3, 2: 3, 5: 3 }
+    // 9 rounds of 3 birdies, then 2 birdies and an ace on the 3rd: 30 holes, the ace last
+    const late = [...Array(9).fill(three), { 1: 3, 2: 3, 3: 1 }]
+    // the same with the ace in the first round
+    const early = [{ 1: 3, 2: 3, 3: 1 }, ...Array(9).fill(three)]
+    for (const aud of ['app', 'share']) {
+      for (const [specs, at] of [[late, 18], [early, 2]]) {
+        const b = gridOf(specs, aud)
+        expect(b.variant).toBe('grid')
+        expect(b.data.n).toBe(30)
+        expect(b.data.line).toBe('Hole in one')
+        expect(b.data.cells).toHaveLength(20)
+        expect(b.data.cells[19]).toEqual({ more: '+11 more' })
+        const heroes = b.data.cells.map((c, i) => (c.hero ? i : -1)).filter((i) => i >= 0)
+        expect([aud, heroes]).toEqual([aud, [at]])
+        expect(b.data.cells[at]).toEqual(expect.objectContaining({ kind: 'ace', hole: '3' }))
+        // the cells drawn are the facts (19, the ace among them)
+        expect(b.facts.filter((f) => f.startsWith('hole:'))).toHaveLength(19)
+      }
+    }
+  })
+
+  // Final pass round 3: a private round's birdies show by hole number only
+  // (Privacy 3.6), so a private hole of the year never prints its par
+  test('shared, a private hole of the year says what it was, never its par', () => {
+    const birdiesOf = (specials, aud, more = []) => {
+      const p = buildPersona('50000002', [
+        { c: 'papago', on: `${YEAR}-03-01`, score: 92 },
+        { c: 'grayhawk', on: `${YEAR}-04-08`, score: 94 },
+        { c: 'kierlandIA', on: `${YEAR}-05-10`, score: 90, hbh: true, specials, private: true },
+        ...more,
+      ], { tenure: { joined_on: '2025-06-01', rounds_before_year: 12 } })
+      const raw = JSON.parse(JSON.stringify(p.raw))
+      const film = buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today })
+      return planFilm(forAudience(film, aud), { audience: aud }).beats.find((b) => b.id === 'birdies')
+    }
+    const birdie = birdiesOf({ 5: 3 }, 'share')
+    // (one hole: "1 birdie" says what it was, with no line under it; final
+    // pass round 4: it read "1 birdie ... Birdie")
+    expect(birdie.data).toEqual(expect.objectContaining({ label: 'HOLE 5', unit: 'birdie', line1: null, line2: null, line3: null }))
+    expect(birdie.caption).toBe('1 birdie.')
+    expect(birdiesOf({ 7: 1 }, 'share').data).toEqual(expect.objectContaining({ label: 'HOLE 7', unit: 'hole in one', line1: null, line2: null }))
+    // the golfer's own film keeps it all
+    expect(birdiesOf({ 5: 3 }, 'app').data).toEqual(expect.objectContaining({ label: 'HOLE 5 · KIERLAND', line1: 'Birdie on a 407-yard par 4', line3: 'May' }))
+    // a grid whose hole of the year is private: its line too
+    const grid = birdiesOf({ 2: 2, 5: 3, 9: 3 }, 'share', [{ c: 'papago', on: `${YEAR}-06-01`, score: 88, hbh: true, specials: { 1: 3, 3: 2 } }])
+    expect(grid.data.line).toBe('Eagle')
+    expect(grid.data.cells.find((c) => c.hero)).toEqual(expect.objectContaining({ hole: '2', private: true, club: null, month: null }))
+  })
+
+  // Final pass round 3: a club's name over ROUND 4 read oddly
+  test('shared pars rows: ROUND n on every row when one of them is a private round', () => {
+    const p = buildPersona('50000003', [
+      { c: 'papago', on: `${YEAR}-03-01`, score: 80, hbh: true },
+      { c: 'grayhawk', on: `${YEAR}-04-08`, score: 82, hbh: true },
+      { c: 'encanto', on: `${YEAR}-05-10`, score: 81, hbh: true, private: true },
+    ], { tenure: { joined_on: '2025-06-01', rounds_before_year: 12 } })
+    const raw = JSON.parse(JSON.stringify(p.raw))
+    const film = buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today })
+    const rows = (aud) => planFilm(forAudience(film, aud), { audience: aud }).beats.find((b) => b.id === 'birdies').data.rows.map((r) => r.label)
+    expect(rows('app')).toEqual(['Papago', 'Grayhawk', 'Encanto'])
+    expect(rows('share')).toEqual(['ROUND 1', 'ROUND 2', 'ROUND 3'])
+    // without a private row, the names stay
+    const pub = buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: { ...normalizeWrap(raw.wrap), rounds: normalizeWrap(raw.wrap).rounds.slice(0, 2) }, username: p.username, today: p.today })
+    expect(planFilm(forAudience(pub, 'share'), { audience: 'share' }).beats.find((b) => b.id === 'birdies').data.rows.map((r) => r.label))
+      .toEqual(['Papago', 'Grayhawk'])
   })
 
   test('typical cells, and the handicap cell follows the beat', () => {
@@ -315,11 +401,35 @@ describe('private beats and notInVideo', () => {
     expect(notInVideo(app, share)).toEqual(new Set(['courses', 'map']))
   })
 
-  test('typical with the handicap switch off', () => {
-    const set = notInVideo(planOf('typical'), planOf('typical', 'share', OFF('handicap')))
+  test('lateRise with the handicap switch off', () => {
+    const set = notInVideo(planOf('lateRise'), planOf('lateRise', 'share', OFF('handicap')))
     expect(set).toEqual(new Set(['handicap']))
-    expect(notInVideo(planOf('typical'), planOf('typical', 'share', OFF('map')))).toEqual(new Set(['map']))
-    expect(notInVideo(planOf('typical'), planOf('typical', 'share'))).toEqual(new Set())
+    expect(notInVideo(planOf('lateRise'), planOf('lateRise', 'share', OFF('map')))).toEqual(new Set(['map']))
+    expect(notInVideo(planOf('lateRise'), planOf('lateRise', 'share'))).toEqual(new Set())
+  })
+
+  // Final pass round 4: the shared handicap beat can say something else
+  // than the golfer's own (no 1 January index: a first handicap there; a
+  // "Low" from month ends), and the app film says so
+  test('a handicap beat that says something else in the video', () => {
+    const app = planOf('typical')
+    const share = planOf('typical', 'share')
+    const a = app.beats.find((b) => b.id === 'handicap')
+    const b = share.beats.find((x) => x.id === 'handicap')
+    expect([a.variant, a.data.line]).toEqual(['down', 'Down 2.1 since May'])
+    expect([b.variant, b.data.line, b.data.chart]).toEqual(['first', null, null])
+    expect(notInVideo(app, share)).toEqual(new Set(['handicap']))
+    expect(notInVideo(app, planOf('typical', 'share', OFF('map')))).toEqual(new Set(['map', 'handicap']))
+    // the same kind, line and labels on a coarser chart: no chip
+    const up = planOf('upIndex')
+    const upShare = planOf('upIndex', 'share')
+    expect(upShare.beats.find((x) => x.id === 'handicap').data.chart.points.length)
+      .toBeLessThanOrEqual(up.beats.find((x) => x.id === 'handicap').data.chart.points.length)
+    expect(notInVideo(up, upShare).has('handicap')).toBe(false)
+    // a "Low" the share film doesn't have
+    const lowless = JSON.parse(JSON.stringify(upShare))
+    lowless.beats.find((x) => x.id === 'handicap').data.chart.lowLabel = null
+    expect(notInVideo(up, lowless).has('handicap')).toBe(true)
   })
 
   test('allPrivate: every beat that shows a private detail', () => {

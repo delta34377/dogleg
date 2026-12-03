@@ -18,7 +18,7 @@ import {
   captionCover, captionCoursesLite, captionCoursesOne, captionCoursesTiles, captionEnd, captionHandicap,
   captionMap, captionPars, captionShots, chartMonthLabel, coursesTitle, coverSubtitle, downArrow,
   farthestParts, farthestText, handicapLine, handle, holeCapsLabel, holeOfYearLine, includingAces, lowLabel, monthRowLabel,
-  moreCell, mostParsLine, oneCountLine, oneHolesLine, parYardsLine, replayCaption, roundLabel, shotsFooter,
+  moreCell, mostParsLine, oneCountLine, oneHolesLine, parYardsLine, privateHoleLine, replayCaption, roundLabel, shotsFooter,
   soFarLine, statesLine, tileCount, underParCell, underParUnit, watermarkLeft, within25Line,
 } from './copy'
 import { dayLabel, dayLong, formatCount, formatIndex, monthLong, monthOf, monthShort } from './format'
@@ -323,12 +323,20 @@ function planBirdies(film) {
   const n = underPar.length
   if (n >= 1) {
     const hero = underPar[heroIndex ?? 0]
-    const line = holeOfYearLine(hero)
+    // Shared, a private hole of the year says what it was, never its par
+    // ("Birdie", not "Birdie on a par 4"; final pass round 3)
+    const bare = film.audience === 'share' && hero.private === true
+    const line = bare ? privateHoleLine(hero) : holeOfYearLine(hero)
     const unit = underParUnit(counts)
     const including = includingAces(counts)
     const facts = [`underpar:${n}`]
     if (n === 1) {
-      facts.push(`hole:${hero.roundId}:${hero.slot}`, `holeline:${line}`)
+      // Shared, one private hole: "1 birdie" already says what it was, so
+      // no line under it ("1 birdie ... Birdie" read twice; final pass
+      // round 4); an albatross still says so (its unit is "eagle")
+      const shown = bare && !(hero.kind === 'eagle' && hero.albatross === true) ? null : line
+      facts.push(`hole:${hero.roundId}:${hero.slot}`)
+      if (shown) facts.push(`holeline:${shown}`)
       return {
         id: 'birdies',
         variant: 'one',
@@ -336,7 +344,7 @@ function planBirdies(film) {
         private: hero.private === true && !!(hero.clubShort || hero.month),
         facts,
         heroFact: `underpar:${n}`,
-        caption: captionBirdies({ n, unit, line }),
+        caption: captionBirdies({ n, unit, line: shown }),
         data: {
           n,
           nText: '1',
@@ -346,8 +354,8 @@ function planBirdies(film) {
           hole: String(hero.hole),
           kind: hero.kind,
           albatross: hero.albatross === true,
-          line1: line,
-          line2: oneLine2(line, hero),
+          line1: shown,
+          line2: bare ? null : oneLine2(line, hero),
           line3: hero.month ? monthLong(hero.month) : null,
           yards: Number.isInteger(hero.yards) ? hero.yards : null,
           watermark: watermark(film),
@@ -355,12 +363,19 @@ function planBirdies(film) {
       }
     }
     const variant = n <= 6 ? 'few' : 'grid'
-    const drawn = n > 20 ? underPar.slice(0, 19) : underPar
-    const cells = drawn.map((h, i) => ({
+    // More than 20: 19 cells and '+N more'. The hole of the year is always
+    // one of the 19 (the first 18 and it, still in round order), so the
+    // line under the grid never describes a hole that isn't drawn (final
+    // pass round 3: an ace after the 19th birdie of the year went into
+    // '+N more'); it is marked by identity, not by its place in `drawn`
+    const drawn = n <= 20 ? underPar
+      : (heroIndex ?? 0) < 19 ? underPar.slice(0, 19)
+        : [...underPar.slice(0, 18), hero]
+    const cells = drawn.map((h) => ({
       hole: String(h.hole),
       club: h.clubShort || null,
       month: n <= 12 && h.month ? monthShort(h.month) : null,
-      hero: i === heroIndex,
+      hero: h === hero,
       kind: h.kind,
       private: h.private === true,
     }))
@@ -391,10 +406,13 @@ function planBirdies(film) {
   }
   if (counts.pars >= 5 && parsRows.length) {
     // One club down three rows reads as a list, not a grid (and, shared, as
-    // "where he plays lately", as in B2): ROUND n on every row then
+    // "where he plays lately", as in B2): ROUND n on every row then. Shared,
+    // a private round's row has no name, so with one of them every row is
+    // ROUND n (a club's name over ROUND 4 read oddly; final pass round 3)
     const perLabel = new Map()
     parsRows.forEach((p) => { if (p.label) perLabel.set(p.label, (perLabel.get(p.label) || 0) + 1) })
     const named = ![...perLabel.values()].some((k) => k >= 3)
+      && !(film.audience === 'share' && parsRows.some((p) => p.private))
     const rows = parsRows.map((p) => ({ label: (named && p.label) || roundLabel(p.roundNo), pars: Math.min(18, p.pars), private: p.private === true }))
     return {
       id: 'birdies',
@@ -866,13 +884,28 @@ export function planFilm(film, { audience = 'app', reducedMotion = false, exclud
   }
 }
 
-// App beats the golfer won't see in the video: app-only, a private detail,
-// or not in the share plan at all
+// What the handicap beat says: its kind, number, line and the chart's
+// labels. The shared one can say something else (audience.js shareHandicap:
+// without a 1 January index it is a first handicap; its "Low" is the lowest
+// month's end), and the golfer must not find that out from the video (final
+// pass round 4).
+// The chart's points are left out: the shared chart's month-end points are
+// the same season at a coarser step, with the same labels.
+const handicapSays = (b) => JSON.stringify([
+  b.variant, b.caption, b.data.big, b.data.unit, b.data.line,
+  b.data.chart ? [b.data.chart.startLabel, b.data.chart.endLabel, b.data.chart.firstMonth, b.data.chart.lastMonth, b.data.chart.lowLabel] : null,
+])
+
+// App beats the golfer won't see in the video, or will see differently:
+// app-only, a private detail, not in the share plan at all, or a handicap
+// beat that says something else there
 export function notInVideo(appPlan, sharePlan) {
-  const shared = new Set((sharePlan?.beats || []).map((b) => b.id))
+  const shared = new Map((sharePlan?.beats || []).map((b) => [b.id, b]))
   const out = new Set()
   for (const b of appPlan?.beats || []) {
-    if (b.appOnly || b.private || !shared.has(b.id)) out.add(b.id)
+    const s = shared.get(b.id)
+    if (b.appOnly || b.private || !s) out.add(b.id)
+    else if (b.id === 'handicap' && handicapSays(b) !== handicapSays(s)) out.add(b.id)
   }
   return out
 }

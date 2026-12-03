@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
-import FilmView, { fallbackHandicapTile, fallbackVsPar } from './FilmView'
+import FilmView, { fallbackHandicapTile, fallbackVsPar, shareHandicapTile } from './FilmView'
 import { trackEvent } from '../../utils/track'
 import { reportError } from '../../utils/monitoring'
 import { isRecapSeason, recapYearFor } from '../../services/recapService'
@@ -288,6 +288,21 @@ describe('the poster', () => {
     expect(fallbackHandicapTile({ kind: 'up', end: 14.1, start: 12.0, delta: 2.1, series: [] }, true)).toEqual({ value: '14.1', label: 'HANDICAP', sub: 'from 12.0' })
     expect(fallbackHandicapTile({ kind: 'steady', end: 9.0, start: 9.0, delta: 0, series: [] }, true).sub).toBe('steady all year')
     expect(fallbackHandicapTile({ kind: 'first', end: 21.3, start: null, delta: null, series: [] }, true).sub).toBe('first one')
+  })
+
+  // Final pass round 4: the stand-in picture's tile says what the shared
+  // film says, never the app film's start (without a 1 January index that
+  // was the first rated day's index, which a private round's day moved)
+  test('shareHandicapTile: the handicap as the shared film has it', () => {
+    const film = (id) => buildFilmData(loadPersona(id))
+    const typical = film('typical')
+    expect(fallbackHandicapTile(typical.handicap, true).sub).toBe('down 2.1 since May')
+    expect(shareHandicapTile(typical, true)).toEqual({ label: 'HANDICAP', value: '14.0', sub: 'first one' })
+    expect(shareHandicapTile(typical, false)).toBe(false)
+    // with a 1 January index, the same as the film's
+    const up = film('upIndex')
+    expect(shareHandicapTile(up, true)).toEqual(fallbackHandicapTile(up.handicap, true))
+    expect(shareHandicapTile(null, true)).toBe(false)
   })
 
   // Final pass round 1: in a year of 150+ rounds, an early private best round

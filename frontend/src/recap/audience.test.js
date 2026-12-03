@@ -1,4 +1,4 @@
-import { forAudience, listShareToggles } from './audience'
+import { forAudience, listShareToggles, shareHandicap } from './audience'
 import { DEFAULT_TOGGLES } from './contracts'
 import { ALL_TOGGLES, filmOf, privateVariant } from './__fixtures__/films'
 import { planFilm } from './plan'
@@ -147,13 +147,128 @@ describe('forAudience', () => {
   })
 
   test('handicap: every kind is shared by default; the switch removes it', () => {
-    for (const id of ['typical', 'upIndex', 'twoClubs', 'steadyIndex', 'onlyNines']) {
-      expect(share(id).handicap.kind).toBe(filmOf(id).handicap.kind)
+    // with a 1 January index, the app film's kind and change
+    for (const id of ['upIndex', 'lateRise', 'steadyIndex', 'rich']) {
+      const app = filmOf(id).handicap
+      expect(app.series[0].start).toBe(true)
+      expect(share(id).handicap).toEqual(expect.objectContaining({ kind: app.kind, start: app.start, delta: app.delta, end: app.end }))
     }
-    expect(share('twoClubs').handicap.kind).toBe('first')
+    // without one, a first handicap: the index came this year
+    for (const id of ['typical', 'twoClubs', 'onlyNines', 'firstBuilt']) {
+      expect(filmOf(id).handicap.series.some((p) => p.start)).toBe(false)
+      expect(share(id).handicap).toEqual(expect.objectContaining({ kind: 'first', chart: false, start: null, delta: null, series: [] }))
+    }
+    expect(filmOf('typical').handicap.kind).toBe('down')
+    expect(share('firstBuilt').handicap.firstRounds).toBe(5)
     const off = share('upIndex', OFF('handicap'))
     expect(off.handicap.kind).toBeNull()
     expect(off.handicap.chart).toBe(false)
+  })
+
+  // Final pass round 3: a point per rated day (private rounds included)
+  // told where a private round's day fell among the public rounds' days
+  describe('shareHandicap: one point per month, its last', () => {
+    const app = (series, extra = {}) => ({
+      kind: 'down', chart: true, series, start: series[0].index, end: series[series.length - 1].index,
+      delta: null, sinceMonth: 1, low: null, lowOn: 'x', showLow: false, firstRounds: null, builtFrom: null, ...extra,
+    })
+    // v1's 1 January index, as derive.js marks it
+    const JAN1 = { on: '2026-01-01', index: 16.4, start: true }
+
+    test('the 1 January start, then each month\'s last point; the low from those points', () => {
+      const h = shareHandicap(app([
+        { on: '2026-01-01', index: 16.4, start: true }, { on: '2026-04-05', index: 15.0 }, { on: '2026-04-12', index: 16.0 },
+        { on: '2026-07-05', index: 12.0 }, { on: '2026-07-12', index: 12.8 },
+      ], { delta: 3.6, low: 12.0, showLow: true }), 2026, true)
+      expect(h.series).toEqual([
+        { on: null, month: '2026-01', index: 16.4, start: true },
+        { on: null, month: '2026-04', index: 16.0, start: false },
+        { on: null, month: '2026-07', index: 12.8, start: false },
+      ])
+      expect(h).toEqual(expect.objectContaining({ kind: 'down', start: 16.4, delta: 3.6, low: 12.8, lowOn: null, chart: true, showLow: false }))
+    })
+
+    test('the same chart whatever the order of a month\'s rated days', () => {
+      const a = shareHandicap(app([JAN1, { on: '2026-07-12', index: 12.8 }], { delta: 3.6 }), 2026, true)
+      const b = shareHandicap(app([JAN1, { on: '2026-07-05', index: 12.0 }, { on: '2026-07-12', index: 12.8 }], { delta: 3.6 }), 2026, true)
+      const c = shareHandicap(app([JAN1, { on: '2026-07-12', index: 15.5 }, { on: '2026-07-19', index: 12.8 }], { delta: 3.6 }), 2026, true)
+      expect(b).toEqual(a)
+      expect(c).toEqual(a)
+    })
+
+    test('a low inside the year still shows when a month ends on it', () => {
+      const h = shareHandicap(app([
+        JAN1, { on: '2026-05-03', index: 11.0 }, { on: '2026-09-13', index: 13.5 }, { on: '2026-12-14', index: 14.0 },
+      ], { delta: 2.4 }), 2026, true)
+      expect(h).toEqual(expect.objectContaining({ low: 11.0, showLow: true }))
+    })
+
+    test('no 1 January index: a first handicap, with no chart, start or change (final pass round 4)', () => {
+      // the first index (after the third rated round) came on Apr 8 or on
+      // Apr 12; the app film says "Up 0.9 since April" from it
+      const h = shareHandicap(app([
+        { on: '2026-04-08', index: 15.4 }, { on: '2026-04-19', index: 21.1 }, { on: '2026-05-03', index: 16.3 },
+      ], { kind: 'up', delta: 0.9, sinceMonth: 4, builtFrom: 4 }), 2026, true)
+      expect(h).toEqual(expect.objectContaining({
+        kind: 'first', series: [], start: null, delta: null, sinceMonth: null, low: null, lowOn: null, chart: false, showLow: false, firstRounds: 4, end: 16.3,
+      }))
+      // "Built from k rounds" only when every round behind it is this year's
+      expect(shareHandicap(app([{ on: '2026-04-08', index: 15.4 }, { on: '2026-05-03', index: 16.3 }], { builtFrom: null }), 2026, true).firstRounds).toBeNull()
+    })
+
+    test('a point get_year_wrap dates 1 January is a day someone played, never the start (final pass round 4)', () => {
+      // no 1 January index; the first index came after a private round on 1
+      // January or on 3 January: the same shared handicap
+      const later = [{ on: '2026-01-10', index: 11.0 }, { on: '2026-03-01', index: 11.5 }]
+      const j1 = shareHandicap(app([{ on: '2026-01-01', index: 9.0 }, ...later], { kind: 'up', delta: 2.5 }), 2026, true)
+      const j3 = shareHandicap(app([{ on: '2026-01-03', index: 9.0 }, ...later], { kind: 'up', delta: 2.5 }), 2026, true)
+      expect(j1).toEqual(j3)
+      expect(j1.kind).toBe('first')
+      // with a 1 January index, that day's point goes into January
+      const v = shareHandicap(app([JAN1, { on: '2026-01-01', index: 9.0 }, ...later], { kind: 'down', delta: 4.9 }), 2026, true)
+      expect(v.series.map((p) => [p.month, p.index, p.start])).toEqual([['2026-01', 16.4, true], ['2026-01', 11.0, false], ['2026-03', 11.5, false]])
+    })
+
+    test('never another kind or change than the golfer\'s own film: the same, or a first handicap (final pass round 4)', () => {
+      // random seasons, with and without a 1 January index, with movement
+      // inside the first month, through derive's own kind and change
+      let seed = 7
+      const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+      const kindOf = (start, end, n) => {
+        const d = Math.round((start - end) * 10) / 10
+        return { d, kind: n >= 2 && d >= 0.1 ? 'down' : n >= 2 && d <= -0.1 ? 'up' : null }
+      }
+      for (let k = 0; k < 400; k++) {
+        const withStart = rand() < 0.5
+        const days = []
+        let idx = 10 + rand() * 20
+        const first = 1 + Math.floor(rand() * 10)
+        for (let m = first; m <= 12; m++) {
+          for (let j = 0; j < 1 + Math.floor(rand() * 4); j++) {
+            idx = Math.round((idx + (rand() - 0.55) * 3) * 10) / 10
+            days.push({ on: `2026-${String(m).padStart(2, '0')}-${String(2 + j * 6).padStart(2, '0')}`, index: idx })
+          }
+        }
+        const series = withStart ? [{ ...JAN1, index: Math.round((10 + rand() * 20) * 10) / 10 }, ...days] : days
+        const start = series[0].index
+        const end = series[series.length - 1].index
+        const { d, kind } = kindOf(start, end, series.length)
+        const appKind = kind || (withStart ? 'steady' : 'first')
+        const h = shareHandicap(app(series, { kind: appKind, start, end, delta: Math.abs(d), builtFrom: null, chart: kind !== null }), 2026, true)
+        // the app film's own kind and change, or a first handicap with none
+        const want = withStart
+          ? { kind: appKind, start, delta: Math.abs(d), end }
+          : { kind: 'first', start: null, delta: null, end }
+        expect({ kind: h.kind, start: h.start, delta: h.delta, end: h.end }).toEqual(want)
+        expect(h.chart).toBe(withStart && kind !== null)
+      }
+    })
+
+    test('the film\'s day stands for its month; the switch still removes the beat', () => {
+      const h = shareHandicap(app([JAN1, { on: '2026-10-18', index: 14.2 }, { on: '2026-12-14', index: 14.0 }], { delta: 2.4 }), 2026, false)
+      expect(h.series.map((p) => p.month)).toEqual(['2026-01', '2026-10', '2026-12'])
+      expect(h).toEqual(expect.objectContaining({ kind: null, chart: false, showLow: false }))
+    })
   })
 
   test('map: public pins only, equal, no private stop; the Map switch removes it', () => {

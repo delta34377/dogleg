@@ -97,7 +97,7 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {number} courses_total
  * @property {WrapClubJson[]} clubs       <= 40, most played first
  * @property {number} clubs_total
- * @property {{on: string, index: number}[]} handicap_series  <= 60, one per distinct rated play date, by date
+ * @property {{on: string, index: number}[]} handicap_series  <= 60, one per distinct rated play date, by date (more than 60: each month's last always, the rest evenly spread)
  */
 
 /**
@@ -223,6 +223,11 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {string|null} toPar         '+8' | 'E' | '-2', only from a real par and <= T (9 / 5 for nines)
  * @property {('full'|'circles'|'none')} notation
  * @property {string|null} tag           'First time under 90' | 'Personal best' | 'Broke 90' | 'Course best'
+ * @property {string|null} shareTag      the shared film's tag (derive.js shareTagFor): a public hero's, counted in
+ *                                       the share order and without a badge a private round's day or course could
+ *                                       give or take; a private hero's is what its score says (audience.js uses it)
+ * @property {BestInfo|null} shareTwin   a private hero tied by a public round (same holes, score, records flag):
+ *                                       the latest such round's BestInfo, shown in the shared film instead
  * @property {string|null} dogChip       'Dogleg Score 7.4' (+ ' · Heater' / ' · Career Day'), hero's own dog >= 6.5
  * @property {boolean} outIn             both nines known (no-card OUT/IN line)
  */
@@ -293,8 +298,10 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @typedef {Object} HandicapInfo
  * @property {('down'|'up'|'first'|'steady'|null)} kind   first that applies: down, up, first, steady
  * @property {boolean} chart             (down|up) && series.length >= 2 (never in lite)
- * @property {{on: string, index: number}[]} series      [v1 start @ Jan 1 if not null] + wrap.handicap_series [+ {today, end}]
- *   (share film: {on: null, month: 'YYYY-MM', index, start} - months only, never a day; plan.js chartXs)
+ * @property {{on: string, index: number, start?: true}[]} series  [v1 start @ Jan 1 if not null, start: true] + wrap.handicap_series [+ {today, end}]
+ *   (the v1 start point carries start: true. Share film: {on: null, month: 'YYYY-MM', index, start} - the
+ *   1 January start, then ONE point per month, the month's last, never a day, the low from them; without a 1 January
+ *   index kind 'first', no series, start, delta or chart: audience.js shareHandicap; plan.js chartXs)
  * @property {number|null} start         series[0].index (v1 start in lite)
  * @property {number|null} end           ALWAYS v1 handicap.end
  * @property {number|null} delta         |start - end|, 1 decimal
@@ -303,6 +310,7 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {string|null} lowOn         (null in the share film)
  * @property {boolean} showLow           chart && series.length >= 3 && low < min(start, end) - 0.05
  * @property {number|null} firstRounds   k for 'Built from {k} rounds' (gated; else null)
+ * @property {number|null} builtFrom     the same gate without the kind (the share film's kind can be 'first')
  */
 
 /**
@@ -361,7 +369,8 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
 //
 // recap/plan.js. Throws an Error named 'CannotExclude' when exclude has
 // 'cover' or 'end'. Also exports notInVideo(appPlan, sharePlan) -> Set of
-// beat ids (an app beat that is appOnly, private, or absent from the share plan).
+// beat ids (an app beat that is appOnly, private, or absent from the share plan,
+// or a handicap beat whose kind, number, line or chart labels differ there).
 
 /**
  * @typedef {('cover'|'shots'|'best'|'bestball'|'birdies'|'courses'|'map'|'handicap'|'end')} BeatId

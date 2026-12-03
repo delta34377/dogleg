@@ -176,7 +176,8 @@ describe('the map end line stays readable', () => {
 
   // ... and so does the handicap chart's line ("Down 3.4 since January"),
   // which was fully in for 1.35 s
-  test.each([['typical', 'app'], ['typical', 'share'], ['upIndex', 'share'], ['lateRise', 'app'], ['rich', 'share']])('%s, %s: the handicap chart line too', async (id, audience) => {
+  // (typical shares a first handicap, without a chart: no 1 January index)
+  test.each([['typical', 'app'], ['lateRise', 'share'], ['upIndex', 'share'], ['lateRise', 'app'], ['rich', 'share']])('%s, %s: the handicap chart line too', async (id, audience) => {
     const plan = planOf(id, audience)
     const beat = plan.beats.find((b) => b.id === 'handicap')
     expect(beat && beat.variant).toBeTruthy()

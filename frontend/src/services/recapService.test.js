@@ -179,6 +179,25 @@ describe('checkRecapReady (the Feed banner)', () => {
     expect(await checkRecapReady('someone-else', 2026)).toBe(false)
   })
 
+  // Final pass round 3: a new golfer from a friend's film who opened the
+  // Feed before saving their first rounds never got the banner after them
+  test('a year with no rounds yet is not remembered: after the first rounds, the next Feed asks again', async () => {
+    supabase.rpc
+      .mockResolvedValueOnce({ data: { year: 2026, rounds: 0 }, error: null })
+      .mockResolvedValueOnce({ data: { year: 2026, rounds: 3 }, error: null })
+    expect(await checkRecapReady('me', 2026)).toBe(false)
+    expect(await checkRecapReady('me', 2026)).toBe(true)
+    expect(await checkRecapReady('me', 2026)).toBe(true)
+    expect(supabase.rpc).toHaveBeenCalledTimes(2)
+  })
+
+  test('the SQL not pasted yet is remembered (asked once)', async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: MISSING })
+    expect(await checkRecapReady('me', 2026)).toBe(false)
+    expect(await checkRecapReady('me', 2026)).toBe(false)
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+  })
+
   test('a failed request is not remembered: the next Feed asks again', async () => {
     supabase.rpc
       .mockResolvedValueOnce({ data: null, error: { code: '500', message: 'boom' } })

@@ -1256,11 +1256,14 @@ database never receives the video or the picture.
   default 72); the courses (pars, stroke index, tee yardages) and clubs
   (map coordinates, state, country; for a course typed in by hand, with no
   clubs row, the name and state typed on its public rounds when it has
-  any) they played, at most 40 of each; the
-  handicap index after each day with a rated round (at most 60 points);
-  their sign-up date and how many rounds they had before that year; and
-  the video switch below. The `wrap` part reads only the caller's own
-  rounds of that year (never one a moderator hid; their own private rounds
+  any; a course row's typed names likewise) they played, at most 40 of
+  each; the handicap index after each day with a rated round (at most 60
+  points: with more such days, each month's last one, which the shared
+  film's one-point-per-month chart needs, and 49 spread evenly); their
+  sign-up date and how many rounds they had before that year; and the
+  video switch below. The `wrap` part reads only the caller's own
+  rounds (those of that year, and for "rounds before that year" and the
+  handicap index their earlier ones too; never one a moderator hid; their own private rounds
   are in it, flagged, because only they see the film in the app and the
   app leaves private rounds' names, dates and cards out of anything
   shared), the public course list, their own profile and the switch.

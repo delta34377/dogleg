@@ -155,6 +155,15 @@ export function holeOfYearLine(h) {
   return `Birdie on a par ${h.par}`
 }
 
+// A private hole of the year in the shared film: what it was, never its par
+// (Privacy 3.6: a private round's birdies show by hole number only)
+export function privateHoleLine(h) {
+  if (!h) return null
+  if (h.kind === 'ace') return 'Hole in one'
+  if (h.kind === 'eagle') return h.albatross ? 'Albatross' : 'Eagle'
+  return 'Birdie'
+}
+
 // 'HOLE 6 · PAPAGO' (or 'HOLE 6')
 export const holeCapsLabel = (hole, clubShort) => (clubShort ? `HOLE ${hole} · ${clubShort.toUpperCase()}` : `HOLE ${hole}`)
 export const parYardsLine = (par, yards) => `Par ${par}${Number.isFinite(yards) ? ` · ${yards} yards` : ''}`

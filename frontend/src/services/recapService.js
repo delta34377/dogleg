@@ -189,7 +189,9 @@ export const recapService = {
 // pasted) and the year has at least one round in it. The answer is kept for
 // the rest of the page load: the Feed mounts the banner more than once, and
 // this is a whole-year query. A failed request isn't kept, so the next
-// mount asks again.
+// mount asks again; nor is "no rounds in the year yet": a new golfer who
+// opened the Feed before saving their first rounds (from a friend's film)
+// then got no banner until the app was loaded again (final pass round 3).
 
 const readyChecks = new Map()
 
@@ -197,8 +199,9 @@ export function checkRecapReady(userId, year) {
   const key = `${userId || ''}:${year}`
   if (!readyChecks.has(key)) {
     const check = recapService.getYearRecap(year).then(({ data, error }) => {
-      if (error && !error.missing) readyChecks.delete(key)
-      return !!data && data.rounds > 0
+      const ready = !!data && data.rounds > 0
+      if (error ? !error.missing : !ready) readyChecks.delete(key)
+      return ready
     })
     readyChecks.set(key, check)
   }

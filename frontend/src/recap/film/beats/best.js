@@ -23,14 +23,30 @@ export const CARD_ON_GREEN = Object.freeze({ ...SCORECARD, head: COLORS.soft, he
 // verify round 2)
 const WITH_CARD = Object.freeze({ eyebrow: 128, scorePx: 150, score: 282, tag: 240, course: 314, date: 336, outIn: 392 })
 const NO_CARD = Object.freeze({ eyebrow: 200, scorePx: 160, score: 360, tag: 318, course: 400, date: 422, outIn: 470 })
-export const bestLayout = (hasCard) => (hasCard ? WITH_CARD : NO_CARD)
+// Without a card, what the round has decides how low it sits: the block
+// from the eyebrow's top to its last line is centred in the green card (a
+// private best round in the shared film has no course, date or nines, and
+// its eyebrow and score used to sit in the top half over 194 u of empty
+// green). A Dogleg Score chip keeps its place at the card's foot
+const EYEBROW_TOP = NO_CARD.eyebrow - 30 * 0.72
+export function bestLayout(hasCard, d = null) {
+  if (hasCard) return WITH_CARD
+  if (!d) return NO_CARD
+  const last = d.chip ? null : d.outIn ? NO_CARD.outIn : d.date ? NO_CARD.date : d.course ? NO_CARD.course : NO_CARD.score
+  if (last === null) return NO_CARD
+  const dy = Math.max(0, Math.round(BEST_CARD.y + BEST_CARD.h / 2 - (EYEBROW_TOP + last) / 2))
+  if (!dy) return NO_CARD
+  const moved = {}
+  Object.entries(NO_CARD).forEach(([k, v]) => { moved[k] = k === 'scorePx' ? v : v + dy })
+  return Object.freeze(moved)
+}
 
 const best = {
   id: 'best',
   prepare(beat, env) {
     const d = beat.data
     const m = env.measure
-    const L = bestLayout(!!d.card)
+    const L = bestLayout(!!d.card, d)
     const bigW = measureBig(m, d.score, L.scorePx, env.fonts.display)
     const sideX = 20 + bigW + 12
     let tag = null
@@ -75,7 +91,7 @@ const best = {
     }
     if (t < 0.5) return
 
-    const L = p.L || bestLayout(!!d.card)
+    const L = p.L || bestLayout(!!d.card, d)
     faded(ctx, base, seg(t, 0.5, 0.9), () => {
       big(ctx, prep, d.eyebrow, X0, L.eyebrow, { px: 30, color: COLORS.white })
     })
@@ -95,8 +111,11 @@ const best = {
           fillRound(ctx, p.sideX, L.tag - 19, p.tag.pillW, 28, 14, COLORS.white)
           paint(ctx, p.tag.lines[0], p.sideX + TAG_PAD, L.tag, { px: p.tag.px, family: f, weight: 700, color: COLORS.greenText })
         } else {
+          // (two lines end on the pill's line, so the to-par under them
+          // keeps its air: the second line used to run into it)
+          const y0 = L.tag - 18 * (p.tag.lines.length - 1)
           p.tag.lines.forEach((line, i) => {
-            paint(ctx, line, p.sideX, L.tag + i * 18, { px: p.tag.px, family: f, weight: 700, color: COLORS.white })
+            paint(ctx, line, p.sideX, y0 + i * 18, { px: p.tag.px, family: f, weight: 700, color: COLORS.white })
           })
         }
       })

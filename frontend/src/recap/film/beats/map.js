@@ -19,11 +19,12 @@
 
 import { COLORS } from '../theme'
 import { out, seg } from '../ease'
-import { fitText, measure, paint, roundRectPath } from '../text'
+import { fitText, measure, paint, roundRectPath, trackedWidth } from '../text'
 import { MAP_BOX, OVERVIEW, baseProjection, cameraAt, toScreen, viewRect } from '../../mapTour'
 import { nationalProjection } from '../albers'
 import { segmentHitsBox } from './handicap'
-import { COL_W, X0, big, ctxScale, dot, drawWatermark, faded, fillRound, sans } from '../kit'
+import { COL_W, X0, big, caps, ctxScale, dot, drawWatermark, faded, fillRound, sans } from '../kit'
+import { stateName } from '../../states'
 
 export { MAP_BOX }
 // Labels stay in the map box; on the card (a close-up, or a map drawn as
@@ -50,17 +51,22 @@ const inside = (a, b) => a[0] >= b[0] && a[2] <= b[2] && a[1] >= b[1] && a[3] <=
 // (does a polyline pass through a label's box, with 2 u of air? Its first
 // and last 20 u leave or reach a pin, so run beside that pin's label)
 const END_AIR = 20
-const crossesBox = (box, lines) => lines.some((pts) => pts.some((q, i) => {
+const crossesLine = (box, pts) => pts.some((q, i) => {
   if (i === 0) return false
   const a = pts[i - 1]
   const near = (p) => Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) < END_AIR || Math.hypot(p[0] - pts[pts.length - 1][0], p[1] - pts[pts.length - 1][1]) < END_AIR
   if (near(a) && near(q)) return false
   return segmentHitsBox(a, q, box, 2)
-}))
+})
+// How many arcs run through a label's box
+export const crossings = (box, lines) => lines.filter((pts) => crossesLine(box, pts)).length
 
 // lines: the arcs drawn in the view (screen u). A label goes beside, above
-// or below its pin where no arc runs through it, else where it first fits
-// (a diagonal place, away from its pin, only when no straight one fits)
+// or below its pin where no arc runs through it; else at a diagonal place
+// no arc runs through; else where the fewest arcs do (a straight place
+// first). A label an arc still crosses is drawn on a small white tag
+// (`crossed`), so the line runs under it, not through its letters (the
+// halo alone left the arc in dashes through the text)
 export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS) {
   const placed = []
   // Every pin may wear a ring (r 7.5 while the replay stops there, r 9 round
@@ -89,11 +95,19 @@ export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS) 
     const fits = candidates.filter((c) => inside(c.box, bounds)
       && !placed.some((b) => overlaps(b, c.box))
       && !taken.some((b, i) => pins[i] !== pin && overlaps(b, c.box)))
-    const ok = fits.find((c) => candidates.indexOf(c) < 4 && !crossesBox(c.box, lines)) || fits[0]
+    let ok = null
+    let crossed = 0
+    if (fits.length) {
+      const scored = fits.map((c) => ({ c, n: crossings(c.box, lines), straight: candidates.indexOf(c) < 4 }))
+      const best = scored.find((x) => x.straight && !x.n) || scored.find((x) => !x.n)
+        || scored.reduce((a, b) => (b.n < a.n || (b.n === a.n && b.straight && !a.straight) ? b : a))
+      ok = best.c
+      crossed = best.n
+    }
     if (ok) {
       placed.push(ok.box)
       labelled.push(pin)
-      out_.set(pin.clubKey, { text: pin.label, x: ok.x, y: ok.y, align: ok.align })
+      out_.set(pin.clubKey, { text: pin.label, x: ok.x, y: ok.y, align: ok.align, crossed: crossed > 0, w })
     }
   }
   return out_
@@ -147,8 +161,13 @@ function strokeRings(ctx, rings, view, scope) {
   ctx.stroke()
 }
 
-// A label with a white halo, so it reads over land and borders
-function haloText(ctx, text, x, y, { px, family, weight = 600, color, align = 'left' }) {
+// A label with a white halo, so it reads over land and borders; on a white
+// tag when an arc runs through its place (`w`: its measured width)
+function haloText(ctx, text, x, y, { px, family, weight = 600, color, align = 'left', tag = false, w = 0 }) {
+  if (tag && w > 0) {
+    const x0 = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x
+    fillRound(ctx, x0 - 4, y - px * 0.78 - 3, w + 8, px + 5, 6, COLORS.white)
+  }
   ctx.save()
   try {
     ctx.font = `${weight} ${px}px ${family}`
@@ -237,6 +256,9 @@ export function arcInView(a, b, side, view) {
 // When pin i of n pops in (all in by 1.45 s, before the replay at 1.5 s)
 const popAt = (i, n) => 0.4 + (0.8 * i) / Math.max(1, n)
 
+// A view as a cache key: what it shows, to 0.01 u and 0.0001x
+export const viewKey = (v) => `${v.cx.toFixed(2)},${v.cy.toFixed(2)},${v.s.toFixed(4)}`
+
 const NO_TOUR = Object.freeze({ views: [OVERVIEW], moves: [], stopAt: [], arcs: [], replayEnd: null, endAt: 5.6 })
 
 // Which view's labels show, and how far in: they ride with their pins, fade
@@ -266,6 +288,29 @@ export const bordersAlpha = (view, baseZoom = 1) => (1 - seg(Math.log(view.s), M
 function paintCloseUpCard(ctx) {
   const [[x0, y0], [x1, y1]] = MAP_BOX
   fillRound(ctx, x0, y0, x1 - x0, y1 - y0, CARD_R, COLORS.track)
+}
+
+// Where a close-up is: the state (or two) of the pins in it, in the card's
+// corner, as the land fades out (the plain card alone gave no cue of where
+// the camera had gone). A corner the view's pins and labels leave free:
+// bottom left, bottom right, top left, top right; none when all are taken
+const REGION_PLACES = [
+  { x: 36, y: 486, align: 'left' }, { x: 324, y: 486, align: 'right' },
+  { x: 36, y: 206, align: 'left' }, { x: 324, y: 206, align: 'right' },
+]
+export function regionLabel(statesInView, measureW, taken) {
+  const codes = [...new Set(statesInView.filter(Boolean))].filter((c) => stateName(c))
+  if (!codes.length || codes.length > 2) return null
+  // The states' names, or (two long names in a busy card) their codes
+  for (const text of [codes.map(stateName).join(' · ').toUpperCase(), codes.join(' · ')]) {
+    const w = measureW(text)
+    for (const pl of REGION_PLACES) {
+      const x0 = pl.align === 'right' ? pl.x - w : pl.x
+      const box = [x0 - 2, pl.y - 12, x0 + w + 2, pl.y + 4]
+      if (!taken.some((b) => overlaps(b, box))) return { text, x: pl.x, y: pl.y, align: pl.align, box }
+    }
+  }
+  return null
 }
 
 // Arc i at t: null before it starts, else how much of it is drawn (k) and
@@ -329,8 +374,13 @@ const mapBeat = {
       tour.arcs.forEach((a, i) => { if (a.view === k) last = i })
       return k === 0 ? arcs : arcs.slice(0, last + 1)
     }
-    const labels = tour.views.map((v, k) => {
-      const first = (pin) => (shownIn[k].includes(pin.clubKey) ? shownIn[k].indexOf(pin.clubKey) : Infinity)
+    // `focus`: the club a replay caption names goes first of all, so the
+    // label two clubs a mile apart share is the caption's, in every view
+    // (the whole map too: it used to keep the club played more, so the
+    // ring sat on a pin labelled with another club than the caption's)
+    const labelsFor = (k, focus = null) => {
+      const v = tour.views[k]
+      const first = (pin) => (pin.clubKey === focus ? -1 : shownIn[k].includes(pin.clubKey) ? shownIn[k].indexOf(pin.clubKey) : Infinity)
       const ordered = pins.map((pin, i) => ({ pin, i })).sort((a, b) => (first(a.pin) - first(b.pin)) || a.i - b.i).map((x) => x.pin)
       const shown = ordered.map((pin) => ({ ...pin, xy: toScreen(pin.base, v) })).filter((pin) => inMapBox(pin.xy))
       const lines = arcsIn(k).map((pts) => pts.map((q) => toScreen(q, v)))
@@ -338,12 +388,48 @@ const mapBeat = {
       const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f, LINE_WEIGHT), lines, onCard ? CARD_LABEL_BOUNDS : LABEL_BOUNDS)
       const byKeyHere = new Map(shown.map((pin) => [pin.clubKey, pin]))
       return [...placed.entries()].map(([key, l]) => ({ ...l, clubKey: key, dx: l.x - byKeyHere.get(key).xy[0], dy: l.y - byKeyHere.get(key).xy[1] }))
+    }
+    const labels = tour.views.map((_, k) => labelsFor(k))
+    // While a captioned stop is on, its club's label (only where that
+    // changes what the view shows: the club is in view, without its own)
+    const focusLabels = new Map()
+    d.stops.forEach((st) => {
+      if (!st.caption) return
+      tour.views.forEach((v, k) => {
+        const id = `${k}:${st.clubKey}`
+        if (focusLabels.has(id) || labels[k].some((l) => l.clubKey === st.clubKey)) return
+        if (!inMapBox(toScreen(byKey.get(st.clubKey).base, v))) return
+        const set = labelsFor(k, st.clubKey)
+        if (set.some((l) => l.clubKey === st.clubKey)) focusLabels.set(id, set)
+      })
+    })
+    // Each view's corner label, where the land has faded (a close-up)
+    const regions = tour.views.map((v, k) => {
+      if (bordersAlpha(v, baseZoom) >= 1) return null
+      const here = pins.map((pin) => ({ pin, xy: toScreen(pin.base, v) })).filter((x) => inMapBox(x.xy))
+      const taken = [
+        ...here.map(({ xy }) => [xy[0] - 9, xy[1] - 9, xy[0] + 9, xy[1] + 9]),
+        ...[labels[k], ...[...focusLabels.entries()].filter(([id]) => id.startsWith(`${k}:`)).map(([, set]) => set)].flat().map((l) => {
+          const pin = byKey.get(l.clubKey)
+          const [x, y] = toScreen(pin.base, v)
+          const lx = x + l.dx
+          const x0 = l.align === 'right' ? lx - l.w : l.align === 'center' ? lx - l.w / 2 : lx
+          return [x0 - 4, y + l.dy - 13, x0 + l.w + 4, y + l.dy + 4]
+        }),
+        // the arcs drawn there, as boxes around each segment
+        ...arcsIn(k).flatMap((pts) => pts.slice(1).map((q, i) => {
+          const a = toScreen(pts[i], v)
+          const b = toScreen(q, v)
+          return [Math.min(a[0], b[0]) - 3, Math.min(a[1], b[1]) - 3, Math.max(a[0], b[0]) + 3, Math.max(a[1], b[1]) + 3]
+        })),
+      ]
+      return regionLabel(here.map((x) => x.pin.state), (s) => trackedWidth(env.measure, s, 13, f, 600), taken)
     })
     const endLines = fitEndLine(env.measure, d, f)
     // The replay captions ("Feb 7 · Papago"), fitted at the weight they are drawn at
     const captions = d.stops.map((s) => (s.caption ? fitText(env.measure, s.caption, COL_W, { px: 15, minPx: 13, family: f, weight: LINE_WEIGHT }) : null))
     const layerKey = `map:${d.scope}:${pins.map((p) => `${p.base[0].toFixed(1)},${p.base[1].toFixed(1)}`).join(';')}`
-    return { pins, byKey, rings, labels, stops, arcs, endLines, captions, tour, layerKey, baseZoom }
+    return { pins, byKey, rings, labels, focusLabels, regions, stops, arcs, endLines, captions, tour, layerKey, baseZoom }
   },
   draw(ctx, t, beat, prep) {
     const d = beat.data
@@ -358,9 +444,12 @@ const mapBeat = {
     if (land < 1) faded(ctx, base, out(seg(t, 0, 0.8)) * (1 - land), () => paintCloseUpCard(ctx))
     if (p.rings.length) {
       faded(ctx, base, out(seg(t, 0, 0.8)) * land, () => {
-        // A resting camera's borders come from the layer cache; a moving one's are drawn
+        // A resting camera's borders come from the layer cache; a moving
+        // one's are drawn. The layer is keyed by the view it paints, never
+        // by its place in this film's tour: the app film and the share film
+        // share the cache, and their tours can differ at the same index
         const layer = cam.at !== null && prep.layers
-          ? prep.layers.get(`${p.layerKey}:${cam.at}`, ctxScale(ctx), 360, 640, (lctx) => paintBorders(lctx, p.rings, view, d.scope))
+          ? prep.layers.get(`${p.layerKey}:${viewKey(view)}`, ctxScale(ctx), 360, 640, (lctx) => paintBorders(lctx, p.rings, view, d.scope))
           : null
         if (layer) ctx.drawImage(layer, 0, 0, 360, 640)
         else paintBorders(ctx, p.rings, view, d.scope)
@@ -413,14 +502,22 @@ const mapBeat = {
           ctx.stroke()
         }
       })
-      // Labels of the view the camera rests on (or is leaving)
+      // Labels of the view the camera rests on (or is leaving); while a
+      // captioned stop is on, the caption's club wears the label it shares
       const ls = labelsAt(tour, t, cam)
       if (ls.set !== null && ls.alpha > 0) {
-        for (const l of p.labels[ls.set] || []) {
+        const focus = active >= 0 && p.captions && p.captions[active] ? p.stops[active].clubKey : null
+        const set = (focus && p.focusLabels && p.focusLabels.get(`${ls.set}:${focus}`)) || p.labels[ls.set] || []
+        for (const l of set) {
           const pin = p.byKey.get(l.clubKey)
           const s = popAt(p.pins.indexOf(pin), p.pins.length)
           const [x, y] = toScreen(pin.base, view)
-          faded(ctx, base, ls.alpha * seg(t, s + 0.1, s + 0.4), () => haloText(ctx, l.text, x + l.dx, y + l.dy, { px: 13, family: f, color: COLORS.ink, align: l.align }))
+          faded(ctx, base, ls.alpha * seg(t, s + 0.1, s + 0.4), () => haloText(ctx, l.text, x + l.dx, y + l.dy, { px: 13, family: f, color: COLORS.ink, align: l.align, tag: l.crossed, w: l.w }))
+        }
+        // Where a close-up is, in its corner, as the land fades
+        const region = p.regions && p.regions[ls.set]
+        if (region && land < 1) {
+          faded(ctx, base, ls.alpha * (1 - land) * seg(t, 0.4, 0.8), () => caps(ctx, prep, region.text, region.x, region.y, COLORS.ink3, { align: region.align }))
         }
       }
       if (active >= 0 && n >= 2) {

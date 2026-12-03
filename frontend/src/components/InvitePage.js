@@ -356,7 +356,7 @@ function InvitePage() {
               what was shared; its box is held before it loads. Only on
               screens at least 640 px tall: on shorter ones (375x553) it
               would push Make my film below the fold. Lazy, so a short
-              screen, where it is display: none, never downloads its 43 KB */}
+              screen, where it is display: none, never downloads its 42 KB */}
           <img
             src="/og-recap-v2.png"
             alt=""

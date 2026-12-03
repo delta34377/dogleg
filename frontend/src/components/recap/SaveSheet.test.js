@@ -65,6 +65,8 @@ describe('the sheet', () => {
     // the long press must work on this picture (jsdom keeps the vendor
     // property on the style object without serializing it)
     expect(img.style.WebkitTouchCallout).toBe('default')
+    // the white poster on the white sheet has a visible edge (as on the end screen)
+    expect(img).toHaveClass('ring-1', 'ring-gray-200', 'shadow-lg')
     expect(within(sheet).queryByRole('link')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))

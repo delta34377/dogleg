@@ -53,9 +53,11 @@ export const roundLabel = (n) => `ROUND ${n}`
 
 // ---- B1 Cover -----------------------------------------------------------------
 
-export function coverSubtitle({ firstSeason, hbhShare, lite }) {
+// (A hole-by-hole year used to say "My season, hole by hole": a one-word
+// change from another golf app's opening line, so every year that isn't a
+// first season now says the same plain line)
+export function coverSubtitle({ firstSeason, lite }) {
   if (!lite && firstSeason) return 'My first season on Dogleg'
-  if (!lite && hbhShare >= 0.5) return 'My season, hole by hole'
   return 'My season in golf'
 }
 
@@ -68,7 +70,11 @@ export const captionCover = (year, subtitle, username) => (username
 export const SHOTS_UNIT = 'shots'
 // (a count on its way up says "1 shot", never "1 shots")
 export const SHOT_UNIT = 'shot'
-export const shotsFooter = (rounds, holes) => `${plural(rounds, 'round')} · ${plural(holes, 'hole')}`
+// Under the towers: '11 rounds in 9 months', or for a one-month year
+// '4 rounds in March'
+export const shotsFooter = (rounds, months, monthName = null) => (monthName
+  ? `${plural(rounds, 'round')} in ${monthName}`
+  : `${plural(rounds, 'round')} in ${plural(months, 'month')}`)
 export const monthRowLabel = (m) => (monthShort(m) || '').toUpperCase()
 export const captionShots = (shots, rounds, holes) => `${formatCount(shots)} shots: ${plural(rounds, 'round')}, ${plural(holes, 'hole')}.`
 

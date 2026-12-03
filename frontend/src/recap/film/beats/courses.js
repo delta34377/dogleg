@@ -20,15 +20,25 @@ export function barHeight(kind, v, box) {
   return box * (byPar[v] || 0.65)
 }
 
-// The rows of the chart, between the title block and the caption band
+// The rows of the chart, between the title block and the caption band.
+// A few clubs get bigger rows (up to 96 u apart, the name at 20 u), and a
+// list that doesn't fill the band sits in its middle (two or three rows at
+// its top left the lower half of the frame white for the whole part; the
+// handicap beat's short version is centred the same way)
 export const ROWS_TOP = 184
 export const ROWS_BOTTOM = 526
 export function rowsLayout(count) {
   const n = Math.max(1, count)
-  const step = clamp((ROWS_BOTTOM - ROWS_TOP) / n, 26, 72)
-  const namePx = step >= 44 ? 17 : step >= 32 ? 15 : 13
-  const barH = step >= 56 ? 14 : step >= 44 ? 10 : step >= 32 ? 8 : 6
-  return { step, namePx, countPx: namePx >= 15 ? 15 : 13, barH, barDy: step >= 32 ? 9 : 5, top: ROWS_TOP }
+  const step = clamp((ROWS_BOTTOM - ROWS_TOP) / n, 26, n <= 3 ? 96 : 72)
+  const namePx = step >= 80 ? 20 : step >= 44 ? 17 : step >= 32 ? 15 : 13
+  const barH = step >= 80 ? 18 : step >= 56 ? 14 : step >= 44 ? 10 : step >= 32 ? 8 : 6
+  const countPx = namePx >= 20 ? 17 : namePx >= 15 ? 15 : 13
+  const barDy = step >= 80 ? 12 : step >= 32 ? 9 : 5
+  // the last row's bottom (its bar) under its own top
+  const rowH = namePx + barDy + barH / 2 + 2
+  const used = (n - 1) * step + rowH
+  const top = ROWS_TOP + Math.max(0, Math.round((ROWS_BOTTOM - ROWS_TOP - used) / 2))
+  return { step, namePx, countPx, barH, barDy, top }
 }
 
 // A row's rounds: the plan's number (the same the count says); 0 when unknown

@@ -429,3 +429,72 @@ for (const name of ['og-recap-v2.png', 'og-recap.png']) {
     assert.equal(bytes.readUInt32BE(20), 630)
   })
 }
+
+// The pixels of an 8-bit PNG (palette, RGB or RGBA) as [r, g, b] rows
+function pngPixels(bytes) {
+  const zlib = require('node:zlib')
+  let at = 8
+  let width = 0
+  let height = 0
+  let type = 0
+  let palette = null
+  const idat = []
+  while (at < bytes.length) {
+    const len = bytes.readUInt32BE(at)
+    const kind = bytes.toString('ascii', at + 4, at + 8)
+    const data = bytes.subarray(at + 8, at + 8 + len)
+    if (kind === 'IHDR') {
+      width = data.readUInt32BE(0)
+      height = data.readUInt32BE(4)
+      assert.equal(data[8], 8, '8 bits a sample')
+      type = data[9]
+    } else if (kind === 'PLTE') palette = data
+    else if (kind === 'IDAT') idat.push(data)
+    at += 12 + len
+  }
+  const bpp = { 3: 1, 2: 3, 6: 4 }[type]
+  assert.ok(bpp, `colour type ${type}`)
+  const raw = zlib.inflateSync(Buffer.concat(idat))
+  const stride = width * bpp
+  const rows = []
+  let prev = Buffer.alloc(stride)
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)]
+    const line = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)))
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? line[i - bpp] : 0
+      const b = prev[i]
+      const c = i >= bpp ? prev[i - bpp] : 0
+      let add = 0
+      if (f === 1) add = a
+      else if (f === 2) add = b
+      else if (f === 3) add = (a + b) >> 1
+      else if (f === 4) {
+        const pa = Math.abs(b - c)
+        const pb = Math.abs(a - c)
+        const pc = Math.abs(a + b - 2 * c)
+        add = pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+      }
+      line[i] = (line[i] + add) & 0xff
+    }
+    rows.push(Array.from({ length: width }, (_, x) => (type === 3
+      ? [palette[line[x] * 3], palette[line[x] * 3 + 1], palette[line[x] * 3 + 2]]
+      : [line[x * bpp], line[x * bpp + 1], line[x * bpp + 2]])))
+    prev = line
+  }
+  return rows
+}
+
+// The Daylight art: the hole wholly inside the picture (it used to run off
+// its left and bottom edges, as the founder had the film's hole moved in
+// from), and everything drawn clear of the top and bottom 70 px, so the
+// /j/{username}/r landing's 144 px object-cover crop keeps the ball's path
+test('public/og-recap-v2.png: nothing touches an edge, nothing in the top or bottom 70 px', () => {
+  const rows = pngPixels(fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'og-recap-v2.png')))
+  const ink = (p) => p.some((v) => v < 245)
+  const inked = rows.map((row) => row.some(ink))
+  assert.equal(rows[0].some(ink) || rows[rows.length - 1].some(ink), false, 'top and bottom edges white')
+  assert.equal(rows.some((row) => ink(row[0]) || ink(row[row.length - 1])), false, 'left and right edges white')
+  assert.equal(inked.slice(0, 70).some(Boolean), false, 'top 70 px white')
+  assert.equal(inked.slice(-70).some(Boolean), false, 'bottom 70 px white')
+})

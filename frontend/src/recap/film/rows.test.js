@@ -1,69 +1,97 @@
-import { liteGeometry, rowGeometry, rowLength } from './rows'
-import { shotRows, planFilm } from '../plan'
-import { filmOf } from '../__fixtures__/films'
+import { BLOCK_GAP, MAX_BLOCK_W, MAX_UNIT, TOWERS_BOX, towerGeometry } from './rows'
+import { shotColumns, planFilm } from '../plan'
+import { filmOf, planOf } from '../__fixtures__/films'
 
-const totals = (strokes) => ({ strokes, scores: null })
-const hbh = (scores) => ({ strokes: scores.reduce((a, b) => a + b, 0), scores })
-
-describe('rows', () => {
-  test('months mode skips empty months', () => {
+describe('every shot: the season as towers of rounds', () => {
+  test('one column per month from the first played to the last; an empty month keeps its place', () => {
     const film = filmOf('typical')
-    const { mode, rows } = shotRows(film, 'app')
+    const { mode, columns, months } = shotColumns(film)
     expect(mode).toBe('months')
-    expect(rows.map((r) => r.label)).toEqual(['MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV'])
+    expect(columns.map((c) => c.label)).toEqual(['MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV'])
+    expect(months).toBe(9)
+    // every round is one block, as many strokes as it was drawn with
+    expect(columns.reduce((a, c) => a + c.rounds.length, 0)).toBe(film.rounds.length)
+    // a month between two played ones, with no golf, is an empty column
+    const gappy = { ...film, rounds: film.rounds.filter((r) => r.month !== 5) }
+    const g = shotColumns(gappy)
+    expect(g.columns.find((c) => c.label === 'MAY').rounds).toEqual([])
+    expect(g.months).toBe(8)
   })
 
-  test('rounds mode for one month; 13+ rounds group into 12 rows', () => {
-    const backfill = shotRows(filmOf('backfill'), 'app')
+  test('within a month the biggest round is at the bottom (no order of days)', () => {
+    const { columns } = shotColumns(filmOf('rich'))
+    columns.forEach((c) => c.rounds.slice(1).forEach((s, i) => expect(s).toBeLessThanOrEqual(c.rounds[i])))
+  })
+
+  test('a one-month year: a column per round, in date order; 13+ rounds share 12 columns', () => {
+    const backfill = shotColumns(filmOf('backfill'))
     expect(backfill.mode).toBe('rounds')
-    expect(backfill.rows).toHaveLength(4)
+    expect(backfill.columns).toHaveLength(4)
+    expect(backfill.columns.every((c) => c.label === null && c.rounds.length === 1)).toBe(true)
     const film = filmOf('typical')
     const many = { ...film, rounds: Array.from({ length: 25 }, (_, i) => ({ ...film.rounds[0], id: `r${i}`, month: 3 })) }
-    const grouped = shotRows(many, 'app')
-    expect(grouped.rows).toHaveLength(Math.ceil(25 / Math.ceil(25 / 12)))
-    expect(grouped.rows.length).toBeLessThanOrEqual(12)
-    expect(grouped.rows[0].label).toBe('MAR')
-    expect(grouped.rows.slice(1).every((r) => r.label === null)).toBe(true)
+    const grouped = shotColumns(many)
+    expect(grouped.columns.length).toBeLessThanOrEqual(12)
+    expect(grouped.columns.reduce((a, c) => a + c.rounds.length, 0)).toBe(25)
   })
 
-  test('in share, 3+ rows of one club become ROUND n', () => {
-    const { rows } = shotRows({ ...filmOf('backfill'), audience: 'share' }, 'share')
-    expect(rows.map((r) => r.label)).toEqual(['ROUND 1', 'ROUND 2', 'ROUND 3', 'ROUND 4'])
-    expect(shotRows(filmOf('backfill'), 'app').rows[0].label).toBe('Encanto')
+  test('the shots beat names no course and carries no hole scores', () => {
+    for (const id of ['backfill', 'typical', 'rich', 'v1Only']) {
+      for (const audience of ['app', 'share']) {
+        const beat = planOf(id, audience).beats.find((b) => b.id === 'shots')
+        if (!beat) continue
+        const json = JSON.stringify(beat.data)
+        expect(json).not.toMatch(/"scores"/)
+        beat.data.columns.forEach((c) => {
+          expect(c.label === null || /^[A-Z]{3}$/.test(c.label)).toBe(true)
+          c.rounds.forEach((s) => expect(typeof s).toBe('number'))
+        })
+        expect(beat.facts.some((f) => f.startsWith('club:'))).toBe(false)
+      }
+    }
   })
 
-  test('the pitch makes the busiest row 312 u wide', () => {
-    const rows = [{ label: 'A', rounds: [totals(90), totals(85)] }, { label: 'B', rounds: [totals(100)] }]
-    const geo = rowGeometry(rows)
-    expect(geo.p).toBeCloseTo(312 / rowLength(rows[0].rounds), 9)
-    expect(geo.rows[0].x1 - 24).toBeCloseTo(312, 6)
-    expect(geo.rows[1].x1 - 24).toBeLessThan(312)
+  test('the footer says rounds and months, never the old "rounds · holes"', () => {
+    const typical = planFilm(filmOf('typical'), { audience: 'app' }).beats.find((b) => b.id === 'shots')
+    expect(typical.data.footer).toBe('11 rounds in 9 months')
+    const backfill = planFilm(filmOf('backfill'), { audience: 'app' }).beats.find((b) => b.id === 'shots')
+    expect(backfill.data.footer).toMatch(/^4 rounds in [A-Z][a-z]+$/)
+    expect(typical.data.footer).not.toContain('·')
   })
 
-  test('hole-by-hole rounds are bars, totals are tally gates of five', () => {
-    const geo = rowGeometry([{ label: 'A', rounds: [hbh([4, 5, 3, 6, 8, 4, 4, 5, 4]), totals(47)] }])
-    const marks = geo.rows[0].marks
-    expect(marks.filter((m) => m.type === 'bar')).toHaveLength(9)
-    expect(marks.filter((m) => m.type === 'gate')).toHaveLength(9)
-    expect(marks.filter((m) => m.type === 'tick')).toHaveLength(2)
-    const bars = marks.filter((m) => m.type === 'bar')
-    expect(bars[2].h).toBeLessThan(bars[4].h)
+  test('the tallest tower reaches the top of the box; blocks stack from the ground with a gap', () => {
+    const geo = towerGeometry([{ label: 'A', rounds: [90, 85, 88, 92] }, { label: 'B', rounds: [92] }, { label: 'C', rounds: [] }])
+    const [a, b, c] = geo.columns
+    expect(a.blocks[0].y + a.blocks[0].h).toBeCloseTo(TOWERS_BOX.floor, 6)
+    expect(a.blocks[1].y + a.blocks[1].h).toBeCloseTo(a.blocks[0].y - BLOCK_GAP, 6)
+    const top = Math.min(...a.blocks.map((x) => x.y))
+    expect(top).toBeCloseTo(TOWERS_BOX.top, 6)
+    // a block is as tall as its strokes
+    expect(a.blocks[0].h / a.blocks[1].h).toBeCloseTo(90 / 85, 6)
+    expect(b.blocks).toHaveLength(1)
+    expect(c.blocks).toHaveLength(0)
+    // the columns share the width; blocks centred, never wider than MAX_BLOCK_W
+    expect(geo.pitch).toBeCloseTo(104, 6)
+    expect(geo.blockW).toBeLessThanOrEqual(MAX_BLOCK_W)
+    expect(b.x + geo.blockW / 2).toBeCloseTo(24 + 104 * 1.5, 6)
+    // reveal order: column by column, bottom up, by strokes
+    expect(geo.columns.flatMap((col) => col.blocks.map((x) => x.s0))).toEqual([0, 90, 175, 263, 355])
+    expect(geo.totalStrokes).toBe(447)
   })
 
-  test('a dense row (pitch under 0.9 u) turns each gate into one bar with alternating heights', () => {
-    const geo = rowGeometry([{ label: 'A', rounds: Array.from({ length: 6 }, () => totals(95)) }])
-    expect(geo.p).toBeLessThan(0.9)
-    const gates = geo.rows[0].marks.filter((m) => m.gate)
-    expect(gates.length).toBeGreaterThan(0)
-    expect(gates[0].h).not.toBe(gates[1].h)
-    expect(geo.rows[0].marks.some((m) => m.type === 'gate')).toBe(false)
+  test('a small year keeps its blocks a sensible size: they stand lower, not taller', () => {
+    const geo = towerGeometry([{ label: 'A', rounds: [90] }, { label: 'B', rounds: [44] }])
+    expect(geo.unit).toBe(MAX_UNIT)
+    expect(geo.columns[0].blocks[0].h).toBeCloseTo(90 * MAX_UNIT, 6)
+    expect(geo.columns[1].blocks[0].h).toBeCloseTo(44 * MAX_UNIT, 6)
   })
 
-  test('lite: one block per round', () => {
-    const geo = liteGeometry([{ label: 'MAR', blocks: 1 }, { label: 'APR', blocks: 3 }])
-    expect(geo.rows.map((r) => r.blocks.length)).toEqual([1, 3])
-    expect(geo.count).toBe(4)
-    expect(geo.rows[1].blocks[0].w).toBe(18)
+  test('a very busy month still fits the box', () => {
+    const geo = towerGeometry([{ label: 'A', rounds: Array.from({ length: 60 }, () => 80) }])
+    const blocks = geo.columns[0].blocks
+    expect(Math.min(...blocks.map((x) => x.y))).toBeGreaterThanOrEqual(TOWERS_BOX.top - 0.01)
+    expect(geo.gap).toBe(1)
+    blocks.forEach((x) => expect(x.h).toBeGreaterThan(2))
   })
 
   // Founder feedback round 1: the end card's season print (every round,

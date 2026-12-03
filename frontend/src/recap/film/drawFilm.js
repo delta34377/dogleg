@@ -1,6 +1,12 @@
-// drawFilm(ctx, t, prep, scale, onBeatError?): one frame of the film.
+// drawFilm(ctx, t, prep, scale, onBeatError?, view?): one frame of the film.
 // The same function draws the player (t = elapsed seconds), the poster
 // (t = total - 0.001, at x3) and the video (t = i / 30).
+//
+// `view` is the part of the frame a viewer can see, { top, bottom } in u:
+// the player passes the band its two bars leave (FilmPlayer frameLayout),
+// so the cover and the end card can keep their decorative holes and the
+// header card clear of the bars on a short phone. The poster and the video
+// have no bars: FULL_VIEW, the whole frame, and their layout never moves.
 //
 // It sets the scale transform, fills the background, then draws every beat
 // visible at t (outgoing first) inside save / try / catch / finally
@@ -12,7 +18,9 @@ import { COLORS } from './theme'
 import { beatsAt } from './timeline'
 import { BEATS } from './beats'
 
-export function drawFilm(ctx, t, prep, scale = 1, onBeatError) {
+export const FULL_VIEW = Object.freeze({ top: 0, bottom: FRAME.H })
+
+export function drawFilm(ctx, t, prep, scale = 1, onBeatError, view = FULL_VIEW) {
   if (!ctx || !prep || !prep.plan) return
   try {
     ctx.setTransform(scale, 0, 0, scale, 0, 0)
@@ -36,7 +44,7 @@ export function drawFilm(ctx, t, prep, scale = 1, onBeatError) {
       ctx.save()
       saved = true
       ctx.globalAlpha = alpha
-      mod.draw(ctx, localT, beat, prep)
+      mod.draw(ctx, localT, beat, prep, view || FULL_VIEW)
     } catch (error) {
       if (typeof onBeatError === 'function') {
         try {

@@ -87,6 +87,14 @@ Last updated: 2026-12-03
   URL check and the phone check (founder steps 4 and 5). Details, the
   video kill switch and known limits:
   [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).
+- **Year film feedback round 1 and the "Daylight" look (2026-12-03):** on
+  `claude/sleepy-carson-xx3ek6`, not live (no PR yet). The founder's notes
+  on their own film, the look they picked from three drafts, and the fixes
+  from its review: in the film's section
+  [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03),
+  before its known limits.
+  Before it merges: tell the ads session about the restyled landing card
+  and preview picture (same URLs).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
@@ -483,26 +491,33 @@ in the shared film, the handicap shown in every direction, the
 
 **What it does.** `/recap` (the Feed banner "Your 2026 film is ready", 1 Dec
 to 15 Jan) plays a short silent film of the golfer's year, drawn on the
-phone in dark green and cream with a serif display face, no emoji. Up to
-nine parts, each only when the golfer's data has something to say: the
-year ("My first season on Dogleg" for this year's sign-ups); every shot,
-each round drawn as a strip (2+ rounds); the best round inked on a paper
-scorecard (circles for birdies); the best-ball card (best score on every
-hole of a course played 2+ times hole by hole, only when it beats the best
-round there); birdies circled one by one, or pars; the courses as little
-skylines from their hole lengths (or one big one); a map with the season
-replayed in date order (2+ clubs with coordinates in the lower 48); the
-handicap index (down, up, first or steady, neutral words, a chart for down
-and up); and an end card that is also the poster, with the golfer's
-`www.dogleg.io/j/{username}/r`. Films run 7 to 50 s; a 1-round film is 4
-parts (about 17 s). Pause, hold to pause, tap zones, "Show as text",
+phone. Live today: dark green and cream with a serif display face. On
+`claude/sleepy-carson-xx3ek6` (not live): Dogleg's own look ("Daylight":
+white, the app's greens, gray text, one orange flag, big numbers and
+titles in Outfit ExtraBold, the dog on the cover, the end card and the
+poster), no emoji. As on the branch: up to nine parts, each only when the
+golfer's data has something to say: the year ("My first season on Dogleg"
+for this year's sign-ups, else "My season in golf"); every shot, the
+season as towers of rounds (one column per month, each round a block as
+tall as its strokes; 2+ rounds); the best round on a green card, with its
+scorecard as a white app-style card (circles for birdies); the best-ball
+card (best score on every hole of a course played 2+ times hole by hole,
+only when it beats the best round there); birdies landing one by one, or
+pars; the courses as a list (each club's name, "N rounds" and a bar that
+long; with one club, its holes as bars by length); a map with the season
+replayed in date order, the camera zooming in on groups of nearby courses,
+a close-up naming its state in a corner (2+ clubs with coordinates in the
+lower 48); the handicap index (down, up, first or steady, neutral words, a
+chart for down and up); and an end card that is also the poster, with the
+golfer's `www.dogleg.io/j/{username}/r`. Films run 7 to 60 s (the longest
+possible plan is 59.5 s); a 1-round film is 4 parts (about 17 s). Pause, hold to pause, tap zones, "Show as text",
 captions for screen readers, and reduced motion (one still per part) all
 work.
 
 At the end the phone makes a video (MP4, H.264, 1080 x 1920, silent; 720p
 on a slow phone) and a picture (PNG 1080 x 1920) of the **share film**: the
-same film without private-round names, dates and cards (a private round's
-bars are drawn from its total) or private-only clubs (not even their
+same film without private-round names, dates and cards (a private round
+is drawn from its total) or private-only clubs (not even their
 state: with one, the share film names no state at all) and with its
 handicap chart drawn one point per month (the index after the month's
 last rated day), never by day, and
@@ -577,7 +592,10 @@ story (StoryFallback) with its share fixes.
    check" in the database README): watch your film to the end in the installed app and
    in Safari, wait for "Send to my golf group" (under about 30 s), share
    the video to Messages, WhatsApp and Instagram (save, then post), check
-   the serif face, and lock the phone mid-way (it starts again by itself).
+   the display face (on the live film, the serif; after the Daylight
+   release, the heavy, rounded Outfit of the link preview picture, not the
+   phone's own bold system font), and lock the phone mid-way (it starts
+   again by itself).
 
 **How the founder turns the video off** (one line in the Supabase SQL
 editor; no deploy; the film, the poster and the link keep working; admins
@@ -914,6 +932,54 @@ handicap" fits next to its number and "HANDICAP" on the end card and the
 1080x1920 poster, and the new golfer's app film marks both the handicap
 part and the end card "Different in your video".
 
+**Film feedback round 1 and the "Daylight" look (2026-12-03, on the branch, not live)**
+
+On `claude/sleepy-carson-xx3ek6`. From the founder's notes on their own
+film: the best-ball card holds 8.0 s; birdies land one at a time (under 3
+a second) and the finished grid holds at least 3 s (the part is 6.5 to
+9.5 s); every count runs 1, 2, 3 ... with the singular at 1 (count-ups no
+longer start at 10); the map's camera zooms in on groups of nearby courses
+(`mapTour.js`; the map is 8.0 to 11.5 s) and its replay never stops at the
+same place twice in a row; the end card's season print is gone; both caps
+are 60 s (longest plan 59.5 s; `rich` 56.0 s). Then the founder picked the
+"Daylight" look: white, Dogleg's greens, gray text, one orange flag,
+Outfit ExtraBold for big numbers and titles (in place of Instrument
+Serif), the dog on the cover, the end card and the poster, a dogleg hole
+drawn from above, the best round's scorecard as a white app-style card on
+a green card, and the courses as a labelled list (name, "N rounds", a bar
+that long). The Feed banner, the `/j/{username}/r` landing (a white card),
+"Add rounds" and the link preview picture (`og-recap-v2.png`) follow it.
+
+Fixes from the Daylight review (same branch):
+- Less like the other golf app's film: B2 is now the season as towers of
+  rounds (one column per month, each round a block as tall as its strokes,
+  biggest at the bottom; "11 rounds in 9 months" under it), not rows of
+  per-hole bars with "N rounds · N holes"; the cover says "My season in
+  golf", never "My season, hole by hole".
+- Short phones: the player passes the film the band between its bars. At
+  390x664 and 375x553 in Safari the cover's hole is drawn smaller towards
+  its green, the end card's hole smaller under the link (left out at
+  375x553), and the end card's header card and tiles start 24 or 48 u
+  lower. The poster and the video never change.
+- The birdie grid never cuts a club name mid-word (two lines up to 16
+  holes, else whole words); a club named after a state keeps "GC" or "CC"
+  ("Colorado GC", never "Colorado" under "Across 3 states").
+- The map: the label two nearby clubs share is the replay caption's club
+  while it is on; a close-up names its state in a free corner; a label an
+  arc still crosses sits on a white tag; its border layers are cached by
+  the view they paint (the app and share films shared one cache keyed by
+  the view's index, so a share frame could show the app film's borders).
+- Layout: 2 to 4 clubs sit in the middle of the frame, with bigger rows; a
+  shared private best round is centred on its green card; a two-line
+  milestone tag ends above the to-par; the end card's year steps down
+  when the display face doesn't load; a lite film's lone 12-hole round
+  shows its holes and strokes on the end card; the save sheet's white
+  poster has an edge; the preview picture's hole sits wholly inside it,
+  clear of the landing's crop.
+- Privacy 3.6 is unchanged: nothing new is shown (the corner state is one
+  the film already counts; in the shared film only clubs with public
+  rounds have a pin), and B2 no longer carries any hole score.
+
 **Known limits**
 - One leftover in the shared film's privacy, rare: with more than 40
   clubs (or 150 rounds) the clubs and rounds `get_year_wrap` returns are
@@ -977,9 +1043,10 @@ part and the end card "Different in your video".
   off by a day around New Year.
 - A regional map zooms to at least 0.25° around the courses (the spec said
   0.6°), so a one-metro year fills the frame.
-- The service worker precaches about 145 kB gzip more than loop 2 alone
-  (the Mediabunny encoder chunk, about 59 kB, the `/recap` chunk, about 56
-  kB, a shim and Instrument Serif; 36 entries, about 689 kB in all). Left
+- The service worker precaches about 175 kB gzip more than loop 2 alone
+  (the Mediabunny encoder chunk, about 59 kB, the `/recap` chunk, about 63
+  kB, a shim, the Outfit font (14 kB) and the dog (25 kB); 37 entries,
+  about 711 kB in all, measured on the Daylight build). Left
   as is: leaving the encoder out of the precache would save most of it,
   and the export already falls back to the poster.
 - Inside Instagram's and Facebook's in-app browsers, "Continue with

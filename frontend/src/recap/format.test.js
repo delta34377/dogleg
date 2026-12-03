@@ -60,6 +60,23 @@ describe('format', () => {
     expect(shortName(null)).toBeNull()
   })
 
+  // A club named after a state read as the state ("Colorado" under
+  // "Across 3 states", and in "Farthest apart: Colorado and ..."): it keeps
+  // a short suffix
+  test('shortName keeps a suffix on a name that would read as a place', () => {
+    expect(shortName('Colorado Golf Club')).toBe('Colorado GC')
+    expect(shortName('Virginia CC')).toBe('Virginia CC')
+    expect(shortName('Maryland Golf & Country Club')).toBe('Maryland CC')
+    expect(shortName('NEW MEXICO GOLF CLUB')).toBe('New Mexico GC')
+    expect(shortName('Scotland Golf Links')).toBe('Scotland GC')
+    expect(shortName('Ohio C.C.')).toBe('Ohio CC')
+    // a place with more to its name is still cut as before
+    expect(shortName('Arizona Biltmore Golf Club')).toBe('Arizona Biltmore')
+    expect(shortName('Mesa CC')).toBe('Mesa')
+    // a bare state name with no suffix to cut stays as it is
+    expect(shortName('Colorado')).toBe('Colorado')
+  })
+
   test('localDateString is the phone\'s own date', () => {
     expect(localDateString(new Date(2026, 11, 31, 23, 30))).toBe('2026-12-31')
     expect(localDateString(new Date(2026, 0, 5))).toBe('2026-01-05')

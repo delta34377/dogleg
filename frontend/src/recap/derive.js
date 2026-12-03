@@ -635,6 +635,9 @@ export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app
     pins.push({
       clubKey: c.clubKey,
       short: names ? c.short : null,
+      // (its state: a close-up's corner says where it is; in the shared
+      // film only clubs with public rounds have a pin)
+      state: typeof c.state === 'string' && c.state ? c.state : null,
       lat: c.lat,
       lng: c.lng,
       rounds: share ? c.publicRounds : c.rounds,

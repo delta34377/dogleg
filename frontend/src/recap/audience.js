@@ -8,13 +8,14 @@
 // 'app' returns the film unchanged (the golfer's own view; toggles ignored).
 // 'share':
 // - private rounds keep only their numbers: no date, course or club name or
-//   key, and no hole-by-hole card (scores, pars, yards, out/in), so B2
-//   draws them as tally gates of their total, never one bar per hole; they still count in the totals and their month stays for
-//   month rows; their B4 cells keep only the hole number (as every cell does
+//   key, and no hole-by-hole card (scores, pars, yards, out/in); they
+//   still count in the totals, and their month stays for B2's month
+//   towers (one block per round, its total); their B4 cells keep only the
+//   hole number (as every cell does
 //   with course names off; the holes were found from the app film);
 // - the rounds go in their own order (shareOrder): month by month, a
 //   month's public rounds in date order, then its private rounds by id, so
-//   nothing drawn in round order (B2's rows and bars, ROUND n, the pars
+//   nothing drawn in round order (B2's blocks, ROUND n, the pars
 //   rows, the B4 cells) tells where a private round's day
 //   falls among the public rounds' days; the B4 cells and pars rows are
 //   worked out again in that order;
@@ -47,8 +48,10 @@
 //   judged from public rounds' days too), all pins equal; labels, replay
 //   captions and the end line only with course names; null when the Map
 //   switch is off or < 2 pins;
-// - "My season, hole by hole" on the cover counts the rounds as shared
-//   (a private round is drawn as a total);
+// - hbhShare (the share of rounds with hole scores) counts the rounds as
+//   shared (a private round is a total there); no beat draws it any more
+//   (the cover's "My season, hole by hole" is gone), but the film's model
+//   stays true to what is shared;
 // - the handicap beat goes when the "Your handicap" switch is off (every
 //   kind is shown when it is on, neutrally); with a 1 January index, its
 //   chart has that start, then one point per month, the index after the

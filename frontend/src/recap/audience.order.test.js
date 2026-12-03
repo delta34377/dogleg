@@ -398,8 +398,8 @@ const PAIRS = [
     (specs) => specs.map((s, i) => (i === 3 ? { ...s, on: `${YEAR}-05-20` } : s)),
     { tenure: FIRST_SEASON, handicap: {}, series: [] },
   ],
-  // A private round entered hole by hole or as a total (the cover's "My
-  // season, hole by hole" counted it)
+  // A private round entered hole by hole or as a total (the cover's old
+  // "My season, hole by hole" counted it; B2's old per-hole bars drew it)
   [
     'whether a private round has a card',
     [
@@ -445,9 +445,11 @@ const PAIRS = [
 // Pairs the golfer's own film no longer draws either, though their data
 // differs: the courses list stopped drawing each club's holes (founder
 // feedback round 2: bars of rounds), so a private round's tees at one of
-// several clubs reach no frame of either film. The pair stays, so a list
-// that draws holes again is checked; its data must still differ
-const APP_DATA_ONLY = new Set(['the tees of a private round'])
+// several clubs reach no frame of either film; and with B2 as towers of
+// rounds and one cover line for every season, whether a private round has
+// a card reaches no frame either. The pairs stay, so a beat that draws
+// them again is checked; their data must still differ
+const APP_DATA_ONLY = new Set(['the tees of a private round', 'whether a private round has a card'])
 
 describe('the shared film never depends on where or when a private round was played', () => {
   test.each(PAIRS.map(([name, specs, move, opts], k) => [name, specs, move, opts, k]))('%s', async (name, specs, move, opts = {}, k) => {

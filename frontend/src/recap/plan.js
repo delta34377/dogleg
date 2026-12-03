@@ -105,105 +105,74 @@ function planCover(film) {
 }
 
 // ---- B2 Every shot -----------------------------------------------------------------
+//
+// The season as towers of rounds (the old rows of per-hole bars, one per
+// month, read as another golf app's sound-wave strips; the founder asked
+// for a film that looks less like that app's).
+// One column per month from the first month played to the last (a month
+// with no golf in between keeps its place, empty), each round a block
+// stacked on its month, as tall as its strokes, the biggest at the bottom.
+// A one-month year: one column per round in date order (a few rounds per
+// column past 12). No per-hole scores and no course names: the blocks are
+// the rounds' totals, by month (Privacy 3.6: "your shots, rounds and holes,
+// by month").
 
-const roundView = (r) => ({
-  strokes: drawnStrokes(r),
-  scores: Array.isArray(r.scores) && r.scores.some((s) => Number.isInteger(s)) ? r.scores.filter((s) => Number.isInteger(s)) : null,
-})
+const byStrokes = (a, b) => b - a
 
-export function shotRows(film, audience) {
+export function shotColumns(film) {
   const rounds = film.rounds
   const months = [...new Set(rounds.map((r) => r.month))].sort((a, b) => a - b)
   if (months.length >= 2) {
-    return {
-      mode: 'months',
-      rows: months.map((m) => ({
-        label: monthRowLabel(m),
-        fact: `month:${m}`,
-        rounds: rounds.filter((r) => r.month === m).map(roundView),
-        privateName: false,
-      })),
+    const columns = []
+    for (let m = months[0]; m <= months[months.length - 1]; m++) {
+      const here = rounds.filter((r) => r.month === m).map(drawnStrokes).sort(byStrokes)
+      columns.push({ label: monthRowLabel(m), month: m, fact: here.length ? `month:${m}` : null, rounds: here })
     }
+    return { mode: 'months', months: months.length, columns }
   }
-  if (rounds.length > 12) {
-    const per = Math.ceil(rounds.length / 12)
-    const rows = []
-    for (let i = 0; i < rounds.length; i += per) {
-      rows.push({
-        label: i === 0 ? monthRowLabel(rounds[0].month) : null,
-        fact: i === 0 ? `month:${rounds[0].month}` : null,
-        rounds: rounds.slice(i, i + per).map(roundView),
-        privateName: false,
-      })
-    }
-    return { mode: 'rounds', rows }
+  const per = Math.ceil(rounds.length / 12)
+  const columns = []
+  for (let i = 0; i < rounds.length; i += per) {
+    columns.push({ label: null, month: months[0], fact: i === 0 ? `month:${months[0]}` : null, rounds: rounds.slice(i, i + per).map(drawnStrokes) })
   }
-  // One row per round. In share, a list of the same club in date order reads
-  // as "where he plays lately", so 3+ rows of one club -> ROUND n everywhere.
-  const perClub = new Map()
-  rounds.forEach((r) => perClub.set(r.clubKey, (perClub.get(r.clubKey) || 0) + 1))
-  const anonymous = audience === 'share' && [...perClub.values()].some((k) => k >= 3)
-  return {
-    mode: 'rounds',
-    rows: rounds.map((r, i) => {
-      const named = !anonymous && r.clubShort
-      return {
-        label: named ? r.clubShort : roundLabel(i + 1),
-        fact: named ? `club:${r.clubKey}` : null,
-        rounds: [roundView(r)],
-        privateName: !!(named && r.private),
-      }
-    }),
-  }
+  return { mode: 'rounds', months: 1, columns }
 }
 
-function planShots(film, audience) {
-  if (film.lite) {
-    if (film.totals.rounds < 2) return null
-    const rows = []
-    film.monthRounds.forEach((n, i) => {
-      if (n > 0) rows.push({ label: monthRowLabel(i + 1), fact: `month:${i + 1}`, blocks: n })
-    })
-    if (!rows.length) return null
-    return {
-      id: 'shots',
-      variant: 'lite',
-      settle: 4.9,
-      facts: [`shots:${film.totals.shots}`, `rounds:${film.totals.rounds}`, `holes:${film.totals.holes}`, ...rows.map((r) => r.fact)],
-      heroFact: `shots:${film.totals.shots}`,
-      caption: captionShots(film.totals.shots, film.totals.rounds, film.totals.holes),
-      data: {
-        mode: 'lite',
-        shots: film.totals.shots,
-        shotsText: formatCount(film.totals.shots),
-        unit: SHOTS_UNIT,
-        unitOne: SHOT_UNIT,
-        footer: shotsFooter(film.totals.rounds, film.totals.holes),
-        rows,
-        watermark: watermark(film),
-      },
-    }
+// The lite film knows each month's number of rounds, not their strokes:
+// every block is the same height (the year's strokes over its rounds)
+function liteColumns(film) {
+  const played = film.monthRounds.map((n, i) => (n > 0 ? i + 1 : null)).filter(Boolean)
+  if (!played.length) return null
+  const each = film.totals.rounds > 0 ? film.totals.shots / film.totals.rounds : 1
+  const columns = []
+  for (let m = played[0]; m <= played[played.length - 1]; m++) {
+    const n = film.monthRounds[m - 1]
+    columns.push({ label: monthRowLabel(m), month: m, fact: n > 0 ? `month:${m}` : null, rounds: Array.from({ length: n }, () => each) })
   }
-  if (film.rounds.length < 2) return null
-  const { mode, rows } = shotRows(film, audience)
+  return { mode: 'lite', months: played.length, columns }
+}
+
+function planShots(film) {
+  if (film.lite ? film.totals.rounds < 2 : film.rounds.length < 2) return null
+  const shape = film.lite ? liteColumns(film) : shotColumns(film)
+  if (!shape) return null
   const facts = [`shots:${film.totals.shots}`, `rounds:${film.totals.rounds}`, `holes:${film.totals.holes}`]
-  rows.forEach((r) => { if (r.fact && !facts.includes(r.fact)) facts.push(r.fact) })
+  shape.columns.forEach((c) => { if (c.fact && !facts.includes(c.fact)) facts.push(c.fact) })
   return {
     id: 'shots',
-    variant: mode,
+    variant: shape.mode,
     settle: 4.9,
-    private: rows.some((r) => r.privateName),
     facts,
     heroFact: `shots:${film.totals.shots}`,
     caption: captionShots(film.totals.shots, film.totals.rounds, film.totals.holes),
     data: {
-      mode,
+      mode: shape.mode,
       shots: film.totals.shots,
       shotsText: formatCount(film.totals.shots),
       unit: SHOTS_UNIT,
       unitOne: SHOT_UNIT,
-      footer: shotsFooter(film.totals.rounds, film.totals.holes),
-      rows: rows.map(({ label, rounds }) => ({ label, rounds })),
+      footer: shotsFooter(film.totals.rounds, shape.months, shape.mode === 'rounds' ? monthLong(shape.columns[0].month) : null),
+      columns: shape.columns.map(({ label, rounds }) => ({ label, rounds })),
       watermark: watermark(film),
     },
   }
@@ -458,7 +427,7 @@ function planBirdies(film) {
   }
   if (counts.pars >= 5 && parsRows.length) {
     // One club down three rows reads as a list, not a grid (and, shared, as
-    // "where he plays lately", as in B2): ROUND n on every row then. Shared,
+    // "where he plays lately"): ROUND n on every row then. Shared,
     // a private round's row has no name, so with one of them every row is
     // ROUND n (a club's name over ROUND 4 read oddly; final pass round 3)
     const perLabel = new Map()
@@ -647,6 +616,7 @@ function planMap(film) {
         lat: p.lat,
         lng: p.lng,
         label: m.labels ? p.short : null,
+        state: p.state || null,
         big: m.mostPlayedKey === p.clubKey,
       })),
       stops,
@@ -778,6 +748,13 @@ export function endCells(film, beats) {
     add(CELL.HANDICAP, formatIndex(h.end), h.kind === 'down' && h.delta !== null ? downArrow(h.delta) : null)
   }
   if (rounds >= 2) add(CELL.SHOTS, formatCount(film.totals.shots))
+  // One round with no best-round beat (the lite film's 12-hole round, say):
+  // its holes and strokes, so the poster is never a header over an empty
+  // band (a single round is its own best: its numbers may show)
+  if (rounds === 1 && !best) {
+    if (film.totals.holes > 0) add(CELL.HOLES, formatCount(film.totals.holes))
+    if (film.totals.shots > 0) add(CELL.SHOTS, formatCount(film.totals.shots))
+  }
   if (rounds >= 3 && cells.length < 4) add(CELL.ROUNDS, formatCount(rounds))
   if (cells.length < 2 && best && best.data.chip) {
     const dog = film.best.hero.dog

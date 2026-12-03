@@ -231,7 +231,12 @@ describe.each(Object.keys(VARIANTS))('%s, share plan', (id) => {
     // no private-only club's state (Privacy 3.6: "only its numbers")
     const pubStates = new Set(app.clubs.filter((c) => !c.privateOnly && c.state).map((c) => stateName(c.state)))
     const privStates = app.clubs.filter((c) => c.privateOnly && c.state).map((c) => stateName(c.state)).filter((x) => x && !pubStates.has(x))
-    expect(privStates.filter((x) => all.includes(x))).toEqual([])
+    // (in any case: a map close-up names its state in caps in a corner)
+    expect(privStates.filter((x) => lower.includes(x.toLowerCase()))).toEqual([])
+    // nor its code, where a busy close-up names its states by code ("OR · WA")
+    const privCodes = new Set(app.clubs.filter((c) => c.privateOnly && c.state && !pubStates.has(stateName(c.state))).map((c) => c.state))
+    const codes = strings.filter((x) => /^[A-Z]{2}( · [A-Z]{2})?$/.test(x)).flatMap((x) => x.split(' · '))
+    expect(codes.filter((c) => privCodes.has(c))).toEqual([])
   })
 })
 

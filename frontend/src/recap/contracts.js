@@ -206,13 +206,13 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @typedef {Object} FilmRound
  * @property {string} id
  * @property {string|null} on            'YYYY-MM-DD' (null for a private round in share)
- * @property {number} month              1..12 (kept in share, for month rows)
+ * @property {number} month              1..12 (kept in share, for B2's month towers)
  * @property {string|null} courseKey
  * @property {string} clubKey
  * @property {string|null} courseName
  * @property {string|null} clubName
  * @property {string|null} displayName   getDisplayName({ course_name, club_name }) for B3 / best-ball
- * @property {string|null} clubShort     shortName(club ?? courseName): THE short name of B2, B4, B5, map
+ * @property {string|null} clubShort     shortName(club ?? courseName): THE short name of B4, B5, map
  * @property {number|null} holes
  * @property {number} score
  * @property {number|null} f9
@@ -471,7 +471,8 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
 
 // prepareFilm(plan, { fonts, logo, layers }) -> Promise<FilmPrep>
 // validatePlan(plan, prep) -> BeatId[]          (prep.failed + beats whose draw throws)
-// drawFilm(ctx, t, prep, scale, onBeatError?) -> void   (sets the transform itself)
+// drawFilm(ctx, t, prep, scale, onBeatError?, view?) -> void   (sets the transform itself;
+//   view { top, bottom } in u: the band the player's bars leave, FULL_VIEW elsewhere)
 // timeline: beatsAt(plan, t) -> BeatAt[], stillTime(beat) -> t, entryTime(plan, i) -> t, indexAt(plan, t) -> i
 // renderPoster(sharePlan, prep) -> Promise<Blob>   (PNG 1080x1920; NotSharePlan for an app plan)
 

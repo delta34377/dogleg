@@ -1246,8 +1246,11 @@ fallback Share button (and print "Not implemented: getContext").
 
 ## Year in review (the film)
 
-December 2026 ("Your 2026 film", year wrap v2), built on the branch, not
-live yet. `/recap` plays the golfer's year as a short silent film drawn on
+December 2026 ("Your 2026 film", year wrap v2), live since 2026-12-03
+(PR #26). The founder's round-1 feedback (pacing, counts from 1, the map's
+camera, no season print), the "Daylight" look and the fixes from its
+review (B2 as towers of rounds, one cover line, the short-phone band) are
+on `claude/sleepy-carson-xx3ek6`, not live yet. `/recap` plays the golfer's year as a short silent film drawn on
 a `<canvas>`, ending on a poster; the phone turns the share version into an
 MP4 and a PNG. Founder decisions behind it: everything in one release, the
 video on for everyone (with a kill switch), the map in the shared film,
@@ -1292,8 +1295,9 @@ the main bundle):
   handicap kinds `down` / `up` / `first` / `steady`), `audience.js`
   (`forAudience(film, 'app' | 'share', toggles)`, **the privacy
   boundary**: the share film has no private round's course, club, date or
-  card (its `scores`, `pars` and `yards` are null, so its bars are drawn
-  from the total and can't be measured back into the card), no
+  card (its `scores`, `pars` and `yards` are null; B2 draws every round as
+  one block of its total anyway, so nothing there measures back into a
+  card), no
   private-only club (not even its state) or map pin, no day in its
   handicap chart (one point per month, the index after the month's last
   rated day, which counts every round of the month whatever their order,
@@ -1311,7 +1315,9 @@ the main bundle):
   off. Nothing in it depends on
   where or when a private round was played: its rounds go month by month,
   public ones in date order then private ones by id (`shareOrder`; B2's
-  rows and bars, `ROUND n`, the B4 cells and pars rows);
+  columns in a one-month year, `ROUND n`, the B4 cells and pars rows; in
+  B2's month towers a month's blocks go biggest first, so they hold no
+  order of days at all);
   course tiles, map pins and skylines (course, tees, yards line, pars)
   come from public rounds only, never the course row's pars
   (`get_year_wrap` ranks clubs and courses, and picks a course's hole
@@ -1332,7 +1338,7 @@ the main bundle):
   badge that a private round's day or course could have given or taken,
   since the badges were worked out from every earlier round, private ones
   included: no "Personal best" at all with a private 18 in its month,
-  which made it one when it was the only earlier 18); "hole by hole" on the cover counts private rounds as totals;
+  which made it one when it was the only earlier 18); the cover says "My season in golf" (or "My first season on Dogleg") whatever the rounds' cards (its old "My season, hole by hole" was one word off another golf app's opening line);
   shared pars rows are all `ROUND n` when one of them is a private round;
   `listShareToggles`, which lists "Course names" only when the share film
   has a name to take off), `plan.js` (`planFilm`: which parts play, their
@@ -1378,7 +1384,13 @@ the main bundle):
   "Not in your video" (a part the video leaves out), "Different in your
   video" (a part the video draws differently, e.g. the map without its
   replay) and "What friends see" chips; it frees its canvas on unmount; the bottom bar turns
-  opaque where the watermark would show through it, at 375x553),
+  opaque where the watermark would show through it, at 375x553; it passes
+  `drawFilm` the band between its bars, `frameLayout().view` in u, so on a
+  short phone (390x664 or 375x553 in Safari) the cover's hole is drawn
+  smaller towards its green, the end card's hole smaller under the link
+  (or left out under half size) and the end card's header card and tiles
+  start 24 or 48 u lower; the poster and the MP4 get `FULL_VIEW` and never
+  change),
   `EndScreen.js` (the poster, capped so the share buttons right under it
   stay above the fold, then the three switches Course names / Map / Your
   handicap, the share buttons behind one in-flight guard, the notes, Add
@@ -1440,8 +1452,16 @@ text under 13 u (13 CSS px or more on phones from 360 px wide, about
 11.6 px at 320); B6's chart spans at least 2.0 strokes (`MIN_RANGE`,
 centred on the season, so a 0.1 change isn't a full-height cliff) and its
 start, end and low labels are placed where the chart's line never crosses
-them; a counting hero's unit sits past the
-widest the count can be; rounded rectangles via
+them; every count runs 1, 2, 3 ... with its unit singular at 1 (`unitFor`);
+a counting hero's unit sits past the widest count with as many digits as
+the one shown (`countUnit`'s `byLen`, `unitXFollow`), glides on when the
+count gains a digit and settles next to the final number; a golfer's club
+name is never cut mid-word (the birdie grid wraps it onto two lines or
+keeps whole words, `clubLabel`; `shortName` keeps "GC" / "CC" on a club
+named after a state or country, so "Colorado Golf Club" is never just
+"Colorado" under "Across 3 states"); the map's layer cache is keyed by the
+view a layer paints (`viewKey`), never by its place in one film's tour,
+since the app and share films share it; rounded rectangles via
 `roundRectPath` (never `ctx.roundRect`, iOS 15).
 
 **Testing it.** Jest runs the engine against `recap/__fixtures__/personas.js`
@@ -1620,11 +1640,12 @@ registration in `src/serviceWorkerRegistration.js`):
   and everyone arriving from an ad never get it.
 - It stores this build's `index.html` and `/static` files (Cache Storage
   `workbox-precache-v2-…`): the app's own code, no personal data. Measured
-  on the 2026-12-03 build: 36 files, about 2.25 MB on the phone, about
-  680 KB to download (32 files, 1.8 MB and 535 KB before the year-in-review
-  film). The film's share of that: the `/recap` chunk (165 KB, 54 KB gz),
-  Mediabunny (228 KB, 59 KB gz), the US map (36 KB, 11 KB gz) and the
-  Instrument Serif font (21 KB; since replaced by Outfit ExtraBold, 14 KB). Many more entries than the build's
+  on the Daylight build (2026-12-03, `claude/sleepy-carson-xx3ek6`): 37
+  files, about 2.3 MB on the phone, about 710 KB to download (32 files,
+  1.8 MB and 535 KB before the year-in-review film). The film's share of
+  that: the `/recap` chunk (188 KB, 63 KB gz), Mediabunny (228 KB, 59 KB
+  gz), the US map (36 KB, 11 KB gz), the Outfit ExtraBold font (14 KB) and
+  the dog (`art/dogleg-dog.png`, 25 KB). Many more entries than the build's
   `asset-manifest.json` lists can be normal after a failed install (the
   next version's files fetched before the failure); the next good install
   removes them. Files in `public/` other than `index.html` are not

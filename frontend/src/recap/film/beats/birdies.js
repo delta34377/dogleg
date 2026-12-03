@@ -15,7 +15,7 @@ import { COL_W, X0, UNIT_GAP, big, caps, countUnit, countUp, dot, drawWatermark,
 import { formatCount } from '../../format'
 
 // Cell centres and sizes by layout
-export function birdieLayout(count) {
+export function birdieLayout(count, { wrap = false } = {}) {
   if (count <= 3) {
     // Two or three holes: big badges, so the frame isn't mostly empty
     const xs = Array.from({ length: count }, (_, i) => X0 + (COL_W * (i + 0.5)) / count)
@@ -33,13 +33,54 @@ export function birdieLayout(count) {
   }
   // 13 to 20 cells, four across, the block centred between the hero (and
   // its "Including" line) and the hole-of-year lines from 492. The badge is
-  // 14 u with its number at 14 u, so "17" keeps clear of the ring
+  // 14 u with its number at 14 u, so "17" keeps clear of the ring. Up to 16
+  // cells, a club name that doesn't fit one line takes two (`wrap`): the
+  // rows are then 70 u apart, not 56
   const n = Math.min(count, 20)
   const rows = Math.ceil(n / 4)
-  const blockH = (rows - 1) * 56 + 14 + 32 + 3
+  const step = wrap && n <= 16 ? 70 : 56
+  const blockH = (rows - 1) * step + 14 + 32 + (step > 56 ? CLUB_LINE : 0) + 3
   const y0 = Math.round(336 - blockH / 2 + 14)
   const xs = [63, 141, 219, 297]
-  return { r: 14, numPx: 14, clubDy: 32, monthDy: null, cells: Array.from({ length: n }, (_, i) => ({ x: xs[i % 4], y: y0 + Math.floor(i / 4) * 56 })) }
+  return { r: 14, numPx: 14, clubDy: 32, monthDy: null, clubLines: step > 56 ? 2 : 1, cells: Array.from({ length: n }, (_, i) => ({ x: xs[i % 4], y: y0 + Math.floor(i / 4) * step })) }
+}
+
+// A club's name under its badge, at 13 u: whole on one line when it fits;
+// else on two lines, broken between words, where the layout has room for
+// them; else whole words from its start ("Pebble Creek" for "Pebble Creek
+// North"), and an ellipsis only for a single word too long for the cell.
+// (Names used to be cut mid-word, "Ken McD…"; a golfer's course name is
+// never cut short, as the founder asked of the hole line.)
+export const CLUB_LINE = 15
+export function clubLabel(m, name, room, family, { lines = 1, px = 13, weight = 600 } = {}) {
+  if (!name) return null
+  const w = (s) => measure(m, s, px, family, weight)
+  const text = String(name).trim()
+  if (w(text) <= room) return [text]
+  const words = text.split(/\s+/)
+  if (lines >= 2 && words.length >= 2) {
+    // the most even break where both lines fit
+    let best = null
+    for (let i = 1; i < words.length; i++) {
+      const a = words.slice(0, i).join(' ')
+      const b = words.slice(i).join(' ')
+      if (w(a) <= room && w(b) <= room && (!best || Math.max(w(a), w(b)) < best.widest)) best = { lines: [a, b], widest: Math.max(w(a), w(b)) }
+    }
+    if (best) return best.lines
+  }
+  // Whole words from the start (a leading "The" goes first), on as many
+  // lines as there are
+  const core = words[0].toLowerCase() === 'the' && words.length > 1 ? words.slice(1) : words
+  const out = []
+  let i = 0
+  while (out.length < lines && i < core.length) {
+    let k = core.length
+    while (k > i && w(core.slice(i, k).join(' ')) > room) k -= 1
+    if (k === i) break
+    out.push(core.slice(i, k).join(' '))
+    i = k
+  }
+  return out.length ? out : [fitText(m, core[0], room, { px, minPx: px, family, weight }).text]
 }
 
 function prepareOne(d, env) {
@@ -125,7 +166,6 @@ export const HOLE_LINE_STEP = 20
 
 function prepareCells(d, env) {
   const cells = d.cells
-  const layout = birdieLayout(cells.length)
   const timing = birdieTiming(cells.length)
   const m = env.measure
   const f = env.fonts.sans
@@ -134,9 +174,13 @@ function prepareCells(d, env) {
   const text = withYards && measure(m, withYards, 15, f, 600) <= COL_W ? withYards : d.line
   // (no line: a private birdie shared in a year of birdies only)
   const lineFit = fitHoleLine(m, text, f)
-  // Club names fitted to the cell (about 13 / 11 / 9 characters)
-  const cellW = cells.length <= 6 ? 100 : cells.length <= 12 ? 96 : 74
-  const clubs = cells.map((c) => (c.club ? fitText(m, c.club, cellW, { px: 13, minPx: 13, family: f, weight: 600 }).text : null))
+  // Club names fitted to the cell, with 8 u between neighbours in the
+  // four-across grid (two whole names there used to nearly touch)
+  const cellW = cells.length <= 6 ? 100 : cells.length <= 12 ? 96 : 70
+  const oneLine = (c) => c.club && measure(m, c.club, 13, f, 600) <= cellW
+  const wrap = cells.length > 12 && cells.length <= 16 && cells.some((c) => c.club && !oneLine(c))
+  const layout = birdieLayout(cells.length, { wrap })
+  const clubs = cells.map((c) => (c.club ? clubLabel(m, c.club, cellW, f, { lines: layout.clubLines || 1 }) : null))
   // The hero counts as the cells land: the moment the last one has
   const doneAt = timing.starts[cells.length - 1] + 0.3
   return { layout, timing, lines: lineFit.lines, linePx: lineFit.px, clubs, unit: { ...countUnit(env, d.n, d.nText, { unit: d.unit }), doneAt } }
@@ -196,7 +240,7 @@ function drawCells(ctx, t, d, p, prep, base) {
       big(ctx, prep, cell.hole, pos.x, pos.y + layout.numPx * 0.36, { px: layout.numPx, color: solid ? COLORS.white : COLORS.deep, align: 'center' })
     })
     faded(ctx, base, seg(t, s + 0.3, s + 0.5), () => {
-      if (p.clubs[k]) paint(ctx, p.clubs[k], pos.x, pos.y + layout.clubDy, { px: 13, family: f, weight: 600, color: COLORS.ink, align: 'center' })
+      if (p.clubs[k]) p.clubs[k].forEach((line, j) => paint(ctx, line, pos.x, pos.y + layout.clubDy + j * CLUB_LINE, { px: 13, family: f, weight: 600, color: COLORS.ink, align: 'center' }))
       if (cell.month && layout.monthDy) paint(ctx, cell.month, pos.x, pos.y + layout.monthDy, { px: 13, family: f, color: COLORS.ink3, align: 'center' })
     })
   })

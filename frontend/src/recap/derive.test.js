@@ -6,7 +6,6 @@ import { normalizeWrap } from './normalizeWrap'
 import { normalizeRecap } from '../services/recapService'
 import { loadPersona } from './__fixtures__/personas'
 import { filmOf } from './__fixtures__/films'
-import { shotRows } from './plan'
 
 const P72 = [4, 4, 3, 5, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4]
 
@@ -272,7 +271,8 @@ describe('clubs, short names and states', () => {
     expect(rich.clubs[0].clubKey).toBe('club-kierland')
   })
 
-  test('clubShort is the same string in B2, B4 and B5 data', () => {
+  // (B2 names no course any more: its towers are months)
+  test('clubShort is the same string in B4 and B5 data', () => {
     const film = filmOf('typical')
     const papagoRound = film.rounds.find((r) => r.clubKey === 'club-papago')
     const papagoClub = film.clubs.find((c) => c.clubKey === 'club-papago')
@@ -280,9 +280,6 @@ describe('clubs, short names and states', () => {
     expect(papagoRound.clubShort).toBe('Papago')
     expect(papagoClub.short).toBe('Papago')
     expect(hole.clubShort).toBe('Papago')
-    const film2 = filmOf('backfill')
-    const rows = shotRows(film2, 'app')
-    expect(rows.rows[0].label).toBe(film2.clubs[0].short)
   })
 
   test('skylines from tee yards, else pars', () => {

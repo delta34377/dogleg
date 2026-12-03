@@ -60,12 +60,17 @@ export function frameLayout(stageWidth, stageHeight) {
   const width = 360 * s
   const height = 640 * s
   const top = BAR_PX + ((h - 2 * BAR_PX) - CONTENT_U * s) / 2 - CONTENT_TOP_U * s
+  const u = (px) => Math.max(0, Math.min(640, (px - top) / s))
   return {
     s,
     width,
     height,
     left: (w - width) / 2,
     top,
+    // The band of the frame (in u) between the two bars: always holds the
+    // content zone; the cover and the end card fit their decorative holes
+    // (and the end card its header card) into it (drawFilm's `view`)
+    view: { top: u(BAR_PX), bottom: u(h - BAR_PX) },
     // On a short screen the watermark falls under the bottom bar: the bar is
     // then solid, so its letters never show through Back and Next (the
     // video and poster still carry the watermark; nothing covers it there)
@@ -129,7 +134,7 @@ export default function FilmPlayer({
   const stageRef = useRef(null)
   const canvasRef = useRef(null)
   const segRefs = useRef([])
-  const layoutRef = useRef({ drawScale: 1 })
+  const layoutRef = useRef({ drawScale: 1, view: undefined })
   // The clock: t = offset + (now - t0) / 1000 while running. In step mode
   // (reduced motion) it measures the time on the current part.
   const clockRef = useRef({ offset: reducedMotion ? 0 : start, t0: 0, running: false })
@@ -182,7 +187,7 @@ export default function FilmPlayer({
       ctx = null
     }
     if (!ctx) return
-    drawFilm(ctx, t, p, layoutRef.current.drawScale, handleBeatError)
+    drawFilm(ctx, t, p, layoutRef.current.drawScale, handleBeatError, layoutRef.current.view)
   }, [handleBeatError])
 
   // Progress segments, straight on the DOM (no React render per frame)
@@ -367,6 +372,7 @@ export default function FilmPlayer({
       if (canvas.height !== bh) canvas.height = bh
       layoutRef.current.drawScale = bw / 360
     }
+    layoutRef.current.view = next.view
     setLayout((prev) => (prev.width === next.width && prev.height === next.height && prev.left === next.left && prev.top === next.top && prev.solidBottomBar === next.solidBottomBar ? prev : next))
     render()
   }, [render])

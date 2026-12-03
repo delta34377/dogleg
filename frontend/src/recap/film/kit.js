@@ -157,6 +157,51 @@ export function drawHole(ctx, { path = HOLE_PATH, green = HOLE_GREEN, bunkers = 
   flag(ctx, green.x, green.y, { h: 46, pw: 20, ph: 13, pole: COLORS.ink })
 }
 
+// ---- Art on a short phone (B1, B7) ------------------------------------------------------
+//
+// In the player the two bars can cover the frame's top and bottom: on a
+// 390 x 664 Safari screen the bottom bar starts at 578 u, on a 375 x 553
+// one at 545 u (FilmPlayer frameLayout's `view`). The holes are drawn below
+// the content zone (y 80-545), so there they ran under "‹ Back" and the
+// chip, cut off. fitArt says how to draw art whose box is `box` so it ends
+// `air` u above the view's bottom: as it is when it already does; else
+// moved up to `top` (never above it) and, if that is not enough, scaled
+// down about (ax, top); null (leave it out) when that would take it under
+// `minScale`. The poster and the video (the whole frame in view) never
+// change.
+export const ART_AIR = 6
+export function fitArt(box, view, { ax = (box[0] + box[2]) / 2, top = box[1], air = ART_AIR, minScale = 0.5 } = {}) {
+  const bottom = (view && Number.isFinite(view.bottom) ? view.bottom : 640) - air
+  if (box[3] <= bottom) return { k: 1, ax, y0: box[1], top: box[1] }
+  const lifted = Math.min(box[1], top)
+  const k = Math.min(1, (bottom - lifted) / (box[3] - box[1]))
+  if (!(k >= minScale)) return null
+  return { k, ax, y0: box[1], top: lifted }
+}
+
+// The box the art takes when drawn with `fit` (for tests and layout)
+export const fittedBox = (box, fit) => (fit
+  ? [fit.ax + (box[0] - fit.ax) * fit.k, fit.top + (box[1] - fit.y0) * fit.k, fit.ax + (box[2] - fit.ax) * fit.k, fit.top + (box[3] - fit.y0) * fit.k]
+  : null)
+
+// Draw with `fit` (fitArt's answer; nothing for null)
+export function withFit(ctx, fit, draw) {
+  if (!fit) return
+  if (fit.k === 1 && fit.top === fit.y0) {
+    draw()
+    return
+  }
+  ctx.save()
+  try {
+    ctx.translate(fit.ax, fit.top)
+    ctx.scale(fit.k, fit.k)
+    ctx.translate(-fit.ax, -fit.y0)
+    draw()
+  } finally {
+    ctx.restore()
+  }
+}
+
 // ---- The dog and the brand (B1, B7) ------------------------------------------------------
 
 // The dog (prep.logo, 400 x 387) at x, y, `size` u wide; false without it

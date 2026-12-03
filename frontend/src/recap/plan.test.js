@@ -339,7 +339,9 @@ describe('captions', () => {
     expect(cap('typical', 'cover')).toBe('2026. My season in golf, by @alex_fairway.')
     expect(cap('noUsername', 'cover')).toBe('2026. My season in golf.')
     expect(cap('thinTotal', 'cover')).toBe('2026. My first season on Dogleg, by @alex_fairway.')
-    expect(cap('rich', 'cover')).toBe('2026. My season, hole by hole, by @alex_fairway.')
+    // (never "My season, hole by hole": a one-word change from another golf
+    // app's opening line)
+    expect(cap('rich', 'cover')).toBe('2026. My season in golf, by @alex_fairway.')
     expect(cap('typical', 'shots')).toBe('968 shots: 11 rounds, 198 holes.')
     expect(cap('typical', 'best')).toBe('Best round: 80, +8 to par at Raptor @ Grayhawk Golf Club on September 13.')
     expect(cap('rich', 'best')).toBe('Best round: 79, +7 to par (First time under 80) at South Course @ Torrey Pines Golf Course on April 12.')

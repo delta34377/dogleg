@@ -4,6 +4,8 @@
 // a date, an index or a course's short name always reads the same way in
 // every beat, every caption and the poster.
 
+import { normalizeState } from './states'
+
 export const MONTHS_LONG = Object.freeze([
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -112,8 +114,19 @@ const CLUB_SUFFIXES = [
   ' golf resort', ' golf links', ' golf center', ' golf complex', ' g.c.', ' gc', ' c.c.', ' cc',
 ]
 
-// The one short name for a club or course, used by B2 rows, B4 cells, B5
-// tiles and the map: "Papago Golf Club" -> "Papago". null for no name.
+// Places a club can be named after (beside the US states), which a short
+// name must not be left as on its own
+const PLACE_NAMES = new Set([
+  'america', 'united states', 'usa', 'canada', 'mexico', 'scotland', 'england', 'ireland', 'wales', 'britain',
+  'bahamas', 'bermuda', 'jamaica', 'barbados', 'puerto rico', 'spain', 'portugal', 'france', 'italy',
+  'germany', 'japan', 'australia', 'new zealand',
+])
+
+// The one short name for a club or course, used by B4 cells, B5 rows and
+// the map: "Papago Golf Club" -> "Papago". null for no name. A name that
+// would be left as a place ("Colorado Golf Club" -> "Colorado", read as the
+// state right under "Across 3 states") keeps a short suffix: "Colorado GC"
+// ("CC" for a country club).
 export function shortName(name) {
   if (typeof name !== 'string') return null
   const original = name.trim()
@@ -122,8 +135,14 @@ export function shortName(name) {
   const lower = s.toLowerCase()
   const suffix = CLUB_SUFFIXES.find((x) => lower.endsWith(x))
   if (suffix) s = s.slice(0, s.length - suffix.length).trim()
-  if (s.length < 3) s = original
+  if (s.length < 3) return properCase(original)
+  if (suffix && isPlaceName(s)) return `${properCase(s)} ${/country|c\.?c\./.test(suffix) || suffix === ' cc' ? 'CC' : 'GC'}`
   return properCase(s)
+}
+
+const isPlaceName = (s) => {
+  const lower = s.toLowerCase().replace(/\s+/g, ' ').trim()
+  return normalizeState(lower) !== null || PLACE_NAMES.has(lower)
 }
 
 // Cut a string to at most `max` characters, with an ellipsis

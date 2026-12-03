@@ -63,11 +63,13 @@ test('thinHbh', async () => {
 test('typical', async () => {
   const s = await stills('typical')
   expect(s.cover).toEqual(['dogleg.io', '2026', 'My season in golf', '@alex_fairway'])
-  expect(s.shots).toEqual(['968', 'shots', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', '11 rounds · 198 holes', ...WM])
+  expect(s.shots).toEqual(['968', 'shots', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', '11 rounds in 9 months', ...WM])
   expect(s.best).toEqual(['Best round', '80', '+8', 'Raptor @ Grayhawk Golf Club', 'Sep 13', ...WM])
   expect(s.birdies).toEqual(['2', 'birdies', '1', 'Papago', 'May', '13', 'Ken McDonald', 'Jul', 'Birdie on the hardest hole at Papago', ...WM])
   expect(s.courses).toEqual(['4 courses', 'In Arizona', 'Papago', '4 rounds', 'Encanto', '3 rounds', 'Grayhawk', '2 rounds', 'Ken McDonald', '2 rounds', ...WM])
-  expect(s.map).toEqual(['4 courses', 'Papago', 'Encanto', 'Grayhawk', 'Ken McDonald', 'Nov 15 · Papago', 'Farthest from Papago: Grayhawk, 16 miles', ...WM])
+  // (a map as close as a metro area is a plain card from the start: its
+  // corner says where it is)
+  expect(s.map).toEqual(['4 courses', 'Papago', 'Encanto', 'Grayhawk', 'Ken McDonald', 'ARIZONA', 'Nov 15 · Papago', 'Farthest from Papago: Grayhawk, 16 miles', ...WM])
   expect(s.handicap).toEqual(['14.0', 'handicap index', 'MAY', 'NOV', '16.1', '14.0', 'Down 2.1 since May', ...WM])
   expect(s.end).toEqual(['dogleg.io', '2026', '@alex_fairway', 'So far in 2026', '80', 'BEST ROUND', '198', 'HOLES', '2', 'BIRDIES', '4', 'COURSES',
     '14.0', '↓2.1', 'HANDICAP', '968', 'SHOTS', 'Make your own year in golf', 'www.dogleg.io/j/alex_fairway/r'])
@@ -78,14 +80,14 @@ test('typical in share with names off: no names, the date of the best round stay
   expect(s.best).toEqual(['Best round', '80', '+8', 'Sep 13', ...WM])
   expect(s.birdies).toEqual(['2', 'birdies', '1', '13', 'Birdie on the hardest hole on the course', ...WM])
   expect(s.courses).toEqual(['4 courses', 'In Arizona', '4 rounds', '3 rounds', '2 rounds', '2 rounds', ...WM])
-  expect(s.map).toEqual(['4 courses', ...WM])
+  expect(s.map).toEqual(['4 courses', 'ARIZONA', ...WM])
 })
 
 test('rich', async () => {
   const s = await stills('rich')
-  expect(s.cover).toEqual(['dogleg.io', '2026', 'My season, hole by hole', '@alex_fairway'])
+  expect(s.cover).toEqual(['dogleg.io', '2026', 'My season in golf', '@alex_fairway'])
   expect(s.shots.slice(0, 2)).toEqual(['2,659', 'shots'])
-  expect(s.shots).toContain('40 rounds · 558 holes')
+  expect(s.shots).toContain('40 rounds in 11 months')
   expect(s.best.slice(0, 6)).toEqual(['Best round', '79', '+7', 'First time under 80', 'South Course @ Torrey Pines Golf Course', 'Apr 12'])
   expect(s.best).toEqual(expect.arrayContaining(['OUT', '36', '39', 'IN', '40', 'Dogleg Score 8.6 · Heater']))
   expect(s.bestball.slice(0, 4)).toEqual(['My best-ball card', '79', 'Papago Golf Club', 'My best score on every hole, from 3 rounds'])
@@ -493,13 +495,16 @@ describe('the courses list: every bar as long as its rounds', () => {
 
 test('lite beats', async () => {
   const s = await stills('v1Only')
-  expect(s.shots).toEqual(['712', 'shots', 'MAR', 'APR', 'JUN', 'AUG', 'OCT', '8 rounds · 144 holes', ...WM])
+  // (the months between the ones played keep their place, empty)
+  expect(s.shots).toEqual(['712', 'shots', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', '8 rounds in 5 months', ...WM])
   expect(s.best).toEqual(['Best round', '84', 'Papago Golf Club', 'Aug 16', ...WM])
   expect(s.birdies).toEqual(['3', 'birdies', ...WM])
   expect(s.courses).toEqual(['3 courses', ...WM])
   expect(s.handicap).toEqual(['16.4', 'handicap index', 'Down 1.8 since January', ...WM])
   expect((await stills('v1Up')).handicap).toEqual(['13.4', 'handicap index', 'From 12.3 in January', ...WM])
-  expect((await stills('v1Bare')).end).toEqual(['dogleg.io', '2026', '@alex_fairway', 'So far in 2026', 'Make your own year in golf', 'www.dogleg.io/j/alex_fairway/r'])
+  // one 12-hole round and no best round: its holes and strokes, never an
+  // empty band between the header and the link
+  expect((await stills('v1Bare')).end).toEqual(['dogleg.io', '2026', '@alex_fairway', 'So far in 2026', '12', 'HOLES', '61', 'SHOTS', 'Make your own year in golf', 'www.dogleg.io/j/alex_fairway/r'])
 })
 
 test('no username: no handle anywhere, the link is the site', async () => {
@@ -931,4 +936,176 @@ describe('the end card and the cover fill the frame; their holes sit inside it',
     expect(prep.byBeat.end.name.text).toBe('@abcdefghij_klmnopqrs')
     expect(prep.byBeat.end.name.px).toBeGreaterThanOrEqual(15)
   })
+})
+
+// ---- Every shot: the season as towers of rounds ------------------------------
+//
+// The old rows of per-hole bars, one row per month, read as another golf
+// app's sound-wave strips (the founder asked for a film that looks less
+// like it): each round is now one block on its month's tower
+describe('B2: towers of rounds', () => {
+  const greenFills = (ctx) => {
+    const out = []
+    let color = null
+    let pts = []
+    for (const e of ctx.__log) {
+      if (e[0] === 'set:fillStyle') color = e[1]
+      else if (e[0] === 'beginPath') pts = []
+      else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
+      else if (e[0] === 'fill' && color === COLORS.green && pts.length) {
+        const xs = pts.map((q) => q[0])
+        const ys = pts.map((q) => q[1])
+        out.push({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) })
+      }
+    }
+    return out
+  }
+
+  test.each([['typical', 'app'], ['rich', 'share'], ['backfill', 'app'], ['v1Only', 'app']])('%s, %s: one block per round, standing on the ground, no per-hole bars', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'shots')
+    const prep = await prepOf(plan)
+    const ctx = createRecordingCtx()
+    BEATS.shots.draw(ctx, stillTime(beat) - beat.start, beat, prep)
+    const blocks = greenFills(ctx)
+    const rounds = beat.data.columns.reduce((a, c) => a + c.rounds.length, 0)
+    expect(blocks).toHaveLength(rounds)
+    expect(rounds).toBe(planOf(id, audience).beats.find((b) => b.id === 'shots').data.columns.flatMap((c) => c.rounds).length)
+    // nothing narrow and per-hole: no fillRect bars at all
+    expect(calls(ctx, 'fillRect')).toEqual([])
+    const { geo } = prep.byBeat.shots
+    blocks.forEach((b) => {
+      expect(b.y).toBeGreaterThanOrEqual(geo.top - 0.01)
+      expect(b.y + b.h).toBeLessThanOrEqual(geo.floor + 0.01)
+    })
+  })
+
+  test('the blocks land with the count: none before it starts, all once it is done', async () => {
+    const plan = planOf('typical')
+    const beat = plan.beats.find((b) => b.id === 'shots')
+    const prep = await prepOf(plan)
+    const at = (t) => {
+      const ctx = createRecordingCtx()
+      BEATS.shots.draw(ctx, t, beat, prep)
+      return greenFills(ctx).length
+    }
+    expect(at(0.3)).toBe(0)
+    const mid = at(2.4)
+    expect(mid).toBeGreaterThan(0)
+    expect(mid).toBeLessThan(11)
+    expect(at(4.8)).toBe(11)
+  })
+})
+
+// ---- Birdie grid labels: never cut mid-word -----------------------------------
+
+describe('the birdie grid names each club whole', () => {
+  test.each([['rich', 'app'], ['rich', 'share'], ['richPrivate', 'app']])('%s, %s', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'birdies')
+    expect(beat.variant).toBe('grid')
+    const prep = await prepOf(plan)
+    const { clubs, layout } = prep.byBeat.birdies
+    const names = beat.data.cells.map((c) => c.club)
+    clubs.forEach((lines, k) => {
+      if (!names[k]) return
+      // whole words of the club's own name, no ellipsis
+      lines.forEach((l) => expect(l).not.toContain('…'))
+      expect(names[k].startsWith(lines.join(' ')) || names[k].replace(/^The /, '').startsWith(lines.join(' '))).toBe(true)
+      // at 13 u, inside its cell, with air between neighbours
+      lines.forEach((l) => expect(l.length * 13 * 0.5).toBeLessThanOrEqual(70))
+    })
+    // a name that needed two lines got them, with rows far enough apart
+    const two = clubs.some((l) => l && l.length === 2)
+    expect(two).toBe(true)
+    expect(layout.clubLines).toBe(2)
+    expect(layout.cells[4].y - layout.cells[0].y).toBe(70)
+  })
+
+  test('clubLabel: whole, two lines, whole words, an ellipsis only for one long word', async () => {
+    const { clubLabel } = await import('./beats/birdies')
+    const m = createRecordingCtx()
+    // (13 u at 0.5 em a character: 70 u holds 10 characters)
+    expect(clubLabel(m, 'Papago', 70, 'X')).toEqual(['Papago'])
+    expect(clubLabel(m, 'Ken McDonald', 70, 'X', { lines: 2 })).toEqual(['Ken', 'McDonald'])
+    // the most even break where both lines fit
+    expect(clubLabel(m, 'Oak Hill North', 70, 'X', { lines: 2 })).toEqual(['Oak Hill', 'North'])
+    // no break fits both halves: whole words on both lines
+    expect(clubLabel(m, 'Pebble Creek North', 70, 'X', { lines: 2 })).toEqual(['Pebble', 'Creek'])
+    expect(clubLabel(m, 'Pebble Creek North', 70, 'X')).toEqual(['Pebble'])
+    expect(clubLabel(m, 'The Pebble Creek', 70, 'X')).toEqual(['Pebble'])
+    expect(clubLabel(m, 'Supercalifragilistic', 70, 'X')[0]).toMatch(/…$/)
+  })
+})
+
+// ---- B3 on its own: a shared private best round ------------------------------
+
+test('a shared private best round sits in the middle of its green card', async () => {
+  const plan = planOf('allPrivate', 'share')
+  const beat = plan.beats.find((b) => b.id === 'best')
+  expect(beat.data.course).toBeNull()
+  expect(beat.data.date).toBeNull()
+  expect(beat.data.card).toBeNull()
+  const prep = await prepOf(plan)
+  const L = prep.byBeat.best.L
+  // the block from the eyebrow's top to the score's baseline, centred in y 84-554
+  const top = L.eyebrow - 30 * 0.72
+  expect(Math.abs((top + L.score) / 2 - (84 + 470 / 2))).toBeLessThanOrEqual(1)
+  // the golfer's own film (course, date, nines) keeps its place
+  const app = await prepOf(planOf('allPrivate', 'app'))
+  expect(app.byBeat.best.L.eyebrow).toBeLessThan(L.eyebrow)
+})
+
+test('a milestone tag on two lines ends above the to-par', async () => {
+  const plan = planOf('rich')
+  const beat = plan.beats.find((b) => b.id === 'best')
+  // a wide sans (as when the display face doesn't load): the tag wraps
+  const wide = { font: '10px x', measureText(s) { return { width: String(s).length * fontPx(this.font) * 0.62 } } }
+  const prep = await prepOf(plan)
+  prep.byBeat.best = BEATS.best.prepare(beat, { fonts: TEST_FONTS, measure: wide, layers: null, basemap: null, logo: null })
+  expect(prep.byBeat.best.tag.lines).toHaveLength(2)
+  const ctx = createRecordingCtx()
+  BEATS.best.draw(ctx, 3, beat, prep)
+  const drawn = textsWithFonts(ctx)
+  const ys = calls(ctx, 'fillText')
+  const lastTag = ys.filter(([text]) => prep.byBeat.best.tag.lines.includes(String(text))).map(([, , y]) => y)
+  const toPar = ys.find(([text]) => String(text) === beat.data.toPar)
+  expect(drawn.find((x) => x.text === beat.data.toPar).px).toBe(26)
+  // the to-par's cap top is at least 12 u under the tag's last baseline
+  expect(toPar[2] - 26 * 0.72 - Math.max(...lastTag)).toBeGreaterThanOrEqual(12)
+})
+
+// ---- B5 with few clubs: the list in the middle of the frame ------------------
+
+test('two or three clubs: bigger rows in the middle of the band, not at its top', async () => {
+  const { ROWS_BOTTOM, ROWS_TOP, rowsLayout } = await import('./beats/courses')
+  for (const n of [2, 3, 4]) {
+    const L = rowsLayout(n)
+    const first = L.top
+    const last = L.top + (n - 1) * L.step + L.namePx + L.barDy + L.barH / 2 + 2
+    // as much room over the list as under it, within a unit
+    expect(Math.abs((first - ROWS_TOP) - (ROWS_BOTTOM - last))).toBeLessThanOrEqual(1)
+  }
+  expect(rowsLayout(2).namePx).toBe(20)
+  // a long list still starts at the top of the band
+  expect(rowsLayout(12).top - ROWS_TOP).toBeLessThanOrEqual(4)
+  // twoClubs: its rows are drawn there
+  const plan = planOf('twoClubs', 'share')
+  const prep = await prepOf(plan)
+  expect(prep.byBeat.courses.layout.top).toBeGreaterThan(ROWS_TOP + 60)
+})
+
+// ---- B7: the year never runs into the dog -------------------------------------
+
+test('the end card\'s year steps down when the face that loaded is wider', async () => {
+  const { YEAR_PX, YEAR_ROOM } = await import('./beats/end')
+  const plan = planOf('typical', 'share')
+  const beat = plan.beats.find((b) => b.id === 'end')
+  const narrow = BEATS.end.prepare(beat, { fonts: TEST_FONTS, measure: createRecordingCtx(), layers: null, basemap: null, logo: null })
+  expect(narrow.yearPx).toBe(YEAR_PX)
+  // digits as wide as a heavy system sans's (about 0.66 em)
+  const wide = { font: '10px x', measureText(s) { return { width: String(s).length * fontPx(this.font) * 0.66 } } }
+  const fallback = BEATS.end.prepare(beat, { fonts: TEST_FONTS, measure: wide, layers: null, basemap: null, logo: null })
+  expect(fallback.yearPx).toBeLessThan(YEAR_PX)
+  expect(4 * fallback.yearPx * 0.66).toBeLessThanOrEqual(YEAR_ROOM)
 })

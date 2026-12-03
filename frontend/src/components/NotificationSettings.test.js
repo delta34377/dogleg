@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
-import NotificationSettings from './NotificationSettings'
+import NotificationSettings, { resetNotificationSettingsForTests } from './NotificationSettings'
 import { notificationsService } from '../services/notificationsService'
 import { trackEvent } from '../utils/track'
 import { setClaimsInstalled } from '../utils/claimsInstalled'
@@ -17,7 +17,8 @@ jest.mock('../context/AuthContext', () => ({
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
-const LABELS = ['Reactions', 'Comments', 'Replies and mentions', 'New followers', 'Playing partners', "Friends' rounds", 'Mute all']
+const LABELS = ['Reactions', 'Comments', 'Replies and mentions', 'New followers', 'Playing partners', "Friends' rounds", "Invited friends' first rounds", 'Mute all']
+const FIRST_ROUNDS = "Invited friends' first rounds"
 
 let off
 const renderSettings = async () => {
@@ -29,6 +30,8 @@ const toggle = (name) => screen.getByRole('switch', { name })
 
 beforeEach(() => {
   setClaimsInstalled(null)
+  resetNotificationSettingsForTests()
+  trackEvent.mockClear()
   off = []
   notificationsService.getNotificationPrefs.mockImplementation(async () => ({ data: { off: [...off].sort() }, error: null }))
   // The database answers with everything now switched off
@@ -163,4 +166,89 @@ test("settings that can't be read (the database is known to have them): switches
   await settle()
   expect(toggle('Reactions')).toBeEnabled()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+// "x posted their first round" to the golfer who brought them to Dogleg
+// (database/first_round_notes.sql)
+describe("Invited friends' first rounds", () => {
+  test("its own switch, after Friends' rounds and before Mute all, on by default", async () => {
+    await renderSettings()
+    expect(screen.getAllByRole('switch').slice(-3)).toEqual([toggle("Friends' rounds"), toggle(FIRST_ROUNDS), toggle('Mute all')])
+    expect(toggle(FIRST_ROUNDS)).toHaveAttribute('aria-checked', 'true')
+  })
+
+  test('switching it off and on again', async () => {
+    await renderSettings()
+    fireEvent.click(toggle(FIRST_ROUNDS))
+    await settle()
+    expect(notificationsService.setNotificationPref.mock.calls).toEqual([['invite_first_round', false]])
+    expect(toggle(FIRST_ROUNDS)).toHaveAttribute('aria-checked', 'false')
+    // (the other switches are untouched)
+    expect(toggle("Friends' rounds")).toHaveAttribute('aria-checked', 'true')
+    expect(trackEvent).toHaveBeenCalledWith('notif_pref_change', { type: 'invite_first_round', on: false })
+
+    fireEvent.click(toggle(FIRST_ROUNDS))
+    await settle()
+    expect(notificationsService.setNotificationPref).toHaveBeenLastCalledWith('invite_first_round', true)
+    expect(toggle(FIRST_ROUNDS)).toHaveAttribute('aria-checked', 'true')
+    expect(trackEvent).toHaveBeenLastCalledWith('notif_pref_change', { type: 'invite_first_round', on: true })
+  })
+
+  test('reads as off when the golfer switched it off before', async () => {
+    off = ['invite_first_round']
+    await renderSettings()
+    expect(toggle(FIRST_ROUNDS)).toHaveAttribute('aria-checked', 'false')
+    expect(toggle('Reactions')).toHaveAttribute('aria-checked', 'true')
+  })
+
+  test('reads as off, and can\'t be changed, under Mute all', async () => {
+    off = ['all']
+    await renderSettings()
+    expect(toggle(FIRST_ROUNDS)).toHaveAttribute('aria-checked', 'false')
+    expect(toggle(FIRST_ROUNDS)).toBeDisabled()
+  })
+
+  test("a database that doesn't know the kind yet (22023): just this switch goes, with no error, for the rest of the page load", async () => {
+    notificationsService.setNotificationPref.mockImplementation(async (type, on) => {
+      if (type === 'invite_first_round') return { data: null, error: { code: '22023', message: 'Unknown notification type', missing: false } }
+      off = on ? off.filter((t) => t !== type) : [...new Set([...off, type])]
+      return { data: { off: [...off].sort() }, error: null }
+    })
+    const { unmount } = await renderSettings()
+    fireEvent.click(toggle(FIRST_ROUNDS))
+    await settle()
+
+    expect(screen.queryByRole('switch', { name: FIRST_ROUNDS })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(trackEvent).not.toHaveBeenCalled()
+    // The others still work
+    fireEvent.click(toggle('Comments'))
+    await settle()
+    expect(toggle('Comments')).toHaveAttribute('aria-checked', 'false')
+    expect(toggle('Mute all')).toBeEnabled()
+
+    // Leaving Profile and coming back: still hidden
+    unmount()
+    await renderSettings()
+    expect(screen.queryByRole('switch', { name: FIRST_ROUNDS })).not.toBeInTheDocument()
+    expect(toggle('Reactions')).toBeInTheDocument()
+  })
+
+  test('any other failure on it is the usual error, and the switch stays', async () => {
+    await renderSettings()
+    notificationsService.setNotificationPref.mockResolvedValueOnce({ data: null, error: { code: '57014', missing: false } })
+    fireEvent.click(toggle(FIRST_ROUNDS))
+    await settle()
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save that. Check your connection and try again.")
+    expect(toggle(FIRST_ROUNDS)).toHaveAttribute('aria-checked', 'true')
+  })
+
+  test('a 22023 on another switch is the usual error (only the new kind can be unknown)', async () => {
+    await renderSettings()
+    notificationsService.setNotificationPref.mockResolvedValueOnce({ data: null, error: { code: '22023', missing: false } })
+    fireEvent.click(toggle('Reactions'))
+    await settle()
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save that.")
+    expect(toggle('Reactions')).toBeInTheDocument()
+  })
 })

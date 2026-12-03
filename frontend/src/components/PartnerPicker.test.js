@@ -1,4 +1,4 @@
-import { createRef } from 'react'
+import { createRef, forwardRef, useState } from 'react'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import PartnerPicker from './PartnerPicker'
 import { partnersService } from '../services/partnersService'
@@ -193,6 +193,130 @@ it('adds friends who are not on Dogleg by name, then offers "Send Jake this roun
   await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('partner_round_share', { method: 'share' }))
 })
 
+it('a name typed but not added with "Add" is saved on the way out (Done / View round), not lost', async () => {
+  const { ref } = await renderPicker()
+  expect(ref.current.needsSave()).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+  fireEvent.change(screen.getByRole('textbox', { name: "Friend's name" }), { target: { value: '  Dave ' } })
+  // Nothing saved yet: "Add" wasn't tapped
+  expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
+  expect(ref.current.needsSave()).toBe(true)
+
+  let saved
+  await act(async () => { saved = await ref.current.save() })
+  expect(saved).toBe(true)
+  expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [], names: ['Dave'] })
+  expect(trackEvent).toHaveBeenCalledWith('partners_saved', { source: 'post_round', golfers: 0, names: 1 })
+  // The box is emptied and closed, and Dave is on the list
+  expect(screen.queryByRole('textbox', { name: "Friend's name" })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Remove Dave' })).toBeInTheDocument()
+  expect(ref.current.needsSave()).toBe(false)
+})
+
+it('a typed name already on the round, or blank, needs no save on the way out', async () => {
+  mockCurrent = [nameRow('Dave')]
+  const { ref } = await renderPicker()
+  fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+  fireEvent.change(screen.getByRole('textbox', { name: "Friend's name" }), { target: { value: 'dave' } })
+  expect(ref.current.needsSave()).toBe(false)
+  fireEvent.change(screen.getByRole('textbox', { name: "Friend's name" }), { target: { value: '   ' } })
+  expect(ref.current.needsSave()).toBe(false)
+})
+
+it('closing (Escape, a tap outside) leaves a half-typed name out: needsSave / save with { draft: false }', async () => {
+  const { ref } = await renderPicker()
+  fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+  fireEvent.change(screen.getByRole('textbox', { name: "Friend's name" }), { target: { value: 'Dav' } })
+  // Done would add it; closing wouldn't
+  expect(ref.current.needsSave()).toBe(true)
+  expect(ref.current.needsSave({ draft: false })).toBe(false)
+  let saved
+  await act(async () => { saved = await ref.current.save({ draft: false }) })
+  expect(saved).toBe(true)
+  expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
+  expect(screen.getByRole('textbox', { name: "Friend's name" })).toHaveValue('Dav')
+})
+
+it('closing still saves a change to the list itself (someone taken off)', async () => {
+  mockCurrent = [nameRow('Jake')]
+  const { ref } = await renderPicker()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Jake' }))
+  fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+  fireEvent.change(screen.getByRole('textbox', { name: "Friend's name" }), { target: { value: 'Dav' } })
+  expect(ref.current.needsSave({ draft: false })).toBe(true)
+  await act(async () => { await ref.current.save({ draft: false }) })
+  expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [], names: [] })
+})
+
+it('names only: an email address or phone number is refused with "Just their name, please"', async () => {
+  const { ref } = await renderPicker()
+  fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+  const box = screen.getByRole('textbox', { name: "Friend's name" })
+  fireEvent.change(box, { target: { value: 'dave@gmail.com' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Just their name, please (no email or phone number).')
+  expect(box).toHaveAttribute('aria-invalid', 'true')
+  expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
+  // Typing again clears the line
+  fireEvent.change(box, { target: { value: '(555) 123-4567' } })
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  // Done with it still in the box: refused once (the screen stays and says
+  // why), and the next tap leaves without it
+  expect(ref.current.needsSave()).toBe(true)
+  let saved
+  await act(async () => { saved = await ref.current.save() })
+  expect(saved).toBe(false)
+  expect(screen.getByRole('alert')).toHaveTextContent('Just their name, please')
+  expect(ref.current.needsSave()).toBe(false)
+  await act(async () => { saved = await ref.current.save() })
+  expect(saved).toBe(true)
+  expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
+
+  // "@dave" and "Dave 2" are names
+  fireEvent.change(box, { target: { value: '@dave' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await screen.findByText(/✓ Saved/)
+  expect(partnersService.setRoundPartners).toHaveBeenLastCalledWith(R1, { partnerIds: [], names: ['@dave'] })
+})
+
+it('the search offers no "Add … by name" for an email address', async () => {
+  await renderPicker()
+  const search = screen.getByRole('searchbox', { name: 'Search golfers who follow you' })
+  fireEvent.focus(search)
+  fireEvent.change(search, { target: { value: 'dave@gmail.com' } })
+  expect(await screen.findByText('Just their name, please (no email or phone number).')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /by name/ })).not.toBeInTheDocument()
+  fireEvent.change(search, { target: { value: 'Dave' } })
+  expect(await screen.findByRole('button', { name: 'Add “Dave” by name' })).toBeInTheDocument()
+})
+
+it('brings the search results into view when they open (they open under the box)', async () => {
+  const scrollIntoView = jest.fn()
+  Element.prototype.scrollIntoView = scrollIntoView
+  try {
+    await renderPicker()
+    const search = screen.getByRole('searchbox', { name: 'Search golfers who follow you' })
+    fireEvent.focus(search)
+    await waitFor(() => expect(followService.getFollowers).toHaveBeenCalled())
+    fireEvent.change(search, { target: { value: 'sa' } })
+    await screen.findByRole('list', { name: 'Golfers you know' })
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    // (called on the list itself)
+    const calledOn = scrollIntoView.mock.instances[scrollIntoView.mock.instances.length - 1]
+    expect(calledOn).toBe(screen.getByRole('list', { name: 'Golfers you know' }))
+  } finally {
+    delete Element.prototype.scrollIntoView
+  }
+})
+
+it('the search and name boxes are 16px (iPhone Safari zooms into smaller ones)', async () => {
+  await renderPicker()
+  expect(screen.getByRole('searchbox', { name: 'Search golfers who follow you' })).toHaveClass('text-base')
+  fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+  expect(screen.getByRole('textbox', { name: "Friend's name" })).toHaveClass('text-base')
+})
+
 it('copies the message when there is no share sheet', async () => {
   mockCurrent = [nameRow('Jake')]
   const writeText = jest.fn().mockResolvedValue(undefined)
@@ -241,4 +365,241 @@ it('stops adding at a full group of 7', async () => {
   expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Add a friend/ })).not.toBeInTheDocument()
   expect(chip('@mike')).toBeDisabled()
+})
+
+describe('pending mode (inside the score form: nothing is saved by the picker)', () => {
+  const TAGGER = { id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', username: 'mike_t', avatar_url: null }
+
+  // The form holds the list (value / onChange), like ScoreEntry does
+  const Form = forwardRef(function Form({ initial = [], onList = () => {}, ...props }, ref) {
+    const [value, setValue] = useState(initial)
+    return (
+      <PartnerPicker
+        ref={ref}
+        pending
+        value={value}
+        onChange={(next) => { setValue(next); onList(next) }}
+        {...props}
+      />
+    )
+  })
+
+  const renderPending = async (props = {}) => {
+    const onList = jest.fn()
+    const view = render(<Form onList={onList} {...props} />)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    return { ...view, onList }
+  }
+  const lastList = (onList) => onList.mock.calls[onList.mock.calls.length - 1][0]
+  const ids = (list) => list.map((p) => p.partner_id || p.partner_name)
+
+  it('chips toggle the list; nothing touches the round', async () => {
+    const { onList } = await renderPending()
+    expect(screen.getByRole('heading', { name: /Who'd you play with\?/ })).toBeInTheDocument()
+    fireEvent.click(chip('@mike'))
+    expect(chip('@mike')).toHaveAttribute('aria-pressed', 'true')
+    expect(ids(lastList(onList))).toEqual([MIKE])
+    fireEvent.click(chip('@jen'))
+    expect(ids(lastList(onList))).toEqual([MIKE, JEN])
+    fireEvent.click(chip('@mike'))
+    expect(ids(lastList(onList))).toEqual([JEN])
+
+    // No save button, no "Saved", no claim links, no events
+    expect(screen.queryByRole('button', { name: /Save changes|Try again/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/✓ Saved/)).not.toBeInTheDocument()
+    expect(partnersService.getRoundPartners).not.toHaveBeenCalled()
+    expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
+    expect(trackEvent).not.toHaveBeenCalledWith('partners_saved', expect.anything())
+    expect(partnersService.getRecentPartners).toHaveBeenCalledWith(8)
+  })
+
+  it('search offers your followers only (never yourself or the locked friend), names are cleaned and counted once, × removes', async () => {
+    followService.getFollowers.mockResolvedValue({
+      data: [golfer('me', 'tiger'), golfer(SAM, 'sam', 'Sam Snead'), golfer(TAGGER.id, 'mike_t')],
+      error: null,
+    })
+    const { onList } = await renderPending({ locked: TAGGER })
+    const search = screen.getByRole('searchbox', { name: 'Search golfers who follow you' })
+    fireEvent.focus(search)
+    await waitFor(() => expect(followService.getFollowers).toHaveBeenCalledWith('me'))
+    expect(followService.getFollowing).not.toHaveBeenCalled()
+
+    fireEvent.change(search, { target: { value: 'mike_t' } })
+    expect(await screen.findByText(/None of your followers match that/)).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: 'tig' } })
+    expect(await screen.findByText(/None of your followers match that/)).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: 'snead' } })
+    fireEvent.click(await screen.findByRole('button', { name: /@sam/ }))
+    expect(search).toHaveValue('')
+    expect(ids(lastList(onList))).toEqual([SAM])
+
+    fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+    fireEvent.change(screen.getByRole('textbox', { name: "Friend's name" }), { target: { value: '  Jake   Smith ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(ids(lastList(onList))).toEqual([SAM, 'Jake Smith'])
+    fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+    fireEvent.change(screen.getByRole('textbox', { name: "Friend's name" }), { target: { value: 'jake smith' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Jake Smith' }))
+    expect(ids(lastList(onList))).toEqual([SAM])
+    fireEvent.click(screen.getByRole('button', { name: 'Remove @sam' }))
+    expect(lastList(onList)).toEqual([])
+    expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
+  })
+
+  it('the locked friend comes first, ticked and fixed, never in the list, and counts toward the 7', async () => {
+    partnersService.getRecentPartners.mockResolvedValue({ data: [golfer(TAGGER.id, 'mike_t'), golfer(MIKE, 'mike')], error: null })
+    const { onList } = await renderPending({
+      locked: TAGGER,
+      initial: ['A1', 'B2', 'C3', 'D4', 'E5'].map(nameRow),
+    })
+    const buttons = within(screen.getByRole('group', { name: 'Playing partners' })).getAllByRole('button')
+    expect(buttons[0]).toHaveAccessibleName('@mike_t, added from their round')
+    expect(buttons[0]).toHaveAttribute('title', '@mike_t, added from their round')
+    expect(buttons[0]).toBeDisabled()
+    expect(buttons[0]).toHaveAttribute('aria-pressed', 'true')
+    // Only once (not again as a recent chip)
+    expect(screen.queryByRole('button', { name: '@mike_t' })).not.toBeInTheDocument()
+
+    // 5 names + the locked friend = 6: one more fills the group
+    fireEvent.click(chip('@mike'))
+    expect(ids(lastList(onList))).toEqual(['A1', 'B2', 'C3', 'D4', 'E5', MIKE])
+    expect(screen.getByText(/7 is the most for one round/)).toBeInTheDocument()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Add a friend/ })).not.toBeInTheDocument()
+  })
+
+  it('commitDraft (Save Round): a name left in the box is added like "Add" would, and the list is returned', async () => {
+    const ref = createRef()
+    const onList = jest.fn()
+    render(<Form ref={ref} onList={onList} initial={[nameRow('Jake')]} />)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    // Nothing typed: the list as it is, no change
+    let list
+    act(() => { list = ref.current.commitDraft() })
+    expect(ids(list)).toEqual(['Jake'])
+    expect(onList).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+    fireEvent.change(screen.getByRole('textbox', { name: "Friend's name" }), { target: { value: '  Dave   Lee ' } })
+    act(() => { list = ref.current.commitDraft() })
+    expect(ids(list)).toEqual(['Jake', 'Dave Lee'])
+    expect(ids(lastList(onList))).toEqual(['Jake', 'Dave Lee'])
+    expect(screen.queryByRole('textbox', { name: "Friend's name" })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove Dave Lee' })).toBeInTheDocument()
+    expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
+  })
+
+  it('commitDraft: an email address or phone number in the box stops Save Round (null) and says why', async () => {
+    const ref = createRef()
+    const onList = jest.fn()
+    render(<Form ref={ref} onList={onList} initial={[nameRow('Jake')]} />)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    fireEvent.click(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" }))
+    const box = screen.getByRole('textbox', { name: "Friend's name" })
+    fireEvent.change(box, { target: { value: 'Dave 555 123 4567' } })
+    let list
+    act(() => { list = ref.current.commitDraft() })
+    expect(list).toBeNull()
+    expect(onList).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Just their name, please')
+    expect(box).toHaveValue('Dave 555 123 4567')
+    expect(box).toHaveFocus()
+    // "Add" refuses it too
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(onList).not.toHaveBeenCalled()
+    // Fixed: the name goes
+    fireEvent.change(box, { target: { value: 'Dave' } })
+    act(() => { list = ref.current.commitDraft() })
+    expect(ids(list)).toEqual(['Jake', 'Dave'])
+  })
+
+  it('shows the heading, search and "+ Add a friend" straight away; the recent chips fill in when they arrive', async () => {
+    let answer
+    partnersService.getRecentPartners.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    await renderPending()
+    // Nothing jumps when the chips arrive late: the rest is there already
+    expect(screen.getByRole('heading', { name: /Who'd you play with\?/ })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Search golfers who follow you' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Playing partners' })).not.toBeInTheDocument()
+    await act(async () => { answer({ data: [golfer(MIKE, 'mike')], error: null }) })
+    expect(chip('@mike')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('renders nothing when the database has no playing partners yet, and no chips after another error', async () => {
+    partnersService.getRecentPartners.mockResolvedValue({ data: [], error: { missing: true, code: 'PGRST202' } })
+    const { container, unmount } = await renderPending()
+    expect(container).toBeEmptyDOMElement()
+    unmount()
+
+    partnersService.getRecentPartners.mockResolvedValue({ data: [], error: { code: '08006', message: 'offline' } })
+    await renderPending()
+    expect(screen.getByRole('heading', { name: /Who'd you play with\?/ })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Playing partners' })).not.toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Search golfers who follow you' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" })).toBeInTheDocument()
+  })
+
+  it('disabled: every control is off; notice: the extra line', async () => {
+    await renderPending({ disabled: true, notice: "Played a week or more ago, so tagging won't notify anyone." })
+    expect(chip('@mike')).toBeDisabled()
+    expect(screen.getByRole('searchbox', { name: 'Search golfers who follow you' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: "+ Add a friend who's not on Dogleg" })).toBeDisabled()
+    expect(screen.getByText("Played a week or more ago, so tagging won't notify anyone.")).toBeInTheDocument()
+  })
+})
+
+describe('the score form\'s picks on the post-round screen', () => {
+  it('a failed save shows them on the list, not saved, with why and "Try again"; leaving tries once more', async () => {
+    mockCurrent = [asRow(golfer(MIKE, 'mike'))]
+    const picks = [asRow(golfer(JEN, 'jen')), nameRow('Jake')]
+    const { ref } = await renderPicker({ retryPicks: picks, retryError: { code: '08006', message: 'offline' } })
+    // mike (already on the round) first, then the picks
+    expect(chip('@mike')).toHaveAttribute('aria-pressed', 'true')
+    expect(chip('@jen')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Remove Jake' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent("We couldn't save who you played with. Try again.")
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(partnersService.setRoundPartners).not.toHaveBeenCalled()
+    // Done / View round try once more on the way out
+    expect(ref.current.needsSave()).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByText(/✓ Saved/)
+    expect(partnersService.setRoundPartners).toHaveBeenCalledWith(R1, { partnerIds: [MIKE, JEN], names: ['Jake'] })
+    expect(ref.current.needsSave()).toBe(false)
+  })
+
+  it('the database\'s own reason shows for a refused save', async () => {
+    await renderPicker({
+      retryPicks: [asRow(golfer(JEN, 'jen'))],
+      retryError: { code: '22023', message: 'You can tag golfers you follow or who follow you. Follow jen to tag them.' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Follow jen to tag them.')
+  })
+
+  it('picks already on the round (saved after all) need nothing', async () => {
+    mockCurrent = [asRow(golfer(JEN, 'jen'))]
+    const { ref } = await renderPicker({ retryPicks: [asRow(golfer(JEN, 'jen'))], retryError: { code: '08006' } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(ref.current.needsSave()).toBe(false)
+  })
+
+  it('a save that worked says so straight away', async () => {
+    mockCurrent = [asRow(golfer(MIKE, 'mike')), nameRow('Jake')]
+    await renderPicker({ announceSaved: true })
+    expect(screen.getByRole('status')).toHaveTextContent('✓ Saved. Tagged golfers can add their score from your round.')
+    // Jake's link is there at once (here, before claim links: "Send Jake this round")
+    expect(await screen.findByRole('button', { name: /Send Jake this round/ })).toBeInTheDocument()
+  })
+
+  it('takes them when it first reads the round (after waiting for the save)', async () => {
+    mockCurrent = [asRow(golfer(MIKE, 'mike'))]
+    const { rerender, ref } = await renderPicker({ ready: false })
+    rerender(<PartnerPicker ref={ref} round={ROUND} ready announceSaved />)
+    expect(await screen.findByText(/✓ Saved/)).toBeInTheDocument()
+  })
 })

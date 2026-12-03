@@ -15,7 +15,8 @@ import PartnerPicker from './PartnerPicker'
 // round: the card's round ({ id, short_code, course_name, club_name,
 // is_private }). onSaved(list): the round's partners as saved, so the card
 // can show them. Done saves a picked list on the way out (like the screen
-// after posting); so does closing it any other way.
+// after posting); so does closing it any other way, except for a name
+// still in the name box, which only Done adds.
 
 function TagGroupSheet({ round, onSaved, onClose }) {
   const titleId = useId()
@@ -43,9 +44,10 @@ function TagGroupSheet({ round, onSaved, onClose }) {
   }
 
   // Escape or a tap outside: save a picked list on the way out (nothing
-  // waits for it)
+  // waits for it), but not a name still in the name box: closing this way
+  // is how golfers cancel
   const dismiss = () => {
-    if (pickerRef.current?.needsSave()) pickerRef.current.save()
+    if (pickerRef.current?.needsSave({ draft: false })) pickerRef.current.save({ draft: false })
     onClose()
   }
 

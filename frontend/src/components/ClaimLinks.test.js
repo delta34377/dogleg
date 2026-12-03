@@ -423,3 +423,58 @@ describe('inside the picker', () => {
     expect(partnersService.getRoundPartners).toHaveBeenCalledTimes(1)
   })
 })
+
+// What the claim section tells the screen (onClaimState): the post-round
+// screen's "Dave isn't on Dogleg yet: send their link ↓" only shows for
+// 'links', so it never points at nothing
+describe('onClaimState', () => {
+  const lastState = (fn) => fn.mock.calls[fn.mock.calls.length - 1]
+
+  test('links for the names still open (not claimed, not removed)', async () => {
+    claimService.getMyClaimLinks.mockResolvedValue({
+      data: links({
+        rows: [
+          { row_id: ROW_JAKE, name: 'Jake', token: JAKE_TOKEN, opened: false, claimed_username: null, removed: false },
+          { row_id: ROW_DAVE, name: 'Dave', token: DAVE_TOKEN, opened: false, claimed_username: null, removed: true },
+          { row_id: ROW_SAM, name: 'Sam', token: SAM_TOKEN, opened: false, claimed_username: 'sam_g', removed: false },
+        ],
+      }),
+      error: null,
+    })
+    const onClaimState = jest.fn()
+    await renderLinks({ onClaimState })
+    expect(lastState(onClaimState)).toEqual(['links', ['Jake']])
+  })
+
+  test.each(['off', 'unavailable', 'private', 'old'])('claims %s: none', async (reason) => {
+    claimService.getMyClaimLinks.mockResolvedValue({ data: { eligible: false, reason, group_token: null, group_opened: false, rows: [] }, error: null })
+    const onClaimState = jest.fn()
+    await renderLinks({ onClaimState })
+    expect(lastState(onClaimState)).toEqual(['none', []])
+    expect(onClaimState).not.toHaveBeenCalledWith('links', expect.anything())
+  })
+
+  test("before the SQL is in: legacy (today's buttons)", async () => {
+    claimService.getMyClaimLinks.mockResolvedValue({ data: null, error: { code: 'PGRST202', missing: true } })
+    const onClaimState = jest.fn()
+    await renderLinks({ onClaimState })
+    expect(lastState(onClaimState)).toEqual(['legacy', []])
+  })
+
+  test('nobody left to claim: none; and none when the section goes away', async () => {
+    claimService.getMyClaimLinks.mockResolvedValue({
+      data: links({ rows: [{ row_id: ROW_JAKE, name: 'Jake', token: JAKE_TOKEN, opened: true, claimed_username: 'jake_k', removed: false }] }),
+      error: null,
+    })
+    const onClaimState = jest.fn()
+    const { unmount } = await renderLinks({ onClaimState })
+    expect(lastState(onClaimState)).toEqual(['none', []])
+    claimService.getMyClaimLinks.mockResolvedValue({ data: links(), error: null })
+    const second = jest.fn()
+    unmount()
+    const view = await renderLinks({ onClaimState: second })
+    expect(lastState(second)).toEqual(['links', ['Jake', 'Dave']])
+    view.unmount()
+    expect(lastState(second)).toEqual(['none', []])
+  })
+})

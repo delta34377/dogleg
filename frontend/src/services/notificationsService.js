@@ -15,10 +15,12 @@ async function currentUserId() {
 // The kinds of notification a golfer can switch off (Profile ->
 // Notifications), plus 'all' for Mute all. The database keeps the same list
 // (database/claim_links.sql, notification_prefs) and enforces it for every
-// notification, whatever writes it.
+// notification, whatever writes it. Keep the two in step: a kind missing
+// here is dropped from what the switches read. invite_first_round is the
+// "your friend posted their first round" note (database/first_round_notes.sql).
 export const NOTIFICATION_PREF_TYPES = Object.freeze([
   'reaction', 'comment', 'follow', 'invite_joined', 'welcome', 'friend_round',
-  'milestone', 'mention', 'reply', 'partner_tag', 'leaderboard', 'all',
+  'milestone', 'mention', 'reply', 'partner_tag', 'leaderboard', 'invite_first_round', 'all',
 ]);
 
 // A plain copy of a Supabase error, with missing: true when the database

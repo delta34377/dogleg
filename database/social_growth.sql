@@ -114,7 +114,8 @@ DECLARE
   c record;
   dropped text[] := ARRAY[]::text[];
   known_types text := $t$('reaction', 'comment', 'follow', 'invite_joined', 'welcome',
-    'friend_round', 'milestone', 'mention', 'reply', 'partner_tag', 'leaderboard')$t$;
+    'friend_round', 'milestone', 'mention', 'reply', 'partner_tag', 'leaderboard',
+    'invite_first_round')$t$;
 BEGIN
   FOR c IN
     SELECT con.conname

@@ -22,8 +22,21 @@ const SWITCHES = [
   { key: 'follow', label: 'New followers', types: ['follow', 'invite_joined'] },
   { key: 'partner', label: 'Playing partners', types: ['partner_tag'] },
   { key: 'friend_round', label: "Friends' rounds", types: ['friend_round', 'milestone'] },
+  // "x posted their first round" to the golfer who brought them to Dogleg
+  // (database/first_round_notes.sql)
+  { key: 'invite_first_round', label: "Invited friends' first rounds", types: ['invite_first_round'] },
 ]
 const MUTE_ALL = { key: 'all', label: 'Mute all', types: ['all'] }
+
+// A database whose claim_links.sql is older than the first-round notes
+// doesn't know that kind and refuses it (22023). Then that one switch is
+// hidden for the rest of this page load, with no error: the notes can't be
+// sent there either, so there is nothing to switch.
+const NEWER_KINDS = new Set(['invite_first_round'])
+let unknownKinds = new Set()
+export function resetNotificationSettingsForTests() {
+  unknownKinds = new Set()
+}
 
 const SAVE_ERROR = "Couldn't save that. Check your connection and try again."
 
@@ -62,6 +75,8 @@ function NotificationSettings() {
   const [readKey, setReadKey] = useState(0)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+  // Switches hidden because the database doesn't know their kind yet
+  const [hidden, setHidden] = useState(() => new Set(unknownKinds))
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -100,16 +115,23 @@ function NotificationSettings() {
     const wantOn = item.key === 'all' ? !nextChecked : nextChecked
     let last = null
     let failed = false
+    let unknownKind = false
     for (const type of item.types) {
       const reply = await notificationsService.setNotificationPref(type, wantOn)
       if (reply.error || !reply.data) {
         failed = true
+        unknownKind = NEWER_KINDS.has(item.key) && String(reply.error?.code ?? '') === '22023'
         break
       }
       last = reply.data
     }
+    if (unknownKind) unknownKinds.add(item.key)
     if (!mountedRef.current) return
     setSaving(false)
+    if (unknownKind) {
+      setHidden((prev) => new Set([...prev, item.key]))
+      return
+    }
     if (failed) {
       setMessage(SAVE_ERROR)
       setReadKey((n) => n + 1)
@@ -135,7 +157,7 @@ function NotificationSettings() {
       )}
       <div className="mt-2 divide-y divide-gray-100">
         {/* While Mute all is on, every kind reads as off (nothing shows) */}
-        {SWITCHES.map((item) => (
+        {SWITCHES.filter((item) => !hidden.has(item.key)).map((item) => (
           <Switch
             key={item.key}
             label={item.label}

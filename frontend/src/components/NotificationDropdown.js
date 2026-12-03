@@ -31,6 +31,7 @@ export const NOTIFICATION_ICONS = {
   partner_tag: '🤝',
   welcome: '👋',
   leaderboard: '🥇',
+  invite_first_round: '🏌️',
 };
 
 export const notificationIcon = (type) => NOTIFICATION_ICONS[type] || '🔔';
@@ -50,12 +51,13 @@ const FALLBACK_TEXT = {
   reply: 'also commented on a round you commented on',
   partner_tag: 'played a round with you',
   leaderboard: 'moved up a leaderboard',
+  invite_first_round: 'posted their first round',
 };
 
 // Kinds whose sentence we know starts with the sender's username (we've read
 // the SQL that writes them). If the sender has changed their username since,
 // the sentence still starts with the old one, so the first word is dropped.
-const STARTS_WITH_USERNAME = new Set(['invite_joined', 'milestone', 'friend_round', 'mention', 'reply']);
+const STARTS_WITH_USERNAME = new Set(['invite_joined', 'milestone', 'friend_round', 'mention', 'reply', 'invite_first_round']);
 const USERNAME_WORD = /^[A-Za-z0-9_]{3,20}\s+/;
 
 // The comment a notification is about, when there is one to show
@@ -126,14 +128,18 @@ export function notificationTarget(n) {
       return roundPath(n) || profilePath(n);
     default:
       // reaction, comment, milestone, friend_round, mention, reply,
-      // leaderboard and anything newer: the round, if there is one
+      // leaderboard, invite_first_round ("<x> posted their first round":
+      // their round, to welcome them) and anything newer: the round, if
+      // there is one
       return roundPath(n);
   }
 }
 
 // Kinds whose sentence already names the round (score and course), so the
-// extra "Course • 84" line would repeat it
-const NO_ROUND_LINE = new Set(['milestone', 'friend_round', 'invite_joined', 'follow']);
+// extra "Course • 84" line would repeat it. invite_first_round names the
+// course and leaves the score out on purpose (a first round is a welcome,
+// not a number), so the line would only add the score.
+const NO_ROUND_LINE = new Set(['milestone', 'friend_round', 'invite_joined', 'follow', 'invite_first_round']);
 const SHOWS_COMMENT = new Set(['comment', 'mention', 'reply']);
 
 // ---- Return the favor ----------------------------------------------------

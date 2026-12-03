@@ -1,4 +1,4 @@
-import { notificationsService } from './notificationsService'
+import { notificationsService, NOTIFICATION_PREF_TYPES } from './notificationsService'
 import { supabase } from './supabase'
 import { roundsService } from './roundsService'
 
@@ -108,6 +108,27 @@ describe('notification switches', () => {
     expect(data).toEqual({ off: ['all', 'reaction'] })
     expect(queries[0].table).toBe('notification_prefs')
     expect(queries[0].calls).toEqual([['select', 'type, off'], ['eq', 'user_id', 'me']])
+  })
+
+  test('the first-round note switch (invite_first_round) is kept by the read and by the save', async () => {
+    roundsReply = { data: [{ type: 'invite_first_round', off: true }, { type: 'friend_round', off: true }], error: null }
+    expect((await notificationsService.getNotificationPrefs('me')).data).toEqual({ off: ['friend_round', 'invite_first_round'] })
+
+    supabase.rpc.mockResolvedValue({ data: { off: ['invite_first_round'] }, error: null })
+    expect((await notificationsService.setNotificationPref('invite_first_round', false)).data).toEqual({ off: ['invite_first_round'] })
+    expect(supabase.rpc).toHaveBeenCalledWith('set_notification_pref', { p_type: 'invite_first_round', p_on: false })
+  })
+
+  test("a database that doesn't know a kind yet (22023) is a plain error, not \"missing\"", async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: '22023', message: 'Unknown notification type' } })
+    const { data, error } = await notificationsService.setNotificationPref('invite_first_round', false)
+    expect(data).toBeNull()
+    expect(error).toMatchObject({ code: '22023', missing: false })
+  })
+
+  test('the list of kinds matches the database (claim_links.sql)', () => {
+    expect(NOTIFICATION_PREF_TYPES).toEqual(['reaction', 'comment', 'follow', 'invite_joined', 'welcome', 'friend_round',
+      'milestone', 'mention', 'reply', 'partner_tag', 'leaderboard', 'invite_first_round', 'all'])
   })
 
   test.each([

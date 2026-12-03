@@ -228,3 +228,13 @@ it('covers the year film, its video and poster, and the /j/(username)/r preview 
   // the film may say "handicap index"; the ads words stay out of this section
   expect(text).not.toMatch(/USGA|GHIN|official/i)
 })
+
+test('explains the first-round note, the email code and the share picture (loop 2)', () => {
+  render(<PrivacyPolicy />)
+  const text = document.body.textContent
+  expect(text).toMatch(/When you post your first round, the friend who brought you to Dogleg \(by an invite link, a round they shared, or a claim link\) gets one notification/)
+  expect(text).toMatch(/It isn't sent for a private or hidden round, or for a round you add more than a week after playing it/)
+  expect(text).toMatch(/It is kept even if you delete that round, nobody can see it in the app, and it is deleted when either account is deleted\./)
+  expect(text).toMatch(/The email that confirms your address has a link and a code; either one confirms your account\./)
+  expect(text).toMatch(/Dogleg doesn't upload or keep it\./)
+})

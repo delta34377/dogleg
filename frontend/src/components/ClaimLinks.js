@@ -33,6 +33,13 @@ import { trackEvent } from '../utils/track'
 // while the database doesn't have claim links. onComeBack: called when the
 // golfer comes back to the page and claim links are installed (the picker
 // then reads the round's partners again, in case a name was claimed).
+// onClaimState(kind, openNames): what this shows, each time it changes:
+// 'links' (claim links for openNames, the names not claimed or removed),
+// 'legacy' (the old "Send Jake this round" buttons) or 'none' (nothing to
+// send: claims switched off or unavailable, a private or old round, no
+// names, or still waiting for the first answer). Called with 'none' when
+// this goes away. The post-round screen's "Dave isn't on Dogleg yet: send
+// their link ↓" shows only for 'links', so it never points at nothing.
 
 const COPIED_MS = 2000
 
@@ -119,7 +126,19 @@ function Chip({ children, tone = 'gray' }) {
   return <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${tones[tone]}`}>{children}</span>
 }
 
-function ClaimLinks({ round, savedNames = [], refreshKey = 0, legacy = null, onComeBack = null }) {
+// What ClaimLinks shows for a given state (see onClaimState above)
+export function claimStateOf(state, { installed, hasLegacy }) {
+  if (state.phase === 'missing') return { kind: hasLegacy ? 'legacy' : 'none', names: [] }
+  if (state.phase !== 'ready') return { kind: !installed && hasLegacy ? 'legacy' : 'none', names: [] }
+  const { links } = state
+  if (!links?.eligible || !Array.isArray(links.rows)) return { kind: 'none', names: [] }
+  const names = links.rows
+    .filter((row) => row.token && row.name && !row.claimed_username && !row.removed)
+    .map((row) => row.name)
+  return names.length > 0 ? { kind: 'links', names } : { kind: 'none', names: [] }
+}
+
+function ClaimLinks({ round, savedNames = [], refreshKey = 0, legacy = null, onComeBack = null, onClaimState = null }) {
   const roundId = round?.id
   // { phase: 'loading' | 'missing' | 'error' | 'ready', links }
   const [state, setState] = useState(() => ({
@@ -153,6 +172,21 @@ function ClaimLinks({ round, savedNames = [], refreshKey = 0, legacy = null, onC
 
   // Back from the group chat: read the links again (and let the picker read
   // the round's partners, in case someone claimed their name meanwhile)
+  // Tell the screen what's showing (see onClaimState above)
+  const onClaimStateRef = useRef(onClaimState)
+  onClaimStateRef.current = onClaimState
+  const claimState = claimStateOf(state, {
+    installed: installedRef.current || claimsKnownInstalled() === true,
+    hasLegacy: !!legacy,
+  })
+  const claimStateKey = `${claimState.kind}:${JSON.stringify(claimState.names)}`
+  useEffect(() => {
+    onClaimStateRef.current?.(claimState.kind, claimState.names)
+    // claimStateKey stands for claimState
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claimStateKey])
+  useEffect(() => () => onClaimStateRef.current?.('none', []), [])
+
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState !== 'visible' || missingRef.current) return

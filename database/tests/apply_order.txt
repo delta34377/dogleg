@@ -60,11 +60,20 @@ database/handicap_page.sql
 # (dogleg_card_counts_referral) and growth_tracking.sql (the claim channel).
 database/claim_links.sql
 
+# "Your friend posted their first round" (growth loop 2): one note to the
+# golfer who brought someone in, when that golfer posts their first round
+# (invite_first_round_notes, the trigger trg_dogleg_round_social_invite, a
+# partner note about the same round takes it back). It needs the
+# latest claim_links.sql (which knows the new kind, so it can be switched
+# off) and stops, changing nothing, without it.
+database/first_round_notes.sql
+
 # Year wrap v2 ("Your 2026 film" at /recap): get_year_wrap(year, time zone)
 # returns get_year_recap's keys unchanged plus one "wrap" object (rounds with
 # hole scores, pars and yards, courses, clubs with map coordinates, the
 # handicap series, tenure), the app_settings 'year_wrap' video switch
 # (written once, {"video": true}) and a self-test that runs it as every
 # golfer with rounds before committing. Last: it needs social_growth.sql
-# (get_year_recap) and stats_layer.sql; it changes nothing else.
+# (get_year_recap) and stats_layer.sql; it changes nothing else, and it
+# doesn't depend on first_round_notes.sql (either order works).
 database/year_wrap.sql

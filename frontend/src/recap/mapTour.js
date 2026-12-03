@@ -18,7 +18,6 @@
 // over the whole map.
 
 import { nationalProjection, regionalProjection } from './film/albers'
-import { sampleEvenly } from './normalizeWrap'
 
 /** The map's box on the frame, in u: [[x0, y0], [x1, y1]]. */
 export const MAP_BOX = Object.freeze([[24, 180], [336, 500]])
@@ -50,8 +49,15 @@ export const MAX_STOPS = 6
 /** The beat's clock, in seconds. */
 export const TOUR = Object.freeze({
   intro: 1.5, // the whole map, its pins popping in, before the replay
+  minIntro: 1.0, // the intro shortens to this before the replay is squeezed
   stop: 0.65, // each stop on the whole map: its arc draws, then its caption reads
   zoomStop: 0.85, // each stop in a close-up (its labels are new: a little longer)
+  // The camera rests at least this long on each close-up, its labels fully
+  // in for all but LABELS_IN (0.15 s) of it: a close-up with one stop holds
+  // its stop longer (verify round 2: a close-up of one stop was at rest for
+  // 0.85 s, its labels fully in for 0.7 s, against 1.7 s for a close-up of
+  // two stops)
+  zoomRest: 1.6,
   move: 0.7, // a camera move
   arc: 0.4, // an arc draws in this
   endGap: 0, // from the replay's end to the end line
@@ -231,13 +237,39 @@ function spread(runs, k) {
   return idx.map((i) => runs[i])
 }
 
+// k of the trips (visits to a group of courses in a row; two in a row are
+// always different groups), spread evenly over the season: each the trip
+// nearest its even share of the season that is another place than the one
+// before it and leaves enough trips for the rest. (Sampled evenly, with a
+// pick that repeated the place before it then dropped, 10 trips back and
+// forth between two places gave 2 stops)
+function sampleTrips(visits, k, differs) {
+  const m = visits.length
+  const out = []
+  let prev = -1
+  for (let j = 0; j < k; j++) {
+    const target = k > 1 ? (j * (m - 1)) / (k - 1) : 0
+    const last = m - (k - j)
+    let pick = -1
+    for (let x = prev + 1; x <= last; x++) {
+      if (prev >= 0 && !differs(visits[prev].runs[0], visits[x].runs[0])) continue
+      if (pick < 0 || Math.abs(x - target) < Math.abs(pick - target)) pick = x
+    }
+    if (pick < 0) break
+    out.push(visits[pick])
+    prev = pick
+  }
+  return out
+}
+
 /**
  * The replay's stops, from every change of club in date order (seq: items
  * with a clubKey that is one of the pins): one per place visited in a row,
- * and at most `max`. Every trip to another group of courses keeps a stop;
- * the rest go first to the groups with more places to show, then to the
- * longest stays, spread over the season, so no stop is the same place as
- * the one before it. [] when fewer than 2.
+ * and at most `max`. While there are at most `max` trips to another group
+ * of courses, every one keeps a stop, and the rest go first to the groups
+ * with more places to show, then to the longest stays, spread over the
+ * season; with more, `max` trips sampled evenly over the season. Never the
+ * same place twice in a row. [] when fewer than 2.
  */
 export function pickStops(seq, geo, max = MAX_STOPS) {
   const runs = []
@@ -248,6 +280,10 @@ export function pickStops(seq, geo, max = MAX_STOPS) {
     if (runs.length && runs[runs.length - 1].place === place) continue
     runs.push({ item: s, place, cluster: geo.cluster[i] })
   }
+  // (a club next to a different place can still be within PLACE_MILES of
+  // the one before it: not a trip either)
+  const pinOf = (p) => geo.pins[geo.index.get(p.item.clubKey)]
+  const differs = (a, b) => a.place !== b.place && haversineMiles(pinOf(a), pinOf(b)) >= PLACE_MILES
   let picks
   if (runs.length <= max) {
     picks = runs
@@ -260,7 +296,7 @@ export function pickStops(seq, geo, max = MAX_STOPS) {
       else visits.push({ cluster: r.cluster, runs: [r] })
     }
     if (visits.length >= max) {
-      picks = sampleEvenly(visits, max).map((v) => v.runs[0])
+      picks = sampleTrips(visits, max, differs).map((v) => v.runs[0])
     } else {
       const places = visits.map((v) => new Set(v.runs.map((r) => r.place)).size)
       const first = share(max - visits.length, places.map((n) => n - 1))
@@ -269,25 +305,42 @@ export function pickStops(seq, geo, max = MAX_STOPS) {
       picks = visits.flatMap((v, i) => spread(v.runs, 1 + first[i] + more[i]))
     }
   }
-  // (a pick next to a different place can still be a club within
-  // PLACE_MILES of the one before it: left out too)
-  const pinOf = (p) => geo.pins[geo.index.get(p.item.clubKey)]
   const out = []
   for (const p of picks) {
     const last = out[out.length - 1]
-    if (!last || (last.place !== p.place && haversineMiles(pinOf(last), pinOf(p)) >= PLACE_MILES)) out.push(p)
+    if (!last || differs(last, p)) out.push(p)
   }
   return out.length >= 2 ? out.map((p) => p.item) : []
+}
+
+// The factor k (0..1) that brings sum(max(floor, x * k)) down to budget, or
+// 0 when even every item at its floor doesn't fit (the floors win)
+function squeezeFactor(items, budget) {
+  const total = (k) => items.reduce((a, { x, floor }) => a + Math.max(floor, x * k), 0)
+  if (total(1) <= budget + 1e-9) return 1
+  if (total(0) >= budget - 1e-9) return 0
+  let lo = 0
+  let hi = 1
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2
+    if (total(mid) > budget) hi = mid
+    else lo = mid
+  }
+  return lo
 }
 
 /**
  * The camera's plan for one map beat.
  * pins: [{ clubKey, lat, lng }]; stops: [{ clubKey }] in replay order.
- * Returns { views, moves, stopAt, arcs, replayEnd, endAt, dur }:
+ * Returns { views, moves, stopAt, arcs, replayEnd, endAt, dur, intro }:
  *   views[0] is OVERVIEW; moves [{ from, to, t0, t1 }] (view indexes);
  *   stopAt[i] when stop i becomes the current one (its ring and caption);
  *   arcs[a] = { view, at } for the arc from stop a to stop a + 1;
- *   endAt when the end line starts fading in; dur the beat's length.
+ *   endAt when the end line starts fading in; dur the beat's length;
+ *   intro when the replay starts (the pins pop in before it).
+ * Each close-up rests at least TOUR.zoomRest. When that runs the beat past
+ * maxDur the intro shortens first (to TOUR.minIntro), then every stop and
+ * move is squeezed alike (never below TOUR.minStop / TOUR.minMove).
  */
 export function planTour(pins, stops, scope, { xf = 0.35, minDur = 8.0, maxDur = 11.5 } = {}) {
   const tail = TOUR.endFade + TOUR.endHold + xf
@@ -296,7 +349,7 @@ export function planTour(pins, stops, scope, { xf = 0.35, minDur = 8.0, maxDur =
     views, ...extra, endAt: r3(endAt), dur: Math.max(minDur, Math.ceil((endAt + tail) * 10 - 1e-6) / 10),
   })
   const n = stops.length
-  if (n < 2 || pins.length < 2) return finish(minDur - tail, { moves: [], stopAt: [], arcs: [], replayEnd: null })
+  if (n < 2 || pins.length < 2) return finish(minDur - tail, { moves: [], stopAt: [], arcs: [], replayEnd: null, intro: TOUR.intro })
   const geo = tourGeometry(pins, scope)
   const viewId = (v) => {
     let k = views.findIndex((w) => sameView(w, v))
@@ -319,18 +372,31 @@ export function planTour(pins, stops, scope, { xf = 0.35, minDur = 8.0, maxDur =
     }
   }
   if (cam !== 0) moveCount += 1
-  // Squeezed when the replay would run the beat past maxDur (6 stops and 6
-  // moves at most: never below 0.5 s a stop or a move)
-  const budget = maxDur - TOUR.intro - TOUR.endGap - tail
+  // Each step's stop; a close-up's last stop holds until the camera has
+  // rested there TOUR.zoomRest
   const steps = want.map((v) => (v === 0 ? TOUR.stop : TOUR.zoomStop))
+  want.forEach((v, i) => {
+    if (v === 0 || want[i + 1] === v) return
+    let first = i
+    while (first > 0 && want[first - 1] === v) first -= 1
+    const rest = steps.slice(first, i + 1).reduce((a, b) => a + b, 0)
+    if (rest < TOUR.zoomRest) steps[i] += TOUR.zoomRest - rest
+  })
+  // Past maxDur (6 stops and 6 moves at most): a shorter intro, then the
+  // whole replay squeezed, never below 0.5 s a stop or a move
   const natural = steps.reduce((a, b) => a + b, 0) + moveCount * TOUR.move
-  const k = natural > budget + 1e-9 ? budget / natural : 1
-  const stopOf = (v) => Math.max(TOUR.minStop, (v === 0 ? TOUR.stop : TOUR.zoomStop) * k)
+  const intro = Math.min(TOUR.intro, Math.max(TOUR.minIntro, maxDur - TOUR.endGap - tail - natural))
+  const budget = maxDur - intro - TOUR.endGap - tail
+  const k = squeezeFactor([
+    ...steps.map((x) => ({ x, floor: TOUR.minStop })),
+    ...Array.from({ length: moveCount }, () => ({ x: TOUR.move, floor: TOUR.minMove })),
+  ], budget)
+  const stopOf = (i) => Math.max(TOUR.minStop, steps[i] * k)
   const move = Math.max(TOUR.minMove, TOUR.move * k)
   const moves = []
   const stopAt = []
   const arcs = []
-  let t = TOUR.intro
+  let t = intro
   cam = 0
   want.forEach((v, i) => {
     if (v !== cam) {
@@ -338,16 +404,16 @@ export function planTour(pins, stops, scope, { xf = 0.35, minDur = 8.0, maxDur =
       t += move
       cam = v
     }
-    if (i > 0) arcs.push({ view: v, at: r3(t), dur: r3(Math.min(TOUR.arc, stopOf(v) * 0.6)) })
+    if (i > 0) arcs.push({ view: v, at: r3(t), dur: r3(Math.min(TOUR.arc, stopOf(i) * 0.6)) })
     stopAt.push(r3(t))
-    t += stopOf(v)
+    t += stopOf(i)
   })
   const replayEnd = r3(t)
   if (cam !== 0) {
     moves.push({ from: cam, to: 0, t0: r3(t), t1: r3(t + move) })
     t += move
   }
-  return finish(Math.max(minDur - tail, t + TOUR.endGap), { moves, stopAt, arcs, replayEnd })
+  return finish(Math.max(minDur - tail, t + TOUR.endGap), { moves, stopAt, arcs, replayEnd, intro: r3(intro) })
 }
 
 const inout = (u) => (u < 0.5 ? 2 * u * u : 1 - ((-2 * u + 2) ** 2) / 2)

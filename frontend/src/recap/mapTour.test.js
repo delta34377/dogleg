@@ -56,7 +56,7 @@ describe('pickStops', () => {
   const seq = ['cypress', 'egret', 'gulf', 'cypress', 'harbor', 'tidewater', 'harbor', 'lantern', 'tidewater', 'quarry', 'harbor', 'lantern', 'austin', 'orlando']
     .map((clubKey, i) => ({ roundId: `r${i}`, clubKey }))
 
-  test('every trip keeps a stop; never the same place twice in a row; at most 6', () => {
+  test('with at most 6 trips every trip keeps a stop; never the same place twice in a row; at most 6', () => {
     const stops = pickStops(seq, geo).map((s) => s.clubKey)
     expect(stops).toHaveLength(6)
     expect(stops).toEqual(expect.arrayContaining(['austin', 'orlando']))
@@ -65,11 +65,54 @@ describe('pickStops', () => {
     stops.slice(1).forEach((k, i) => expect(geo.place[geo.index.get(k)]).not.toBe(geo.place[geo.index.get(stops[i])]))
   })
 
+  // Verify round 2: with more than 6 trips the trips were sampled evenly
+  // and a pick that repeated the place before it dropped, so 8 trips back
+  // and forth gave 4 stops and 10 gave 2
+  test('more than 6 trips: 6 of them, spread over the season, never the same place twice in a row', () => {
+    const trips = (keys) => keys.map((clubKey, i) => ({ roundId: `t${i}`, clubKey }))
+    const placeOf = (k) => geo.place[geo.index.get(k)]
+    for (const n of [7, 8, 10, 12, 20]) {
+      const seq = trips(Array.from({ length: n }, (_, i) => (i % 2 ? 'austin' : 'harbor')))
+      const stops = pickStops(seq, geo)
+      expect([n, stops.length]).toEqual([n, 6])
+      stops.slice(1).forEach((st, i) => expect(placeOf(st.clubKey)).not.toBe(placeOf(stops[i].clubKey)))
+      // in date order, from the first trip, reaching into the season's last third
+      const at = stops.map((st) => seq.indexOf(st))
+      expect(at[0]).toBe(0)
+      at.slice(1).forEach((x, i) => expect(x).toBeGreaterThan(at[i]))
+      expect(at[5]).toBeGreaterThanOrEqual(Math.floor((2 * (n - 1)) / 3))
+    }
+    // a third group once in the middle
+    const mixed = trips(['harbor', 'austin', 'harbor', 'austin', 'harbor', 'orlando', 'harbor', 'austin', 'harbor', 'austin'])
+    const stops = pickStops(mixed, geo).map((st) => st.clubKey)
+    expect(stops).toHaveLength(6)
+    stops.slice(1).forEach((k, i) => expect(placeOf(k)).not.toBe(placeOf(stops[i])))
+    // two groups of nearby clubs, two clubs each, 8 trips
+    const pairs = trips(['harbor', 'lantern', 'cypress', 'gulf', 'harbor', 'lantern', 'cypress', 'gulf', 'quarry', 'harbor', 'egret', 'cypress', 'lantern', 'quarry', 'gulf', 'egret'])
+    const p = pickStops(pairs, geo)
+    expect(p).toHaveLength(6)
+    p.slice(1).forEach((st, i) => expect(placeOf(st.clubKey)).not.toBe(placeOf(p[i].clubKey)))
+  })
+
   test('two clubs 1.2 miles apart are never a hop; fewer than 2 stops is none', () => {
     const hops = pickStops(['harbor', 'tidewater', 'harbor', 'tidewater'].map((clubKey, i) => ({ roundId: `h${i}`, clubKey })), geo)
     expect(hops).toEqual([])
   })
 })
+
+// Where the camera rests: { view, from, to } between its moves
+const rests = (tour) => {
+  const out = []
+  let view = 0
+  let from = 0
+  for (const m of tour.moves) {
+    out.push({ view, from, to: m.t0 })
+    view = m.to
+    from = m.t1
+  }
+  out.push({ view, from, to: tour.dur })
+  return out
+}
 
 describe('planTour and the camera', () => {
   test('a season of trips: zoom in, back out, zoom in, end on the whole map', () => {
@@ -77,9 +120,32 @@ describe('planTour and the camera', () => {
     const tour = planTour(PINS, stops, 'national', { xf: XF, maxDur: MAP_MAX_DUR })
     expect(tour.arcs.map((a) => a.view)).toEqual([1, 0, 2, 0, 0])
     expect(tour.moves.map((m) => [m.from, m.to])).toEqual([[0, 1], [1, 0], [0, 2], [2, 0]])
-    expect(tour.stopAt[0]).toBeCloseTo(TOUR.intro + TOUR.move, 6)
+    expect(tour.stopAt[0]).toBeCloseTo(tour.intro + TOUR.move, 6)
     expect(tour.dur).toBeLessThanOrEqual(MAP_MAX_DUR)
     expect(tour.dur - XF - (tour.endAt + TOUR.endFade)).toBeGreaterThanOrEqual(TOUR.endHold - 1e-9)
+  })
+
+  // Verify round 2: a close-up with one stop rested 0.85 s (its labels fully
+  // in for 0.7 s), against 1.7 s for one with two stops
+  test('every close-up rests at least TOUR.zoomRest; a shorter intro pays for it before anything is squeezed', () => {
+    expect(TOUR.zoomRest).toBeGreaterThanOrEqual(1.55)
+    // a close-up of two stops, a stop on the whole map, a close-up of one,
+    // two more on the whole map: the busy season that ran short
+    const stops = ['cypress', 'gulf', 'harbor', 'lantern', 'austin', 'orlando'].map((clubKey) => ({ clubKey }))
+    const tour = planTour(PINS, stops, 'national', { xf: XF, maxDur: MAP_MAX_DUR })
+    const ups = rests(tour).filter((r) => r.view > 0)
+    expect(ups).toHaveLength(2)
+    ups.forEach((r) => expect(r.to - r.from).toBeGreaterThanOrEqual(TOUR.zoomRest - 1e-9))
+    expect(tour.intro).toBeLessThan(TOUR.intro)
+    expect(tour.intro).toBeGreaterThanOrEqual(TOUR.minIntro)
+    // nothing else squeezed
+    tour.moves.forEach((m) => expect(m.t1 - m.t0).toBeCloseTo(TOUR.move, 6))
+    expect(tour.stopAt[3] - tour.stopAt[2]).toBeCloseTo(TOUR.stop + TOUR.move, 6)
+    expect(tour.dur).toBeLessThanOrEqual(MAP_MAX_DUR)
+    // a quiet season keeps the whole intro; its close-up of two stops rests 1.7 s
+    const quiet = planTour(PINS, ['harbor', 'lantern', 'austin'].map((clubKey) => ({ clubKey })), 'national', { xf: XF, maxDur: MAP_MAX_DUR })
+    expect(quiet.intro).toBe(TOUR.intro)
+    expect(rests(quiet).filter((r) => r.view > 0).map((r) => r.to - r.from)).toEqual([expect.closeTo(2 * TOUR.zoomStop, 6)])
   })
 
   test('the busiest replay (6 stops, a move before every one) is squeezed into MAP_MAX_DUR', () => {
@@ -88,7 +154,11 @@ describe('planTour and the camera', () => {
     const tour = planTour(far, ['a', 'b', 'c', 'd', 'e', 'f'].map((clubKey) => ({ clubKey })), 'national', { xf: XF, maxDur: MAP_MAX_DUR })
     expect(tour.moves).toHaveLength(6)
     expect(tour.dur).toBe(MAP_MAX_DUR)
+    expect(tour.intro).toBe(TOUR.minIntro)
     tour.stopAt.slice(1).forEach((t, i) => expect(t - tour.stopAt[i]).toBeGreaterThanOrEqual(TOUR.minStop - 1e-9))
+    tour.moves.forEach((m) => expect(m.t1 - m.t0).toBeGreaterThanOrEqual(TOUR.minMove - 1e-9))
+    // each close-up still rests longer than a bare stop
+    rests(tour).filter((r) => r.view > 0).forEach((r) => expect(r.to - r.from).toBeGreaterThan(TOUR.minStop + 0.3))
   })
 
   test('no replay: 8.0 s on the whole map', () => {

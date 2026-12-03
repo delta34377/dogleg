@@ -13,7 +13,8 @@ import { MIN_RANGE, chartGeometry, segmentHitsBox } from './beats/handicap'
 import { ARC_WIDTH, SETTLED_ALPHA, arcInBox, arcPoints, bordersAlpha } from './beats/map'
 import { MIN_ARC, cameraAt, toScreen, viewRect } from '../mapTour'
 import { createLayerCache } from './layers'
-import { GLIDE, HOLE_GREEN, HOLE_PATH, HOLE_WIDTH, UNIT_GAP, X0, countUp, countWidth, countWidths, holeBox, unitSlots } from './kit'
+import { CARD_COL, COL_W, GLIDE, HOLE_GREEN, HOLE_PATH, HOLE_WIDTH, TOTAL_COL, UNIT_GAP, X0, colX, countUp, countWidth, countWidths, holeBox, unitSlots } from './kit'
+import { wrapBalanced } from './text'
 import { CTA, DOG, FINISH, HANDLE_Y, HEAD, TILES, TILES_BOTTOM, YEAR_Y } from './beats/end'
 import { COVER } from './beats/cover'
 
@@ -1214,6 +1215,58 @@ test('a milestone tag on two lines ends above the to-par', async () => {
   expect(drawn.find((x) => x.text === beat.data.toPar).px).toBe(26)
   // the to-par's cap top is at least 12 u under the tag's last baseline
   expect(toPar[2] - 26 * 0.72 - Math.max(...lastTag)).toBeGreaterThanOrEqual(12)
+})
+
+// Verify round 2: with the system sans (Outfit not loaded) a greedy break
+// left the number alone: "First time under" / "80"
+test('a milestone tag on two lines keeps its number with its words', () => {
+  const plan = planOf('rich')
+  const beat = plan.beats.find((b) => b.id === 'best')
+  // sans faces from narrow to wide: some wrap the tag
+  const widthAt = (k) => ({ font: '10px x', measureText(s) { return { width: String(s).length * fontPx(this.font) * k } } })
+  const tagged = { ...beat, data: { ...beat.data, tag: 'First time under 80' } }
+  let seen = 0
+  for (let k = 0.5; k <= 0.72; k += 0.01) {
+    const p = BEATS.best.prepare(tagged, { fonts: TEST_FONTS, measure: widthAt(k), layers: null, basemap: null, logo: null })
+    if (!p.tag || p.tag.lines.length < 2) continue
+    seen += 1
+    expect([k, p.tag.lines]).toEqual([k, ['First time', 'under 80']])
+  }
+  expect(seen).toBeGreaterThan(0)
+  // the break whose longer line is the shortest
+  const m = widthAt(0.5)
+  expect(wrapBalanced(m, 'First time under 100', 80, { px: 15, family: 'x' }).lines).toEqual(['First time', 'under 100'])
+  expect(wrapBalanced(m, 'Broke 90', 200, { px: 15, family: 'x' })).toEqual({ lines: ['Broke 90'], fits: true })
+  expect(wrapBalanced(m, 'Personal best', 40, { px: 15, family: 'x' }).fits).toBe(false)
+})
+
+// ---- The scorecard's OUT / IN column -------------------------------------------
+//
+// Verify round 2: with ten equal 31.2 u columns the bold "OUT" (about 28.5 u
+// at 13 u in Inter, a little more in SF Pro) ended 0.7 u inside the card's
+// edge, at its rounded corner. Nine holes of 30.4 u and a 38.4 u OUT / IN
+// column keep at least 3 u
+
+test('the OUT / IN label keeps 3 u inside the card edge; a hole still holds a double circle', async () => {
+  expect(9 * CARD_COL + TOTAL_COL).toBeCloseTo(COL_W, 6)
+  const OUT_W = 30 // a bold sans "OUT" at 13 u, with a little to spare
+  expect(colX(9) + OUT_W / 2).toBeLessThanOrEqual(X0 + COL_W - 3)
+  // a double circle is 28 u across, a double square 27 u
+  expect(CARD_COL).toBeGreaterThanOrEqual(28 + 2)
+  expect(colX(8) + CARD_COL / 2).toBeCloseTo(X0 + 9 * CARD_COL, 6)
+  for (const id of ['thinHbh', 'rich']) {
+    const plan = planOf(id)
+    for (const beat of plan.beats.filter((b) => ['best', 'bestball'].includes(b.id) && b.data.card)) {
+      const prep = await prepOf(plan)
+      const ctx = createRecordingCtx()
+      BEATS[beat.id].draw(ctx, beat.dur - 0.5, beat, prep)
+      const label = calls(ctx, 'fillText').find(([text]) => text === 'OUT')
+      expect([id, beat.id, Math.abs(label[1] - colX(9)) < 0.01]).toEqual([id, beat.id, true])
+      // the shaded total band runs from the ninth hole's edge to the card's
+      const band = calls(ctx, 'fillRect').find(([x, , w]) => Math.abs(x - (X0 + 9 * CARD_COL)) < 1e-6 && Math.abs(w - TOTAL_COL) < 1e-6)
+      expect([id, beat.id, !!band]).toEqual([id, beat.id, true])
+    }
+  }
 })
 
 // ---- B5 with few clubs: the list in the middle of the frame ------------------

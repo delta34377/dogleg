@@ -6,7 +6,7 @@ import { normalizeRecap } from '../services/recapService'
 import { normalizeWrap } from './normalizeWrap'
 import { buildFilmData } from './derive'
 import { ALL_TOGGLES, audienceFilm, filmOf, planOf } from './__fixtures__/films'
-import { MIN_ARC, PLACE_MILES, haversineMiles, toScreen, tourGeometry } from './mapTour'
+import { MIN_ARC, PLACE_MILES, TOUR, haversineMiles, toScreen, tourGeometry } from './mapTour'
 
 const MIN_ZOOM_SEEN = 3
 
@@ -30,7 +30,7 @@ const EXPECTED = {
   steadyIndex: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(steady) end(default)', 41.35],
   rich: ['cover(default) shots(months) best(card) bestball(card) birdies(grid) courses(tiles) map(national) handicap(down) end(default)', 56.0],
   // (founder feedback round 1: a season of trips; the map's camera visits two groups of courses)
-  roadTrip: ['cover(default) shots(months) best(nocard) bestball(card) birdies(few) courses(tiles) map(national) handicap(down) end(default)', 53.8],
+  roadTrip: ['cover(default) shots(months) best(nocard) bestball(card) birdies(few) courses(tiles) map(national) handicap(down) end(default)', 54.1],
   v1Bare: ['cover(default) end(default)', 7.45],
 }
 
@@ -691,7 +691,12 @@ describe("the map's camera", () => {
       // on the whole map the Naples hop would be about 2 u
       expect(chords[0]).toBeGreaterThan(100)
       expect(tour.moves.map((mv) => [mv.from, mv.to])).toEqual([[0, 1], [1, 0], [0, 2], [2, 0]])
-      expect(m.dur).toBe(11.2)
+      // Boston's close-up has one stop: it holds TOUR.zoomRest (1.6 s), paid
+      // for by a shorter opening view (11.2 s with 0.85 s there)
+      const boston = tour.moves.findIndex((mv) => mv.to === 2)
+      expect(tour.moves[boston + 1].t0 - tour.moves[boston].t1).toBeCloseTo(TOUR.zoomRest, 6)
+      expect(tour.intro).toBeCloseTo(1.05, 6)
+      expect(m.dur).toBe(11.5)
     }
   })
 

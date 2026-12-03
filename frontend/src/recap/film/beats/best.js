@@ -8,7 +8,7 @@
 
 import { COLORS } from '../theme'
 import { inout, out, seg } from '../ease'
-import { fitText, measure, paint, roundRectPath, wrapText } from '../text'
+import { fitText, measure, paint, roundRectPath, wrapBalanced } from '../text'
 import { SCORECARD, X0, X1, big, drawCard, drawWatermark, faded, fillRound, measureBig, sans } from '../kit'
 
 const TAG_PX = 15
@@ -52,12 +52,14 @@ const best = {
     let tag = null
     if (d.tag) {
       const maxW = X1 - sideX
-      // One line in a pill, at 15 u down to 13 u; else two plain lines
+      // One line in a pill, at 15 u down to 13 u; else one plain line, or
+      // two balanced ones ("First time" / "under 80": a greedy break left
+      // the number alone on the second line with a wider system sans)
       const one = fitText(m, d.tag, maxW - 2 * TAG_PAD, { px: TAG_PX, minPx: 13, family: env.fonts.sans, weight: 700 })
       if (one.text === d.tag) tag = { lines: [d.tag], px: one.px, pillW: one.width + 2 * TAG_PAD }
       else {
         for (let px = TAG_PX; px >= 13 && !tag; px -= 1) {
-          const w = wrapText(m, d.tag, maxW, 2, { px, family: env.fonts.sans, weight: 700 })
+          const w = wrapBalanced(m, d.tag, maxW, { px, family: env.fonts.sans, weight: 700 })
           if (w.fits) tag = { lines: w.lines, px }
         }
       }

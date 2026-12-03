@@ -1349,10 +1349,13 @@ the main bundle):
   "Low", doesn't count), and on an end card whose cells differ), `mapTour.js`
   (the map's camera: groups of nearby courses (60 miles), "places" (clubs
   within 2 miles of a club played more are one), the replay stops
-  (`pickStops`: a stop for every trip to another group, never the same
-  place twice in a row) and the views and timing (`planTour`: each arc is
-  drawn where it is at least 40 u long, on the whole map or zoomed in on
-  its group, and the camera ends on the whole map; the map beat is 8.0 to
+  (`pickStops`: a stop for every trip to another group while there are at
+  most 6, else 6 trips sampled evenly; never the same place twice in a
+  row) and the views and timing (`planTour`: each arc is drawn where it is
+  at least 40 u long, on the whole map or zoomed in on its group, the
+  camera rests at least 1.6 s on each close-up (`TOUR.zoomRest`; the
+  opening whole map shortens from 1.5 s to 1.0 s before anything else is
+  squeezed), and it ends on the whole map; the map beat is 8.0 to
   11.5 s)), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
   `format.js`, `states.js`, `contracts.js` (the frozen shapes and
   constants).

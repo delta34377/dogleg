@@ -335,8 +335,9 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {{clubKey: string, short: (string|null), lat: number, lng: number, rounds: number, privateOnly: boolean}[]} pins
  *   lower-48 + DC clubs with coordinates (in share: clubs with >= 1 public round)
  * @property {{roundId: string, clubKey: string, on: string, short: (string|null)}[]} stops
- *   club changes in date order, runs at one place collapsed, <= 6 (MAX_STOPS), a stop for every trip to another
- *   group of courses, never the same place twice in a row (mapTour.js pickStops); [] when !datesReliable
+ *   club changes in date order, runs at one place collapsed, <= 6 (MAX_STOPS): every trip to another group of
+ *   courses while there are at most 6, else 6 trips sampled evenly over the season; never the same place twice
+ *   in a row (mapTour.js pickStops); [] when !datesReliable
  * @property {boolean} captions          draw '{Mon D} · {short}' replay captions (names shown)
  * @property {boolean} labels            draw pin labels (names shown)
  * @property {string|null} mostPlayedKey (app only; null in share: equal pins)

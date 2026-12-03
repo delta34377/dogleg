@@ -674,7 +674,8 @@ export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app
       seq.push({ roundId: r.id, clubKey: r.clubKey, on: r.on, short: names ? byKey.get(r.clubKey).short : null, private: r.private === true })
     }
     // One stop per place in a row, every trip to another group of courses
-    // kept, never the same place twice in a row (mapTour.js; founder
+    // kept while there are at most MAX_STOPS (else that many trips sampled
+    // evenly), never the same place twice in a row (mapTour.js; founder
     // feedback round 1: the evenly sampled stops were the same club three
     // times in a row, and hops between clubs a mile apart drew no line at all)
     stops = pickStops(seq, tourGeometry(pins, span <= REGIONAL_MILES ? 'regional' : 'national'), MAX_STOPS)

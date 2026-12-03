@@ -94,7 +94,9 @@ Last updated: 2026-12-03
   [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03),
   before its known limits.
   Before it merges: tell the ads session about the restyled landing card
-  and preview picture (same URLs).
+  and preview picture (same URLs), and get the founder's yes on the
+  Privacy 3.6 wording for the stand-in picture's weeks in a row (Known
+  limits).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
@@ -1008,6 +1010,38 @@ Fixes from the second Daylight review (same branch):
   at rest, never while it is still zooming; a close-up's corner state is
   ink2 (6.9:1 on the card; ink3 was 4.4:1).
 
+Fixes from the third Daylight review (same branch):
+- The map's camera rests at least 1.6 s on every close-up, its labels
+  fully in for 1.45 s (`TOUR.zoomRest`): a close-up with one stop holds
+  that stop longer (it was at rest for 0.85 s, its labels fully in for
+  0.7 s, against 1.7 s for a close-up of two stops). The opening view of
+  the whole map pays for it first, from 1.5 s down to 1.0 s (its pins and
+  their names pop in a little faster, all in before the camera moves);
+  only then is the replay squeezed into 11.5 s, every stop and move alike
+  (so the longest plan is still 59.5 s; a replay with three one-stop
+  close-ups and five moves is still squeezed, to about 1.25 s each).
+- On the whole map a club's name is never on another club's row beside
+  its pin (within 40 u, `ROW_AIR`), nor nearer than 10 u to another name;
+  with no such place the name is left out of that view (the replay's
+  caption names the club). A close-up's card still names every club it
+  can. (Two clubs' names had stacked as one block, the first on the row
+  of the other club's pins.)
+- The scorecard: nine hole columns of 30.4 u and a 38.4 u OUT / IN column
+  (was ten of 31.2 u), so "OUT" keeps about 5 u from the card's rounded
+  corner instead of touching it.
+- A milestone tag that needs two lines breaks where the lines are most
+  even ("First time" / "under 80"), never leaving the number alone on the
+  second line (seen with the system sans when Outfit doesn't load).
+- The replay's stops: with more than 6 trips between groups of courses,
+  6 trips spread over the season, each another place than the one before
+  (they were sampled evenly and a pick that repeated the place before it
+  dropped, so 10 trips back and forth gave 2 stops).
+- Comments: the orange's uses in `theme.js` (the map's newest arc and its
+  ring too).
+- Privacy 3.6 is unchanged: these change timing and layout only (the
+  shared replay's stops still come from public rounds alone, and the whole
+  map can only name fewer clubs).
+
 **Known limits**
 - One leftover in the shared film's privacy, rare: with more than 40
   clubs (or 150 rounds) the clubs and rounds `get_year_wrap` returns are
@@ -1041,7 +1075,11 @@ Fixes from the second Daylight review (same branch):
   private one on May 18, 2 with it on May 29), and across a month's edge
   could give its day. v1's own picture, on a phone that can't play the
   film, keeps the tile. Privacy 3.6's third paragraph still lists "weeks
-  in a row" for this picture; a wording change is with the founder.
+  in a row" for this picture; proposed wording, for the founder: replace
+  its last sentence with "When it stands in for the film's picture, it
+  leaves out how many weeks in a row you had, and your handicap if you
+  switched your handicap off." (not edited until approved; the policy now
+  says more than the picture shows, not less).
 - The Feed banner ("Your 2026 film is ready") asks again only when it
   mounts: after a new golfer's first saved rounds it shows on the next
   reload, or when the Feed switches from its empty view to its list, not
@@ -1077,8 +1115,10 @@ Fixes from the second Daylight review (same branch):
   hour.
 - `tenure.joined_on` is the UTC sign-up date, so "My first season" can be
   off by a day around New Year.
-- A regional map zooms to at least 0.25° around the courses (the spec said
-  0.6°), so a one-metro year fills the frame.
+- A regional map shows at least 0.25° around the courses (the spec said
+  0.6°), so a one-metro year fills the frame; the camera's close-ups of a
+  group of nearby courses go in to 0.1° either way (about 7 miles;
+  `mapTour.js` `ZOOM_MIN_HALF_SPAN`).
 - The service worker precaches about 175 kB gzip more than loop 2 alone
   (the Mediabunny encoder chunk, about 59 kB, the `/recap` chunk, about 63
   kB, a shim, the Outfit font (14 kB) and the dog (25 kB); 37 entries,

@@ -20,7 +20,7 @@
 import { COLORS } from '../theme'
 import { out, seg } from '../ease'
 import { fitText, measure, paint, roundRectPath, trackedWidth } from '../text'
-import { MAP_BOX, OVERVIEW, baseProjection, cameraAt, toScreen, viewRect } from '../../mapTour'
+import { MAP_BOX, OVERVIEW, TOUR, baseProjection, cameraAt, toScreen, viewRect } from '../../mapTour'
 import { nationalProjection } from '../albers'
 import { segmentHitsBox } from './handicap'
 import { COL_W, X0, big, caps, ctxScale, dot, drawWatermark, faded, fillRound, sans } from '../kit'
@@ -73,12 +73,23 @@ export const crossings = (box, lines) => lines.filter((pts) => crossesLine(box, 
 // close-up of two clubs a few miles apart the second label sat 6 u under
 // the first, with the other club's pin 11 u above it and its own below
 // left, so the two names read as one block and neither pin had a clear
-// name; a label is now nearer its own pin than any other)
+// name; a label is now nearer its own pin than any other).
+// A roomy place is also never level with another club's pin within ROW_AIR
+// of it: a name on a pin's row, beside it, reads as that pin's name (verify
+// round 2: on the whole map a club's name sat diagonally under its own pin,
+// on the row of a group of pins 27 u to its right, with the next club's
+// name 2 u under it). `strict` (the land map, not a close-up's card): a
+// label with no roomy place is left out of that view; its club's caption
+// names it during the replay. In a close-up it still takes a place that
+// merely doesn't touch the others, so every club there has a name
 export const LABEL_GAP = 10
 export const PIN_AIR = 16
+export const ROW_AIR = 40
 const near = (box, gap) => [box[0] - gap, box[1] - gap, box[2] + gap, box[3] + gap]
 const pinToBox = (xy, b) => Math.hypot(Math.max(b[0] - xy[0], 0, xy[0] - b[2]), Math.max(b[1] - xy[1], 0, xy[1] - b[3]))
-export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS) {
+// (a pin's dot, r 5, on the box's rows, and within ROW_AIR of it across)
+export const levelWith = (xy, b) => xy[1] + 5 > b[1] && xy[1] - 5 < b[3] && Math.max(b[0] - xy[0], 0, xy[0] - b[2]) < ROW_AIR
+export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS, { strict = false } = {}) {
   const placed = []
   // Every pin may wear a ring (r 7.5 while the replay stops there, r 9 round
   // the app's most-played pin): labels keep clear of it
@@ -107,11 +118,15 @@ export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS) 
       || placed.some((b) => overlaps(b, c.box))
       || taken.some((b, i) => pins[i] !== pin && overlaps(b, c.box))
     // (a pin on the same spot, which shares this label, doesn't count)
-    const clear = (c) => !placed.some((b) => overlaps(near(b, LABEL_GAP), c.box))
-      && !pins.some((q) => Math.hypot(q.xy[0] - x, q.xy[1] - y) >= 10 && pinToBox(q.xy, c.box) < PIN_AIR)
+    const others = pins.filter((q) => Math.hypot(q.xy[0] - x, q.xy[1] - y) >= 10)
+    const spaced = (c) => !placed.some((b) => overlaps(near(b, LABEL_GAP), c.box))
+      && !others.some((q) => pinToBox(q.xy, c.box) < PIN_AIR)
+    const clear = (c) => spaced(c) && !others.some((q) => levelWith(q.xy, c.box))
     const allowed = candidates.filter((c) => !touches(c))
     const roomy = allowed.filter(clear)
-    const fits = roomy.length ? roomy : allowed
+    const apart = allowed.filter(spaced)
+    // (in a close-up: roomy, else apart from the rest, else not touching)
+    const fits = roomy.length || strict ? roomy : apart.length ? apart : allowed
     let ok = null
     let crossed = 0
     if (fits.length) {
@@ -270,13 +285,21 @@ export function arcInView(a, b, side, view) {
   return inBox(other) > inBox(first) ? other : first
 }
 
-// When pin i of n pops in (all in by 1.45 s, before the replay at 1.5 s)
-const popAt = (i, n) => 0.4 + (0.8 * i) / Math.max(1, n)
+// When pin i of n pops in: all in by 0.05 s before the replay starts (at
+// the tour's intro: 1.5 s, or down to 1.0 s when a busy replay needs the
+// time; then 1.45 s or 0.95 s)
+export const popAt = (i, n, intro = TOUR.intro) => 0.4 + ((intro - 0.7) * i) / Math.max(1, n)
+// Its label fades in just after it, fully in by the intro's end (with a
+// 1.0 s intro the last labels were still fading in as the camera moved)
+export const labelFadeIn = (i, n, intro = TOUR.intro) => {
+  const s = popAt(i, n, intro)
+  return [s + 0.1, Math.min(s + 0.4, intro)]
+}
 
 // A view as a cache key: what it shows, to 0.01 u and 0.0001x
 export const viewKey = (v) => `${v.cx.toFixed(2)},${v.cy.toFixed(2)},${v.s.toFixed(4)}`
 
-const NO_TOUR = Object.freeze({ views: [OVERVIEW], moves: [], stopAt: [], arcs: [], replayEnd: null, endAt: 5.6 })
+const NO_TOUR = Object.freeze({ views: [OVERVIEW], moves: [], stopAt: [], arcs: [], replayEnd: null, endAt: 5.6, intro: TOUR.intro })
 
 // Which view's labels show, and how far in: they ride with their pins, fade
 // out as the camera starts to move and in once it is at rest. (They were
@@ -407,7 +430,7 @@ const mapBeat = {
       const shown = ordered.map((pin) => ({ ...pin, xy: toScreen(pin.base, v) })).filter((pin) => inMapBox(pin.xy))
       const lines = arcsIn(k).map((pts) => pts.map((q) => toScreen(q, v)))
       const onCard = bordersAlpha(v, baseZoom) < 0.5
-      const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f, LINE_WEIGHT), lines, onCard ? CARD_LABEL_BOUNDS : LABEL_BOUNDS)
+      const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f, LINE_WEIGHT), lines, onCard ? CARD_LABEL_BOUNDS : LABEL_BOUNDS, { strict: !onCard })
       const byKeyHere = new Map(shown.map((pin) => [pin.clubKey, pin]))
       return [...placed.entries()].map(([key, l]) => ({ ...l, clubKey: key, dx: l.x - byKeyHere.get(key).xy[0], dy: l.y - byKeyHere.get(key).xy[1] }))
     }
@@ -508,7 +531,7 @@ const mapBeat = {
 
       // Pins pop in on the whole map, then ride with the camera
       p.pins.forEach((pin, i) => {
-        const s = popAt(i, p.pins.length)
+        const s = popAt(i, p.pins.length, tour.intro)
         const k = out(seg(t, s, s + 0.25))
         if (k <= 0) return
         const [x, y] = toScreen(pin.base, view)
@@ -532,9 +555,9 @@ const mapBeat = {
         const set = (focus && p.focusLabels && p.focusLabels.get(`${ls.set}:${focus}`)) || p.labels[ls.set] || []
         for (const l of set) {
           const pin = p.byKey.get(l.clubKey)
-          const s = popAt(p.pins.indexOf(pin), p.pins.length)
+          const [a, b] = labelFadeIn(p.pins.indexOf(pin), p.pins.length, tour.intro)
           const [x, y] = toScreen(pin.base, view)
-          faded(ctx, base, ls.alpha * seg(t, s + 0.1, s + 0.4), () => haloText(ctx, l.text, x + l.dx, y + l.dy, { px: 13, family: f, color: COLORS.ink, align: l.align, tag: l.crossed, w: l.w }))
+          faded(ctx, base, ls.alpha * seg(t, a, b), () => haloText(ctx, l.text, x + l.dx, y + l.dy, { px: 13, family: f, color: COLORS.ink, align: l.align, tag: l.crossed, w: l.w }))
         }
         // Where a close-up is, in its corner, as the land fades
         const region = p.regions && p.regions[ls.set]

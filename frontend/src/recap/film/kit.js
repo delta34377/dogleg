@@ -441,9 +441,15 @@ export function capsEm(mctx, text, room, family, { px = 13, weight = 600 } = {})
 // squared in gray.
 
 export const CARD_TOP = 362
-export const CARD_COL = 31.2
+// Nine hole columns and a wider OUT / IN column, together COL_W (312 u).
+// With ten equal columns (31.2 u) the bold "OUT" ran into the card's right
+// edge at its rounded corner (0.7 u of air in Inter, about the same in SF
+// Pro); centred in 38.4 u it keeps about 5 u
+export const CARD_COL = 30.4
+export const TOTAL_COL = COL_W - 9 * CARD_COL
 export const BLOCK_GAP = 66
-export const colX = (c) => X0 + CARD_COL * (c + 0.5)
+// The centre of hole column c (0-8), or of the OUT / IN column (c = 9)
+export const colX = (c) => (c < 9 ? X0 + CARD_COL * (c + 0.5) : X0 + 9 * CARD_COL + TOTAL_COL / 2)
 
 export const SCORECARD = Object.freeze({
   head: COLORS.panel,
@@ -480,7 +486,7 @@ export function drawCard(ctx, prep, base, t, blocks, colors = SCORECARD, { top =
         ctx.fillStyle = colors.parBand
         ctx.fillRect(X0, y0 + 18, COL_W, 17)
         ctx.fillStyle = colors.totalBand
-        ctx.fillRect(colX(9) - CARD_COL / 2, y0 + 35, CARD_COL, 27)
+        ctx.fillRect(X0 + 9 * CARD_COL, y0 + 35, TOTAL_COL, 27)
       } finally {
         ctx.restore()
       }

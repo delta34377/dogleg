@@ -5,8 +5,9 @@
 // FilmPlayer reads COLORS.bg for its opaque bars.
 //
 // White, the app's Tailwind greens (green-600 #16a34a is the brand), gray
-// text, one warm orange for the pin flag and the hole of the year, the dog
-// on the cover and the end card. Big numbers and titles in a bold rounded
+// text, one warm orange (the pin flag, the hole of the year, and on the map
+// the arc being drawn and the ring of the stop it reaches), the dog on the
+// cover and the end card. Big numbers and titles in a bold rounded
 // sans (Outfit ExtraBold, bundled); everything else in the system sans.
 // No gradients, shadows, filters or emoji anywhere in the film.
 //
@@ -41,7 +42,8 @@ export const COLORS = Object.freeze({
   hair: '#E5E7EB',
   track: '#F3F4F6',
   ink10: gray900(0.1),
-  // The pin flag and the hole of the year (orange-500); bunkers (amber-100)
+  // The pin flag, the hole of the year, and on the map the arc being drawn
+  // and the ring of the stop it reaches (orange-500); bunkers (amber-100)
   flag: '#F97316',
   sand: '#FEF3C7',
 })

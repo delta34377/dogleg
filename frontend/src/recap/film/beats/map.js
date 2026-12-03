@@ -66,7 +66,11 @@ export const crossings = (box, lines) => lines.filter((pts) => crossesLine(box, 
 // no arc runs through; else where the fewest arcs do (a straight place
 // first). A label an arc still crosses is drawn on a small white tag
 // (`crossed`), so the line runs under it, not through its letters (the
-// halo alone left the arc in dashes through the text).
+// halo alone left the arc in dashes through the text). Of the places
+// that fit, one a line to or from its own pin runs through comes last:
+// there the line ends under the name (review round 4: on the whole map the
+// year's last trip ran into its club's name, on a tag, and only a 3 u stub
+// reached the pin); on the whole map it is never taken (`strict`).
 // Places that keep LABEL_GAP from the labels already placed and PIN_AIR
 // from every other pin come first; only when a label has none does it take
 // one that merely doesn't touch them. (Verify round 1, Daylight: in a
@@ -78,10 +82,20 @@ export const crossings = (box, lines) => lines.filter((pts) => crossesLine(box, 
 // of it: a name on a pin's row, beside it, reads as that pin's name (verify
 // round 2: on the whole map a club's name sat diagonally under its own pin,
 // on the row of a group of pins 27 u to its right, with the next club's
-// name 2 u under it). `strict` (the land map, not a close-up's card): a
-// label with no roomy place is left out of that view; its club's caption
-// names it during the replay. In a close-up it still takes a place that
-// merely doesn't touch the others, so every club there has a name
+// name 2 u under it).
+// `strict` (the land map, not a close-up's card): a label only ever takes
+// a place that is on no other club's row, keeps LABEL_GAP from the labels
+// placed, is nearer its own pin than any other, and that no line to or from
+// its own pin runs through; PIN_AIR is kept where it can be. A label with
+// no such place is left out of that view (if its club is one of the
+// replay's stops, that stop's caption names it). `keepFirst` (a view's own
+// labels, not those around a caption's club): the first pin, the most
+// played (the map's anchor, "Farthest from ..."), is never left out while
+// any place doesn't touch the others: it takes the one that breaks the
+// fewest of those rules, in that order (review round 4: the strict rules
+// left the most played club unnamed in up to a quarter of synthetic
+// seasons, the smaller clubs around it named). In a close-up a label still takes a place
+// that merely doesn't touch the others, so every club there has a name
 export const LABEL_GAP = 10
 export const PIN_AIR = 16
 export const ROW_AIR = 40
@@ -89,13 +103,24 @@ const near = (box, gap) => [box[0] - gap, box[1] - gap, box[2] + gap, box[3] + g
 const pinToBox = (xy, b) => Math.hypot(Math.max(b[0] - xy[0], 0, xy[0] - b[2]), Math.max(b[1] - xy[1], 0, xy[1] - b[3]))
 // (a pin's dot, r 5, on the box's rows, and within ROW_AIR of it across)
 export const levelWith = (xy, b) => xy[1] + 5 > b[1] && xy[1] - 5 < b[3] && Math.max(b[0] - xy[0], 0, xy[0] - b[2]) < ROW_AIR
-export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS, { strict = false } = {}) {
+// (the lines that start or end at a pin, or at a pin on the same spot)
+export const ownLines = (xy, lines) => lines.filter((pts) => pts.length > 1
+  && [pts[0], pts[pts.length - 1]].some((q) => Math.hypot(q[0] - xy[0], q[1] - xy[1]) < 10))
+// Lexicographic: the first key that differs
+const byKeys = (key) => (a, b) => {
+  const ka = key(a)
+  const kb = key(b)
+  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i]
+  return 0
+}
+export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS, { strict = false, keepFirst = false } = {}) {
   const placed = []
   // Every pin may wear a ring (r 7.5 while the replay stops there, r 9 round
   // the app's most-played pin): labels keep clear of it
   const taken = pins.map((p) => [p.xy[0] - 9, p.xy[1] - 9, p.xy[0] + 9, p.xy[1] + 9])
   const out_ = new Map()
   const labelled = []
+  const lead = keepFirst ? pins.find((p) => p.label) : null
   for (const pin of pins) {
     if (!pin.label || placed.length >= MAX_LABELS) continue
     // Pins on (nearly) the same spot at this scale share the first one's label
@@ -119,20 +144,37 @@ export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS, 
       || taken.some((b, i) => pins[i] !== pin && overlaps(b, c.box))
     // (a pin on the same spot, which shares this label, doesn't count)
     const others = pins.filter((q) => Math.hypot(q.xy[0] - x, q.xy[1] - y) >= 10)
-    const spaced = (c) => !placed.some((b) => overlaps(near(b, LABEL_GAP), c.box))
-      && !others.some((q) => pinToBox(q.xy, c.box) < PIN_AIR)
-    const clear = (c) => spaced(c) && !others.some((q) => levelWith(q.xy, c.box))
+    const own = ownLines(pin.xy, lines)
+    const unstacked = (c) => !placed.some((b) => overlaps(near(b, LABEL_GAP), c.box))
+    const pinAir = (c) => !others.some((q) => pinToBox(q.xy, c.box) < PIN_AIR)
+    const level = (c) => others.some((q) => levelWith(q.xy, c.box))
+    const nearest = (c) => others.every((q) => pinToBox(q.xy, c.box) > pinToBox(pin.xy, c.box))
+    const ownCrossings = (c) => crossings(c.box, own)
     const allowed = candidates.filter((c) => !touches(c))
-    const roomy = allowed.filter(clear)
-    const apart = allowed.filter(spaced)
-    // (in a close-up: roomy, else apart from the rest, else not touching)
-    const fits = roomy.length || strict ? roomy : apart.length ? apart : allowed
+    let fits
+    if (!strict) {
+      // (in a close-up: roomy, else apart from the rest, else not touching)
+      const roomy = allowed.filter((c) => unstacked(c) && pinAir(c) && !level(c))
+      const apart = allowed.filter((c) => unstacked(c) && pinAir(c))
+      fits = roomy.length ? roomy : apart.length ? apart : allowed
+    } else {
+      const sound = allowed.filter((c) => unstacked(c) && !level(c) && nearest(c) && !ownCrossings(c))
+      const roomy = sound.filter(pinAir)
+      fits = roomy.length ? roomy : sound
+      if (!fits.length && pin === lead && allowed.length) {
+        const rulesBroken = (c) => [level(c) ? 1 : 0, ownCrossings(c), nearest(c) ? 0 : 1, pinAir(c) ? 0 : 1]
+        const fewest = [...allowed].sort(byKeys(rulesBroken))[0]
+        fits = allowed.filter((c) => byKeys(rulesBroken)(c, fewest) === 0)
+      }
+    }
     let ok = null
     let crossed = 0
     if (fits.length) {
-      const scored = fits.map((c) => ({ c, n: crossings(c.box, lines), straight: candidates.indexOf(c) < 4 }))
-      const best = scored.find((x) => x.straight && !x.n) || scored.find((x) => !x.n)
-        || scored.reduce((a, b) => (b.n < a.n || (b.n === a.n && b.straight && !a.straight) ? b : a))
+      const scored = fits.map((c) => ({ c, own: ownCrossings(c), n: crossings(c.box, lines), straight: candidates.indexOf(c) < 4 }))
+      const least = Math.min(...scored.map((s) => s.own))
+      const pool = scored.filter((s) => s.own === least)
+      const best = pool.find((s) => s.straight && !s.n) || pool.find((s) => !s.n)
+        || pool.reduce((a, b) => (b.n < a.n || (b.n === a.n && b.straight && !a.straight) ? b : a))
       ok = best.c
       crossed = best.n
     }
@@ -285,15 +327,20 @@ export function arcInView(a, b, side, view) {
   return inBox(other) > inBox(first) ? other : first
 }
 
-// When pin i of n pops in: all in by 0.05 s before the replay starts (at
-// the tour's intro: 1.5 s, or down to 1.0 s when a busy replay needs the
-// time; then 1.45 s or 0.95 s)
-export const popAt = (i, n, intro = TOUR.intro) => 0.4 + ((intro - 0.7) * i) / Math.max(1, n)
-// Its label fades in just after it, fully in by the intro's end (with a
-// 1.0 s intro the last labels were still fading in as the camera moved)
+// When pin i of n pops in (0.25 s each), from 0.4 s, so that every label
+// on the whole map is fully in INTRO_HOLD before the replay starts (at the
+// tour's intro: 1.5 s, or down to 1.0 s when a busy replay needs the time),
+// when the camera may fly to a close-up. (Review round 4: with a 1.05 s
+// intro the last name was fully in just as the camera moved off, the whole
+// opening map readable for about 0.2 s; at 1.5 s the last name never held
+// either.) With the shortest intro every pin pops at 0.4 s
+export const INTRO_HOLD = 0.35
+export const popAt = (i, n, intro = TOUR.intro) => 0.4 + (Math.max(0, intro - 0.65 - INTRO_HOLD) * i) / Math.max(1, n)
+// Its label fades in just after it (over 0.15 s at least), fully in by
+// INTRO_HOLD before the intro's end
 export const labelFadeIn = (i, n, intro = TOUR.intro) => {
   const s = popAt(i, n, intro)
-  return [s + 0.1, Math.min(s + 0.4, intro)]
+  return [s + 0.1, Math.min(s + 0.4, intro - INTRO_HOLD)]
 }
 
 // A view as a cache key: what it shows, to 0.01 u and 0.0001x
@@ -430,7 +477,7 @@ const mapBeat = {
       const shown = ordered.map((pin) => ({ ...pin, xy: toScreen(pin.base, v) })).filter((pin) => inMapBox(pin.xy))
       const lines = arcsIn(k).map((pts) => pts.map((q) => toScreen(q, v)))
       const onCard = bordersAlpha(v, baseZoom) < 0.5
-      const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f, LINE_WEIGHT), lines, onCard ? CARD_LABEL_BOUNDS : LABEL_BOUNDS, { strict: !onCard })
+      const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f, LINE_WEIGHT), lines, onCard ? CARD_LABEL_BOUNDS : LABEL_BOUNDS, { strict: !onCard, keepFirst: focus === null })
       const byKeyHere = new Map(shown.map((pin) => [pin.clubKey, pin]))
       return [...placed.entries()].map(([key, l]) => ({ ...l, clubKey: key, dx: l.x - byKeyHere.get(key).xy[0], dy: l.y - byKeyHere.get(key).xy[1] }))
     }

@@ -1361,8 +1361,9 @@ the main bundle):
   at least 40 u long, on the whole map or zoomed in on its group, the
   camera rests at least 1.6 s on each close-up (`TOUR.zoomRest`; the
   opening whole map shortens from 1.5 s to 1.0 s before anything else is
-  squeezed), and it ends on the whole map; the map beat is 8.0 to
-  11.5 s)), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
+  squeezed, and a very busy replay squeezed into 11.5 s can still bring a
+  close-up's rest down to about 1.0 s), and it ends on the whole map; the
+  map beat is 8.0 to 11.5 s)), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
   `format.js`, `states.js`, `contracts.js` (the frozen shapes and
   constants).
 - Drawing: `recap/film/` (`prepare.js`, `validate.js`, `drawFilm.js`,
@@ -1444,14 +1445,25 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   club's name, "N rounds" and a bar that long; with one club, its holes
   as bars by length.
 - The map, 8.0 to 11.5 s (2+ pinned clubs): the whole map with its pins
-  (1.5 s, shortened to 1.0 s first when the replay is long), then the
+  (1.5 s, shortened to 1.0 s first when the replay is long; every name on
+  it fully in at least 0.35 s before the camera can first move,
+  `INTRO_HOLD`), then the
   season replayed in date order, an arc to each stop (0.65 s per stop on
   the whole map, 0.85 s in a close-up). Where an arc would be under 40 u
   on the whole map, the camera flies (0.7 s) to a close-up of that group
   of nearby courses (courses within 60 miles of each other; clubs within 2
   miles of a club played more count as one place), rests there at least
-  1.6 s with the club names fully in for all but 0.15 s of it, and names
-  the state (or two) in a free corner. It ends on the whole map with one
+  1.6 s with the club names fully in for all but 0.15 s of it (less only
+  when a very busy replay is squeezed: about 1.0 s with six one-club stops
+  in a row), and names the state (or two) in a free corner. Names
+  (`placeLabels`): on the whole map a name never sits on another club's
+  row (`ROW_AIR`), within 10 u of another name, nearer another pin than
+  its own, or over a line to or from its own pin; it keeps 16 u from
+  other pins (`PIN_AIR`) where it can; with no such place it is left out
+  of that view, except the first pin's (the most played), which takes the
+  place that breaks the fewest of those rules. A name an arc still
+  crosses sits on a white tag; a close-up names every club it can. It
+  ends on the whole map with one
   line about distance, fully in for 1.65 s (the shared film's is
   "Farthest apart: A and B, N miles"). Over
   11.5 s the stops and moves are squeezed alike, never below 0.5 s each
@@ -1466,7 +1478,9 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   flag under it. No "season print" band (removed in round 1).
 Both caps are 60 s (`CAPS`); the longest possible plan is 59.5 s, and
 over a cap the planner drops parts in `DROP_ORDER`. A 1-round film is 4
-parts, about 17 s.
+parts, about 17 s, without a hole-by-hole scorecard or a handicap part;
+up to 6 (about 31 s) with a scorecard that has a birdie and an index from
+earlier rounds.
 
 **Data flow.** `getYearWrap` → `buildFilmData({ recap, wrap, username,
 today })` → `forAudience(film, 'app')` and `forAudience(film, 'share',
@@ -1519,8 +1533,11 @@ a private best round (the film's hero, or v1's `best_round` with
 score without its to-par (`fallbackVsPar`), and never the WEEK STREAK
 tile (`recapShareTiles` `streak: false`: `get_year_recap`'s streak counts
 private rounds, so it moved with a private round's week); the v1 story's
-picture after an engine failure on the end screen keeps the switches and
-leaves out the streak too (`shareOptionsRef`); to par only from a real par at +9 or
+picture after any engine failure inside `FilmView` (before or after the
+end screen) follows the same rules and the switches (`shareOptionsRef`,
+filled once the film's data is built; with no data yet, still no streak
+and no private best round's to-par); only a phone that can't play the
+film (`YearRecap`) gets v1's own picture; to par only from a real par at +9 or
 better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
 `copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
@@ -1533,9 +1550,12 @@ a counting hero's unit waits past the widest count still to come in the
 shown count's run (its number of digits, and at the total's length its
 first digit; `countUnit`'s `slots`, `unitSlots`, `unitXFollow`; `byLen`
 past 100,000), only steps left within a run, glides right when a new run
-starts and settles next to the final number; a golfer's club
-name is never cut mid-word (the birdie grid wraps it onto two lines or
-keeps whole words, `clubLabel`; `shortName` keeps "GC" / "CC" on a club
+starts and settles next to the final number; the birdie grid never
+cuts a club name mid-word unless a single word is wider than its badge
+(it wraps the name onto two lines or keeps whole words, `clubLabel`;
+elsewhere, in the courses list, the best round's course line and the
+map's captions and end line, `fitText` still shortens a very long name
+with "…"; `shortName` keeps "GC" / "CC" on a club
 named after a state or country, so "Colorado Golf Club" is never just
 "Colorado" under "Across 3 states"); the map's layer cache is keyed by the
 view a layer paints (`viewKey`), never by its place in one film's tour,

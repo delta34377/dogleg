@@ -213,6 +213,53 @@ describe('when the engine fails, the v1 story', () => {
     expect(reportError).toHaveBeenCalledTimes(1)
     expect(screen.getByTestId('film-canvas')).toBeInTheDocument()
   })
+
+  // Review round 4: on a phone that plays the film, a failure before the
+  // end screen showed v1's own picture: a WEEK STREAK tile (it counts
+  // private rounds, so it told a private round's week: public rounds on May
+  // 4, 11 and 25 read 4 with a private one on May 18, 2 with it on May 29)
+  // and a private best round's to-par. It stands in for the film's picture
+  // from the start now; only a phone that can't play the film (YearRecap,
+  // no FilmView) gets v1's own
+  test.each([
+    ['buildFilmData throwing', () => buildFilmData.mockImplementation(() => { throw new Error('odd data') })],
+    ['prepareFilm rejecting at the start', () => prepareFilm.mockRejectedValue(new Error('no canvas'))],
+    ['the share film failing while the app film plays', () => prepareFilm.mockImplementation((plan, opts) => (plan.audience === 'share'
+      ? Promise.reject(new Error('share prepare broke'))
+      : actualPrepareFilm(plan, opts)))],
+    ['an error while rendering', () => {
+      global.__breakPlayer = true
+      jest.spyOn(console, 'warn').mockImplementation(() => {})
+    }],
+  ])('%s: its picture has no WEEK STREAK tile, nor a private best round\'s to-par', async (_, fail) => {
+    withRadialGradient()
+    fail()
+    const p = persona('upIndex')
+    const recap = {
+      ...p.recap,
+      longest_streak_weeks: 4,
+      reactions_received: 0,
+      achievements_count: 0,
+      best_round: { ...p.recap.best_round, total_score: 79, vs_par: 7, is_private: true },
+    }
+    // (v1's own tiles for this year have both)
+    const own = recapShareTiles(recap)
+    expect(own.map((x) => x.label)).toContain('WEEK STREAK')
+    expect(own[0]).toEqual(expect.objectContaining({ label: 'BEST ROUND', sub: '+7 vs par' }))
+    render(
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <FilmView recap={recap} wrap={p.wrap} year={2026} username={p.username} onClose={jest.fn()} />
+      </MemoryRouter>,
+    )
+    expect(await findStory()).toBeInTheDocument()
+    const v1Cards = () => canvasMock.contexts.filter((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && e[1] === 'MY 2026 ON DOGLEG'))
+    // (the small preview and the full-size picture)
+    await waitFor(() => expect(v1Cards().length).toBeGreaterThanOrEqual(2))
+    const drew = (ctx, re) => ctx.__log.some((e) => e[0] === 'fillText' && re.test(String(e[1])))
+    expect(v1Cards().some(drewStreak)).toBe(false)
+    expect(v1Cards().some((ctx) => drew(ctx, /vs par/))).toBe(false)
+    expect(v1Cards().every((ctx) => drew(ctx, /^79$/) && drew(ctx, /^BIRDIES$/))).toBe(true)
+  })
 })
 
 describe('a part that fails validation is left out', () => {

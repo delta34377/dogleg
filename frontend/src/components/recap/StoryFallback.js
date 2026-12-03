@@ -303,7 +303,8 @@ const font = (weight, size) => `${weight} ${size}px ${FONT_STACK}`
 // the streak, so with the other numbers fixed it moved with a private
 // round's week (public rounds on May 4, 11 and 25 read 4 with a private
 // one on May 18, 2 with it on May 29), which the film's picture never
-// tells. v1's own picture keeps the tile
+// tells. v1's own picture (YearRecap, on a phone that can't play the
+// film) keeps the tile
 export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true, streak = true } = {}) {
   const tiles = []
   if (recap.best_round) {
@@ -545,11 +546,12 @@ function StoryCard({ card }) {
   )
 }
 
-// shareOptionsRef (FilmView): when the film fell back after its end screen
-// opened, { handicap, vsPar, streak } for the share picture, so it keeps
-// the golfer's switches (no HANDICAP tile after "Your handicap" was
+// shareOptionsRef (FilmView, whenever the film fell back, on a phone that
+// can play it): { handicap, vsPar, streak } for the share picture, so it
+// keeps the golfer's switches (no HANDICAP tile after "Your handicap" was
 // switched off), a private best round's score without its to-par, and no
-// WEEK STREAK tile (it then stands in for the film's picture)
+// WEEK STREAK tile (it stands in for the film's picture). Only a phone that
+// can't play the film (YearRecap, no ref) gets v1's own picture
 export default function StoryFallback({ recap, year, username, onClose, shareOptionsRef = null }) {
   const [index, setIndex] = useState(0)
   const [image, setImage] = useState({ status: 'idle', preview: null, blob: null })
@@ -585,8 +587,9 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
   useEffect(() => {
     let cancelled = false
     setImage({ status: 'drawing', preview: null, blob: null })
-    const shareOptions = shareOptionsRef?.current || null
-    // (a stand-in for the film's picture: no WEEK STREAK unless asked for)
+    // (FilmView's story is a stand-in for the film's picture: no WEEK
+    // STREAK unless asked for, even before FilmView has said more)
+    const shareOptions = shareOptionsRef ? shareOptionsRef.current || {} : null
     const options = shareOptions
       ? { handicap: shareOptions.handicap, vsPar: shareOptions.vsPar !== false, streak: shareOptions.streak === true }
       : {}

@@ -576,6 +576,8 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     ;(async () => {
       try {
         filmRef.current = buildFilmData({ recap, wrap, username, today: localDateString(new Date()) })
+        // From here on, a failure's v1 picture says what the film says
+        rememberStoryShare()
         setListed(listShareToggles(filmRef.current))
         setSharePlanned(makePlan('share'))
       } catch (error) {
@@ -623,7 +625,10 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
   // here on: the switches (and a private best round's to-par), and no WEEK
   // STREAK tile, as the poster's fallback does (final pass round 1: after a
   // switch, a failure showed the v1 story's picture with the HANDICAP tile
-  // back)
+  // back). Set once the film's data is built, and again at the end screen
+  // and after each switch (review round 4: it was set only from the end
+  // screen on, so a failure before it, on a phone that plays the film, drew
+  // the WEEK STREAK tile and a private best round's to-par)
   const rememberStoryShare = useCallback(() => {
     if (!storyShareRef) return
     storyShareRef.current = {
@@ -843,9 +848,13 @@ export default function FilmView(props) {
   const { recap, year, username, onClose } = props
   const [fallback, setFallback] = useState(false)
   const onFallback = useCallback(() => setFallback(true), [])
-  // Set once the end screen has opened (FilmViewInner): the v1 story's share
-  // picture then follows the switches
+  // The v1 story here always stands in for the film's picture: no WEEK
+  // STREAK tile (it counts private rounds, so it can tell a private round's
+  // week), nor a private best round's to-par, even when the engine fails
+  // before the film's data is built. FilmViewInner fills in the rest (the
+  // switches, the film's own reading of the handicap) once it has that data
   const storyShareRef = useRef(null)
+  if (storyShareRef.current === null) storyShareRef.current = { streak: false, vsPar: fallbackVsPar(null, recap) }
   const story = <StoryFallback recap={recap} year={year} username={username} onClose={onClose} shareOptionsRef={storyShareRef} />
   if (fallback) return story
   return (

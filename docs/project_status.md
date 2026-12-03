@@ -94,20 +94,22 @@ Last updated: 2026-12-03
   own film, the look they picked from three drafts, the fixes from its
   review and the final checks:
   [below](#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-not-live-yet).
-  Before it merges, the ads session hears about the restyled landing card
-  and the new preview picture (same URLs, no flow or conversion change).
-  Still open, the founder's call: the Privacy 3.6 wording for the stand-in
-  picture's weeks in a row (proposed in the film's Known limits).
+  The ads session was told on 2026-12-03, before the merge (the restyled
+  landing card, the new preview picture, the Feed banner and button
+  colours; same URLs, no flow, conversion or tracking change). Still open,
+  the founder's call: the Privacy 3.6 wording for the stand-in picture's
+  weeks in a row (proposed in the film's Known limits).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
 
 ## Year film: founder feedback round 1 and the Daylight look (built 2026-12-03, not live yet)
 
-Built on 2026-12-03 on `claude/sleepy-carson-xx3ek6` (code as of
-`0b05414`), on top of the live film (PR #26). **Not live yet: it waits for
-the founder's "merge it".** There is no SQL to paste (`year_wrap.sql` is
-unchanged) and the video kill switch works as before. The film's code map
+Built on 2026-12-03 on `claude/sleepy-carson-xx3ek6` (code as of the
+fourth review's fixes, the commit after `4089451`), on top of the live
+film (PR #26). **Not live yet: it waits for the founder's "merge it".**
+There is no SQL to paste (`year_wrap.sql` is unchanged) and the video
+kill switch works as before. The film's code map
 and rules: [ai_context.md](ai_context.md#year-in-review-the-film); its
 known limits: in the film's section
 [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).
@@ -124,7 +126,9 @@ known limits: in the film's section
   round on a green card with its scorecard as a white app-style card; the
   courses as a list (name, "N rounds", a bar that long).
 - The map zooms in on groups of nearby courses, so short trips show, and
-  rests at least 1.6 s on each close-up.
+  rests at least 1.6 s on each close-up (their own film: 1.7 s and 1.6 s),
+  unless a very busy replay has to be squeezed into the map's 11.5 s
+  (down to about 1.0 s, with six one-club stops in a row).
 - The end card without the "season print" band. Films run up to 60 s
   (the longest possible plan is 59.5 s).
 - The Feed banner, the `/j/{username}/r` landing (a white card) and the
@@ -135,24 +139,29 @@ known limits: in the film's section
 2. After it is live: watch your film once on your phone, to the end, and
    share it once with "Send to my golf group".
 
-**Before the merge (not a founder step):** the ads session hears about the
-restyled landing card and the new preview picture's file name
-(`og-recap-v2.png`). URLs, routes, gclid, gtag, the conversions and the
-sign-up flow are unchanged.
+**Ads heads-up, sent 2026-12-03, before the merge (not a founder step):**
+the restyled `/j/{username}/r` landing card, the new preview picture's file
+name (`og-recap-v2.png`; `og-recap.png` kept), and the Feed banner and
+"Watch my 2026 film" button colours (signed-in screens only). No URL,
+route, redirect, gclid, gtag, conversion, `trackSignUpIfNew` or sign-up
+change, and no new tracking. Nothing in the fourth review's fixes touches
+those, so no second message is needed.
 
 **Still open for the founder (their call, any time):** Privacy 3.6's third
 paragraph lists "weeks in a row" on the stand-in picture, which no longer
-shows it when it stands in for the film's picture. The policy says more
-than the picture shows, never less. The proposed wording is in the
-film's Known limits (below); the policy text is not edited until the
-founder approves it.
+shows it when it stands in for the film's picture (its poster can't be
+drawn, or the film fails on a phone that can play it); only a phone that
+can't play the film at all still shows it. The policy says more than the
+picture shows, never less. The proposed wording is in the film's Known
+limits (below); the policy text is not edited until the founder approves
+it.
 
 
 **What changed.** From the founder's notes on their own film: the
 best-ball card holds 8.0 s; birdies land one at a time (under 3 a
 second) and the finished grid holds at least 3 s (the part is 6.5 to
-9.5 s); every count runs 1, 2, 3 ... with the singular at 1 (count-ups no
-longer start at 10); the map's camera zooms in on groups of nearby courses
+9.5 s; 6.0 s in a lite film); every count runs 1, 2, 3 ... with the
+singular at 1 (count-ups no longer start at 10); the map's camera zooms in on groups of nearby courses
 (`mapTour.js`; the map is 8.0 to 11.5 s) and its replay never stops at the
 same place twice in a row; the end card's season print is gone; both caps
 are 60 s (longest plan 59.5 s; `rich` 56.0 s). Then the founder picked the
@@ -175,9 +184,12 @@ Fixes from the Daylight review (same branch):
   its green, the end card's hole smaller under the link (left out at
   375x553), and the end card's header card and tiles start 24 or 48 u
   lower. The poster and the video never change.
-- The birdie grid never cuts a club name mid-word (two lines up to 16
-  holes, else whole words); a club named after a state keeps "GC" or "CC"
-  ("Colorado GC", never "Colorado" under "Across 3 states").
+- The birdie grid no longer cuts a club name mid-word (two lines up to 16
+  holes, else whole words; only a single word wider than its badge is
+  still shortened with "…"); a club named after a state keeps "GC" or
+  "CC" ("Colorado GC", never "Colorado" under "Across 3 states").
+  Elsewhere (the courses list, the best round's course line, the map's
+  captions and end line) a very long name is still shortened with "…".
 - The map: the label two nearby clubs share is the replay caption's club
   while it is on; a close-up names its state in a free corner; a label an
   arc still crosses sits on a white tag; its border layers are cached by
@@ -228,13 +240,15 @@ Fixes from the third Daylight review (same branch):
   their names pop in a little faster, all in before the camera moves);
   only then is the replay squeezed into 11.5 s, every stop and move alike
   (so the longest plan is still 59.5 s; a replay with three one-stop
-  close-ups and five moves is still squeezed, to about 1.25 s each).
+  close-ups and five moves is still squeezed, to about 1.25 s each, and
+  six one-club stops in a row to about 1.0 s, its labels fully in for
+  about 0.86 s).
 - On the whole map a club's name is never on another club's row beside
   its pin (within 40 u, `ROW_AIR`), nor nearer than 10 u to another name;
-  with no such place the name is left out of that view (the replay's
-  caption names the club). A close-up's card still names every club it
-  can. (Two clubs' names had stacked as one block, the first on the row
-  of the other club's pins.)
+  with no such place the name is left out of that view (if the club is
+  one of the replay's stops, its caption names it while that stop is on).
+  A close-up's card still names every club it can. (Two clubs' names had
+  stacked as one block, the first on the row of the other club's pins.)
 - The scorecard: nine hole columns of 30.4 u and a 38.4 u OUT / IN column
   (was ten of 31.2 u), so "OUT" keeps about 5 u from the card's rounded
   corner instead of touching it.
@@ -251,23 +265,71 @@ Fixes from the third Daylight review (same branch):
   shared replay's stops still come from public rounds alone, and the whole
   map can only name fewer clubs).
 
-**Final checks** (2026-12-03, on the code of `0b05414`; the docs commit
-after it changes docs only):
-- Jest: 155 suites, 2,821 tests passed, 1 todo. The same with the clock
+Fixes from the fourth review (same branch; it checked `0b05414` and the
+docs commit `4089451`, which no review had seen):
+- The stand-in picture's rules now hold from the start: on a phone that can
+  play the film, the v1 story the golfer gets when the film fails (its
+  data can't be built, preparing fails or takes over 8 s, the share film's
+  own prepare fails while the app film plays, the cover or end card can't
+  draw, a render error) shows no WEEK STREAK tile and no private best
+  round's to-par, and follows the film's handicap reading. They used to
+  apply only once the end screen had opened, so a failure before it drew
+  v1's own picture, whose WEEK STREAK could tell a private round's week
+  (`FilmView` fills `storyShareRef` as soon as the film's data is built,
+  and `StoryFallback` leaves the streak out whenever FilmView passes the
+  ref). Only a phone that can't play the film (`YearRecap`) shows v1's own
+  picture.
+- The map's last view: the year's last trip ran into its club's name and
+  vanished (the name went left of its pin, on a tag, across the incoming
+  line; only a 3 u stub reached the pin, on their own film too). On the
+  whole map a name never takes a place a line to or from its own pin runs
+  through; with no other place it is left out (on their film the last
+  stop's caption, on screen to the end of the map, names it). In a
+  close-up such a place comes last among the places that fit.
+- The whole map's names: `PIN_AIR` (16 u from other pins) is a preference
+  again; the hard rules are no other club's row, 10 u from other names,
+  nearer its own pin than any other, and no line of its own under it. The
+  most played club (the first pin, the anchor of "Farthest from ...")
+  keeps its name whenever any place is free, taking the one that breaks
+  the fewest rules. In about 3,000 synthetic seasons (a home metro and 1
+  to 5 trips, with or without one far trip) the strict rules had left it
+  unnamed in 2% to 14% of them (the review's own run: 25%); now in
+  0.1% to 3%, as at `14ad65f`, only where no place is free at all. The
+  whole map names 2% to 4% fewer clubs than at `0b05414` there (names that
+  sat over their own line); their own film names 3 clubs on it where it
+  named 4.
+- The opening whole map: every name is fully in at least 0.35 s before
+  the camera can first move (`INTRO_HOLD`). With the 1.05 s intro of
+  their own film the last name used to be fully in just as the camera
+  moved off (all of them readable together for about 0.2 s); the pins
+  now pop in closer together (all at 0.4 s with the shortest intro).
+- A test added its "labels fully in" time per view, so two short visits
+  to one close-up could pass as one long one; it now counts each visit.
+- Docs: the close-up rest (above), the birdies length, the club-name
+  shortening, the 1-round film, the caption that names a club left off
+  the whole map, and the ads heads-up (sent).
+
+**Final checks** (2026-12-03, on the code of the fourth review's fixes):
+- Jest: 155 suites, 2,829 tests passed, 1 todo. The same with the clock
   moved to 2027-02-10 (a setup file kept outside the repo).
 - ESLint: 0 errors, the 2 known AuthContext warnings. Production build OK.
   API tests (`node --test`): 76 of 76.
 - Against a build of the live code: main bundle 66 B gzip smaller, CSS
-  284 B gzip smaller, the `/recap` chunk 64.4 KB gzip (was 55.9 KB). The
+  284 B gzip smaller, the `/recap` chunk 64.7 KB gzip (was 55.9 KB; 64.4
+  KB before the fourth review's fixes). The
   service worker precaches 37 files, about 714 KB to download (was 36
   files and 687 KB): Outfit (14 KB) and the dog (25 KB) in place of
   Instrument Serif (21 KB).
 - The MP4 in headless Chromium through the app's own encoder, for the
-  40-round persona `rich`: H.264 High, 1080 x 1920, 30 fps, 56.0 s (the
+  40-round persona `rich` (made at `0b05414`; the fourth review's fixes
+  change no part's length): H.264 High, 1080 x 1920, 30 fps, 56.0 s (the
   plan), moov before mdat, no audio, 7.0 MB, about 11 s to make; with no
   WebCodecs the button shares the 1080 x 1920 poster instead.
 - The founder's own film was rendered the same way for their preview
-  (files kept outside the repo, never committed).
+  (files kept outside the repo, never committed); its map was rendered
+  again after the fourth review's fixes (app and share, 390 x 844 and
+  375 x 553): the last trip's line reaches its pin, and the opening map's
+  three names hold about 0.4 s before the camera moves.
 
 ## Loop 2 and the share picture (2026-12-02, live since 2026-12-03)
 
@@ -680,7 +742,9 @@ a close-up naming its state in a corner (2+ clubs with coordinates in the
 lower 48); the handicap index (down, up, first or steady, neutral words, a
 chart for down and up); and an end card that is also the poster, with the
 golfer's `www.dogleg.io/j/{username}/r`. Films run 7 to 60 s (the longest
-possible plan is 59.5 s); a 1-round film is 4 parts (about 17 s). Pause, hold to pause, tap zones, "Show as text",
+possible plan is 59.5 s); a 1-round film is 4 parts (about 17 s) without a
+hole-by-hole scorecard or a handicap part, and up to 6 (about 31 s) with a
+scorecard that has a birdie and an index from earlier rounds. Pause, hold to pause, tap zones, "Show as text",
 captions for screen readers, and reduced motion (one still per part) all
 work.
 
@@ -1133,22 +1197,27 @@ The known limits below cover both.
   touches the nine-hole beginners the landing brings in. For the founder
   at the 3.6 sign-off.
 - The stand-in picture (used when the film's poster can't be drawn, and
-  the v1 story's share picture after the engine fails on the end screen)
-  counts private rounds in its BADGES tile, so that number can change
-  with a private round's course. A number only, with no dates or names on
-  that picture; for the founder at the 3.6 sign-off. It no longer has the
-  WEEK STREAK tile (`recapShareTiles` `streak: false`, from both of
-  FilmView's stand-ins): `get_year_recap` counts private rounds in the
-  streak, so with the other numbers the same the tile moved with a
-  private round's week (public rounds on May 4, 11 and 25 read 4 with a
-  private one on May 18, 2 with it on May 29), and across a month's edge
-  could give its day. v1's own picture, on a phone that can't play the
-  film, keeps the tile. Privacy 3.6's third paragraph still lists "weeks
-  in a row" for this picture; proposed wording, for the founder: replace
-  its last sentence with "When it stands in for the film's picture, it
-  leaves out how many weeks in a row you had, and your handicap if you
-  switched your handicap off." (not edited until approved; the policy now
-  says more than the picture shows, not less).
+  the v1 story's share picture whenever the film fails on a phone that
+  can play it, before or after the end screen) counts private rounds in
+  its BADGES tile, so that number can change with a private round's
+  course. A number only, with no dates or names on that picture; for the
+  founder at the 3.6 sign-off. It no longer has the WEEK STREAK tile
+  (`recapShareTiles` `streak: false`, from both of FilmView's stand-ins):
+  `get_year_recap` counts private rounds in the streak, so with the other
+  numbers the same the tile moved with a private round's week (public
+  rounds on May 4, 11 and 25 read 4 with a private one on May 18, 2 with
+  it on May 29), and across a month's edge could give its day. (Until the
+  fourth review, a failure before the end screen still drew the tile.)
+  v1's own picture, on a phone that can't play the film (`YearRecap`,
+  `filmSupport()` false), keeps the tile, as 3.6 says. Privacy 3.6's
+  third paragraph still lists "weeks in a row" for the stand-in too;
+  proposed wording, for the founder: begin the paragraph "On a phone that
+  can't play the film, or when the film can't be made, you get a simpler
+  version of your year instead, ..." and replace its last sentence with
+  "When it stands in for the film's picture (whenever your phone can play
+  the film), it leaves out how many weeks in a row you had, and your
+  handicap if you switched your handicap off." (not edited until
+  approved; the policy now says more than the picture shows, not less).
 - The Feed banner ("Your 2026 film is ready") asks again only when it
   mounts: after a new golfer's first saved rounds it shows on the next
   reload, or when the Feed switches from its empty view to its list, not
@@ -1184,6 +1253,15 @@ The known limits below cover both.
   hour.
 - `tenure.joined_on` is the UTC sign-up date, so "My first season" can be
   off by a day around New Year.
+- On the whole map a club's name is left out where its only room is
+  over a line to or from its own pin (so that line reaches the pin), or
+  on another club's row. That can be the club the end line names: in the
+  40-round test season the end line reads "Farthest from (home): (club),
+  1,835 miles" and that club's pin, at the end of two lines, has no name
+  on the map (before the fourth review its name sat on a tag over both
+  lines' ends). The most played club is the exception and always keeps a
+  name where any place is free. The caption names a club while its stop
+  is on, and the last stop's caption stays up to the end of the map.
 - A regional map shows at least 0.25° around the courses (the spec said
   0.6°), so a one-metro year fills the frame; the camera's close-ups of a
   group of nearby courses go in to 0.1° either way (about 7 miles;

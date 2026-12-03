@@ -18,7 +18,7 @@ import { drawFilm } from './drawFilm'
 import { createLayerCache } from './layers'
 import { COLORS } from './theme'
 import { BEATS } from './beats'
-import { LABELS_IN, LABEL_GAP, PIN_AIR, ROW_AIR, crossings, labelFadeIn, labelsAt, levelWith, placeLabels, popAt, regionLabel, viewKey } from './beats/map'
+import { INTRO_HOLD, LABELS_IN, LABEL_GAP, PIN_AIR, ROW_AIR, arcPoints, crossings, labelFadeIn, labelsAt, levelWith, ownLines, placeLabels, popAt, regionLabel, viewKey } from './beats/map'
 
 let mock
 beforeAll(() => { mock = installCanvasMock() })
@@ -113,6 +113,7 @@ club('syn_mesa', 'Synthetic Mesa Golf Club', 33.40, -111.80, 'AZ')
 club('syn_dunes', 'Synthetic Dunes Golf Club', 33.41, -111.785, 'AZ')
 club('syn_bend', 'Synthetic Bend Golf Club', 32.95, -112.70, 'AZ')
 club('syn_gulf', 'Synthetic Gulf Golf Club', 27.95, -82.45, 'FL')
+club('syn_ridge', 'Synthetic Ridge Golf Club', 33.62, -112.18, 'AZ')
 const pairYear = () => year('77100002', [
   S('syn_mesa', 2, 1), S('syn_mesa', 2, 8), S('syn_mesa', 2, 15),
   S('syn_gulf', 3, 1),
@@ -313,14 +314,25 @@ const TOUR_PINS = [
   mpin('cypress', 26.14, -81.76), mpin('egret', 26.28, -81.75), mpin('gulf', 26.02, -81.7), mpin('austin', 30.27, -97.74), mpin('orlando', 28.55, -81.38),
 ]
 
+// Each visit on its own (review round 4: the time was added up per view, so
+// two short visits to one close-up passed as one long one): the move that
+// brought the camera there
+const visitAt = (tour, t) => {
+  let visit = -1
+  tour.moves.forEach((m, i) => { if (m.t1 <= t) visit = i })
+  return visit
+}
+
 test('every close-up\'s labels are fully in for at least 1.4 s; every pin is in before the camera first moves', () => {
-  // (the last: three close-ups of one stop and five moves, squeezed into
-  // MAP_MAX_DUR, every stop and move alike: still over 1 s)
+  // (the fourth: three close-ups of one stop and five moves, squeezed into
+  // MAP_MAX_DUR, every stop and move alike: still over 1 s; the fifth comes
+  // back to a close-up after a stop on the whole map)
   for (const [keys, least] of [
     [['cypress', 'gulf', 'harbor', 'lantern', 'austin', 'orlando'], 1.4],
     [['harbor', 'lantern', 'austin'], 1.4],
     [['harbor', 'lantern', 'quarry', 'austin', 'cypress', 'gulf'], 1.4],
     [['austin', 'harbor', 'lantern', 'orlando', 'cypress', 'gulf'], 1.0],
+    [['harbor', 'lantern', 'austin', 'harbor', 'quarry'], 1.4],
   ]) {
     const tour = planTour(TOUR_PINS, keys.map((clubKey) => ({ clubKey })), 'national', { xf: XF, maxDur: MAP_MAX_DUR })
     expect(tour.dur).toBeLessThanOrEqual(MAP_MAX_DUR)
@@ -329,11 +341,11 @@ test('every close-up\'s labels are fully in for at least 1.4 s; every pin is in 
     for (let t = 0; t < tour.dur; t += dt) {
       const cam = cameraAt(tour, t)
       if (cam.at === null || cam.at === 0) continue
-      if (labelsAt(tour, t, cam).alpha >= 1) full.set(cam.at, (full.get(cam.at) || 0) + dt)
+      if (labelsAt(tour, t, cam).alpha >= 1) full.set(visitAt(tour, t), (full.get(visitAt(tour, t)) || 0) + dt)
     }
-    const ups = new Set(tour.moves.map((m) => m.to).filter((v) => v > 0))
-    expect(full.size).toBe(ups.size)
-    full.forEach((secs, view) => expect([keys.join(), view, secs >= least - 2 * dt]).toEqual([keys.join(), view, true]))
+    const visits = tour.moves.map((m, i) => (m.to > 0 ? i : null)).filter((i) => i !== null)
+    expect([keys.join(), [...full.keys()].sort((a, b) => a - b)]).toEqual([keys.join(), visits])
+    full.forEach((secs, visit) => expect([keys.join(), visit, secs >= least - 2 * dt]).toEqual([keys.join(), visit, true]))
     // the pins pop in (0.25 s each) and their labels fade in before the intro ends
     const n = TOUR_PINS.length
     expect(popAt(n - 1, n, tour.intro) + 0.25).toBeLessThanOrEqual(tour.intro)
@@ -341,11 +353,52 @@ test('every close-up\'s labels are fully in for at least 1.4 s; every pin is in 
     for (let i = 0; i < n; i++) {
       const [a, b] = labelFadeIn(i, n, tour.intro)
       expect(b).toBeLessThanOrEqual(tour.intro)
-      expect(b - a).toBeGreaterThanOrEqual(0.15)
+      expect(b - a).toBeGreaterThanOrEqual(0.15 - 1e-9)
     }
   }
-  expect(popAt(9, 10)).toBeCloseTo(0.4 + 0.8 * 0.9, 6)
+  // (the revisit: the same close-up twice, each visit long enough on its own)
+  const back = planTour(TOUR_PINS, ['harbor', 'lantern', 'austin', 'harbor', 'quarry'].map((clubKey) => ({ clubKey })), 'national', { xf: XF, maxDur: MAP_MAX_DUR })
+  expect(back.moves.filter((m) => m.to > 0).map((m) => m.to)).toEqual([1, 1])
+  expect(popAt(9, 10)).toBeCloseTo(0.4 + 0.5 * 0.9, 6)
   expect(TOUR.zoomRest - LABELS_IN).toBeGreaterThanOrEqual(1.4)
+})
+
+// Review round 4: with a 1.05 s intro (a replay with close-ups) the last
+// name on the opening map was fully in just as the camera moved off, so the
+// whole opening map read for about 0.2 s. Every opening name is now fully
+// in for INTRO_HOLD before the camera can first move, whatever the intro
+test('every name on the opening map is fully in for INTRO_HOLD before the camera first moves', async () => {
+  expect(INTRO_HOLD).toBeGreaterThanOrEqual(0.35)
+  for (const intro of [TOUR.minIntro, 1.05, 1.25, TOUR.intro]) {
+    for (const n of [2, 4, 10, 40]) {
+      for (let i = 0; i < n; i++) {
+        const [a, b] = labelFadeIn(i, n, intro)
+        expect([intro, n, i, b <= intro - INTRO_HOLD + 1e-9, b - a >= 0.15 - 1e-9]).toEqual([intro, n, i, true, true])
+        expect(popAt(i, n, intro) + 0.25).toBeLessThanOrEqual(intro)
+      }
+    }
+  }
+  // drawn so in a planned film whose camera flies to a close-up at the intro
+  const film = year('77100003', [
+    S('syn_mesa', 2, 1), S('syn_ridge', 2, 8), S('syn_mesa', 2, 15), S('syn_mesa', 2, 22),
+    S('syn_gulf', 3, 1), S('syn_bend', 4, 2),
+  ])
+  const plan = planFilm(forAudience(film, 'app'), { audience: 'app' })
+  const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
+  const { tour, labels, pins } = prep.byBeat.map
+  expect(tour.moves[0].t0).toBeCloseTo(tour.intro, 6)
+  expect(labels[0].length).toBeGreaterThan(1)
+  const dt = 1 / 200
+  for (const l of labels[0]) {
+    const [a, b] = labelFadeIn(pins.findIndex((pin) => pin.clubKey === l.clubKey), pins.length, tour.intro)
+    let held = 0
+    for (let t = 0; t < tour.moves[0].t0 + 0.2; t += dt) {
+      const cam = cameraAt(tour, t)
+      const ls = labelsAt(tour, t, cam)
+      if (ls.set === 0 && ls.alpha * Math.min(1, Math.max(0, (t - a) / (b - a))) >= 1) held += dt
+    }
+    expect([l.clubKey, held >= INTRO_HOLD - 2 * dt]).toEqual([l.clubKey, true])
+  }
 })
 
 // ---- Two names stacked on the whole map --------------------------------------------
@@ -355,7 +408,8 @@ test('every close-up\'s labels are fully in for at least 1.4 s; every pin is in 
 // name sat 2 u under it, so the two names read as one block and the first
 // read as the group's. On the land map a label is now never level with
 // another club's pin within ROW_AIR, nor nearer than LABEL_GAP to another
-// label: with no such place it is left out (the replay's caption names it)
+// label: with no such place it is left out (if the club is one of the
+// replay's stops, its caption names it while that stop is on)
 
 test('on the whole map a label is never on another club\'s row beside its pin, nor stacked on another label', () => {
   const west = { clubKey: 'w', label: 'Synthetic West Club', xy: [272.2, 408.5], big: false }
@@ -395,20 +449,127 @@ test('on the whole map a label is never on another club\'s row beside its pin, n
   expect(loosely.size).toBe(2)
 })
 
-test('a planned film\'s whole map: no label on another club\'s row beside its pin', async () => {
-  for (const film of [pairYear(), chainYear()]) {
+test('a planned film\'s whole map: no label on another club\'s row beside its pin, nor over a line to or from its pin', async () => {
+  for (const film of [pairYear(), chainYear(), roamYear(false)]) {
     for (const audience of ['app', 'share']) {
       const plan = planFilm(audience === 'app' ? forAudience(film, 'app') : forAudience(film, 'share', DEFAULT_TOGGLES), { audience })
       const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
-      const { labels, byKey, tour } = prep.byBeat.map
+      const { labels, byKey, tour, arcs, pins } = prep.byBeat.map
       const v = tour.views[0]
       const pinsHere = [...byKey.values()].map((pin) => ({ key: pin.clubKey, xy: toScreen(pin.base, v) }))
+      const lines = arcs.map((pts) => pts.map((q) => toScreen(q, v)))
       for (const l of labels[0]) {
         const own = pinsHere.find((q) => q.key === l.clubKey)
         const box = labelBox({ ...l, x: own.xy[0] + l.dx, y: own.xy[1] + l.dy })
         pinsHere.filter((q) => Math.hypot(q.xy[0] - own.xy[0], q.xy[1] - own.xy[1]) >= 10)
           .forEach((q) => expect([audience, l.clubKey, q.key, levelWith(q.xy, box)]).toEqual([audience, l.clubKey, q.key, false]))
+        // (the box a label takes in any of its places; the most played club
+        // takes such a place only when it has no other, as it does here in
+        // the chain of clubs along one parallel)
+        if (l.clubKey === pins[0].clubKey) continue
+        const inner = [box[0], box[1] + 0.5, box[2], box[3] - 0.5]
+        expect([audience, l.clubKey, crossings(inner, ownLines(own.xy, lines))]).toEqual([audience, l.clubKey, 0])
       }
+    }
+  }
+})
+
+// ---- The last trip's line, under its own club's name ---------------------------
+//
+// Review round 4: on the whole map the year's last trip ran into its club's
+// name and vanished: the name's places right of the pin ran off the map,
+// those below were on the row of a group of pins about 20 u to its right,
+// above was on the row of the trip's first pin, so it went left of its pin,
+// on a tag, right across the incoming line (only a 3 u stub reached the
+// pin). A place a line to or from its own pin runs through is never taken on
+// the whole map now
+
+test('on the whole map a label never sits over a line to or from its own pin', () => {
+  const C = { clubKey: 'c', label: 'Synthetic Lakeside Club', xy: [232, 378], big: false }
+  const T = { clubKey: 't', label: 'Synthetic Prairie', xy: [137, 350], big: false }
+  const G = [[250, 391.5], [250.7, 391.2], [251, 393.5]].map((xy, i) => ({ clubKey: `g${i}`, label: `Synthetic Palm ${i}`, xy, big: false }))
+  const N = { clubKey: 'n', label: 'Synthetic North', xy: [269.5, 274.7], big: false }
+  const trip = arcPoints(T.xy, C.xy, 1)
+  const lines = [arcPoints(G[0].xy, N.xy, -1), trip]
+  const w = (s) => (s === C.label ? 121 : 70)
+  // (the place left of C is the one the line runs through)
+  const left = [C.xy[0] - 12 - 121, C.xy[1] - 6, C.xy[0] - 12, C.xy[1] + 7]
+  expect(crossings(left, [trip])).toBe(1)
+  expect(ownLines(C.xy, lines)).toEqual([trip])
+  for (const order of [[N, C, T, ...G], [N, T, ...G, C]]) {
+    const placed = placeLabels(order, w, lines, [24, 180, 336, 500], { strict: true, keepFirst: true })
+    for (const pin of order) {
+      const l = placed.get(pin.clubKey)
+      if (!l) continue
+      const x0 = l.align === 'right' ? l.x - l.w : l.align === 'center' ? l.x - l.w / 2 : l.x
+      expect([pin.clubKey, crossings([x0, l.y - 10.5, x0 + l.w, l.y + 2], ownLines(pin.xy, lines))]).toEqual([pin.clubKey, 0])
+    }
+    // C has no such place here: its name is left out of the whole map
+    expect(placed.has('c')).toBe(false)
+  }
+  // with room for it below (no group there), C is named there
+  const roomy = placeLabels([N, C, T], w, lines, [24, 180, 336, 500], { strict: true, keepFirst: true }).get('c')
+  expect(roomy).toEqual(expect.objectContaining({ align: 'center', crossed: false }))
+  expect(roomy.y).toBeGreaterThan(C.xy[1])
+})
+
+// ---- The most played club keeps its name ------------------------------------------
+//
+// Review round 4: the land map's rules (PIN_AIR from every pin, no other
+// pin's row) were hard rules, so a home club ringed by trips lost its name
+// in about a quarter of synthetic seasons while the smaller clubs around it
+// kept theirs, and with no replay (a backfilled season) nothing named it at
+// all. PIN_AIR is a preference again, and the first pin (the most played,
+// the anchor of "Farthest from ...") takes the place that breaks the fewest
+// rules when none keeps them all
+
+test('the most played club keeps its name when only another pin\'s row has room for it', () => {
+  const H = { clubKey: 'h', label: 'Synthetic Harbor', xy: [180, 340], big: true }
+  const R = { clubKey: 'r', label: 'Synthetic Ridge', xy: [323, 344], big: false }
+  const L = { clubKey: 'l', label: 'Synthetic River', xy: [37, 336], big: false }
+  // (bounds that leave only the places beside H, each on R's or L's row)
+  const bounds = [60, 320, 300, 360]
+  const w = () => 100
+  expect(placeLabels([H, R, L], w, [], bounds, { strict: true }).has('h')).toBe(false)
+  const kept = placeLabels([H, R, L], w, [], bounds, { strict: true, keepFirst: true }).get('h')
+  expect(kept).toEqual(expect.objectContaining({ align: 'left', crossed: false }))
+  // only the first pin: a club after it is still left out
+  expect(placeLabels([R, H, L], w, [], bounds, { strict: true, keepFirst: true }).has('h')).toBe(false)
+  // PIN_AIR is a preference, for every club: with only the places above and
+  // below a pin, each 15 u from another pin (on neither's row, nearer its
+  // own), the label still goes above
+  const M = { clubKey: 'm', label: 'Synthetic Meadow', xy: [180, 340], big: false }
+  const U = { clubKey: 'u', label: 'Synthetic Upper', xy: [180, 300], big: false }
+  const D = { clubKey: 'd', label: 'Synthetic Lower', xy: [180, 381], big: false }
+  const above = placeLabels([M, U, D], w, [], [120, 300, 240, 380], { strict: true }).get('m')
+  expect(above).toEqual(expect.objectContaining({ align: 'center', crossed: false }))
+  expect(above.y).toBeLessThan(M.xy[1])
+})
+
+// A home club in the north-west, trips about 150 and 230 miles away, one
+// about 1,100 miles away (synthetic clubs): dated, and backfilled (no replay)
+club('syn_home', 'Synthetic Harbor Golf Club', 47.6, -122.3, 'WA')
+club('syn_east', 'Synthetic Ridge Golf Club', 47.66, -117.4, 'WA')
+club('syn_south', 'Synthetic River Golf Club', 45.5, -122.7, 'OR')
+club('syn_far', 'Synthetic Mesa Links', 33.5, -111.9, 'AZ')
+const roamYear = (backfilled) => {
+  const order = ['syn_home', 'syn_home', 'syn_east', 'syn_home', 'syn_south', 'syn_home', 'syn_far', 'syn_home']
+  const specs = order.map((c, i) => S(c, backfilled ? 6 : 2 + i, backfilled ? 1 : 3 + i))
+  if (backfilled) specs.push(S('syn_home', 7, 4))
+  return year(backfilled ? '77100005' : '77100004', specs)
+}
+
+test('a planned film\'s whole map names the most played club, with or without a replay', async () => {
+  for (const backfilled of [false, true]) {
+    const film = roamYear(backfilled)
+    expect(film.datesReliable).toBe(!backfilled)
+    for (const audience of ['app', 'share']) {
+      const plan = planFilm(audience === 'app' ? forAudience(film, 'app') : forAudience(film, 'share', DEFAULT_TOGGLES), { audience })
+      const beat = plan.beats.find((b) => b.id === 'map')
+      expect(beat.data.stops.length > 0).toBe(!backfilled)
+      expect(beat.data.pins[0].clubKey).toBe('club-syn_home')
+      const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
+      expect([backfilled, audience, prep.byBeat.map.labels[0].map((l) => l.clubKey)]).toEqual([backfilled, audience, expect.arrayContaining(['club-syn_home'])])
     }
   }
 })

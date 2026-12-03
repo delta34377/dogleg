@@ -335,8 +335,8 @@ function InvitePage() {
       {avatarUrl ? (
         <img src={avatarUrl} alt="" className="w-20 h-20 rounded-full object-cover" />
       ) : (
-        <div className={`w-20 h-20 ${recapYear !== null ? 'bg-[#F3EEDF]/10' : 'bg-green-100'} rounded-full flex items-center justify-center`} aria-hidden="true">
-          <span className={`${recapYear !== null ? 'text-[#F3EEDF]' : 'text-green-700'} font-semibold text-2xl`}>
+        <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center" aria-hidden="true">
+          <span className="text-green-700 font-semibold text-2xl">
             {getInitials(inviter || { username })}
           </span>
         </div>
@@ -350,40 +350,40 @@ function InvitePage() {
     const makeMyFilm = () => startFilmSignUp(navigate, recapYear)
     return (
       <div className="max-w-md mx-auto p-2 sm:p-4">
-        <div className="bg-[#10291C] text-[#F3EEDF] rounded-xl shadow-sm p-6 sm:p-8 text-center">
-          {/* The film's look (the link preview's picture), so the page a
-              friend opens matches what was shared; its box is held before
-              it loads. Only on screens at least 640 px tall: on shorter ones
-              (375x553) it would push Make my film below the fold. Lazy, so
-              a short screen, where it is display: none, never downloads its
-              114 KB */}
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 sm:p-8 text-center">
+          {/* The film's look (the link preview's picture, RECAP_IMAGE in
+              api/_lib/invitePreview.js), so the page a friend opens matches
+              what was shared; its box is held before it loads. Only on
+              screens at least 640 px tall: on shorter ones (375x553) it
+              would push Make my film below the fold. Lazy, so a short
+              screen, where it is display: none, never downloads its 43 KB */}
           <img
-            src="/og-recap.png"
+            src="/og-recap-v2.png"
             alt=""
             aria-hidden="true"
             loading="lazy"
             decoding="async"
             width={1200}
             height={630}
-            className="hidden [@media(min-height:640px)]:block w-full h-auto max-h-36 object-cover rounded-lg mb-4 ring-1 ring-[#F3EEDF]/15"
+            className="hidden [@media(min-height:640px)]:block w-full h-auto max-h-36 object-cover rounded-lg mb-4 ring-1 ring-gray-200"
             data-testid="recap-landing-art"
           />
           {avatar}
-          <h1 className="text-2xl font-bold break-words text-balance">{`@${username}'s ${recapYear} in golf`}</h1>
-          {fullName && <p className="mt-1 text-[#F3EEDF]/70 break-words">{fullName}</p>}
-          <p className="mt-3 text-[#F3EEDF]/85">{RECAP_LANDING_LINE}</p>
+          <h1 className="text-2xl font-bold text-gray-900 break-words text-balance">{`@${username}'s ${recapYear} in golf`}</h1>
+          {fullName && <p className="mt-1 text-gray-600 break-words">{fullName}</p>}
+          <p className="mt-3 text-gray-600">{RECAP_LANDING_LINE}</p>
           <div className="mt-6 flex flex-col gap-3">
             <button
               type="button"
               onClick={makeMyFilm}
-              className="w-full py-3 bg-[#F3EEDF] text-[#12301F] rounded-lg font-semibold hover:bg-white"
+              className="w-full py-3 bg-green-700 text-white rounded-lg font-semibold hover:bg-green-800"
             >
               Make my film
             </button>
             <button
               type="button"
               onClick={() => goToLogin('signin')}
-              className="w-full py-3 border border-[#F3EEDF]/40 text-[#F3EEDF] rounded-lg font-medium hover:bg-[#F3EEDF]/10"
+              className="w-full py-3 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
             >
               Log in
             </button>

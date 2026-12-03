@@ -270,8 +270,8 @@ test('/j/<username>/r in the season: the year film preview', () => {
   assert.equal(metaContent(html, 'twitter:description'), RECAP_DESCRIPTION)
   assert.equal(metaContent(html, 'og:url'), 'https://www.dogleg.io/j/alex_fairway/r')
   assert.match(html, /<link rel="canonical" href="https:\/\/www\.dogleg\.io\/j\/alex_fairway\/r">/)
-  assert.equal(metaContent(html, 'og:image'), 'https://www.dogleg.io/og-recap.png')
-  assert.equal(metaContent(html, 'twitter:image'), 'https://www.dogleg.io/og-recap.png')
+  assert.equal(metaContent(html, 'og:image'), 'https://www.dogleg.io/og-recap-v2.png')
+  assert.equal(metaContent(html, 'twitter:image'), 'https://www.dogleg.io/og-recap-v2.png')
   assert.equal(metaContent(html, 'og:image:width'), '1200')
   assert.equal(metaContent(html, 'og:image:height'), '630')
   assert.equal(metaContent(html, 'twitter:card'), 'summary_large_image')
@@ -351,13 +351,13 @@ test('previewCacheSeconds: an hour only when the season starts or ends within a 
 test('a junk host falls back to www.dogleg.io in the recap preview too', () => {
   const html = buildInvitePreviewHtml({ host: 'evil.com/"><script>', username: 'alex_fairway', code: 'r', now: IN_SEASON })
   assert.equal(metaContent(html, 'og:url'), 'https://www.dogleg.io/j/alex_fairway/r')
-  assert.equal(metaContent(html, 'og:image'), 'https://www.dogleg.io/og-recap.png')
+  assert.equal(metaContent(html, 'og:image'), 'https://www.dogleg.io/og-recap-v2.png')
   assert.ok(!html.includes('<script'))
   assert.ok(!html.includes('evil.com'))
 
   // A preview deployment keeps its own host
   const preview = buildInvitePreviewHtml({ host: 'dogleg-git-x.vercel.app', username: 'alex_fairway', code: 'r', now: IN_SEASON })
-  assert.equal(metaContent(preview, 'og:image'), 'https://dogleg-git-x.vercel.app/og-recap.png')
+  assert.equal(metaContent(preview, 'og:image'), 'https://dogleg-git-x.vercel.app/og-recap-v2.png')
 })
 
 test('handler passes the code: the recap preview in the season, cached for a day away from the season edges', (t) => {
@@ -368,7 +368,7 @@ test('handler passes the code: the recap preview in the season, cached for a day
   assert.equal(res.headers['content-type'], 'text/html; charset=utf-8')
   assert.equal(res.headers['cache-control'], 'public, s-maxage=86400')
   assert.equal(metaContent(res.body, 'og:title'), '@alex_fairway&#39;s 2026 in golf')
-  assert.equal(metaContent(res.body, 'og:image'), 'https://www.dogleg.io/og-recap.png')
+  assert.equal(metaContent(res.body, 'og:image'), 'https://www.dogleg.io/og-recap-v2.png')
   assert.equal(metaContent(res.body, 'robots'), 'noindex')
 
   // Read from the URL when there is no req.query, like the username
@@ -414,15 +414,18 @@ test('handler outside the season, or with another code: today\'s invite preview'
   assert.equal(metaContent(bad.body, 'og:title'), 'Dogleg.io - The Strava for Golf')
 })
 
-// The picture the recap preview points to: public/og-recap.png
-test('public/og-recap.png exists, is a 1200 x 630 PNG and is under 300 KB', () => {
-  const file = path.join(__dirname, '..', '..', 'public', 'og-recap.png')
-  assert.ok(fs.existsSync(file), 'public/og-recap.png exists')
-  const bytes = fs.readFileSync(file)
-  assert.ok(bytes.length < 300 * 1024, `${bytes.length} bytes`)
-  // PNG signature, then the IHDR chunk: width and height as 4-byte numbers
-  assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-  assert.equal(bytes.toString('ascii', 12, 16), 'IHDR')
-  assert.equal(bytes.readUInt32BE(16), 1200)
-  assert.equal(bytes.readUInt32BE(20), 630)
-})
+// The picture the recap preview points to, public/og-recap-v2.png, and the
+// first look's og-recap.png, kept so previews made with it still load
+for (const name of ['og-recap-v2.png', 'og-recap.png']) {
+  test(`public/${name} exists, is a 1200 x 630 PNG and is under 300 KB`, () => {
+    const file = path.join(__dirname, '..', '..', 'public', name)
+    assert.ok(fs.existsSync(file), `public/${name} exists`)
+    const bytes = fs.readFileSync(file)
+    assert.ok(bytes.length < 300 * 1024, `${bytes.length} bytes`)
+    // PNG signature, then the IHDR chunk: width and height as 4-byte numbers
+    assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    assert.equal(bytes.toString('ascii', 12, 16), 'IHDR')
+    assert.equal(bytes.readUInt32BE(16), 1200)
+    assert.equal(bytes.readUInt32BE(20), 630)
+  })
+}

@@ -529,7 +529,9 @@ that page is "Add rounds" (where closing the film leads back to). Inside
 Instagram's, Facebook's, TikTok's and WhatsApp's own browsers the sign-up
 from the film, like any invite link's, offers email only (Google refuses
 to sign in there). Chat apps show the preview
-"@{username}'s 2026 in golf" with `og-recap.png`. Outside those dates,
+"@{username}'s 2026 in golf" with `og-recap-v2.png` (white, the dog and
+the dogleg hole, no names or numbers; the first look's `og-recap.png` stays
+for previews made before). Outside those dates,
 other codes, `/join/...` and signed-in visitors get exactly today's page.
 
 **Until `year_wrap.sql` is pasted** the new app plays the **lite film**

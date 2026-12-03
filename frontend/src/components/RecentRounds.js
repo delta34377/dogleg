@@ -571,7 +571,7 @@ function RecentRounds() {
               <button
                 type="button"
                 onClick={watchFilm}
-                className="w-full min-h-[44px] bg-[#10291C] text-[#F3EEDF] rounded-lg font-semibold hover:bg-[#143221]"
+                className="w-full min-h-[44px] bg-green-700 text-white rounded-lg font-semibold hover:bg-green-800"
               >
                 {filmState?.fromFilm ? `Watch my ${recapYear} film again` : `Watch my ${recapYear} film`}
               </button>

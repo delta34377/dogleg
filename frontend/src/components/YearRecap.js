@@ -205,7 +205,7 @@ function YearRecap() {
             {`Add rounds you played in ${year}`}
           </Link>
         )}
-        <InviteButton variant="secondary" className="mt-3" label="Invite your golf buddies" channel="recap" linkOnly />
+        <InviteButton variant="secondary" className="mt-3" label="Invite your golf buddies" channel="recap" />
       </div>
     )
   }

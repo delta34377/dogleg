@@ -6,13 +6,12 @@ import { buildInviteUrl, isValidInviteUsername, markInviteShared } from '../util
 // (www.dogleg.io/join/<username>?ch=<channel>, see utils/invite.js). Every
 // screen passes its own channel (welcome, profile, search, feed, card,
 // recap, share, postround...), so we can see which places bring golfers in.
-//  - Phones (and browsers with a share sheet): the share sheet.
+//  - Phones (and browsers with a share sheet): the share sheet, with the
+//    link alone: no title or text written for the golfer (the founder's
+//    link-only rule, Dec 2026; the link's preview says what Dogleg is).
 //  - Otherwise, or if sharing fails: copies the link ("Link copied").
 //  - If copying is blocked too: shows the link in a box to copy by hand.
 // Renders nothing until the user has a username.
-
-export const INVITE_SHARE_TITLE = 'Join me on Dogleg'
-export const INVITE_SHARE_TEXT = 'Track every round, watch your handicap drop and follow my golf on Dogleg, the Strava for golf.'
 
 const COPIED_MS = 2000
 
@@ -23,9 +22,7 @@ const VARIANT_CLASSES = {
 
 // channel: where this button is (one of INVITE_CHANNELS in utils/invite.js)
 // onShared (optional): called after the link was shared or copied
-// linkOnly (optional): the share sheet gets the link alone, no title or
-// text written for the golfer (the year film's rule: the golfer's own words)
-function InviteButton({ variant = 'primary', className = '', label = 'Invite friends', channel = null, onShared, linkOnly = false }) {
+function InviteButton({ variant = 'primary', className = '', label = 'Invite friends', channel = null, onShared }) {
   const { profile } = useAuth()
   const username = profile?.username
   // 'idle' | 'copied' | 'manual' (copy it yourself from the box)
@@ -58,7 +55,7 @@ function InviteButton({ variant = 'primary', className = '', label = 'Invite fri
   const shareOrCopy = async () => {
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
-        await navigator.share(linkOnly ? { url } : { title: INVITE_SHARE_TITLE, text: INVITE_SHARE_TEXT, url })
+        await navigator.share({ url })
         markInviteShared(profile?.id)
         onShared?.('share')
         return

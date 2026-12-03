@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
-import InviteButton, { INVITE_SHARE_TITLE, INVITE_SHARE_TEXT } from './InviteButton'
+import InviteButton from './InviteButton'
 
 let mockAuth = { user: { id: 'me' }, profile: { id: 'me', username: 'me_golfer' } }
 jest.mock('../context/AuthContext', () => ({
@@ -49,7 +49,7 @@ test('renders nothing until the user has a username', () => {
   expect(container).toBeEmptyDOMElement()
 })
 
-test("opens the phone's share sheet with the invite link", async () => {
+test("opens the phone's share sheet with the invite link alone, no words written for the golfer", async () => {
   const share = jest.fn().mockResolvedValue(undefined)
   const writeText = jest.fn().mockResolvedValue(undefined)
   setNavigator('share', share)
@@ -57,16 +57,16 @@ test("opens the phone's share sheet with the invite link", async () => {
   render(<InviteButton />)
 
   await clickInvite()
-  expect(share).toHaveBeenCalledWith({ title: INVITE_SHARE_TITLE, text: INVITE_SHARE_TEXT, url: INVITE_URL })
-  expect(INVITE_SHARE_TITLE).toBe('Join me on Dogleg')
+  expect(share).toHaveBeenCalledTimes(1)
+  expect(share.mock.calls[0][0]).toEqual({ url: INVITE_URL })
   expect(writeText).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Invite friends' })).toBeInTheDocument()
 })
 
-test('linkOnly (the year film): the share sheet gets the link alone, no words written for the golfer', async () => {
+test('the year film\'s button: the link alone, with its own channel', async () => {
   const share = jest.fn().mockResolvedValue(undefined)
   setNavigator('share', share)
-  render(<InviteButton channel="recap" linkOnly />)
+  render(<InviteButton channel="recap" />)
 
   await clickInvite()
   expect(share).toHaveBeenCalledTimes(1)

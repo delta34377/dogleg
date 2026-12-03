@@ -542,7 +542,9 @@ the app behaves exactly as before.
   Find golfers: search; Feed empty state and Getting started: feed; the
   card's Bring a Friend hole and the Monday reveal share: card; year in
   review: recap; "Who'd you play with?": partner; ShareModal: share;
-  PostRoundModal: postround). The pending invite is `{ username, channel,
+  PostRoundModal: postround). `InviteButton` and the reveal's "Share my
+  link" share the link alone (`navigator.share({ url })`, no title or
+  text: the founder's link-only rule, Dec 3 2026). The pending invite is `{ username, channel,
   savedAt }`; `InvitePage` reads `?ch` (or the `/j` code) and drops
   anything not on the list. `applyPendingInvite` sends it as
   `accept_invite(username, channel)` and falls back to the one-part call

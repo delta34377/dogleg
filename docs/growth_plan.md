@@ -33,7 +33,7 @@ Golf is played in groups of 2-4, mostly the same people every weekend, and every
 - **Honest K:** It amplifies loop 1. Moving "posted within 7 days" from 38% to 50% adds about 1.2 posters per 10 ad sign-ups, and each of them feeds loop 1.
 - **Build:** About 5 days. **As built (Dec 2, 2026), with the share picture up front: [6.12](#612-loop-2-and-the-share-picture-as-built-dec-2-2026).**
 - **Founder rules:**
-  - Tagging an older round saves names only, with no notification and no link. (As built, loop 1's rule was kept instead: golfers and names are tagged and linked with no notification. A question for the founder in [project_status.md](project_status.md#loop-2-and-the-share-picture-2026-12-02-not-merged).)
+  - Tagging an older round saves names only, with no notification and no link. (As built, loop 1's rule was kept instead: golfers and names are tagged and linked with no notification. A question for the founder in [project_status.md](project_status.md#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03).)
   - The `invite_first_round` note goes once per invitee ever, at most 5 a day, with its own switch. It never goes for a private, hidden or backdated round.
 
 **3. The scorecard is the link (preview renderer plus a win button)**

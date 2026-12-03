@@ -72,11 +72,13 @@ Last updated: 2026-12-03
 - **Claim your round v1 (2026-12-02):** merged (PR #23, then #24 "Played
   with: adding someone saves at once") and live. Its section below was
   written while it was being built; the founder steps there are history.
-- **Loop 2 and the share picture (2026-12-02):** open as PR #25, not
-  merged, SQL not pasted. Tagging inside Add Round, the 6-digit sign-up
-  code, the "your friend posted their first round" note, and the round's
-  picture shown by itself after Save Round with a big Share button. Founder steps:
-  [below](#loop-2-and-the-share-picture-2026-12-02-not-merged).
+- **Loop 2 and the share picture (2026-12-02):** merged as PR #25 and
+  live since 2026-12-03, SQL applied. Tagging inside Add Round, the
+  6-digit sign-up code, the "your friend posted their first round" note,
+  and the round's picture shown by itself after Save Round with a big
+  Share button. The founder adds the `{{ .Token }}` line to Supabase's
+  "Confirm signup" email. Details:
+  [below](#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03).
 - **Year in review v2, "Your 2026 film" (2026-12-02):** built and verified
   on `claude/sleepy-carson-xx3ek6`, not merged, `year_wrap.sql` not
   pasted. Before it ships: the founder approves the Privacy Policy 3.6
@@ -87,13 +89,17 @@ Last updated: 2026-12-03
   being built. Their "on a branch" and "not yet on master" lines are
   history.
 
-## Loop 2 and the share picture (2026-12-02, not merged)
+## Loop 2 and the share picture (2026-12-02, live since 2026-12-03)
 
 Built in the worktree branch `loop2-work` from [growth_plan.md](growth_plan.md)
 section 2 (loop 2) and the founder's Dec 2 ask about the share picture.
 As built, and where it differs from the plan: growth plan
 [6.12](growth_plan.md#612-loop-2-and-the-share-picture-as-built-dec-2-2026).
-Not committed, not merged, SQL not pasted.
+Merged as PR #25 (`6859af4`) on 2026-12-03 and live; `claim_links.sql`
+(again) and `first_round_notes.sql` were applied in production straight
+after the deploy ("claims | ok", "first round notes | ok"). The founder
+steps below are history, except the `{{ .Token }}` line in Supabase's
+"Confirm signup" email, which the founder adds by hand.
 
 **What it does.**
 - **Tag your group inside Add Round.** "👥 Who'd you play with?" sits right
@@ -200,7 +206,14 @@ and the picture sentence in 3.2):
 - Nothing new for tagging inside Add Round (the same names and tags as
   today, entered a step earlier).
 
-**Questions for the founder** (built as described; each is a small change):
+**Founder decisions (2026-12-03):** the Invite button (every screen) and
+the weekly card reveal's share now send the invite link alone, with no
+words written for the golfer (the reveal's button reads "Share my link");
+"Copy for group chat" stays as it is; the golfer whose first round is
+announced gets no switch of their own. Shipped with the year in review.
+
+**Questions for the founder** (built as described; each is a small change;
+the first two were answered on 2026-12-03, above):
 - Five places still share pre-written words, all from before the
   link-only rule:
   1. the Share card's "Copy for group chat" ("I shot 88 at …" and the
@@ -523,12 +536,15 @@ warning). A browser that can't draw the film gets the old
 story (StoryFallback) with its share fixes.
 
 **Founder steps to go live**
-1. Approve the Privacy Policy 3.6 text (`pages/PrivacyPolicy.js`, marked
-   FOUNDER APPROVAL NEEDED; the text is in the build report).
-2. The ads session gets the `/j/{username}/r` heads-up before the deploy
-   ([google_ads.md](google_ads.md), "App changes that touch ads").
-3. Loop 2 (PR #25) goes first, with its own founder steps
-   ([above](#loop-2-and-the-share-picture-2026-12-02-not-merged): its
+1. ~~Approve the Privacy Policy 3.6 text~~: approved 2026-12-03, with
+   the four film calls (a first index shares "My Dogleg handicap: X"
+   without the line; "my Dogleg handicap" wording; no shared "Low"; the
+   stand-in's weeks-in-a-row and badge tiles count private rounds).
+2. ~~The ads session gets the `/j/{username}/r` heads-up before the
+   deploy~~: sent 2026-12-03, plus the in-app-browser Google addendum.
+3. ~~Loop 2 (PR #25) goes first~~ (merged and live 2026-12-03, SQL
+   applied), with its own founder steps
+   ([above](#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03): its
    Privacy wording, then the `{{ .Token }}` line in Supabase's "Confirm
    signup" email straight after its merge, then its SQL). This branch
    contains loop 2 (merged in at `0c986d4`), so merging this branch first
@@ -1444,8 +1460,10 @@ These come from the branch's commit messages (`git log 76adfc1..`):
    0b. Claim your round v1 is merged and live ([Claim your round
    v1](#claim-your-round-v1-2026-12-02-merged-as-prs-23-and-24-live));
    run `database/scoreboard/claims.sql` weekly.
-   0c. Loop 2 and the share picture (PR #25): the founder steps in [Loop
-   2 and the share picture](#loop-2-and-the-share-picture-2026-12-02-not-merged) (privacy
+   0c. Loop 2 and the share picture (PR #25): merged and live, SQL
+   applied 2026-12-03; left for the founder: the `{{ .Token }}` line in the
+   Confirm signup email and a second-account test. History: [Loop
+   2 and the share picture](#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03) (privacy
    wording, merge, the `{{ .Token }}` line in the Confirm signup email
    straight after, then `claim_links.sql` again and `first_round_notes.sql`
    (never before the merge), a second-account test).

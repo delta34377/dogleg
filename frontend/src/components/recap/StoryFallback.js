@@ -722,7 +722,6 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
           className="mt-2"
           label="Invite friends"
           channel="recap"
-          linkOnly
           onShared={(method) => trackEvent('recap_invite', { year: storyYear, method })}
         />
         <button type="button" onClick={() => setIndex(0)} className="mt-4 text-sm font-medium text-green-100 underline underline-offset-4 hover:text-white">

@@ -204,9 +204,8 @@ function PrivacyPolicy() {
               If you join from a friend's invite link, or sign up after opening a round a friend shared with you, you follow that friend (like an invite link), and they are told you joined so they can follow you back (either of you can unfollow at any time). If you already have an account and log in after opening a friend's invite link on that device, you follow that friend too. Other users can see how many golfers someone has brought to Dogleg, but not who.
             </p>
             {/* Loop 2: the first-round note (database/first_round_notes.sql,
-                docs/growth_plan.md 6.12). FOUNDER APPROVAL NEEDED before
-                this app is merged; it goes live with the merge, which must
-                come before first_round_notes.sql is pasted. */}
+                docs/growth_plan.md 6.12). Approved by the founder and
+                live with PR #25 (2026-12-03). */}
             <p className="text-gray-700 mb-4">
               When you post your first round, the friend who brought you to Dogleg (by an invite link, a round they shared, or a claim link) gets one notification saying you posted it and at which course, so they can welcome you. It isn't sent for a private or hidden round, or for a round you add more than a week after playing it, and they can turn these notifications off in Profile, Notifications. So that this happens at most once, Dogleg keeps a small record the first time it checks a round of yours: the first round you post within a week of playing it that isn't hidden (if you had already posted a round, for example before this started, the next such round): your account, your friend's account, that round, when, and whether the notification was sent (or why not, for example because it wasn't your first round, the round was private, your friend had turned these off, or one of the accounts was suspended). It is kept even if you delete that round, nobody can see it in the app, and it is deleted when either account is deleted.
             </p>
@@ -257,9 +256,8 @@ function PrivacyPolicy() {
             </p>
 
             {/* The year film (/recap, components/YearRecap.js and
-                components/recap/). FOUNDER APPROVAL NEEDED before release:
-                the founder approved this in principle and sees the final
-                text when the build is done. Keep it describing what ships:
+                components/recap/). Approved by the founder on 2026-12-03.
+                Keep it describing what ships:
                 the video and poster are made on the phone, the share
                 switches (course names, map, handicap), the map in the share
                 (public rounds only), the /j/(username)/r preview. */}

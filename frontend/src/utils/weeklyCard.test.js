@@ -1,6 +1,6 @@
 import {
   HOLES, MINUS, formatToPar, thruText, weekRange, seasonOfWeek, monthOfWeek, isWinterWeek, bagTagLabel,
-  collapsedSummary, holeStepText, introLine, revealLines, shareText, shouldShowReveal, progressDelta,
+  collapsedSummary, holeStepText, introLine, revealLines, shouldShowReveal, progressDelta,
   progressToastText, postRoundTeeLine, roundMayCount, ringClass, ringLabel, lastWeekChipText, titlePillText, tierFor,
   namesText, rulesOf, DEFAULT_RULES, bookHasContent, bookSeasonLine, bookNextTitleLine, bookCollectiblesLine, bookCardPrLine,
   bookPastTitlesLine, bookAceNamesLine, bookThisWeekText, cardOpenKey, cardRevealKey, cardIntroKey,
@@ -352,23 +352,6 @@ describe('the Monday reveal', () => {
     expect(lines.friends.text).toBe(`Also in the red: @mike ${M}6 ★, @jen ${M}4, @sam ${M}4 +2 more`)
     expect(lines.friends.people.map((p) => p.username)).toEqual(['mike', 'jen', 'sam'])
     expect(revealLines(card({ last_week: lastWeek(), friends_in_red: [], friends_in_red_count: 0 })).friends).toBeNull()
-  })
-
-  test('the exact share text', () => {
-    expect(shareText({ lastWeek: lastWeek(), inviteUrl: 'https://www.dogleg.io/join/mark' })).toBe([
-      `My Dogleg card · Nov 30–Dec 6 · ${M}4 (In the red)`,
-      '⭕⚪🎯⬜⚪⛳',
-      'Tee · Gallery · Back & forth · Welcome · Partners · Friend',
-      'Play along: https://www.dogleg.io/join/mark',
-    ].join('\n'))
-  })
-
-  test('the share text leaves the invite line out without a link, and names each tier', () => {
-    const text = shareText({ lastWeek: lastWeek({ tier: 'lights_out', to_par: -7 }), inviteUrl: null })
-    expect(text.split('\n')).toHaveLength(3)
-    expect(text).toMatch(/\(Lights out\)$/m)
-    expect(shareText({ lastWeek: lastWeek({ tier: 'signed', to_par: 0 }) }).split('\n')[0])
-      .toBe('My Dogleg card · Nov 30–Dec 6 · E (Card signed)')
   })
 
   describe('shouldShowReveal (this card week starts Monday Dec 7)', () => {

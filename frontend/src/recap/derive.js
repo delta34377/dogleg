@@ -218,27 +218,30 @@ function bestOf(hero, eyebrow, rounds, roundsBefore) {
   }
 }
 
-// A public round that ties a private best round on the key it was picked
-// by (an 18: the same score and records flag; a nine: the same score
-// against par when every nine has a par, else the same score; pickHero),
-// the latest one. v1 and pickHero take the latest of tied rounds, so
-// whether the shared film showed a public best round (with its date) or an
-// undated private one told whether the private round came later; the
-// shared film shows this one instead (final pass round 3; round 4: a
-// private 40 on a par 35 ties a public 41 on a par 36)
-export function publicTwin(hero, rounds) {
-  if (!hero || !hero.private) return null
-  let ties
-  if (hero.holes === 18) {
-    ties = (r) => r.holes === 18 && r.score === hero.score && r.counts === hero.counts
-  } else if (hero.holes === 9) {
+// Which rounds tie a best round on the key pickHero picked it by (an 18:
+// the same score and records flag; a nine: the same score against par when
+// every nine has a par, else the same score; anything else: the same
+// score), as a test
+export function tiesBest(hero, rounds) {
+  if (hero.holes === 18) return (r) => r.holes === 18 && r.score === hero.score && r.counts === hero.counts
+  if (hero.holes === 9) {
     const allPar = rounds.every((r) => r.holes !== 9 || isInt(r.par))
-    ties = allPar
+    return allPar
       ? (r) => r.holes === 9 && r.score - r.par === hero.score - hero.par
       : (r) => r.holes === 9 && r.score === hero.score
-  } else {
-    ties = (r) => r.score === hero.score
   }
+  return (r) => r.score === hero.score
+}
+
+// A public round that ties a private best round on the key it was picked
+// by (tiesBest), the latest one. v1 and pickHero take the latest of tied
+// rounds, so whether the shared film showed a public best round (with its
+// date) or an undated private one told whether the private round came
+// later; the shared film shows this one instead (final pass round 3; round
+// 4: a private 40 on a par 35 ties a public 41 on a par 36)
+export function publicTwin(hero, rounds) {
+  if (!hero || !hero.private) return null
+  const ties = tiesBest(hero, rounds)
   let twin = null
   for (const r of rounds) {
     if (!r.private && ties(r)) twin = r
@@ -342,7 +345,12 @@ export function deriveBestBall(rounds, courses, { publicOnly = false, names = tr
   if (!(total < Math.min(...there.map((r) => r.score)))) return null
   const latestRound = used[used.length - 1]
   const course = courses ? courses.get(pick.key) : null
-  const pars = course && fullSlots(course.pars) ? course.pars.slice() : latestRound.pars.slice()
+  // The pars: the course's card in the app film; in the share film the
+  // latest public round's own (every round used has a full card).
+  // get_year_wrap's course row is the newest full card there, private or
+  // not, and tees can differ in their pars, so a private round's tees could
+  // change the shared card (final pass round 5)
+  const pars = !publicOnly && course && fullSlots(course.pars) ? course.pars.slice() : latestRound.pars.slice()
   const parTotal = pars.reduce((a, b) => a + b, 0)
   return {
     courseKey: pick.key,

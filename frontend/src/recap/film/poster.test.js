@@ -18,8 +18,10 @@ describe('renderPoster', () => {
     const log = ctx.__log
     expect(log[0]).toEqual(['setTransform', 3, 0, 0, 3, 0, 0])
     const strings = log.filter((e) => e[0] === 'fillText').map((e) => e[1])
-    // (typical has no 1 January index: a first handicap in the share film)
-    expect(strings).toEqual(expect.arrayContaining(['BEST ROUND', 'HOLES', 'BIRDIES', 'COURSES', 'FIRST HANDICAP', 'SHOTS', 'www.dogleg.io/j/alex_fairway/r']))
+    // (typical has no 1 January index: a first handicap in the share film,
+    // under HANDICAP; final pass round 5)
+    expect(strings).toEqual(expect.arrayContaining(['BEST ROUND', 'HOLES', 'BIRDIES', 'COURSES', 'HANDICAP', 'SHOTS', 'www.dogleg.io/j/alex_fairway/r']))
+    expect(strings).not.toContain('FIRST HANDICAP')
     const alphas = log.filter((e) => e[0] === 'set:globalAlpha').map((e) => e[1])
     expect(alphas.length).toBeGreaterThan(0)
     expect(alphas.every((a) => a === 1)).toBe(true)

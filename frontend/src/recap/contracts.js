@@ -300,15 +300,15 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {boolean} chart             (down|up) && series.length >= 2 (never in lite)
  * @property {{on: string, index: number, start?: true}[]} series  [v1 start @ Jan 1 if not null, start: true] + wrap.handicap_series [+ {today, end}]
  *   (the v1 start point carries start: true. Share film: {on: null, month: 'YYYY-MM', index, start} - the
- *   1 January start, then ONE point per month, the month's last, never a day, the low from them; without a 1 January
+ *   1 January start, then ONE point per month, the month's last, never a day, no low; without a 1 January
  *   index kind 'first', no series, start, delta or chart: audience.js shareHandicap; plan.js chartXs)
  * @property {number|null} start         series[0].index (v1 start in lite)
  * @property {number|null} end           ALWAYS v1 handicap.end
  * @property {number|null} delta         |start - end|, 1 decimal
  * @property {number|null} sinceMonth    1..12, month of series[0] (1 in lite)
- * @property {number|null} low           min(series.index)
+ * @property {number|null} low           min(series.index) (null in the share film)
  * @property {string|null} lowOn         (null in the share film)
- * @property {boolean} showLow           chart && series.length >= 3 && low < min(start, end) - 0.05
+ * @property {boolean} showLow           chart && series.length >= 3 && low < min(start, end) - 0.05 (never in the share film)
  * @property {number|null} firstRounds   k for 'Built from {k} rounds' (gated; else null)
  * @property {number|null} builtFrom     the same gate without the kind (the share film's kind can be 'first')
  */
@@ -370,7 +370,8 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
 // recap/plan.js. Throws an Error named 'CannotExclude' when exclude has
 // 'cover' or 'end'. Also exports notInVideo(appPlan, sharePlan) -> Set of
 // beat ids (an app beat that is appOnly, private, or absent from the share plan,
-// or a handicap beat whose kind, number, line or chart labels differ there).
+// a handicap beat whose kind, number, line or chart start, end or month labels
+// differ there, or an end card whose cells differ there).
 
 /**
  * @typedef {('cover'|'shots'|'best'|'bestball'|'birdies'|'courses'|'map'|'handicap'|'end')} BeatId

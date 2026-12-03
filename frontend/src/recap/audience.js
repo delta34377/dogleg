@@ -36,11 +36,13 @@
 //   private-only has no courses part at all);
 //   counts are public rounds; states come from public clubs only, and
 //   none at all when a club is private-only (shareStates); the tiles'
-//   order and each tile's skyline (course, tees, hole lengths) come from
-//   public rounds only (get_year_wrap ranks clubs and courses, and picks a
-//   course's hole lengths, from every round, private ones included);
+//   order and each tile's skyline (course, tees, hole lengths or pars)
+//   come from public rounds only (get_year_wrap ranks clubs and courses,
+//   and picks a course's hole lengths and pars, from every round, private
+//   ones included);
 // - the best-ball card is recomputed from public rounds only, and judged
-//   against public rounds only;
+//   against public rounds only, with the pars of the latest public round
+//   it uses (never the course row's, which can be a private card);
 // - the map is recomputed: pins of clubs with public rounds, in the
 //   public order, stops from public rounds (whether it replays at all is
 //   judged from public rounds' days too), all pins equal; labels, replay
@@ -54,8 +56,8 @@
 //   month's last rated day, and never a day (a dot placed by date gives
 //   back the day of every rated round, private ones included, and so the
 //   golfer's weekdays; and a month's points, one per rated day, told where
-//   a private round's day fell among the public ones), and the low worked
-//   out from those points, with no date; without one, it is a first
+//   a private round's day fell among the public ones), and no season low
+//   (the lowest month end is not the low); without one, it is a first
 //   handicap, with no chart, start or change (shareHandicap);
 // - with course names off, every course and club name and short name is null.
 // v1's fan, partner and most-played names were never copied into the film.
@@ -176,9 +178,10 @@ function shareHoles(holes, names) {
 //   'YYYY-MM', index, start }, never a day: get_year_wrap gives one point per
 //   rated day, so a month's points (how many, which one dropped, the low)
 //   told where a private round's day fell among the public rounds' days
-//   (final pass round 3); it always keeps each month's last rated day. The
-//   low is worked out again from those points (the app film's "Different
-//   in your video" says when it is not the app film's).
+//   (final pass round 3); it always keeps each month's last rated day. No
+//   "Low": the lowest month-end point is not the season low, and a friend
+//   would read it as one (final pass round 5); the chart simply leaves it
+//   out, as it leaves out the points between month ends.
 // - Without one (fewer than 3 rated rounds before the year): a first
 //   handicap, the year's end index and "Built from k rounds" when every
 //   round behind it is this year's; no chart, start or change. The app
@@ -186,7 +189,9 @@ function shareHoles(holes, names) {
 //   the rounds before it, so it moved with a private round's day (round 3);
 //   the first month's end gave the shared film another start and change
 //   than the golfer's own film, even the other direction (round 4). A first
-//   index that came this year is the golfer's first Dogleg handicap.
+//   index that came this year is the golfer's first Dogleg handicap (the
+//   film says "my Dogleg handicap": the number is the year's end index,
+//   not the first one; round 5).
 // A lite film (no series) keeps v1's reading.
 export function shareHandicap(h, year, on) {
   const series = h.series || []
@@ -202,13 +207,14 @@ export function shareHandicap(h, year, on) {
   let out = { ...h, series: pts, lowOn: null }
   if (series.length && h.kind) {
     if (hasStart) {
-      const low = Math.min(...pts.map((p) => p.index))
-      const chart = (h.kind === 'down' || h.kind === 'up') && pts.length >= 2
+      // No "Low" in the shared film: the lowest month-end point is not the
+      // season low (the index can dip and come back within a month), so a
+      // friend would read a false low (final pass round 5)
       out = {
         ...out,
-        low,
-        chart,
-        showLow: chart && pts.length >= 3 && low < Math.min(h.start, h.end) - 0.05,
+        low: null,
+        chart: (h.kind === 'down' || h.kind === 'up') && pts.length >= 2,
+        showLow: false,
       }
     } else {
       const built = h.builtFrom !== undefined ? h.builtFrom : h.firstRounds
@@ -233,10 +239,13 @@ export function shareHandicap(h, year, on) {
 // course with the most public rounds there (then the newest public round,
 // then the key), drawn with the hole lengths of the newest public round on
 // it that has them (a full card before a nine read as a nine-hole course,
-// as get_year_wrap), else the pars of such a round, else the course's pars.
-// Never get_year_wrap's own pick, which counts private rounds and takes the
-// hole lengths of the newest round there, private or not, from whatever
-// tees (final pass round 2)
+// as get_year_wrap), else the pars of such a round, else none. Never
+// get_year_wrap's own pick, which counts private rounds and takes the hole
+// lengths of the newest round there, private or not, from whatever tees
+// (final pass round 2); and never the course row's pars, which are the
+// newest full card there, private or not (a club whose public rounds have
+// no card got a skyline only when a private card was played there; final
+// pass round 5)
 function shareSkyline(list, courses) {
   const byCourse = new Map()
   for (const r of list || []) {
@@ -263,7 +272,7 @@ function shareSkyline(list, courses) {
     course_key: pick.key,
     num_holes: course.num_holes,
     tee_yards: withYards ? withYards.yards : null,
-    pars: withPars ? withPars.pars : course.pars,
+    pars: withPars ? withPars.pars : null,
   })
 }
 

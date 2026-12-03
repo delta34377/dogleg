@@ -8,7 +8,7 @@ import { TEST_FONTS, planOf, prepOf } from '../__fixtures__/films'
 import { drawFilm } from './drawFilm'
 import { stillTime } from './timeline'
 import { BEATS } from './beats'
-import { chartGeometry, segmentHitsBox } from './beats/handicap'
+import { MIN_RANGE, chartGeometry, segmentHitsBox } from './beats/handicap'
 import { arcInBox, arcPoints } from './beats/map'
 import { createLayerCache } from './layers'
 import { UNIT_GAP, X0, countUp, countWidth } from './kit'
@@ -98,16 +98,22 @@ test('rich', async () => {
 
 test('B6 upIndex: neutral, with the chart and the season low', async () => {
   const s = await stills('upIndex', 'share')
-  expect(s.handicap).toEqual(['13.4', 'handicap index', 'JAN', 'NOV', '12.0', 'Low 11.6', '13.4', 'From 12.0 in January', ...WM])
+  // (no "Low" in the shared film: its lowest month end is not the season
+  // low; final pass round 5. The golfer's own film keeps it)
+  expect(s.handicap).toEqual(['13.4', 'handicap index', 'JAN', 'NOV', '12.0', '13.4', 'From 12.0 in January', ...WM])
+  expect((await stills('upIndex')).handicap).toContain('Low 11.6')
   expect(s.end).toContain('HANDICAP')
   expect(s.end).not.toContain('↓1.4')
 })
 
 test('B6 firstBuilt and the other short versions', async () => {
   const first = await stills('firstBuilt')
-  expect(first.handicap).toEqual(['24.3', 'my first Dogleg handicap', 'Built from 5 rounds', ...WM])
-  expect(first.end).toContain('FIRST HANDICAP')
-  expect((await stills('twoClubs')).handicap).toEqual(['22.6', 'my first Dogleg handicap', ...WM])
+  // (final pass round 5: "my Dogleg handicap" and HANDICAP, never "first":
+  // the number is the year's end index, not the first one)
+  expect(first.handicap).toEqual(['24.3', 'my Dogleg handicap', 'Built from 5 rounds', ...WM])
+  expect(first.end).toContain('HANDICAP')
+  expect(first.end).not.toContain('FIRST HANDICAP')
+  expect((await stills('twoClubs')).handicap).toEqual(['22.6', 'my Dogleg handicap', ...WM])
   expect((await stills('steadyIndex')).handicap).toEqual(['14.0', 'handicap index', 'Steady all season', ...WM])
   // (verify round 3) without the chart the group sits mid-frame: number at
   // 300, line at 338 (it sat at the top over an empty two thirds)
@@ -331,8 +337,46 @@ describe('B6 chart: the line never runs through a label', () => {
     ['a sharp first step', [9.0, 15.0, 15.2, 15.1, 15.3], {}],
     ['two points, rising', [9.4, 12.8], {}],
     ['two points, falling', [12.8, 9.4], {}],
+    // (final pass round 5: small changes on the 2-stroke minimum scale)
+    ['a 0.1 rise', [14.0, 14.1], {}],
+    ['a 0.5 drop by month ends', [13.0, 13.0, 12.5], {}],
+    ['a 0.1 rise with a wiggle', [14.0, 14.3, 13.9, 14.1], {}],
+    ['a small V with its low marked', [14.0, 13.2, 13.9], { low: true }],
+    ['a 1.9 drop over a year', [15.0, 14.6, 14.1, 13.8, 13.4, 13.1], {}],
   ])('%s', (_, indexes, opts) => { // every row passes opts: a missing arg would make Jest wait for done()
     expectClearLabels(chartOf(indexes, opts))
+  })
+})
+
+// Final pass round 5: min/max scaling drew a 0.1 or 0.5 change as a
+// full-height cliff (neutral in every direction means not dramatising one)
+describe('B6 chart: the vertical scale spans at least 2 strokes, centred on the season', () => {
+  const H = 460 - 232
+  const ysOf = (indexes) => chartGeometry(chartOf(indexes), measureChart).pts.map((p) => p[1])
+  test('the minimum', () => {
+    expect(MIN_RANGE).toBe(2.0)
+  })
+  test('a 0.1 change is a small move in the middle of the box, up or down', () => {
+    for (const indexes of [[14.0, 14.1], [14.1, 14.0]]) {
+      const ys = ysOf(indexes)
+      expect(Math.abs(ys[1] - ys[0])).toBeCloseTo((H * 0.1) / 2.6, 6)
+      expect((ys[0] + ys[1]) / 2).toBeCloseTo(232 + H / 2, 6)
+    }
+    // lower values lower on screen
+    const [a, b] = ysOf([14.0, 14.1])
+    expect(b).toBeLessThan(a)
+  })
+  test('a 0.5 drop is a quarter of the scale, not the whole box', () => {
+    const ys = ysOf([13.0, 13.0, 12.5])
+    expect(ys[2] - ys[0]).toBeCloseTo((H * 0.5) / 2.6, 6)
+    expect(ys[2] - ys[0]).toBeLessThan(H / 4)
+  })
+  test('2 strokes or more: lowest and highest 15% of the range in from the box', () => {
+    for (const indexes of [[16.0, 14.0], [16.0, 12.0, 13.5], [8.0, 15.5]]) {
+      const ys = ysOf(indexes)
+      expect(Math.min(...ys)).toBeCloseTo(232 + (H * 0.15) / 1.3, 6)
+      expect(Math.max(...ys)).toBeCloseTo(460 - (H * 0.15) / 1.3, 6)
+    }
   })
 })
 

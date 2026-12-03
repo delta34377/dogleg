@@ -1,5 +1,5 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { buildFilmData } from '../../recap/derive'
+import { buildFilmData, tiesBest } from '../../recap/derive'
 import { forAudience, listShareToggles, shareHandicap } from '../../recap/audience'
 import { planFilm, notInVideo as notInVideoOf } from '../../recap/plan'
 import { formatIndex, localDateString, monthShort } from '../../recap/format'
@@ -95,7 +95,9 @@ export function fallbackHandicapTile(handicap, on) {
   let sub = 'steady all year'
   if (h.kind === 'down' && Number.isFinite(h.delta)) sub = `down ${h.delta.toFixed(1)} since ${monthShort(h.sinceMonth) || 'Jan'}`
   else if (h.kind === 'up' && h.start != null) sub = `from ${formatIndex(h.start)}`
-  else if (h.kind === 'first') sub = 'first one'
+  // (a first index: "first one" under the year's end index read as the
+  // first one being that number; final pass round 5)
+  else if (h.kind === 'first') sub = Number.isInteger(h.firstRounds) ? `built from ${h.firstRounds} rounds` : null
   return { label: 'HANDICAP', value: formatIndex(h.end), sub }
 }
 
@@ -112,8 +114,20 @@ export function shareHandicapTile(film, on) {
 // early private best round isn't among the film's rounds, so the film's hero
 // is a public one while v1's picture prints the private one; final pass
 // round 1). Privacy 3.6: only its score.
+// Also when a private round ties the film's public hero (derive.js
+// tiesBest, the key publicTwin uses): v1 gives a tie to the later round, so
+// the to-par showed only when the private one came first, and the picture
+// told the order of the two (final pass round 5). Either order now prints
+// the score alone.
 export function fallbackVsPar(film, recap) {
-  return film?.best?.hero?.private !== true && recap?.best_round?.is_private !== true
+  const hero = film?.best?.hero
+  if (hero?.private === true || recap?.best_round?.is_private === true) return false
+  const rounds = Array.isArray(film?.rounds) ? film.rounds : []
+  if (hero && rounds.length) {
+    const ties = tiesBest(hero, rounds)
+    if (rounds.some((r) => r.private === true && r.id !== hero.id && ties(r))) return false
+  }
+  return true
 }
 
 const prefersReducedMotion = () => {

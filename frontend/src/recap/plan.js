@@ -362,6 +362,11 @@ function planBirdies(film) {
         },
       }
     }
+    // Shared, a private birdie in a year of birdies only: the line would be
+    // "Birdie" under "2 birdies" (and "2 birdies. Birdie." read out), so
+    // there is none; "Eagle", "Albatross" and "Hole in one" still say what
+    // it was (final pass round 5)
+    const gridLine = bare && hero.kind === 'birdie' && unit === 'birdies' ? null : line
     const variant = n <= 6 ? 'few' : 'grid'
     // More than 20: 19 cells and '+N more'. The hole of the year is always
     // one of the 19 (the first 18 and it, still in round order), so the
@@ -381,8 +386,8 @@ function planBirdies(film) {
     }))
     if (n > 20) cells.push({ more: moreCell(n - 19) })
     drawn.forEach((h) => facts.push(`hole:${h.roundId}:${h.slot}`))
-    facts.push(`holeline:${line}`)
-    const yardsSuffix = variant === 'few' && Number.isInteger(hero.yards) && !/yard/.test(line) ? ` · ${hero.yards} yards` : null
+    if (gridLine) facts.push(`holeline:${gridLine}`)
+    const yardsSuffix = gridLine && variant === 'few' && Number.isInteger(hero.yards) && !/yard/.test(gridLine) ? ` · ${hero.yards} yards` : null
     const timing = birdieTiming(cells.length)
     return {
       id: 'birdies',
@@ -391,14 +396,14 @@ function planBirdies(film) {
       private: cells.some((c) => c.private && (c.club || c.month)),
       facts,
       heroFact: `underpar:${n}`,
-      caption: captionBirdies({ n, unit, line }),
+      caption: captionBirdies({ n, unit, line: gridLine }),
       data: {
         n,
         nText: formatCount(n),
         unit,
         including,
         cells,
-        line,
+        line: gridLine,
         yardsSuffix,
         watermark: watermark(film),
       },
@@ -735,7 +740,7 @@ export function endCells(film, beats) {
   const hcp = has('handicap')
   if (hcp) {
     const h = film.handicap
-    add(h.kind === 'first' ? CELL.FIRST_HANDICAP : CELL.HANDICAP, formatIndex(h.end), h.kind === 'down' && h.delta !== null ? downArrow(h.delta) : null)
+    add(CELL.HANDICAP, formatIndex(h.end), h.kind === 'down' && h.delta !== null ? downArrow(h.delta) : null)
   }
   if (rounds >= 2) add(CELL.SHOTS, formatCount(film.totals.shots))
   if (rounds >= 3 && cells.length < 4) add(CELL.ROUNDS, formatCount(rounds))
@@ -886,19 +891,29 @@ export function planFilm(film, { audience = 'app', reducedMotion = false, exclud
 
 // What the handicap beat says: its kind, number, line and the chart's
 // labels. The shared one can say something else (audience.js shareHandicap:
-// without a 1 January index it is a first handicap; its "Low" is the lowest
-// month's end), and the golfer must not find that out from the video (final
-// pass round 4).
-// The chart's points are left out: the shared chart's month-end points are
-// the same season at a coarser step, with the same labels.
+// without a 1 January index it is a first handicap), and the golfer must
+// not find that out from the video (final pass round 4).
+// What the shared chart simply leaves out is not counted, as elsewhere in
+// the film (the course names a switch takes off a beat are no chip either):
+// its points (the shared chart's month-end points are the same season at a
+// coarser step, with the same labels) and the season low (the shared film
+// has none, final pass round 5; counting it would mark nearly every chart
+// with a low). A shared chart that states another start, end or month
+// still counts.
 const handicapSays = (b) => JSON.stringify([
   b.variant, b.caption, b.data.big, b.data.unit, b.data.line,
-  b.data.chart ? [b.data.chart.startLabel, b.data.chart.endLabel, b.data.chart.firstMonth, b.data.chart.lastMonth, b.data.chart.lowLabel] : null,
+  b.data.chart ? [b.data.chart.startLabel, b.data.chart.endLabel, b.data.chart.firstMonth, b.data.chart.lastMonth] : null,
 ])
+
+// What the end card says: its cells (label, number, the small ↓ change).
+// The shared one can differ: a first handicap without the app film's
+// "↓7.0", no HANDICAP cell with "Your handicap" off, no Dogleg Score for a
+// private best round (final pass round 5)
+const endSays = (b) => JSON.stringify((b.data.cells || []).map((c) => [c.label, c.value, c.extra ?? null]))
 
 // App beats the golfer won't see in the video, or will see differently:
 // app-only, a private detail, not in the share plan at all, or a handicap
-// beat that says something else there
+// beat or an end card that says something else there
 export function notInVideo(appPlan, sharePlan) {
   const shared = new Map((sharePlan?.beats || []).map((b) => [b.id, b]))
   const out = new Set()
@@ -906,6 +921,7 @@ export function notInVideo(appPlan, sharePlan) {
     const s = shared.get(b.id)
     if (b.appOnly || b.private || !s) out.add(b.id)
     else if (b.id === 'handicap' && handicapSays(b) !== handicapSays(s)) out.add(b.id)
+    else if (b.id === 'end' && endSays(b) !== endSays(s)) out.add(b.id)
   }
   return out
 }

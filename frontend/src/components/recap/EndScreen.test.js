@@ -430,8 +430,10 @@ describe('inside the film', () => {
     await waitFor(() => expect(renderPoster).toHaveBeenCalledTimes(1))
     expect(lastPosterPlan().audience).toBe('share')
     expect(beatIds(lastPosterPlan())).toContain('handicap')
-    // (typical has no 1 January index: a first handicap in the share film)
-    expect(endLabels(lastPosterPlan())).toContain('FIRST HANDICAP')
+    // (typical has no 1 January index: a first handicap in the share film,
+    // under HANDICAP with no arrow; final pass round 5)
+    expect(endLabels(lastPosterPlan())).toContain('HANDICAP')
+    expect(endLabels(lastPosterPlan())).not.toContain('FIRST HANDICAP')
     const handicap = screen.getByRole('switch', { name: 'Your handicap' })
     expect(handicap).toBeChecked()
 
@@ -444,7 +446,7 @@ describe('inside the film', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Your handicap' }))
     await waitFor(() => expect(renderPoster).toHaveBeenCalledTimes(3))
     expect(beatIds(lastPosterPlan())).toContain('handicap')
-    expect(endLabels(lastPosterPlan())).toContain('FIRST HANDICAP')
+    expect(endLabels(lastPosterPlan())).toContain('HANDICAP')
   })
 
   test('a first handicap (twoClubs) starts on too', async () => {

@@ -166,7 +166,10 @@ export function buildStoryCards(recap) {
     let line = null
     let emoji = '🎯'
     if (start === null) {
-      unit = 'your first Dogleg handicap'
+      // Not "your first Dogleg handicap": the big number is the year's
+      // end index, so "first" read as the first index being that number
+      // (the film's wording, final pass round 5)
+      unit = 'your Dogleg handicap'
       line = 'Earned this year. Now watch it drop.'
     } else {
       unit = `handicap index, from ${formatIndex(start)} in January`
@@ -309,7 +312,7 @@ export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true } = {
     tiles.push({ label: handicap.label || 'HANDICAP', value: handicap.value, sub: handicap.sub || null })
   } else if (end !== null) {
     let sub = 'handicap index'
-    if (start === null) sub = 'first one'
+    if (start === null) sub = 'new this year'
     else if (change < 0) sub = `down ${Math.abs(change).toFixed(1)} since Jan`
     else if (change > 0) sub = `from ${formatIndex(start)}`
     else sub = 'steady all year'

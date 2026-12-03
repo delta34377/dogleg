@@ -124,9 +124,11 @@ const nextCode = () => {
   return `R${String(codeSeq).padStart(5, '0')}`
 }
 
-// spec: { c: course id, on, score, hbh?, holes?, specials?, private?, badges?, dog?, rated?, back?, teeYards? }
+// spec: { c: course id, on, score, hbh?, holes?, specials?, private?, badges?, dog?, rated?, back?, teeYards?, teePars? }
+// (teePars: tees whose pars differ from the course's, e.g. a par-5 first
+// hole from the forward tees)
 function buildRound(pid, i, spec) {
-  const course = COURSES[spec.c]
+  const course = { ...COURSES[spec.c], ...(spec.teePars ? { pars: spec.teePars } : {}) }
   const club = CLUBS[course.club]
   const holes = spec.holes || 18
   const hbh = spec.hbh === true
@@ -208,7 +210,13 @@ function buildWrap(rounds, { tenure, series = [], video = false, truncatedFrom =
       public_rounds: list.filter((r) => !r.private).length,
       best: counting.length ? Math.min(...counting) : null,
       num_holes: c.num_holes,
-      pars: list.some((r) => r.pars) ? c.pars : null,
+      // As get_year_wrap: the newest full card there, private or not (from
+      // whatever tees: teePars), else the course's pars when any round has a card
+      pars: list.some((r) => r.pars)
+        ? ((list.filter((r) => Array.isArray(r.pars) && r.pars.every((x) => x !== null))
+          .sort((a, b) => (a.nine_course - b.nine_course) || (a.on < b.on ? 1 : a.on > b.on ? -1 : 0) || (a.id < b.id ? 1 : -1))[0] || {}).pars
+          || c.pars).slice()
+        : null,
       si: c.si,
       // As get_year_wrap: the hole lengths of the newest round there that has
       // them (a full card before a nine read as a nine-hole course), private

@@ -1306,9 +1306,9 @@ Either order works for the app and the SQL:
   changes until the new app is live.
 
 Recommended: paste **`year_wrap.sql` last**, after `claim_links.sql` and
-`first_round_notes.sql` (it doesn't depend on that one, so either order works)
-(Supabase dashboard → SQL Editor → New query → paste the whole file →
-Run). It is one transaction and safe to paste again. It first checks that
+`first_round_notes.sql`; it doesn't depend on that one, so either order
+works. Supabase dashboard → SQL Editor → New query → paste the whole file
+→ Run. It is one transaction and safe to paste again. It first checks that
 `social_growth.sql` (for `get_year_recap`) and `stats_layer.sql` are in,
 and stops, changing nothing, if one is missing.
 

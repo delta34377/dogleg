@@ -1296,26 +1296,31 @@ the main bundle):
   rated day, which counts every round of the month whatever their order,
   after the 1 January index, which `derive.js` marks `start: true` (a
   point `get_year_wrap` dates 1 January is a day someone played and goes
-  into January); `shareHandicap` works the low and the chart out again
-  from those points; a dot placed by date would give back the weekday of
+  into January); `shareHandicap` works the chart out again from those
+  points, with no "Low" (the lowest month end is not the season low); a
+  dot placed by date would give back the weekday of
   every rated round, and a point per rated day told where a private
   round's day fell among the public ones; without a 1 January index the
   shared beat is a first handicap with no chart, start or change, since
   the golfer's own film starts from the first rated day's index, which a
-  private round's day moves) and no date for the season low, nothing the
-  golfer switched off. Nothing in it depends on
+  private round's day moves; it says "my Dogleg handicap", never "first",
+  since the number is the year's end index), nothing the golfer switched
+  off. Nothing in it depends on
   where or when a private round was played: its rounds go month by month,
   public ones in date order then private ones by id (`shareOrder`; B2's
   rows and bars, `ROUND n`, the B4 cells and pars rows, the season print);
-  course tiles, map pins and skylines (course, tees, yards line) come
-  from public rounds only (`get_year_wrap` ranks clubs and courses, and
-  picks a course's hole lengths, from every round); the hole of the year
+  course tiles, map pins and skylines (course, tees, yards line, pars)
+  come from public rounds only, never the course row's pars
+  (`get_year_wrap` ranks clubs and courses, and picks a course's hole
+  lengths and pars, from every round); the hole of the year
   is picked from the cells as shared (a private cell has no stroke index
   or length), and a private one says only "Birdie", "Eagle" or "Hole in
-  one" (never its par); with more than 20 under-par holes the grid draws
+  one" (never its par; no "Birdie" at all in a year of birdies only, where
+  the count already says it); with more than 20 under-par holes the grid draws
   the first 18 and the hole of the year, so its line never describes a
   hole that isn't drawn; the best-ball card is judged against public
-  rounds; a private best round's tag is only what its score says ("Broke
+  rounds, with the latest public round's pars (the course row can be a
+  private card from other tees); a private best round's tag is only what its score says ("Broke
   90", never "First time under 80" or "Course best"), and when a public
   round ties it, the shared best round is the latest such public round
   (`derive.js` `publicTwin`); a public best round's tag is `shareTag`
@@ -1330,7 +1335,9 @@ the main bundle):
   has a name to take off), `plan.js` (`planFilm`: which parts play, their
   durations, captions, facts and the no-repeat rule; `notInVideo` for the
   chip, "Different in your video" also on a handicap beat whose kind,
-  line or chart labels differ in the share plan), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
+  number, line or chart start/end/month labels differ in the share plan
+  (what the shared chart simply leaves out, its in-between points and the
+  "Low", doesn't count), and on an end card whose cells differ), `copy.js` (every film string, `BANNED_WORDS`, `lintText`),
   `format.js`, `states.js`, `contracts.js` (the frozen shapes and
   constants).
 - Drawing: `recap/film/` (`prepare.js`, `validate.js`, `drawFilm.js`,
@@ -1410,15 +1417,19 @@ tee or day of its month never changes the share plan or a drawn frame
 picks, its handicap series one point per rated day, and the badges as
 `stats_layer.sql` gives them); when the poster's fallback picture stands in for
 a private best round (the film's hero, or v1's `best_round` with
-`is_private`) it shows the score without its to-par (`fallbackVsPar`), and
+`is_private`), or for a public one that a private round ties (`derive.js`
+`tiesBest`, so the picture never tells which came first), it shows the
+score without its to-par (`fallbackVsPar`), and
 the v1 story's picture after an engine failure on the end screen keeps
 the switches (`shareOptionsRef`); to par only from a real par at +9 or
 better; a rising handicap is "From {start} in {Month}", cream, no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
 `copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
 text under 13 u (13 CSS px or more on phones from 360 px wide, about
-11.6 px at 320); B6's start, end and low labels are placed where the
-chart's line never crosses them; a counting hero's unit sits past the
+11.6 px at 320); B6's chart spans at least 2.0 strokes (`MIN_RANGE`,
+centred on the season, so a 0.1 change isn't a full-height cliff) and its
+start, end and low labels are placed where the chart's line never crosses
+them; a counting hero's unit sits past the
 widest the count can be; rounded rectangles via
 `roundRectPath` (never `ctx.roundRect`, iOS 15).
 

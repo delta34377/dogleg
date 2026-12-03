@@ -114,7 +114,8 @@ function prepareCells(d, env) {
   // The yards go on the end only when the whole line still fits on one line
   const withYards = d.yardsSuffix ? `${d.line}${d.yardsSuffix}` : null
   const text = withYards && measure(m, withYards, 15, f) <= COL_W ? withYards : d.line
-  const lineFit = d.cells.length <= 6
+  // (no line: a private birdie shared in a year of birdies only)
+  const lineFit = !text ? { lines: [] } : d.cells.length <= 6
     ? wrapText(m, text, COL_W, 2, { px: 15, family: f })
     : { lines: [fitText(m, text, COL_W, { px: 15, minPx: 15, family: f }).text] }
   // Club names fitted to the cell (about 13 / 11 / 9 characters)

@@ -175,7 +175,7 @@ describe('forAudience', () => {
     // v1's 1 January index, as derive.js marks it
     const JAN1 = { on: '2026-01-01', index: 16.4, start: true }
 
-    test('the 1 January start, then each month\'s last point; the low from those points', () => {
+    test('the 1 January start, then each month\'s last point; no low', () => {
       const h = shareHandicap(app([
         { on: '2026-01-01', index: 16.4, start: true }, { on: '2026-04-05', index: 15.0 }, { on: '2026-04-12', index: 16.0 },
         { on: '2026-07-05', index: 12.0 }, { on: '2026-07-12', index: 12.8 },
@@ -185,7 +185,7 @@ describe('forAudience', () => {
         { on: null, month: '2026-04', index: 16.0, start: false },
         { on: null, month: '2026-07', index: 12.8, start: false },
       ])
-      expect(h).toEqual(expect.objectContaining({ kind: 'down', start: 16.4, delta: 3.6, low: 12.8, lowOn: null, chart: true, showLow: false }))
+      expect(h).toEqual(expect.objectContaining({ kind: 'down', start: 16.4, delta: 3.6, low: null, lowOn: null, chart: true, showLow: false }))
     })
 
     test('the same chart whatever the order of a month\'s rated days', () => {
@@ -196,11 +196,18 @@ describe('forAudience', () => {
       expect(c).toEqual(a)
     })
 
-    test('a low inside the year still shows when a month ends on it', () => {
+    // Final pass round 5: the lowest month end is not the season low (the
+    // index can dip and come back within a month), so the shared film has
+    // no "Low" at all, even when a month ends on the low
+    test('no "Low" in the shared film, even when a month ends on the low', () => {
       const h = shareHandicap(app([
         JAN1, { on: '2026-05-03', index: 11.0 }, { on: '2026-09-13', index: 13.5 }, { on: '2026-12-14', index: 14.0 },
-      ], { delta: 2.4 }), 2026, true)
-      expect(h).toEqual(expect.objectContaining({ low: 11.0, showLow: true }))
+      ], { delta: 2.4, low: 11.0, lowOn: '2026-05-03', showLow: true }), 2026, true)
+      expect(h).toEqual(expect.objectContaining({ low: null, lowOn: null, chart: true, showLow: false }))
+      const dip = shareHandicap(app([
+        JAN1, { on: '2026-05-03', index: 11.0 }, { on: '2026-05-24', index: 13.1 }, { on: '2026-12-14', index: 14.0 },
+      ], { delta: 2.4, low: 11.0, lowOn: '2026-05-03', showLow: true }), 2026, true)
+      expect(dip).toEqual(expect.objectContaining({ low: null, showLow: false }))
     })
 
     test('no 1 January index: a first handicap, with no chart, start or change (final pass round 4)', () => {

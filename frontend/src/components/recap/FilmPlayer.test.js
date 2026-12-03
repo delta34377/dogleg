@@ -289,14 +289,19 @@ describe('the chips', () => {
     const app = planOf('typical', 'app')
     const missing = notInVideo(app, share)
     expect(missing.has('handicap')).toBe(true)
-    const { plan } = await setup('typical', { notInVideo: missing })
+    const inVideo = new Set(share.beats.map((b) => b.id))
+    const { plan } = await setup('typical', { notInVideo: missing, inVideo })
     expect(screen.queryByText('Not in your video')).not.toBeInTheDocument()
     const at = plan.beats.findIndex((b) => b.id === 'handicap')
     for (let i = 0; i < at; i++) fireEvent.keyDown(document.body, { key: 'ArrowRight' })
     expect(caption()).toBe(captionOf(plan, 'handicap'))
     expect(screen.getByText('Not in your video')).toBeInTheDocument()
+    // the end card is in the video, without its HANDICAP cell (final pass
+    // round 5)
     fireEvent.keyDown(document.body, { key: 'ArrowRight' })
+    expect(caption()).toBe(captionOf(plan, 'end'))
     expect(screen.queryByText('Not in your video')).not.toBeInTheDocument()
+    expect(screen.getByText('Different in your video')).toBeInTheDocument()
   })
 
   test('"Different in your video" on the app\'s map when it shows a private club (the video has the map, with fewer pins)', async () => {

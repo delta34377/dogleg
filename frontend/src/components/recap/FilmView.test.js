@@ -3,13 +3,15 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import FilmView, { fallbackHandicapTile, fallbackVsPar, shareHandicapTile } from './FilmView'
 import { trackEvent } from '../../utils/track'
 import { reportError } from '../../utils/monitoring'
-import { isRecapSeason, recapYearFor } from '../../services/recapService'
+import { isRecapSeason, normalizeRecap, recapYearFor } from '../../services/recapService'
 import { probeVideo, exportFilm } from '../../recap/film/exportFilm'
 import { renderPoster } from '../../recap/film/poster'
 import { prepareFilm } from '../../recap/film/prepare'
 import { validatePlan } from '../../recap/film/validate'
 import { buildFilmData } from '../../recap/derive'
-import { loadPersona } from '../../recap/__fixtures__/personas'
+import { buildPersona, loadPersona } from '../../recap/__fixtures__/personas'
+import { normalizeWrap } from '../../recap/normalizeWrap'
+import { recapShareTiles } from './StoryFallback'
 import { installCanvasMock } from '../../recap/__fixtures__/recordingCtx'
 
 // FilmView: the film's conductor. Every way the engine can fail ends in
@@ -287,7 +289,10 @@ describe('the poster', () => {
     expect(fallbackHandicapTile(null, true)).toBe(false)
     expect(fallbackHandicapTile({ kind: 'up', end: 14.1, start: 12.0, delta: 2.1, series: [] }, true)).toEqual({ value: '14.1', label: 'HANDICAP', sub: 'from 12.0' })
     expect(fallbackHandicapTile({ kind: 'steady', end: 9.0, start: 9.0, delta: 0, series: [] }, true).sub).toBe('steady all year')
-    expect(fallbackHandicapTile({ kind: 'first', end: 21.3, start: null, delta: null, series: [] }, true).sub).toBe('first one')
+    // (a first index: never "first one" under the year's end index, which
+    // read as the first one being that number; final pass round 5)
+    expect(fallbackHandicapTile({ kind: 'first', end: 21.3, start: null, delta: null, series: [], firstRounds: null }, true)).toEqual({ label: 'HANDICAP', value: '21.3', sub: null })
+    expect(fallbackHandicapTile({ kind: 'first', end: 21.3, start: null, delta: null, series: [], firstRounds: 6 }, true).sub).toBe('built from 6 rounds')
   })
 
   // Final pass round 4: the stand-in picture's tile says what the shared
@@ -297,7 +302,7 @@ describe('the poster', () => {
     const film = (id) => buildFilmData(loadPersona(id))
     const typical = film('typical')
     expect(fallbackHandicapTile(typical.handicap, true).sub).toBe('down 2.1 since May')
-    expect(shareHandicapTile(typical, true)).toEqual({ label: 'HANDICAP', value: '14.0', sub: 'first one' })
+    expect(shareHandicapTile(typical, true)).toEqual({ label: 'HANDICAP', value: '14.0', sub: null })
     expect(shareHandicapTile(typical, false)).toBe(false)
     // with a 1 January index, the same as the film's
     const up = film('upIndex')
@@ -316,6 +321,42 @@ describe('the poster', () => {
     expect(fallbackVsPar(film, { ...recap, best_round: { ...recap.best_round, is_private: true } })).toBe(false)
     expect(fallbackVsPar({ ...film, best: { ...film.best, hero: { ...film.best.hero, private: true } } }, recap)).toBe(false)
     expect(fallbackVsPar(null, null)).toBe(true)
+  })
+
+  // Final pass round 5: a private round that ties the film's public best
+  // round. v1 gives a tie to the later round, so the stand-in picture
+  // printed the to-par only when the private round came first, and told
+  // the order of the two; either order now prints the score alone
+  test('fallbackVsPar: no to-par when a private round ties the best round, whichever came first', () => {
+    const year = (priv) => {
+      const p = buildPersona('7e57a1e5', [
+        { c: 'papago', on: '2026-03-07', score: 91, hbh: true },
+        { c: 'papago', on: '2026-06-13', score: 79, hbh: true },
+        { c: 'grayhawk', on: '2026-09-19', score: 87 },
+        { c: 'kenmac', hbh: true, private: true, ...priv },
+      ], { tenure: { joined_on: '2024-04-01', rounds_before_year: 12 } })
+      const raw = JSON.parse(JSON.stringify(p.raw))
+      const recap = normalizeRecap(raw, 2026)
+      return { film: buildFilmData({ recap, wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today }), recap }
+    }
+    const tile = ({ film, recap }) => recapShareTiles(recap, { vsPar: fallbackVsPar(film, recap) }).find((x) => x.label === 'BEST ROUND')
+    const before = year({ on: '2026-06-06', score: 79 })
+    const after = year({ on: '2026-06-20', score: 79 })
+    // (the film's hero: the public round when the private one came first)
+    expect(before.film.best.hero.private).toBe(false)
+    expect(after.film.best.hero.private).toBe(true)
+    expect(fallbackVsPar(before.film, before.recap)).toBe(false)
+    expect(fallbackVsPar(after.film, after.recap)).toBe(false)
+    expect(tile(before)).toEqual({ label: 'BEST ROUND', value: '79', sub: null })
+    expect(tile(after)).toEqual(tile(before))
+    // A private round that doesn't tie it leaves the to-par alone
+    const other = year({ on: '2026-06-06', score: 80 })
+    expect(fallbackVsPar(other.film, other.recap)).toBe(true)
+    expect(tile(other).sub).toBe('+7 vs par')
+    // ...and so does one with the same score that doesn't count for records
+    const noRecord = year({ on: '2026-06-06', score: 79, counts: false })
+    expect(noRecord.film.best.hero.private).toBe(false)
+    expect(fallbackVsPar(noRecord.film, noRecord.recap)).toBe(true)
   })
 
   test('a part that can\'t draw into the poster is left out of the share film', async () => {

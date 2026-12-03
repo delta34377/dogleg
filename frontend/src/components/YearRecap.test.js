@@ -637,7 +637,7 @@ describe('buildStoryCards', () => {
 
   test('a first handicap, a plus handicap, and badges without hole-by-hole scores', () => {
     const first = buildStoryCards(normalizeRecap({ year: 2026, rounds: 5, courses: 2, handicap: { start: null, end: 24.3, change: null } }))
-    expect(first.find((c) => c.key === 'handicap')).toMatchObject({ big: '24.3', unit: 'your first Dogleg handicap' })
+    expect(first.find((c) => c.key === 'handicap')).toMatchObject({ big: '24.3', unit: 'your Dogleg handicap', lines: ['Earned this year. Now watch it drop.'] })
 
     const plus = buildStoryCards(normalizeRecap({ year: 2026, rounds: 30, courses: 2, handicap: { start: 0.4, end: -1.2, change: -1.6 } }))
     expect(plus.find((c) => c.key === 'handicap')).toMatchObject({ big: '+1.2', unit: 'handicap index, from 0.4 in January' })

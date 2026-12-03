@@ -210,6 +210,24 @@ describe('the cells and the 1- and 2-round rules', () => {
     const grid = birdiesOf({ 2: 2, 5: 3, 9: 3 }, 'share', [{ c: 'papago', on: `${YEAR}-06-01`, score: 88, hbh: true, specials: { 1: 3, 3: 2 } }])
     expect(grid.data.line).toBe('Eagle')
     expect(grid.data.cells.find((c) => c.hero)).toEqual(expect.objectContaining({ hole: '2', private: true, club: null, month: null }))
+    // Final pass round 5: a private birdie in a year of birdies only: no
+    // "Birdie" under "2 birdies" (the caption read "2 birdies. Birdie."),
+    // in the few and the grid layouts; the golfer's own film keeps its line
+    const few = birdiesOf({ 5: 3, 9: 3 }, 'share')
+    expect(few.variant).toBe('few')
+    expect(few.data).toEqual(expect.objectContaining({ unit: 'birdies', line: null, yardsSuffix: null }))
+    expect(few.caption).toBe('2 birdies.')
+    expect(few.facts.some((f) => f.startsWith('holeline:'))).toBe(false)
+    const many = birdiesOf({ 1: 3, 2: 3, 5: 3, 6: 3, 9: 3, 10: 3, 11: 3 }, 'share')
+    expect(many.variant).toBe('grid')
+    expect(many.data.line).toBeNull()
+    expect(many.caption).toBe('7 birdies.')
+    expect(birdiesOf({ 5: 3, 9: 3 }, 'app').data.line).toMatch(/^Birdie on /)
+    expect(birdiesOf({ 5: 3, 9: 3 }, 'app').caption).toMatch(/^2 birdies\. Birdie on /)
+    // ...while "Eagle" in a year of eagles still says which one it was
+    const eagles = birdiesOf({ 4: 3, 8: 3 }, 'share')
+    expect(eagles.data).toEqual(expect.objectContaining({ unit: 'eagles', line: 'Eagle' }))
+    expect(eagles.caption).toBe('2 eagles. Eagle.')
   })
 
   // Final pass round 3: a club's name over ROUND 4 read oddly
@@ -236,7 +254,12 @@ describe('the cells and the 1- and 2-round rules', () => {
     expect(down).toEqual(expect.objectContaining({ value: '14.0', extra: '↓2.1' }))
     const up = planOf('upIndex').beats.find((b) => b.id === 'end').data.cells.find((c) => c.label === 'HANDICAP')
     expect(up).toEqual(expect.objectContaining({ value: '13.4', extra: null }))
-    expect(cellsOf(planOf('twoClubs'))).toContain('FIRST HANDICAP')
+    // (a first index too: HANDICAP with no arrow, never FIRST HANDICAP;
+    // final pass round 5)
+    expect(cellsOf(planOf('twoClubs'))).toContain('HANDICAP')
+    expect(cellsOf(planOf('twoClubs'))).not.toContain('FIRST HANDICAP')
+    expect(planOf('twoClubs').beats.find((b) => b.id === 'end').data.cells.find((c) => c.label === 'HANDICAP').extra).toBeNull()
+    expect(cellsOf(planOf('typical', 'share'))).toContain('HANDICAP')
     expect(cellsOf(planOf('typical', 'share', OFF('handicap')))).not.toContain('HANDICAP')
     expect(cellsOf(planOf('steadyIndex'))).toContain('HANDICAP')
   })
@@ -301,7 +324,9 @@ describe('captions', () => {
   test('handicap, all four', () => {
     expect(cap('typical', 'handicap')).toBe('Handicap index 14.0, down 2.1 since May.')
     expect(cap('upIndex', 'handicap')).toBe('Handicap index 13.4, from 12.0 in January.')
-    expect(cap('twoClubs', 'handicap')).toBe('My first Dogleg handicap: 22.6.')
+    expect(cap('twoClubs', 'handicap')).toBe('My Dogleg handicap: 22.6.')
+    // (the shared first handicap of a golfer with no 1 January index)
+    expect(cap('typical', 'handicap', 'share')).toBe('My Dogleg handicap: 14.0.')
     expect(cap('steadyIndex', 'handicap')).toBe('Handicap index 14.0, steady all season.')
   })
 
@@ -402,15 +427,17 @@ describe('private beats and notInVideo', () => {
   })
 
   test('lateRise with the handicap switch off', () => {
+    // (the end card has no HANDICAP cell then: final pass round 5)
     const set = notInVideo(planOf('lateRise'), planOf('lateRise', 'share', OFF('handicap')))
-    expect(set).toEqual(new Set(['handicap']))
+    expect(set).toEqual(new Set(['handicap', 'end']))
     expect(notInVideo(planOf('lateRise'), planOf('lateRise', 'share', OFF('map')))).toEqual(new Set(['map']))
     expect(notInVideo(planOf('lateRise'), planOf('lateRise', 'share'))).toEqual(new Set())
   })
 
   // Final pass round 4: the shared handicap beat can say something else
-  // than the golfer's own (no 1 January index: a first handicap there; a
-  // "Low" from month ends), and the app film says so
+  // than the golfer's own (no 1 January index: a first handicap there), and
+  // the app film says so. Final pass round 5: the end card too ("HANDICAP
+  // 14.0 ↓2.1" in the app, "HANDICAP 14.0" shared)
   test('a handicap beat that says something else in the video', () => {
     const app = planOf('typical')
     const share = planOf('typical', 'share')
@@ -418,18 +445,62 @@ describe('private beats and notInVideo', () => {
     const b = share.beats.find((x) => x.id === 'handicap')
     expect([a.variant, a.data.line]).toEqual(['down', 'Down 2.1 since May'])
     expect([b.variant, b.data.line, b.data.chart]).toEqual(['first', null, null])
-    expect(notInVideo(app, share)).toEqual(new Set(['handicap']))
-    expect(notInVideo(app, planOf('typical', 'share', OFF('map')))).toEqual(new Set(['map', 'handicap']))
+    expect(notInVideo(app, share)).toEqual(new Set(['handicap', 'end']))
+    expect(notInVideo(app, planOf('typical', 'share', OFF('map')))).toEqual(new Set(['map', 'handicap', 'end']))
     // the same kind, line and labels on a coarser chart: no chip
     const up = planOf('upIndex')
     const upShare = planOf('upIndex', 'share')
     expect(upShare.beats.find((x) => x.id === 'handicap').data.chart.points.length)
       .toBeLessThanOrEqual(up.beats.find((x) => x.id === 'handicap').data.chart.points.length)
-    expect(notInVideo(up, upShare).has('handicap')).toBe(false)
-    // a "Low" the share film doesn't have
-    const lowless = JSON.parse(JSON.stringify(upShare))
-    lowless.beats.find((x) => x.id === 'handicap').data.chart.lowLabel = null
-    expect(notInVideo(up, lowless).has('handicap')).toBe(true)
+    expect(notInVideo(up, upShare)).toEqual(new Set())
+    // The shared film has no "Low" (final pass round 5): left out, as the
+    // chart's other points are, it is no chip on its own...
+    expect(up.beats.find((x) => x.id === 'handicap').data.chart.lowLabel).toBe('Low 11.6')
+    expect(upShare.beats.find((x) => x.id === 'handicap').data.chart.lowLabel).toBeNull()
+    // ...but a shared beat that states something else still is one
+    const says = (edit) => {
+      const s = JSON.parse(JSON.stringify(upShare))
+      edit(s.beats.find((x) => x.id === 'handicap'))
+      return notInVideo(up, s).has('handicap')
+    }
+    expect(says(() => {})).toBe(false)
+    expect(says((h) => { h.variant = 'first' })).toBe(true)
+    expect(says((h) => { h.data.big = '13.5' })).toBe(true)
+    expect(says((h) => { h.data.line = 'From 12.5 in January' })).toBe(true)
+    expect(says((h) => { h.data.chart.startLabel = '12.5' })).toBe(true)
+    expect(says((h) => { h.data.chart.endLabel = '13.5' })).toBe(true)
+    expect(says((h) => { h.data.chart.firstMonth = 'FEB' })).toBe(true)
+    expect(says((h) => { h.data.chart.lastMonth = 'DEC' })).toBe(true)
+    expect(says((h) => { h.data.chart.lowLabel = 'Low 11.0' })).toBe(false)
+  })
+
+  // Final pass round 5: the end card is in both films; the chip only when
+  // its cells say something else
+  test('an end card that says something else in the video', () => {
+    const endOf = (p) => p.beats.find((b) => b.id === 'end').data.cells.map((c) => [c.label, c.value, c.extra])
+    expect(endOf(planOf('typical'))).toContainEqual(['HANDICAP', '14.0', '↓2.1'])
+    expect(endOf(planOf('typical', 'share'))).toContainEqual(['HANDICAP', '14.0', null])
+    // every persona with its default switches: the chip exactly where a cell
+    // differs, and only typical's no-1-January "↓2.1" (and its copy) differs
+    const flagged = PERSONA_IDS.filter((id) => notInVideo(planOf(id), planOf(id, 'share')).has('end'))
+    expect(flagged).toEqual(['typical', 'noUsername'])
+    for (const id of PERSONA_IDS) {
+      const same = JSON.stringify(endOf(planOf(id))) === JSON.stringify(endOf(planOf(id, 'share')))
+      expect([id, notInVideo(planOf(id), planOf(id, 'share')).has('end')]).toEqual([id, !same])
+    }
+    // the season print under the cells (share order, private rounds as
+    // tallies) is no chip on its own
+    expect(notInVideo(planOf('richPrivate'), planOf('richPrivate', 'share')).has('end')).toBe(false)
+    // a value or the small change that differs is one
+    const edited = (edit) => {
+      const s = JSON.parse(JSON.stringify(planOf('upIndex', 'share')))
+      edit(s.beats.find((b) => b.id === 'end').data.cells)
+      return notInVideo(planOf('upIndex'), s).has('end')
+    }
+    expect(edited(() => {})).toBe(false)
+    expect(edited((cells) => { cells.find((c) => c.label === 'HANDICAP').value = '13.5' })).toBe(true)
+    expect(edited((cells) => { cells.find((c) => c.label === 'HANDICAP').extra = '↓0.1' })).toBe(true)
+    expect(edited((cells) => { cells.pop() })).toBe(true)
   })
 
   test('allPrivate: every beat that shows a private detail', () => {
@@ -498,11 +569,15 @@ describe('chartXs: by day in the app, by month in share (verify round 2)', () =>
     expect(xs[2]).toBe(1)
   })
 
-  test('the share plan of upIndex keeps the chart and its labels', () => {
+  test('the share plan of upIndex keeps the chart and its labels, but no "Low"', () => {
     const b = planOf('upIndex', 'share').beats.find((x) => x.id === 'handicap')
     expect(b.data.chart.firstMonth).toBe('JAN')
     expect(b.data.chart.points[0].x).toBe(0)
     expect(b.data.chart.points[b.data.chart.points.length - 1].x).toBe(1)
-    expect(b.data.chart.lowLabel).toBe('Low 11.6')
+    // (final pass round 5: the lowest month end is not the season low)
+    expect(b.data.chart.lowLabel).toBeNull()
+    expect(b.facts.some((f) => f.startsWith('low:'))).toBe(false)
+    // the golfer's own film keeps its season low
+    expect(planOf('upIndex').beats.find((x) => x.id === 'handicap').data.chart.lowLabel).toBe('Low 11.6')
   })
 })

@@ -59,14 +59,18 @@ SELECT tests.assert_eq((SELECT count(*) FROM public.rounds WHERE user_id = :'per
 
 CREATE TEMP TABLE timings (run int, ms numeric);
 
--- One call as the browser makes it, timed
+-- One call as the browser makes it, timed (the notice names the golfer's
+-- real number of rounds in the year: 400, or 183 for the all-year golfer)
 CREATE FUNCTION pg_temp.timed_wrap(p_run int, p_user uuid, p_year int) RETURNS jsonb
 LANGUAGE plpgsql AS $$
 DECLARE
   t0 timestamptz;
   ms numeric;
   v jsonb;
+  n bigint;
 BEGIN
+  SELECT count(*) INTO n FROM public.rounds
+  WHERE user_id = p_user AND played_at >= make_date(p_year, 1, 1) AND played_at < make_date(p_year + 1, 1, 1);
   PERFORM tests.login_as(p_user);
   SET LOCAL ROLE authenticated;
   t0 := clock_timestamp();
@@ -75,7 +79,7 @@ BEGIN
   RESET ROLE;
   PERFORM tests.logout();
   INSERT INTO timings VALUES (p_run, ms);
-  RAISE NOTICE 'get_year_wrap, 400 rounds: run % took % ms', p_run, ms;
+  RAISE NOTICE 'get_year_wrap, % rounds: run % took % ms', n, p_run, ms;
   RETURN v;
 END;
 $$;

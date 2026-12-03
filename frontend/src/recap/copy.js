@@ -2,7 +2,7 @@
 // lint (BANNED_WORDS, lintText).
 //
 // Voice: the film is the golfer's own post, so it speaks in the first person
-// ("My season in golf", "my first Dogleg handicap", "That's my 2026"). The
+// ("My season in golf", "my Dogleg handicap", "That's my 2026"). The
 // app's DOM chrome around it (FilmPlayer, EndScreen) is second person and
 // lives in components/recap.
 //
@@ -242,7 +242,11 @@ export function captionMap({ states, farthest, within25 }) {
 // ---- B6 Handicap --------------------------------------------------------------------
 
 export const UNIT_INDEX = 'handicap index'
-export const UNIT_FIRST = 'my first Dogleg handicap'
+// A first index that came this year. Not "my first Dogleg handicap": the big
+// number is the index at the end of the year, and "my first Dogleg
+// handicap: 19.0" read as the first one being 19.0 when it started at 26.0
+// (final pass round 5)
+export const UNIT_FIRST = 'my Dogleg handicap'
 
 // The line under the big number. A rising index is stated neutrally.
 export function handicapLine(h) {
@@ -259,7 +263,7 @@ export function captionHandicap(h) {
   const end = formatIndex(h.end)
   if (h.kind === 'down') return `Handicap index ${end}, down ${h.delta.toFixed(1)} since ${monthLong(h.sinceMonth)}.`
   if (h.kind === 'up') return `Handicap index ${end}, from ${formatIndex(h.start)} in ${monthLong(h.sinceMonth)}.`
-  if (h.kind === 'first') return `My first Dogleg handicap: ${end}.`
+  if (h.kind === 'first') return `My Dogleg handicap: ${end}.`
   return `Handicap index ${end}, steady all season.`
 }
 
@@ -276,8 +280,9 @@ export const CELL = Object.freeze({
   BIRDIE: 'BIRDIE',
   PARS: 'PARS',
   COURSES: 'COURSES',
+  // (every kind, a first index too: "FIRST HANDICAP 19.0" read as the first
+  // one being 19.0; final pass round 5)
   HANDICAP: 'HANDICAP',
-  FIRST_HANDICAP: 'FIRST HANDICAP',
   SHOTS: 'SHOTS',
   ROUNDS: 'ROUNDS',
   DOGLEG_SCORE: 'DOGLEG SCORE',

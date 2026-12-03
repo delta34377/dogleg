@@ -3,10 +3,11 @@
 //   down   "Down 2.1 since May" (accent), with the chart
 //   up     "From 12.0 in January" (cream), with the chart: a rising line, no
 //          arrow, no colour that reads as good or bad
-//   first  "my first Dogleg handicap", "Built from 5 rounds" when knowable
+//   first  "my Dogleg handicap", "Built from 5 rounds" when knowable
 //   steady "Steady all season"
-// Chart: lower values lower on screen; start value at the first point, end
-// value at the last; the season low marked when it sits below both.
+// Chart: lower values lower on screen, over at least 2.0 strokes (MIN_RANGE);
+// start value at the first point, end value at the last; the season low
+// marked when it sits below both (the golfer's own film only).
 
 import { COLORS } from '../theme'
 import { inout, inoutTimeAt, out, seg } from '../ease'
@@ -79,13 +80,19 @@ function placeLabel(text, w, align, candidates, pts, placed) {
   return best
 }
 
+// The vertical scale spans at least this many strokes, centred on the
+// season, so a change of 0.1 or 0.5 is drawn as the small move it is, not
+// as a full-height cliff (final pass round 5; neutral in every direction)
+export const MIN_RANGE = 2.0
+
 export function chartGeometry(chart, measureFn) {
   const values = chart.points.map((p) => p.index)
   const min = Math.min(...values)
   const max = Math.max(...values)
-  const range = max - min || 1
-  const lo = min - 0.15 * range
-  const hi = max + 0.15 * range
+  const range = Math.max(max - min, MIN_RANGE)
+  const mid = (min + max) / 2
+  const lo = mid - range / 2 - 0.15 * range
+  const hi = mid + range / 2 + 0.15 * range
   const pts = chart.points.map((p) => [
     BOX.x0 + (BOX.x1 - BOX.x0) * p.x,
     BOX.y0 + ((hi - p.index) / (hi - lo)) * (BOX.y1 - BOX.y0),

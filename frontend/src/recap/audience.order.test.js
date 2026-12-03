@@ -410,6 +410,36 @@ const PAIRS = [
     ],
     (specs) => specs.map((s, i) => (i === 3 ? { ...s, hbh: true } : s)),
   ],
+  // Final pass round 5. A private card from tees whose first hole is a par
+  // 5, at Papago (two public cards there make the best-ball card) or at Ken
+  // McDonald: get_year_wrap's course row is the newest full card at a
+  // course, private or not, and the shared best-ball card took its pars
+  // from it ("par 5" on hole 1 only when the private round was at Papago)
+  [
+    'the course of a private card from other tees (the best-ball card\'s pars)',
+    [
+      { c: 'papago', on: `${YEAR}-03-07`, score: 86, hbh: true, specials: { 3: 2 } },
+      { c: 'papago', on: `${YEAR}-04-11`, score: 87, hbh: true, specials: { 7: 3 } },
+      { c: 'grayhawk', on: `${YEAR}-05-02`, score: 90 },
+      { c: 'kenmac', on: `${YEAR}-06-13`, score: 84 },
+      { c: 'papago', on: `${YEAR}-07-15`, score: 89, hbh: true, private: true, teePars: [5, ...COURSES.papago.pars.slice(1)] },
+    ],
+    (specs) => specs.map((s, i) => (i === 4 ? { ...s, c: 'kenmac' } : s)),
+  ],
+  // ...and Encanto's public rounds are totals (no card, and the course list
+  // has no hole lengths for it): its tile got a skyline of pars only when
+  // the private card was played there
+  [
+    'the club of a private card where the public rounds have none (a skyline of pars)',
+    [
+      { c: 'papago', on: `${YEAR}-03-01`, score: 92 },
+      { c: 'encanto', on: `${YEAR}-04-05`, score: 94 },
+      { c: 'papago', on: `${YEAR}-05-10`, score: 90 },
+      { c: 'encanto', on: `${YEAR}-06-14`, score: 93 },
+      { c: 'encanto', on: `${YEAR}-07-12`, score: 91, hbh: true, private: true, teePars: COURSES.papago.pars },
+    ],
+    (specs) => specs.map((s, i) => (i === 4 ? { ...s, c: 'papago' } : s)),
+  ],
 ]
 
 describe('the shared film never depends on where or when a private round was played', () => {
@@ -465,6 +495,27 @@ describe('what the shared film takes from public rounds', () => {
     expect(s.clubs[0].skyline).toEqual(expect.objectContaining({ kind: 'yards', values: COURSES.papago.tee_yards, totalYards: 6902 }))
     const courses = planFilm(s, { audience: 'share' }).beats.find((x) => x.id === 'courses')
     expect(courses.data.line).toBe('18 holes · 6,902 yards')
+  })
+
+  // Final pass round 5
+  test("the best-ball card's pars are the latest public round's, and a skyline never the course row's pars", () => {
+    const P5 = [5, ...COURSES.papago.pars.slice(1)]
+    const film = year('40000097', [
+      { c: 'papago', on: `${YEAR}-03-07`, score: 86, hbh: true, specials: { 3: 2 } },
+      { c: 'papago', on: `${YEAR}-04-11`, score: 87, hbh: true, specials: { 7: 3 } },
+      { c: 'encanto', on: `${YEAR}-05-02`, score: 94 },
+      { c: 'papago', on: `${YEAR}-07-15`, score: 89, hbh: true, private: true, teePars: P5 },
+      { c: 'encanto', on: `${YEAR}-08-02`, score: 91, hbh: true, private: true },
+    ])
+    // The golfer's own film: the course's card (here the private round's tees)
+    expect(film.bestBall.pars).toEqual(P5)
+    expect(film.clubs.find((c) => c.clubKey === 'club-encanto').skyline).toEqual(expect.objectContaining({ kind: 'pars' }))
+    const s = forAudience(film, 'share')
+    expect(s.bestBall.pars).toEqual(COURSES.papago.pars)
+    const card = planFilm(s, { audience: 'share' }).beats.find((x) => x.id === 'bestball').data.card
+    expect(card[0].holes[0].par).toBe('4')
+    // Encanto's public round has no card and no hole lengths: no skyline
+    expect(s.clubs.find((c) => c.clubKey === 'club-encanto').skyline).toBeNull()
   })
 
   test('a public best round over nines: no "Personal best" with a private 18 in its month', () => {

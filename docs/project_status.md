@@ -364,8 +364,9 @@ round waits no longer moves the golfer again once the save lands.
 - ESLint: 0 errors; only the 2 known AuthContext warnings.
 - Production build: compiles; main bundle 252.44 kB gzip (master: 250.15 kB).
 - Link-preview API tests: 60 of 60.
-- SQL: the full suite in the 3 CI variants (`int[]`/`date`,
-  `jsonb`/`timestamptz`, `text[]`/`timestamp`): 79 of 79 each.
+- SQL: the full suite in 3 variants (`int[]`/`date`,
+  `jsonb`/`timestamptz`, `text[]`/`timestamp`; not CI's three): 79 of 79
+  each.
 - Chromium (Supabase mocked, scratch folder `loop2/final_fixer_r1/`): a
   15 s stall after Save Round in a tag flow (and a link that takes 12 s or
   25 s on the server) keeps @mike on the round; 12 s after posting the
@@ -779,7 +780,8 @@ measured). Privacy 3.6 is unchanged (the shared film now shows less). Jest
 2027; ESLint (the 2 known AuthContext warnings); the build (main bundle
 +7 B gzipped against a build of the merged tree, the `/recap` chunk +0.7
 KB gz); `node --test` api 74/74; `run.sh year_wrap` in all 12 variants
-(30/30 each) and the full SQL suite in the 3 CI variants (83/83 each).
+(30/30 each) and the full SQL suite in 3 variants (`integer[]`/`date`,
+`jsonb`/`timestamptz`, `text[]`/`timestamp`; 83/83 each).
 Each new test fails on the old code. The reviewers' probes again (the
 day-shift one over 6 scenarios, the sweep over 944 switch sets, the
 adversarial one over 67,042 frames: 0 differences) and their real
@@ -822,8 +824,11 @@ shared film reads "1 birdie" without a second "Birdie" under it. Privacy
 tests (1 todo), also with the clock moved to 10 Feb 2027; ESLint (the 2
 known AuthContext warnings); the build (main bundle unchanged at 253.84
 KB gz, the `/recap` chunk 55.79 KB gz); `node --test` api 74/74; `run.sh
-year_wrap` in all 12 variants (30/30 each) and the full SQL suite in the 3
-CI variants (83/83 each). Each new test fails on the old code. The
+year_wrap` in all 12 variants (30/30 each) and the full SQL suite in 3
+variants (`integer[]`/`date`, `jsonb`/`timestamptz`, `text[]`/`timestamp`;
+83/83 each; the SQL reviewer then ran CI's own three, `integer[]`/
+`timestamptz`, `jsonb`/`date` and `json`/`timestamp`: 83/83 each). Each new
+test fails on the old code. The
 reviewers' probes again (the random search over 1,500 general and 1,500
 beginner years: 0 shared films depend on a private round's day; their
 real `get_year_wrap` answers for the beginner's "Personal best" and the
@@ -833,17 +838,86 @@ golfer's film: "Down 7.0 since April" with "Different in your video" in
 the app, "my first Dogleg handicap, Built from 8 rounds" in the preview
 and "19.0 FIRST HANDICAP" on the poster.
 
+**Re-checked after the final-pass round 5 fixes (2026-12-03, on the tree
+merged with loop 2; not committed):** the reviewers' should-fixes. (1)
+The stand-in picture's BEST ROUND tile showed the to-par only when a
+tying private round came before the public best round (v1 gives a tie to
+the later one); it now leaves the to-par out whenever a private round
+ties the best round, so both orders print the score only. (2) The shared
+best-ball card took its pars from `get_year_wrap`'s course row, the
+newest full card at the course, private or not, so a private round from
+tees with a par-5 first hole printed "par 5" there; it now takes the
+latest public round's pars. The shared skyline no longer falls back to
+the course row's pars either (a club whose public rounds have no card got
+a skyline only when a private card was played there). (3) A private
+birdie as the shared hole of the year in a year of birdies only no longer
+reads "2 birdies ... Birdie" ("2 birdies." read out); "Eagle",
+"Albatross" and "Hole in one" stay. (4) The shared film has no "Low": its
+lowest month end isn't the season low, so a friend read a false one. The
+app film keeps its own Low, and "Different in your video" no longer
+counts it (what the shared chart simply leaves out is no chip, as with
+its in-between points); it still shows when the shared beat states
+another kind, number, line, start, end or month. (5) The chart's
+vertical scale spans at least 2.0 strokes, centred on the season, in both
+films, so a 0.1 or 0.5 change is a small move, not a full-height cliff.
+(6) The app film's end card also says "Different in your video" when its
+cells differ from the shared one ("HANDICAP 14.0 ↓2.1" in the app,
+"HANDICAP 14.0" shared, or no HANDICAP cell with "Your handicap" off).
+(7) A first handicap reads "my Dogleg handicap" ("My Dogleg handicap:
+19.0."; "HANDICAP" on the end card and the poster; the stand-in tile's
+"first one" is gone), since "my first Dogleg handicap: 19.0" read as the
+first index being 19.0 when it started at 26.0; the same words in the
+app and lite films (so the lite film, which can't tell a first index from
+an older one when v1's January value is empty, now says something true
+either way). Also: loop 2's retried-save test waits 3 s for its
+line; `test_growth_82`'s timing notice names the real number of rounds.
+Privacy 3.6 is unchanged (the shared film shows less). Jest 153 suites,
+2,657 tests (1 todo), also with the clock moved to 10 Feb 2027; ESLint
+(the 2 known AuthContext warnings); the build (main bundle unchanged at
+253.84 KB gz, the `/recap` chunk 55.92 KB gz); `node --test` api 74/74;
+`test_growth_82` in all 12 variants and the full SQL suite in CI's three
+variants (`integer[]`/`timestamptz`, `jsonb`/`date`, `json`/`timestamp`;
+83/83 each). Each new test fails on the old code. The reviewers' probes
+again: the shared best-ball card's hole 1 is "par 4" whichever course the
+private round was at (0 of 8 switch sets differ); the differential's
+"COURSE: encanto" rows lost every `courses` difference where Encanto has
+public rounds (left: the stand-in BADGES tile, carried for the 3.6
+sign-off, and "4 courses" against "3 courses in Arizona" where the
+private round's other club has no public rounds); the previous round's
+30 privacy probe suites give the same results; the handicap sweep over
+62 golfers draws 0 crossed labels in the 31 shared charts and the same 4
+(two synthetic zig-zag seasons) in the 58 app ones, with no "Low" shared.
+In Chromium on the production build at 375x667 and 390x844, "my Dogleg
+handicap" fits next to its number and "HANDICAP" on the end card and the
+1080x1920 poster, and the new golfer's app film marks both the handicap
+part and the end card "Different in your video".
+
 **Known limits**
 - One leftover in the shared film's privacy, rare: with more than 40
   clubs (or 150 rounds) the clubs and rounds `get_year_wrap` returns are
-  its own pick, private rounds counted. (The tie with a private best round
-  is fixed, for nines on their score against par too: see above.)
+  its own pick, private rounds counted (and the stand-in picture can't
+  see a tie with a private best round that isn't among those rounds).
+  (The tie with a private best round is fixed, for nines on their score
+  against par too, and on the stand-in picture's to-par: see above.)
 - The handicap index counts the last 20 rated rounds, so when 20 or more
   rated rounds follow a private one before a later month ends, that
   month's shared point (and, with more than 20 in one month, the year's
   end index) can depend on the private round's exact day. Values only (no
   dot count, order or date), and the index on the golfer's profile
   behaves the same way; for the founder at the 3.6 sign-off.
+- The same class for beginners: while a golfer has fewer than 3 rated
+  18s, `dogleg_index_as_of` pairs nines in date order, so a beginner's
+  index (shared as "My Dogleg handicap: X") can depend on a private
+  nine's day (five public nines in February and a private 40 on Feb 5
+  give 10.3; the same 40 on Feb 23 gives 12.1). A value only, which a
+  viewer could work out only from every nine's differential; it mostly
+  touches the nine-hole beginners the landing brings in. For the founder
+  at the 3.6 sign-off.
+- The stand-in picture (used when the film's poster can't be drawn, and
+  the v1 story's share picture) counts private rounds in its WEEK STREAK
+  ("weeks in a row") and BADGES tiles, so those two numbers can change
+  with a private round's week or course. Numbers only, with no dates or
+  names on that picture; for the founder at the 3.6 sign-off.
 - The Feed banner ("Your 2026 film is ready") asks again only when it
   mounts: after a new golfer's first saved rounds it shows on the next
   reload, or when the Feed switches from its empty view to its list, not
@@ -851,17 +925,16 @@ and "19.0 FIRST HANDICAP" on the poster.
   `get_year_recap` again on every mount (cheap).
 - The shared handicap chart is coarser than the golfer's own (one point a
   month against one per rated day), so a dip and recovery inside one
-  month doesn't show in the video, and its "Low" is the lowest month's
-  end, which can be above the golfer's own "Low" (the app film then says
-  "Different in your video"). A golfer with no index on 1 January (new
-  this year) shares a first handicap, without the chart their own film
-  shows.
+  month doesn't show in the video, and it has no "Low" (the lowest
+  month's end isn't the season low); the golfer's own film keeps its Low,
+  and its chip says "Different in your video" only when the shared beat
+  states something else (kind, number, line, start or end, months). A
+  golfer with no index on 1 January (new this year) shares "My Dogleg
+  handicap: X", without the chart their own film shows.
 - **No iPhone yet.** Encode speed on a phone, the share sheet with an MP4,
   press-and-hold save and the installed app are only tested in Chromium.
   That is the founder's post-launch check; the kill switch is the answer
   if the video misbehaves.
-- The lite film can't tell a first handicap from an older one when v1's
-  January value is empty (it says "My first Dogleg handicap").
 - The welcome screen's wait through the first film lives in memory: if
   the film page itself is reloaded, the welcome screen shows first (as
   for `/recap` opened any other way).
@@ -882,6 +955,16 @@ and "19.0 FIRST HANDICAP" on the poster.
   off by a day around New Year.
 - A regional map zooms to at least 0.25° around the courses (the spec said
   0.6°), so a one-metro year fills the frame.
+- The service worker precaches about 145 kB gzip more than loop 2 alone
+  (the Mediabunny encoder chunk, about 59 kB, the `/recap` chunk, about 56
+  kB, a shim and Instrument Serif; 36 entries, about 689 kB in all). Left
+  as is: leaving the encoder out of the precache would save most of it,
+  and the export already falls back to the poster.
+- Inside Instagram's and Facebook's in-app browsers, "Continue with
+  Google" is hidden on every invite link (`/join/u`, `/j/u/c`, `/j/u/x`,
+  `/j/u/r`), not only on the film's landing, because Google refuses
+  sign-in in those browsers; those visitors sign up with email. Worth a
+  line in the ads heads-up.
 
 ## Claim your round v1 (2026-12-02, merged as PRs #23 and #24, live)
 

@@ -83,6 +83,32 @@ export function cleanPartnerName(name) {
   return String(name ?? '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim()
 }
 
+// Dogleg never keeps the contact details of friends who aren't on it, so
+// the name box takes a name, not an email address or a phone number: true
+// for text with an "@" inside a word (dave@gmail.com; "@dave" alone is fine),
+// an "@" before something like a web address ("dave @ gmail.com"; "Dave @
+// work" and "Dave @ St. Andrews" are fine), an address spelled out ("dave
+// at gmail dot com", "dave at gmail.com", also with "(at)", "[at]",
+// "(dot)" or a full-width "＠"), or 7 or more digits. The pickers refuse it
+// with CONTACT_NOT_NAME. It's a best guess, not a guarantee. (The database
+// doesn't check this; set_round_partners is in social_growth.sql, which
+// isn't being pasted again for this.)
+export const CONTACT_NOT_NAME = 'Just their name, please (no email or phone number).'
+const CONTACT_PATTERNS = [
+  /\S@\S/,
+  /@\s*[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/i,
+  /\bat\s+[a-z0-9-]+\s+dot\s+[a-z]{2,}\b/i,
+  /\bat\s+[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|edu|gov|io|co|us|uk|ca|me|info|biz)\b/i,
+]
+export function looksLikeContact(name) {
+  const text = String(name ?? '')
+    // Full-width and small "@" are an "@"
+    .replace(/[\uff20\ufe6b]/g, '@')
+    // "(at)", "[at]", "{at}", "<at>" and the same for "dot" are spelled out
+    .replace(/[([{<]\s*(at|dot)\s*[)\]}>]/gi, ' $1 ')
+  return CONTACT_PATTERNS.some((pattern) => pattern.test(text)) || (text.match(/\d/g) || []).length >= 7
+}
+
 const textOrNull = (value) => (typeof value === 'string' && value.trim() ? value : null)
 const numberOrNull = (value) => {
   if (value === null || value === undefined || value === '') return null
@@ -152,6 +178,32 @@ export function withPartners(rounds, partnersByRound) {
 export function partnerLabel(partner) {
   if (!partner) return ''
   return partner.partner_id ? `@${partner.username}` : partner.partner_name
+}
+
+// The round's partners with some more added: the ones already on it first,
+// then the new ones, golfers by id and names in any case counted once. If
+// that's over MAX_PARTNERS, new ones are left off from the end (the ones
+// already on the round are never dropped). additions are partner entries
+// ({ partner_id, ... } for a golfer, { partner_name } for a name).
+// { list, added }: the merged list, and how many new ones made it in.
+export function mergePartnerLists(current, additions) {
+  const list = Array.isArray(current) ? [...current] : []
+  let added = 0
+  for (const entry of Array.isArray(additions) ? additions : []) {
+    if (!entry) continue
+    if (list.length >= MAX_PARTNERS) break
+    if (entry.partner_id) {
+      if (list.some((p) => p.partner_id === entry.partner_id)) continue
+      list.push(entry)
+    } else {
+      const name = cleanPartnerName(entry.partner_name).slice(0, PARTNER_NAME_MAX).trim()
+      if (!name) continue
+      if (list.some((p) => !p.partner_id && String(p.partner_name || '').toLowerCase() === name.toLowerCase())) continue
+      list.push({ ...entry, partner_name: name })
+    }
+    added += 1
+  }
+  return { list, added }
 }
 
 // ---- Share text for friends who aren't on Dogleg ---------------------
@@ -268,6 +320,38 @@ export const partnersService = {
     const { data, error } = reply || await callRpc('set_round_partners', args)
     if (error) return { data: null, error }
     return { data: normalizeMap(data)[roundId] || [], error: null }
+  },
+
+  // Add golfers and names to your own round, keeping everyone already on it.
+  // For the picks made in the score form ("Who'd you play with?" above
+  // Save Round), saved right after the round: set_round_partners REPLACES
+  // the list, so saving just the picks would take off anyone already there
+  // (the friend a round logged from their tag was tagged back to by
+  // link_partner_round, say, and their note with them). Reads the round's
+  // partners, adds the new ones after them (up to MAX_PARTNERS) and saves
+  // the whole list. Nothing new: nothing is written.
+  // stopped: an optional () => boolean, asked once the list has been read.
+  // When it answers true (the caller has given up on this try), nothing is
+  // written: a list read long ago may be out of date by then.
+  // { data: the round's partners as saved, error }. Never throws.
+  async addRoundPartners(roundId, { partnerIds = [], names = [] } = {}, { stopped = null } = {}) {
+    const current = await partnersService.getRoundPartners([roundId])
+    if (current.error) return { data: null, error: current.error }
+    if (typeof stopped === 'function' && stopped()) {
+      return { data: null, error: { code: 'stopped', message: 'Stopped before saving', missing: false } }
+    }
+    const list = current.data?.[roundId] || []
+    const additions = [
+      ...[...new Set((Array.isArray(partnerIds) ? partnerIds : []).filter(isUuid))]
+        .map((id) => ({ partner_id: id })),
+      ...(Array.isArray(names) ? names : []).map((name) => ({ partner_id: null, partner_name: name })),
+    ]
+    const merged = mergePartnerLists(list, additions)
+    if (merged.added === 0) return { data: list, error: null }
+    return partnersService.setRoundPartners(roundId, {
+      partnerIds: merged.list.filter((p) => p.partner_id).map((p) => p.partner_id),
+      names: merged.list.filter((p) => !p.partner_id).map((p) => p.partner_name),
+    })
   },
 
   // A tagged golfer logged their own score from that game: link the two

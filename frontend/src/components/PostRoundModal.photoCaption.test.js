@@ -123,17 +123,20 @@ it('offers neither when the round was posted with a photo and a caption', async 
   expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
 })
 
-it('adds a photo: re-encoded, saved on the round, shown, and on the share card', async () => {
+it('adds a photo: re-encoded, saved on the round, and on the share card', async () => {
   await renderModal()
+  // jsdom can't draw the round's picture, so the tile doesn't promise the
+  // photo goes on it (with a picture it does: PostRoundModal.share.test.js)
+  expect(photoTile()).toHaveTextContent('Show your friends the course')
   pick()
 
   expect(await screen.findByText('✓ Photo added')).toBeInTheDocument()
   expect(prepareRoundPhoto).toHaveBeenCalled()
   expect(roundsService.setRoundPhoto).toHaveBeenCalledWith('round-1', clean)
-  expect(screen.getByRole('img', { name: 'From this round' })).toHaveAttribute('src', PHOTO_URL)
   expect(photoTile()).not.toBeInTheDocument()
-
-  fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+  // (shown on the round's picture: PostRoundModal.share.test.js. Here jsdom
+  // can't draw it, so today's Share button stands in, as on such a phone)
+  fireEvent.click(await screen.findByRole('button', { name: 'Share' }))
   expect(screen.getByText(`Share card with photo ${PHOTO_URL}`)).toBeInTheDocument()
 })
 

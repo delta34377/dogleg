@@ -131,6 +131,23 @@ the simultaneous cases; everything else in it still runs. So a PASS with
 warnings on that file means the concurrency cases didn't run: run it with
 `VERBOSE=1` to see why.
 
+`test_loop2_35_simultaneous.sql` (first rounds posted at the same moment:
+two invitees of one golfer with room for one more note, and one golfer
+posting two rounds at once) and the busy-table and lock-order cases in
+`test_loop2_50_reruns_lists.sql` (`first_round_notes.sql` stops after 3 s
+when another session holds the rounds table; a round posted while the file
+runs, which writes a notification a second later, is waited for instead of
+deadlocking; pasting it again while a round being posted holds the
+first-round record neither waits nor stops) use `dblink` the same way, and skip the same way with a
+`WARNING`.
+
+`test_loop2_10_first_round_notes.sql` always shows `PASS (1 warning(s))`.
+That one `WARNING` is expected, and has nothing to do with `dblink`: its
+section 10 renames the first-round record table on purpose to show that a
+round still posts, and the note's trigger logs "dogleg_invite_first_round_note:
+round ... skipped". Two or more warnings on that file are worth a look
+with `VERBOSE=1`.
+
 ## Adding a migration
 
 Put the file in `database/` and add its repo-relative path to

@@ -87,7 +87,7 @@ it('Back goes back when there is an earlier page in the app', () => {
 it('covers Google Ads measurement and how you found Dogleg (growth tracking, 2026-11-30)', () => {
   renderPage()
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 2, 2026/)
+  expect(text).toMatch(/Last updated: December 3, 2026/)
   // the sign-up and first-round tag that fires from utils/adsConversion.js
   expect(text).toMatch(/when you create an account, and when you post your first round, the app tells Google Ads/)
   expect(text).toMatch(/Google Ads \(measuring which of our ads bring sign-ups and first rounds\)/)
@@ -148,7 +148,7 @@ it('the handicap calculator: typed scores are sent to calculate but not stored; 
 it('covers claim links and the notification switches ("Claim your round", 2026-12-02, founder approves)', () => {
   renderPage()
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 2, 2026/)
+  expect(text).toMatch(/Last updated: December 3, 2026/)
   // Spec 6.7, with the claimed usernames the group page shows
   expect(text).toMatch(/Names your playing partners type\. When a Dogleg golfer tags who they played with, they can type a friend's first name\. Dogleg stores only that name with the round, never a phone number, email or contact\./)
   expect(text).toMatch(/can see the names still waiting to be claimed and the usernames of golfers who already claimed theirs, with the course, date and the golfer's own score/)
@@ -169,4 +169,14 @@ it('covers claim links and the notification switches ("Claim your round", 2026-1
   expect(text).toMatch(/a round you started to claim from a friend's claim link \(for up to 30 days\)/)
   expect(text).toMatch(/the round you are claiming \(and the score you typed for it\) and a reaction or comment you tapped on a shared round are also kept in your account's sign-up details until they have been applied/)
   expect(text).toMatch(/If you never confirm your email, they stay with that unconfirmed sign-up until it is deleted \(you can ask us to delete it, section 7\)\./)
+})
+
+test('explains the first-round note, the email code and the share picture (loop 2)', () => {
+  render(<PrivacyPolicy />)
+  const text = document.body.textContent
+  expect(text).toMatch(/When you post your first round, the friend who brought you to Dogleg \(by an invite link, a round they shared, or a claim link\) gets one notification/)
+  expect(text).toMatch(/It isn't sent for a private or hidden round, or for a round you add more than a week after playing it/)
+  expect(text).toMatch(/It is kept even if you delete that round, nobody can see it in the app, and it is deleted when either account is deleted\./)
+  expect(text).toMatch(/The email that confirms your address has a link and a code; either one confirms your account\./)
+  expect(text).toMatch(/Dogleg doesn't upload or keep it\./)
 })

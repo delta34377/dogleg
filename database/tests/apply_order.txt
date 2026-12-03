@@ -59,3 +59,11 @@ database/handicap_page.sql
 # social_growth.sql (round_name_removals), weekly_card.sql
 # (dogleg_card_counts_referral) and growth_tracking.sql (the claim channel).
 database/claim_links.sql
+
+# "Your friend posted their first round" (growth loop 2): one note to the
+# golfer who brought someone in, when that golfer posts their first round
+# (invite_first_round_notes, the trigger trg_dogleg_round_social_invite, a
+# partner note about the same round takes it back). Last: it needs the
+# latest claim_links.sql (which knows the new kind, so it can be switched
+# off) and stops, changing nothing, without it.
+database/first_round_notes.sql

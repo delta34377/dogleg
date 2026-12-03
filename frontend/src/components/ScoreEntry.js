@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import getDisplayName from '../utils/courseNameUtils'
 import { prepareRoundPhoto } from '../utils/roundPhoto'
 import { trackFirstRoundIfFirst } from '../utils/adsConversion'
+import PartnerPicker from './PartnerPicker'
 import {
   EARLIEST_DATE,
   localDateString,
@@ -128,9 +129,34 @@ function readPrefill(prefill, today) {
   }
 }
 
+// The 7-day rule for tagging (set_round_partners): a round played longer
+// ago than this is still tagged and linked, but nobody is notified. The
+// form only hints at it; the database decides.
+const TAG_NOTIFY_DAYS = 7
+const OLD_DATE_HINT = "Played a week or more ago, so tagging won't notify anyone."
+const DAY_MS = 24 * 60 * 60 * 1000
+
+// Would a round played on `playedOn` (YYYY-MM-DD) and posted at `now` be
+// "entered after the fact"? The same sum as the database's
+// dogleg_round_backdated: the played date is more than 7 days before the
+// UTC date it's posted on (not the golfer's own date, which can be a day
+// either side of it).
+export function postedTooLateToNotify(playedOn, now = Date.now()) {
+  if (typeof playedOn !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(playedOn)) return false
+  const cutoff = new Date(now - TAG_NOTIFY_DAYS * DAY_MS).toISOString().slice(0, 10)
+  return playedOn < cutoff
+}
+
 // notice (optional): shown under the header, e.g. "Logging your score from
 // @mike's round at Torrey Pines"
-function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = null }) {
+// lockedPartner (optional): { id, username, avatar_url } of the friend whose
+// round this was logged from (a tag or a claim link). "Who'd you play
+// with?" shows them first as "@mike ✓": linking the two rounds after the
+// save tags them back anyway.
+// onComplete(row, { partners }): the saved round, and who was picked in
+// "Who'd you play with?" (partner entries; CourseSearch saves them right
+// after the round). Picking never changes the round's own save.
+function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = null, lockedPartner = null }) {
   const { user } = useAuth()
   // Read once: the form starts from it and then belongs to the golfer
   const [initial] = useState(() => readPrefill(prefill, localDateString()))
@@ -159,6 +185,11 @@ function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = nul
 
   const [date, setDate] = useState(() => initial.date || localDateString())
   const [comment, setComment] = useState('')
+  // "Who'd you play with?": held here and saved right after the round
+  // (CourseSearch.js), because there's no round to tag yet
+  const [picks, setPicks] = useState([])
+  // The picker's { commitDraft() }: a name typed but not added goes too
+  const partnerPickerRef = useRef(null)
   const [trackPutts, setTrackPutts] = useState(false)
   const [putts, setPutts] = useState(Array(18).fill(''))
   const [totalPutts, setTotalPutts] = useState('')
@@ -436,6 +467,14 @@ function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = nul
       confirmedWarningsRef.current = warningKey
     }
 
+    // A friend's name still in the name box ("Add" not tapped) is added now,
+    // so it isn't silently left out (the golfer meant to tag them). An email
+    // address or phone number there stops the save: the picker says "Just
+    // their name, please" (Dogleg never keeps a non-user's contact details)
+    const committed = partnerPickerRef.current?.commitDraft?.()
+    if (committed === null) return
+    const partners = committed || picks
+
     savingRef.current = true
     setIsSaving(true)
     setPhotoUploadFailed(false)
@@ -483,7 +522,7 @@ function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = nul
       // Google Ads "first round" conversion (does nothing until its label
       // is set in utils/adsConversion.js)
       trackFirstRoundIfFirst(result.data, user.id)
-      onComplete(result.data)
+      onComplete(result.data, { partners })
     } catch (error) {
       console.error('Unexpected error saving round:', error)
       if (mountedRef.current) setFormErrors([describeSaveError(error)])
@@ -495,6 +534,9 @@ function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = nul
 
   const courseLabel = getDisplayName(course)
   const today = localDateString()
+  // Only a hint: the database's 7-day rule (checked when the round saves)
+  // is the real one
+  const oldDateHint = postedTooLateToNotify(date) ? OLD_DATE_HINT : null
 
   // Live "vs par" line under the score boxes
   let quickScore = null
@@ -938,6 +980,19 @@ function ScoreEntry({ course, onComplete, onCancel, prefill = null, notice = nul
             maxLength={280}
           />
         </div>
+
+        {/* Who'd you play with? Tag the group before posting (nothing shows
+            until the database has playing partners) */}
+        <PartnerPicker
+          ref={partnerPickerRef}
+          pending
+          value={picks}
+          onChange={setPicks}
+          locked={lockedPartner}
+          disabled={isSaving}
+          notice={oldDateHint}
+          className="mb-6"
+        />
 
         {/* Photo upload failed: nothing was posted yet — let the golfer pick */}
         {photoUploadFailed && (

@@ -94,6 +94,41 @@ function OwnRoundChoice({ choice, linkingId, error, onLink, onNew }) {
   )
 }
 
+// "Who'd you play with?" picks from the score form are saved right after the
+// round. A failed save is tried once more after this long, unless the
+// database said no for a reason that won't change (22023 not allowed,
+// 42501 not yours, P0002 gone) or doesn't have playing partners yet.
+const PICKS_RETRY_MS = 2000
+const PICKS_FINAL_CODES = ['22023', '42501', 'P0002']
+// supabase-js puts no time limit on a request, so each try (and the wait
+// for the link to the friend's round) gives up after this long. A try that
+// runs out of time counts as a failure that can be tried again, so the save
+// always ends: Done and View round never wait for ever. A try that has run
+// out of time never writes later (its list may be out of date by then).
+// When the link hasn't answered in time, nothing is saved from here at all:
+// the link tags the friend back, and a list read before it lands would take
+// them off again (set_round_partners replaces the list). The post-round
+// picker then reads the round once the link has answered and shows the
+// picks with "Try again".
+export const PICKS_ATTEMPT_MS = 10000
+const PICKS_TIMEOUT_ERROR = { code: 'timeout', message: 'No answer in time', missing: false }
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+// The promise's answer, or `fallback` if it takes longer than `ms` (then
+// onTimeout is called first)
+const withinTime = (promise, ms, fallback, onTimeout = null) => {
+  let timer
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      timer = setTimeout(() => {
+        onTimeout?.()
+        resolve(fallback)
+      }, ms)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
 // The router state "Add your recent rounds" opens this page with (a round
 // from the handicap calculator played in the last 8 days), as { course,
 // prefill } for the score form, or null. It came from this browser, so only
@@ -126,6 +161,14 @@ export function readRecentRound(state) {
 // id>&claim=1, with { claimScore: 91 } in the history state
 // (usePendingClaim.js, ClaimPage.js): the same form, with your score filled
 // in too and its own banner.
+// The score form's "Who'd you play with?" picks are saved here, right after
+// the round (ScoreEntry hands them over with the saved row), not by the
+// post-round screen: this page outlives that screen, so closing it quickly
+// never loses them. In a round logged from a tag or a claim, they're saved
+// once the two rounds are linked (that tags the friend back, and the save
+// keeps everyone already on the round). The post-round screen shows
+// "Saving who you played with…" meanwhile, and if the save fails, its
+// picker shows the picks with "Try again".
 function CourseSearch() {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -169,6 +212,13 @@ function CourseSearch() {
   const [linkingExisting, setLinkingExisting] = useState(null)
   const [linkError, setLinkError] = useState('')
   const withRequestRef = useRef(0)
+  // The score form's picks being saved for the round just posted:
+  // { roundId, status: 'saving' | 'saved' | 'failed' | 'missing', picks,
+  //   error, done } (done resolves true once they're saved). null when
+  // nobody was picked.
+  const [picksSave, setPicksSave] = useState(null)
+  // The round whose picks count (an older round's answer is ignored)
+  const picksRoundRef = useRef(null)
   // A calculator round to post ("Add your recent rounds"), read once:
   // { course, prefill } while its form is open
   const [recentRound, setRecentRound] = useState(() => readRecentRound(location.state))
@@ -234,12 +284,18 @@ function CourseSearch() {
 
   // The score form, filled in from the round you were tagged on
   const openPrefilledForm = (data) => {
+    const ownerId = data.round?.user_id
+    const ownerName = data.tagger?.username
     setPartnerContext({
       taggedRoundId: data.round.id,
       tagger: data.tagger,
       place: data.place,
       prefill: data.prefill,
       fromClaim: data.fromClaim === true,
+      // The friend whose round it is: "@mike ✓" in "Who'd you play with?"
+      lockedPartner: ownerId && ownerName
+        ? { id: ownerId, username: ownerName, avatar_url: data.tagger?.avatar_url || null }
+        : null,
     })
     setSelectedCourse(data.prefill.course)
     setShowScoreEntry(true)
@@ -290,21 +346,96 @@ function CourseSearch() {
     }
   }
 
-  const handleRoundSaved = (round) => {
+  // Saves the score form's picks on the round just posted, after `after`
+  // (the link to a friend's round, when there is one), keeping whoever is
+  // already on it (partnersService.addRoundPartners). Tried once more after
+  // 2 seconds if it fails for a reason that may pass. Each try, and the wait
+  // for `after`, stops after PICKS_ATTEMPT_MS, so `done` always settles. If
+  // `after` hasn't answered by then, nothing is saved here (the save fails,
+  // and the post-round picker offers "Try again" once the link is in).
+  const savePicks = (roundId, picks, after) => {
+    const partnerIds = picks.filter((p) => p.partner_id).map((p) => p.partner_id)
+    const names = picks.filter((p) => !p.partner_id).map((p) => p.partner_name)
+    let resolveDone
+    const done = new Promise((resolve) => { resolveDone = resolve })
+    picksRoundRef.current = roundId
+    setPicksSave({ roundId, status: 'saving', picks, error: null, done })
+    const finish = (status, error) => {
+      if (picksRoundRef.current === roundId) {
+        setPicksSave((prev) => (prev?.roundId === roundId ? { ...prev, status, error } : prev))
+      }
+      resolveDone(status !== 'failed')
+    }
+    ;(async () => {
+      if (after) {
+        // The link (worked or not) must have answered before the round's
+        // list is read: it may tag the friend back
+        const answered = await withinTime(
+          Promise.resolve(after).then(() => true, () => true),
+          PICKS_ATTEMPT_MS,
+          false,
+        )
+        if (!answered) {
+          trackEvent('partners_save_failed', { source: 'score_entry' })
+          finish('failed', PICKS_TIMEOUT_ERROR)
+          return
+        }
+      }
+      const attempt = () => {
+        let timedOut = false
+        return withinTime(
+          partnersService.addRoundPartners(roundId, { partnerIds, names }, { stopped: () => timedOut }),
+          PICKS_ATTEMPT_MS,
+          { data: null, error: PICKS_TIMEOUT_ERROR },
+          () => { timedOut = true },
+        )
+      }
+      let reply = await attempt()
+      if (reply.error && !reply.error.missing && !PICKS_FINAL_CODES.includes(String(reply.error.code))) {
+        await wait(PICKS_RETRY_MS)
+        reply = await attempt()
+      }
+      if (!reply.error) {
+        // Counts of who was picked in the form, never who
+        trackEvent('partners_saved', { source: 'score_entry', golfers: partnerIds.length, names: names.length })
+        finish('saved', null)
+      } else if (reply.error.missing) {
+        finish('missing', null)
+      } else {
+        trackEvent('partners_save_failed', { source: 'score_entry' })
+        finish('failed', reply.error)
+      }
+    })().catch((error) => {
+      console.error('Could not save who you played with:', error)
+      finish('failed', error)
+    })
+  }
+
+  const handleRoundSaved = (round, { partners = [] } = {}) => {
     const context = partnerContext
+    const picks = Array.isArray(partners) ? partners.filter(Boolean) : []
     setShowScoreEntry(false)
     setSelectedCourse(null)
     setRecentRound(null)
     setPostedFromClaim(context?.fromClaim === true)
+    let linked = null
     if (context) {
       setPartnerContext(null)
       forgetWithParam()
       if (context.fromClaim) trackEvent('claim_post_done')
       setLinking(true)
-      partnersService.linkPartnerRound(context.taggedRoundId, round.id).then(({ data, error }) => {
+      linked = partnersService.linkPartnerRound(context.taggedRoundId, round.id).then(({ data, error }) => {
         trackEvent('partner_round_linked', { status: error ? 'failed' : data.status })
         setLinking(false)
       })
+    }
+    if (picks.length > 0 && round?.id) {
+      // In a tag or claim flow, after the link (worked or not): it tags the
+      // friend back, and the save keeps them on
+      savePicks(round.id, picks, linked)
+    } else {
+      picksRoundRef.current = round?.id || null
+      setPicksSave(null)
     }
     // Show the payoff: Dogleg Score, badges, handicap, Share
     setPostedRound(round)
@@ -852,6 +983,7 @@ function CourseSearch() {
             ? <ClaimRoundNotice tagger={partnerContext.tagger} />
             : <PartnerRoundNotice tagger={partnerContext.tagger} place={partnerContext.place} />)
           : null}
+        lockedPartner={partnerContext?.lockedPartner || null}
         onComplete={handleRoundSaved}
         onCancel={closeScoreEntry}
       />
@@ -862,7 +994,13 @@ function CourseSearch() {
       {/* After saving: View round and Done navigate away; closing stays here
           so the golfer can add another round */}
       {postedRound && (
-        <PostRoundModal round={postedRound} partnersReady={!linking} fromClaim={postedFromClaim} onClose={() => setPostedRound(null)} />
+        <PostRoundModal
+          round={postedRound}
+          partnersReady={!linking && picksSave?.status !== 'saving'}
+          pendingPartners={picksSave?.roundId === postedRound.id ? picksSave : null}
+          fromClaim={postedFromClaim}
+          onClose={() => setPostedRound(null)}
+        />
       )}
     </div>
   )

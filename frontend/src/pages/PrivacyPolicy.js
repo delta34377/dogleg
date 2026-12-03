@@ -6,7 +6,7 @@ import { limitSavedFirstVisit } from '../utils/firstVisit'
 // Keep this page describing only what Dogleg actually does. If a feature
 // changes (new service, push notifications, self-serve account deletion...),
 // update the text here and the "Last updated" date.
-const LAST_UPDATED = 'December 2, 2026'
+const LAST_UPDATED = 'December 3, 2026'
 const CONTACT_EMAIL = 'hello@dogleg.io'
 
 function EmailLink() {
@@ -203,13 +203,20 @@ function PrivacyPolicy() {
             <p className="text-gray-700 mb-4">
               If you join from a friend's invite link, or sign up after opening a round a friend shared with you, you follow that friend (like an invite link), and they are told you joined so they can follow you back (either of you can unfollow at any time). If you already have an account and log in after opening a friend's invite link on that device, you follow that friend too. Other users can see how many golfers someone has brought to Dogleg, but not who.
             </p>
+            {/* Loop 2: the first-round note (database/first_round_notes.sql,
+                docs/growth_plan.md 6.12). FOUNDER APPROVAL NEEDED before
+                this app is merged; it goes live with the merge, which must
+                come before first_round_notes.sql is pasted. */}
+            <p className="text-gray-700 mb-4">
+              When you post your first round, the friend who brought you to Dogleg (by an invite link, a round they shared, or a claim link) gets one notification saying you posted it and at which course, so they can welcome you. It isn't sent for a private or hidden round, or for a round you add more than a week after playing it, and they can turn these notifications off in Profile, Notifications. So that this happens at most once, Dogleg keeps a small record the first time it checks a round of yours: the first round you post within a week of playing it that isn't hidden (if you had already posted a round, for example before this started, the next such round): your account, your friend's account, that round, when, and whether the notification was sent (or why not, for example because it wasn't your first round, the round was private, your friend had turned these off, or one of the accounts was suspended). It is kept even if you delete that round, nobody can see it in the app, and it is deleted when either account is deleted.
+            </p>
             <p className="text-gray-700 mb-4">
               When you post a round, you can say who you played with: golfers who follow you on Dogleg, or just a friend's name. A golfer you tag is told and can log their own score from your round, and the tag shows on your round wherever the round can be seen. A tagged golfer can remove themselves from your round at any time. Your followers are told about your big moments (for example breaking 90 for the first time), and golfers you follow each other with are told when you post a round; private rounds are never announced.
             </p>
             {/* "Claim your round" (docs/growth_plan.md section 6.7, with the
                 claimed usernames, the kept removed name and "opened" added).
-                FOUNDER APPROVAL NEEDED before the claim links go live
-                (database/claim_links.sql). If the founder switches mutual
+                Approved by the founder on Dec 2, 2026 (live since the app
+                was merged as PR #23). If the founder switches mutual
                 follow off (claims.mutual_follow), change "you and that
                 golfer follow each other" to "you follow that golfer". */}
             <p className="text-gray-700 mb-4">
@@ -218,7 +225,7 @@ function PrivacyPolicy() {
 
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">3.2 Anyone With a Round's Link</h3>
             <p className="text-gray-700 mb-4">
-              Each round has its own web page (for example, the link you get from the Share button). Anyone who has that link can open the page, even without a Dogleg account. It shows the round (course, date, score, scorecard and photo), your username, name and profile picture, how many reactions it has, and its comments with each commenter's username, name and profile picture. When a round's link is shared in a messaging or social app, that app may show a preview with the score, course and photo. A link you get from the Share button while signed in also includes your username, so whoever opens it can see who shared it, and a friend who joins Dogleg from it follows you.
+              Each round has its own web page (for example, the link you get from the Share button). Anyone who has that link can open the page, even without a Dogleg account. It shows the round (course, date, score, scorecard and photo), your username, name and profile picture, how many reactions it has, and its comments with each commenter's username, name and profile picture. When a round's link is shared in a messaging or social app, that app may show a preview with the score, course and photo. The picture of your round that you can share from the app is made on your phone or computer; Dogleg doesn't upload or keep it. A link you get from the Share button while signed in also includes your username, so whoever opens it can see who shared it, and a friend who joins Dogleg from it follows you.
             </p>
             <p className="text-gray-700 mb-4">
               We ask search engines not to list round pages in their search results, and the major search engines respect that request. It doesn't make a round private, though: anyone who has the link can still open the page and pass the link on, including anyone who finds it where it has been posted publicly.
@@ -254,7 +261,7 @@ function PrivacyPolicy() {
               Dogleg's notifications (for example, when someone follows you, reacts to or comments on your round) appear inside the app only. We don't send push notifications. You can turn off each kind, or all of them, in Profile, Notifications.
             </p>
             <p className="text-gray-700 mb-4">
-              We send account emails, such as email confirmation and password-reset emails, through Supabase. We only send newsletters if you opted in. To stop them, turn off "Dogleg newsletter" on your Profile page, use the unsubscribe link in any newsletter, or email <EmailLink /> and we will take you off the list.
+              We send account emails, such as email confirmation and password-reset emails, through Supabase. The email that confirms your address has a link and a code; either one confirms your account. We only send newsletters if you opted in. To stop them, turn off "Dogleg newsletter" on your Profile page, use the unsubscribe link in any newsletter, or email <EmailLink /> and we will take you off the list.
             </p>
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">5. Keeping and Deleting Your Information</h2>

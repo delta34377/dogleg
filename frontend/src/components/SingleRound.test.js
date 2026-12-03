@@ -2,7 +2,6 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import SingleRound, { normalizePublicRound } from './SingleRound'
 import AchievementBadges from './AchievementBadges'
-import { buildShareText } from './ShareModal'
 import { supabase } from '../services/supabase'
 
 // The real Supabase client needs environment settings; these tests only need
@@ -140,20 +139,5 @@ describe('AchievementBadges', () => {
   test('draws nothing when no badge is valid', () => {
     const { container } = render(<AchievementBadges achievements={[{ label: 5 }, { label: { a: 1 } }]} />)
     expect(container).toBeEmptyDOMElement()
-  })
-})
-
-describe('buildShareText', () => {
-  const round = { total: 84, course_name: 'Pebble Creek', club_name: null }
-  const shareUrl = 'https://dogleg.io/rounds/ABC123'
-
-  test('says "I shot" only for your own round', () => {
-    expect(buildShareText({ round, username: 'alex', isOwn: true, shareUrl }))
-      .toBe('I shot 84 at Pebble Creek! https://dogleg.io/rounds/ABC123')
-  })
-
-  test("names the golfer for someone else's round", () => {
-    expect(buildShareText({ round, username: 'alex', isOwn: false, shareUrl }))
-      .toBe('alex shot 84 at Pebble Creek! https://dogleg.io/rounds/ABC123')
   })
 })

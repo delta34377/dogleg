@@ -23,7 +23,8 @@ changes, and you can fix the problem and run it again.
 | `weekly_card.sql` | The Weekly Card: a six-hole social scorecard every week, avatar rings, the Card Book on profiles. See [The Weekly Card](#the-weekly-card). | Run **after** `social_growth.sql`, once the new app is live. Safe to re-run. |
 | `growth_tracking.sql` | Where every golfer came from: which part of the app an invite link was shared from, invites that survive confirming the email in another browser, and how each new golfer found Dogleg. See [Growth tracking](#growth-tracking-where-golfers-come-from). | Run **after** `social_growth.sql` (before or after `weekly_card.sql`, either is fine), once the new app is live. Safe to re-run. |
 | `handicap_page.sql` | The handicap calculator page (`www.dogleg.io/handicap`): an estimate from a few typed rounds that saves nothing, plus course and tee lookup for signed-out visitors. Also switches on "Add your recent rounds" in the app. See [The handicap calculator](#the-handicap-calculator-december-2026). | Run **last**, after the December versions of `social_growth.sql` and `weekly_card.sql` (it checks). Safe to re-run. |
-| `claim_links.sql` | "Claim your round": the claim links a golfer sends the friends he typed by name in "Who'd you play with?", the public claim page's data, claiming a name, "Remove my name", and a switch for each kind of notification (Profile, Notifications). See [Claim your round](#claim-your-round-december-2026). | Run **last**, after the December versions of `social_growth.sql`, `weekly_card.sql` and `growth_tracking.sql` (it checks). Safe to re-run. |
+| `claim_links.sql` | "Claim your round": the claim links a golfer sends the friends he typed by name in "Who'd you play with?", the public claim page's data, claiming a name, "Remove my name", and a switch for each kind of notification (Profile, Notifications). See [Claim your round](#claim-your-round-december-2026). | Run after the December versions of `social_growth.sql`, `weekly_card.sql` and `growth_tracking.sql` (it checks), and before `first_round_notes.sql`. Safe to re-run. |
+| `first_round_notes.sql` | "Your friend posted their first round": one note to the golfer who brought someone to Dogleg (an invite link, a round they shared, or a claim link) when that golfer posts their first round. Once per golfer, at most 5 a day, never for private, hidden or entered-after-the-fact rounds, with its own switch in Profile, Notifications. See [First-round notes](#first-round-notes-december-2026). | Run **last**, after the latest `claim_links.sql` (it checks), and only once the app with its Privacy Policy wording is merged. Safe to re-run. |
 | `scoreboard/` | Read-only reports the founder (or a weekly agent) runs in the SQL editor: `baseline.sql`, `growth_snapshot.sql` and `claims.sql` (the claim funnel). Counts only; they change nothing. | Any time. |
 | `repair_nine_hole_totals.sql` | Optional one-time repair: finds nine-hole rounds that were scored as 18 holes and lets you fix them one by one. Changes nothing until you call its fix function. | Optional, after the three above. Read its header. |
 | `stats_backfill.sql` | **Rewrites every user's history**: recomputes every round's stats and badges. | Only deliberately (read its warning). Not part of this release. |
@@ -726,7 +727,9 @@ The plan is `docs/growth_plan.md` section 6. In short:
 4. **Notification switches.** Profile now has a **Notifications** section:
    Reactions, Comments, Replies and mentions, New followers, Playing
    partners, Friends' rounds, and Mute all. The database itself skips a
-   switched-off kind, whatever would have written it.
+   switched-off kind, whatever would have written it. (Since loop 2,
+   `claim_links.sql` also knows the kind `invite_first_round`, "Invited
+   friends' first rounds"; see [First-round notes](#first-round-notes-december-2026).)
 
 The rules the database keeps:
 - Links work only for a public round posted within 7 days of playing it,
@@ -845,9 +848,10 @@ The rules the database keeps:
   was opened; the claim sentence under "Invites" in section 1; the
   Notifications sentence in section 4; and the browser storage and
   sign-up details sentences in section 6 (which mention the score typed
-  on the claim page). It is in `frontend/src/pages/PrivacyPolicy.js`,
-  marked FOUNDER APPROVAL NEEDED. If you switch mutual follow off, change
-  "you and that golfer follow each other" there too.
+  on the claim page). It is in `frontend/src/pages/PrivacyPolicy.js`
+  (approved by the founder on Dec 2, 2026, and live since the app was
+  merged as PR #23). If you switch mutual follow off, change "you and
+  that golfer follow each other" there too.
 - **Decide mutual follow knowing this:** anyone holding the group link
   (forwarded, or posted somewhere public) can claim a typed name. With
   mutual follow on, the round's golfer then follows that person, which
@@ -1021,6 +1025,215 @@ What stays, on purpose:
   git, in that order, after the block above.
 - Switched-off notifications go with `notification_prefs`: everyone gets
   every kind again.
+
+## First-round notes (December 2026)
+
+Growth loop 2 (`docs/growth_plan.md` section 2). When a golfer who joined
+through someone's invite link, a round they shared, or a claim link they
+sent posts their first round, the golfer who brought them hears once, so
+they can welcome them:
+
+> jake posted their first round at Rancho Park Golf Course. You brought
+> them to Dogleg, so give them a welcome 👋
+
+(Without a course or club name: "jake posted their first round. You
+brought them to Dogleg, so give them a welcome 👋".) It is a new kind of
+notification, `invite_first_round`. Tapping it opens the round. Who
+brought whom comes from `public.referrals` (written for a sign-up from an
+invite link, from a friend's shared round with `?via=`, or from a claim).
+
+The rules the database keeps:
+- **Once per golfer, ever.** A small record, `public.invite_first_round_notes`,
+  remembers it was decided (the two account ids, the round id, what
+  happened, when; no names, no messages). A row is written for each
+  invited golfer's first fresh round once this is live (for a golfer who
+  had already posted, their next fresh round, as `not_first`), also when
+  nothing was sent (private, switched off, capped, already told, banned,
+  not first), and it stays when that
+  round is deleted (no link to rounds, on purpose). Deleting and
+  re-posting a first round never sends it again. Nobody can read the
+  record from the app. Rows go when either account is deleted.
+- **At most 5 a day** for one golfer (rolling 24 hours). A 6th first round
+  that day is never told, not even later.
+- **"First round"** means the golfer has no other round that isn't hidden
+  and wasn't entered after the fact (played more than 7 days before it was
+  posted), the same rule as the existing "posted their first round on
+  Dogleg" welcome. Rounds entered after the fact are only set aside in the
+  golfer's first 30 days (the welcome's window): after that, any other
+  round that isn't hidden makes it `not_first`, so a golfer who has logged
+  late rounds for months isn't announced as posting their first. A golfer
+  with no rounds at all is told whenever they post (unlike the welcome,
+  which stops after 30 days).
+- **Never** for a private or hidden round, or a round entered after the
+  fact ("Add your recent rounds" saves those; they don't use the note up,
+  so the next fresh round still counts). A private first round uses it up
+  quietly. Never if either golfer is banned.
+- **Switch:** Profile → Notifications → "Invited friends' first rounds"
+  (and Mute all). A note that was switched off when it was due is never
+  sent later.
+- **One note about the round, not two** (the rule is "skip if they
+  already heard; a later partner note from jake takes it back"):
+  - If the golfer who brought them already got a note from jake about
+    that round, this one isn't sent. For example "jake posted their first
+    round on Dogleg", which `social_growth.sql` sends to some of jake's
+    followers (while jake's account is new, for a round with a notable
+    badge, or when they follow each other); a follower who didn't get that
+    gets this one instead.
+  - If jake then tags them on that round ("jake played with you at ...")
+    or logs his score from their round ("jake logged their score from your
+    round: 91", the claim flow), that partner note is written as usual and
+    this one is deleted. A golfer who switched off Playing partners keeps
+    this one. If jake later takes them off the round, that partner note
+    goes and this one doesn't come back (the same as the claim flow's
+    "logged their score" today).
+- Like the other round notes, it disappears for its reader while the round
+  is hidden or private, or jake is banned, and comes back after.
+- Posting a round is never affected: a problem in the note is logged as a
+  warning and skipped.
+- Known limit: two fresh rounds saved in one statement (not something the
+  app does: it saves one round at a time) each see the other, so the golfer
+  is recorded `not_first` and nobody is told. The existing first-round
+  welcome behaves the same way.
+
+### Running it
+
+0. **Approve the Privacy Policy wording, then merge the app** (the new
+   paragraph about the first-round note, plus a sentence each about the
+   share picture and the sign-up code; it lives in
+   `frontend/src/pages/PrivacyPolicy.js` and goes live with the app). The
+   merge must come before step 2, which is what starts the notes: until
+   then the live Privacy Policy says nothing about the note or its record,
+   Profile has no switch for it, and the old app shows the note with the
+   round's score. Right after the merge, add the code line to Supabase's
+   "Confirm signup" email (docs/project_status.md, "Loop 2 and the share
+   picture", founder step 2), since the new policy says that email has a
+   code. Do step 1 after the merge too, as docs/project_status.md lists
+   it (all of this SQL after the merge); pasting it before would do no
+   harm, since the latest `claim_links.sql` only adds the new kind to its
+   lists.
+1. `claim_links.sql` must be its latest version, which knows the new kind
+   (so golfers can switch it off):
+   - If the "Claim your round" files are not pasted yet, paste them as
+     planned (`social_growth.sql`, `weekly_card.sql`, `growth_tracking.sql`,
+     `claim_links.sql`): `claim_links.sql` already includes the new kind.
+   - If they are already in, paste **`claim_links.sql`** again (the whole
+     file). It changed by one word in two lists; pasting it again is safe
+     and keeps every switch and link. Last line `claims | ok`.
+   - `social_growth.sql` changed only in its list of kinds (so a future
+     paste keeps the new kind allowed). No need to paste it now.
+   - Whenever `claim_links.sql` is pasted again later, use the repo's
+     latest copy: an older copy (before this change) would drop the new
+     kind from its lists, and golfers could then only stop these notes
+     with Mute all. Once any golfer has switched the new kind off, an
+     older copy doesn't even run: it stops with `check constraint
+     "notification_prefs_type_check" of relation "notification_prefs" is
+     violated by some row` and changes nothing. Paste the latest copy
+     instead.
+   - Whenever `social_growth.sql` is pasted again later, use the repo's
+     latest copy too (not a saved SQL-editor snippet from before December
+     2026). If the notifications table has a list of kinds
+     (`dogleg_notifications_type_check`), an older copy rebuilds it without
+     `invite_first_round`; from then on every first-round note fails that
+     check without an error anyone sees and is recorded `muted` for good.
+     Pasting `first_round_notes.sql` again puts the kind back (its report
+     then says `notification types | ok (list refreshed)`).
+2. Paste **`first_round_notes.sql`** (the whole file) and Run. One
+   transaction: if anything fails, nothing changes. Safe to paste again.
+   The first time, new rounds wait for it to finish (a second or two; it
+   takes the rounds table first, so it can't deadlock with a round being
+   posted). It ends with a small report: `notification types` (ok,
+   "widened the old check" if the notifications table had a list of kinds,
+   or "ok (already allows it)" when pasted again),
+   `first round switch` (on), `first round ledger`, `first round trigger`,
+   `partner notes take it back`, `hidden with its round`, and the **last
+   line `first round notes | ok`**.
+   - If it stops with "Paste the latest claim_links.sql first", do step 1,
+     then this again. (Likewise "Paste the latest social_growth.sql first"
+     or "Run database/security_hardening.sql first".)
+   - If it stops with "... was busy; run this file again in a minute",
+     nothing was changed: run it again.
+3. You do **not** need to re-run `security_hardening.sql` or
+   `handicap_page.sql` afterwards: no new columns on profiles, rounds or
+   comments, and the file locks its own internal functions.
+
+Once merged (step 0), the app has the switch and knows how to show the
+note; nothing writes the note before step 2. If a golfer flips the new switch
+while the database still has the older `claim_links.sql`, the app hides
+just that switch for that page load (the database doesn't know the kind
+yet) and nothing else changes.
+
+### How to check it worked (read-only)
+
+```sql
+-- 1. Both triggers are on (2 rows)
+select tgname from pg_trigger where not tgisinternal
+  and tgname in ('trg_dogleg_round_social_invite', 'trg_dogleg_invite_note_take_back');
+-- 2. The switch (1 row, {"enabled": true})
+select value from public.app_settings where key = 'first_round_notes';
+-- 3. What happened so far (counts only)
+select outcome, count(*) from public.invite_first_round_notes group by outcome order by 1;
+-- 4. The app can't read the record (false, false)
+select has_table_privilege('authenticated', 'public.invite_first_round_notes', 'SELECT'),
+       has_table_privilege('anon', 'public.invite_first_round_notes', 'SELECT');
+```
+
+What the outcomes in check 3 mean: `sent` (told), `already_told` (they
+already had a note from the golfer about that round, such as the
+first-round welcome), `capped` (a 6th in a day), `muted` (switched off, or Mute all),
+`not_first` (the golfer had posted a fresh round before: before this file
+was pasted, while the switch was off, or before the invite was recorded;
+or, more than 30 days after joining, had any round on their profile, even
+one entered after the fact; at launch this is the most common outcome,
+since every invited golfer who has already posted gets one at their next
+fresh round),
+`private` (a private first round), `banned` (either golfer banned, or no
+username). The real check is the test below.
+
+**A test with a second account:** sign up with email from your own invite
+link (`www.dogleg.io/join/<your username>`), post a round played today from
+the new account, and check your main account's bell: "… posted their first
+round at …", once. Post a second round from the new account: nothing more.
+Don't follow the new account from your main account first: then you may
+get the usual "… posted their first round on Dogleg" instead (the same
+news, so this one is skipped, and check 3 says `already_told`).
+
+### The kill switch
+
+No new first-round notes from then on (nothing is deleted; first rounds
+posted while it is off are not told later):
+
+```sql
+update public.app_settings set value = jsonb_set(value, '{enabled}', 'false') where key = 'first_round_notes';
+```
+
+(`'true'` turns it back on.) Pasting `first_round_notes.sql` again never
+changes it. Each golfer's own switch is theirs; to see how many switched
+it off, run `database/scoreboard/claims.sql` (its "Muted:" lines count
+every kind).
+
+### How to roll it back
+
+First choice: the kill switch above. To remove it completely (run as one
+block):
+
+```sql
+begin;
+drop trigger if exists trg_dogleg_round_social_invite on public.rounds;
+drop trigger if exists trg_dogleg_invite_note_take_back on public.notifications;
+drop policy if exists dogleg_invite_notifications_visible on public.notifications;
+drop function if exists public.dogleg_invite_first_round_note(), public.dogleg_invite_note_take_back(),
+  public.dogleg_first_round_notes_on();
+drop table if exists public.invite_first_round_notes;
+delete from public.app_settings where key = 'first_round_notes';
+delete from public.notifications where type = 'invite_first_round';
+commit;
+```
+
+What stays, on purpose: the kind `invite_first_round` in the lists of
+kinds (`claim_links.sql`, `social_growth.sql`, and the notifications
+table's check if it has one; harmless), and golfers'
+`invite_first_round` switches (harmless; the app hides the switch only if
+saving it fails).
 
 ## Run order for the November 2026 hardening release
 

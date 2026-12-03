@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import CourseSearch, { readRecentRound } from './CourseSearch'
 import { roundsService, createRoundId } from '../services/roundsService'
+import { partnersService } from '../services/partnersService'
 
 // "Add your recent rounds" hands a round from the handicap calculator played
 // in the last 8 days to Add Round: the score form opens filled in (course,
@@ -16,7 +17,9 @@ jest.mock('../context/AuthContext', () => ({
 }))
 jest.mock('../services/partnersService', () => ({
   ...jest.requireActual('../services/partnersService'),
-  partnersService: { loadTaggedRound: jest.fn(), linkPartnerRound: jest.fn() },
+  // (the score form's "Who'd you play with?" reads the recent partners;
+  // CourseSearch.picks.test.js covers saving picks)
+  partnersService: { loadTaggedRound: jest.fn(), linkPartnerRound: jest.fn(), getRecentPartners: jest.fn(), addRoundPartners: jest.fn() },
 }))
 jest.mock('../services/roundsService', () => ({
   roundsService: { saveRound: jest.fn() },
@@ -65,6 +68,7 @@ async function renderWith(state) {
 }
 
 beforeEach(() => {
+  partnersService.getRecentPartners.mockResolvedValue({ data: [], error: null })
   createRoundId.mockReturnValue(NEW_ROUND)
   roundsService.saveRound.mockImplementation(async (round) => ({ data: { id: round.id, total_score: 86 }, error: null }))
   jest.spyOn(window, 'confirm').mockReturnValue(true)

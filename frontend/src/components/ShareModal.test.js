@@ -1,5 +1,6 @@
-import { render, waitFor, screen, fireEvent } from '@testing-library/react'
+import { render, waitFor, screen, fireEvent, act } from '@testing-library/react'
 import ShareModal from './ShareModal'
+import { trackEvent } from '../utils/track'
 
 // The share image is drawn on a <canvas>, which jsdom doesn't implement.
 // These tests swap in a canvas that records the text drawn on it, which is
@@ -8,9 +9,12 @@ let mockAuth = { user: null }
 jest.mock('../context/AuthContext', () => ({
   useAuth: () => mockAuth,
 }))
+jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 
 let drawnText
 let originalImage
+
+const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
 function recordingContext() {
   const state = {}
@@ -32,6 +36,9 @@ beforeEach(() => {
   jest.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => 'data:image/png;base64,')
   jest.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob(['png'])))
   // Images (the logo) "fail" straight away, so the image falls back to text
+  // The preview is the drawn PNG's object URL (utils/roundShareImage.js)
+  URL.createObjectURL = jest.fn(() => 'blob:preview')
+  URL.revokeObjectURL = jest.fn()
   originalImage = global.Image
   global.Image = class {
     set src(value) {
@@ -44,6 +51,8 @@ beforeEach(() => {
 
 afterEach(() => {
   global.Image = originalImage
+  delete URL.createObjectURL
+  delete URL.revokeObjectURL
   jest.restoreAllMocks()
 })
 
@@ -221,5 +230,112 @@ describe('the round link names whoever shares it', () => {
     await waitFor(() => expect(share).toHaveBeenCalledWith(expect.objectContaining({
       url: `${window.location.origin}/join/mike?ch=share`,
     })))
+  })
+})
+
+describe('the picture (drawn by utils/roundShareImage.js) and Share Image', () => {
+  afterEach(() => {
+    delete navigator.share
+    delete navigator.canShare
+    delete navigator.clipboard
+  })
+
+  it('previews the same PNG it shares, and lets it go when the card closes', async () => {
+    const { unmount } = render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+    const preview = await screen.findByRole('img', { name: 'Preview' })
+    expect(preview).toHaveAttribute('src', 'blob:preview')
+    // One drawing, at full size
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
+    unmount()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview')
+  })
+
+  it('waits up to 20 s for a slow photo (the post-round screen waits 4 s), so the photo stays on the picture', async () => {
+    jest.useFakeTimers()
+    // The logo fails at once; the photo answers only after 10 s
+    global.Image = class {
+      set src(value) {
+        this._src = value
+        const slow = String(value).includes('photo.jpg')
+        setTimeout(() => (slow ? this.onload && this.onload() : this.onerror && this.onerror(new Error('no logo'))), slow ? 10000 : 0)
+      }
+      get src() { return this._src }
+    }
+    try {
+      render(<ShareModal round={{ ...eighteenOnANineHoleCourse, photo: 'https://example.com/photo.jpg' }} username="alex_fairway" onClose={() => {}} />)
+      for (let i = 0; i < 6; i += 1) await act(async () => { jest.advanceTimersByTime(1000) })
+      // Past the post-round screen's 4 s: still waiting for the photo
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+      for (let i = 0; i < 6; i += 1) await act(async () => { jest.advanceTimersByTime(1000) })
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('"Preview unavailable" when it can\'t be drawn', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    HTMLCanvasElement.prototype.getContext.mockImplementation(() => null)
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+    expect(await screen.findByText('Preview unavailable')).toBeInTheDocument()
+    // Nothing to share as a picture: no Share Image (it would do nothing),
+    // and the link buttons still work
+    expect(screen.queryByRole('button', { name: /Share Image/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Share directly to Instagram|Download image to share/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Copy Link/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Copy for group chat/ })).toBeEnabled()
+  })
+
+  it('Share Image sends the picture and the link only: no title, no sentence', async () => {
+    mockAuth = { user: { id: 'user-1' }, profile: { id: 'user-1', username: 'alex_fairway' } }
+    const share = jest.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+    Object.defineProperty(navigator, 'canShare', { value: jest.fn(() => true), configurable: true })
+    const onClose = jest.fn()
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={onClose} />)
+    await screen.findByRole('img', { name: 'Preview' })
+    fireEvent.click(screen.getByRole('button', { name: /Share Image/ }))
+    await flush()
+
+    expect(share).toHaveBeenCalledTimes(1)
+    const payload = share.mock.calls[0][0]
+    expect(Object.keys(payload).sort()).toEqual(['files', 'text'])
+    expect(payload.text).toBe(`${window.location.origin}/rounds/ABC123?via=alex_fairway&ch=share`)
+    expect(payload.files[0].name).toBe('dogleg-round-ABC123.png')
+    expect(trackEvent).toHaveBeenCalledWith('round_share', { from: 'share_modal', method: 'share_sheet' })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('closing the share sheet is not a share and not an error', async () => {
+    const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {})
+    Object.defineProperty(navigator, 'share', {
+      value: jest.fn(() => Promise.reject(Object.assign(new Error('closed'), { name: 'AbortError' }))), configurable: true,
+    })
+    Object.defineProperty(navigator, 'canShare', { value: jest.fn(() => true), configurable: true })
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+    await screen.findByRole('img', { name: 'Preview' })
+    fireEvent.click(screen.getByRole('button', { name: /Share Image/ }))
+    await flush()
+    expect(trackEvent).not.toHaveBeenCalledWith('round_share', expect.anything())
+    expect(alertSpy).not.toHaveBeenCalled()
+  })
+
+  it('no picture sharing (a computer): downloads it', async () => {
+    const clicked = []
+    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click() { clicked.push(this.download) })
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+    await screen.findByRole('img', { name: 'Preview' })
+    fireEvent.click(screen.getByRole('button', { name: /Share Image/ }))
+    await flush()
+    expect(clicked).toEqual(['dogleg-round-ABC123.png'])
+    expect(trackEvent).toHaveBeenCalledWith('round_share', { from: 'share_modal', method: 'save_image' })
+  })
+
+  it('Copy Link counts as a share (which button, nothing else)', async () => {
+    const writeText = jest.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    render(<ShareModal round={eighteenOnANineHoleCourse} username="alex_fairway" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Link' }))
+    await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('round_share', { from: 'share_modal', method: 'copy_link' }))
   })
 })

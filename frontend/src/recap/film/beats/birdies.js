@@ -32,7 +32,7 @@ export function birdieLayout(count, { wrap = false } = {}) {
     return { r: 15, numPx: 17, clubDy: 33, monthDy: 49, cells: Array.from({ length: count }, (_, i) => ({ x: xs[i % 3], y: 206 + Math.floor(i / 3) * 66 + 16 })) }
   }
   // 13 to 20 cells, four across, the block centred between the hero (and
-  // its "Including" line) and the hole-of-year lines from 492. The badge is
+  // its "Including" line) and the hole-of-year lines (holeLineY). The badge is
   // 14 u with its number at 14 u, so "17" keeps clear of the ring. Up to 16
   // cells, a club name that doesn't fit one line takes two (`wrap`): the
   // rows are then 70 u apart, not 56
@@ -164,6 +164,23 @@ export function fitHoleLine(m, text, family, { px = 15, minPx = 13, weight = 600
 }
 export const HOLE_LINE_STEP = 20
 
+// Where the hole-of-the-year line starts (its first baseline). Under four
+// rows of two-line club names (13-16 badges) or five rows (17-20) a fixed
+// 492 left about 9 u between the last name and the line's capitals, the
+// grid's own gap from a name to the next badge, so the line read as one
+// more row, or as a third line of the name above it. It now keeps
+// HOLE_LINE_AIR from the last name's baseline: about 23 u of air over its
+// capitals (two lines end at 524, three at 544, clear of the watermark)
+export const HOLE_LINE_AIR = 34
+export function holeLineY(count, layout) {
+  if (count <= 6) return 470
+  if (count <= 12) return 500
+  const last = layout.cells[layout.cells.length - 1]
+  if (!last) return 492
+  const nameBaseline = last.y + layout.clubDy + ((layout.clubLines || 1) - 1) * CLUB_LINE
+  return Math.max(492, nameBaseline + HOLE_LINE_AIR)
+}
+
 function prepareCells(d, env) {
   const cells = d.cells
   const timing = birdieTiming(cells.length)
@@ -245,7 +262,7 @@ function drawCells(ctx, t, d, p, prep, base) {
     })
   })
   faded(ctx, base, seg(t, timing.lineAt, timing.lineAt + 0.4), () => {
-    const y0 = count <= 6 ? 470 : count <= 12 ? 500 : 492
+    const y0 = holeLineY(count, layout)
     p.lines.forEach((line, i) => paint(ctx, line, X0, y0 + i * HOLE_LINE_STEP, { px: p.linePx || 15, family: f, weight: 600, color: COLORS.ink }))
   })
 }
@@ -255,13 +272,26 @@ function prepareParsOrLite(d, env, variant) {
   return { unitX: X0 + measureBig(env.measure, d.nText, 96, env.fonts.display) + UNIT_GAP }
 }
 
-// The pars grid: up to 8 rows (one per round) of squares, 16 u with 4 u
-// between them while a row's pars fit, smaller for long rows (18 across
-// still fits in 312 u)
+// The pars grid: up to 8 rows (one per round) of squares, each under its
+// label: 16 u with 4 u between them while a row's pars fit, smaller for
+// long rows (18 across still fits in 312 u). Eight rows fill the band from
+// PARS_TOP to PARS_BOTTOM; four or fewer get bigger squares (up to 24 u,
+// rows 56 u apart), and fewer than eight sit in the band's middle (three
+// rows at its top left the lower half of the frame white, as the courses
+// list and the lite badges no longer do)
+export const PARS_TOP = 220
+export const PARS_BOTTOM = 520
 export function parsGrid(rows) {
+  const n = Math.max(1, rows.length)
   const most = Math.max(1, ...rows.map((r) => r.pars))
-  const pitch = Math.min(20, (COL_W + 4) / most)
-  return { pitch, size: Math.min(16, pitch - 4), rowStep: 38 }
+  const roomy = n <= 4
+  const pitch = Math.min(roomy ? 28 : 20, (COL_W + 4) / most)
+  const size = Math.min(roomy ? 24 : 16, pitch - 4)
+  const rowStep = roomy ? 56 : 38
+  // from the first row's top (its label) to the last row's squares
+  const used = (n - 1) * rowStep + 18 + size
+  const top = PARS_TOP + Math.max(0, Math.round((PARS_BOTTOM - PARS_TOP - used) / 2))
+  return { pitch, size, rowStep, top }
 }
 
 function drawPars(ctx, t, d, p, prep, base) {
@@ -277,7 +307,7 @@ function drawPars(ctx, t, d, p, prep, base) {
   const g = p.grid
   let k = 0
   d.rows.forEach((row, i) => {
-    const top = 220 + i * g.rowStep
+    const top = g.top + i * g.rowStep
     faded(ctx, base, seg(t, 0.4, 0.8), () => caps(ctx, prep, row.label, X0, top + 13))
     for (let j = 0; j < row.pars; j++) {
       if (k < filled) fillRound(ctx, X0 + j * g.pitch, top + 18, g.size, g.size, Math.min(4, g.size / 3), COLORS.green)

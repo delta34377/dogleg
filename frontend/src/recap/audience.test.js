@@ -63,7 +63,8 @@ describe('forAudience', () => {
     const mixed = share('mapMixed')
     expect(mixed.clubs.filter((c) => !c.privateOnly).map((c) => c.short)).toEqual(['Papago', 'Starr Pass', 'Dobson Ranch'])
     // (verify round 3) the hidden private-only club is in California: "4
-    // courses in Arizona" would be false, so the shared film names no state
+    // courses in Arizona" would be false, so the shared film's states line
+    // names no state
     expect(mixed.clubsTotal).toBe(4)
     expect(mixed.states).toEqual({ count: 0, onlyCode: null, onlyName: null, abroad: 0 })
     expect(filmOf('mapMixed').states.count).toBe(2)

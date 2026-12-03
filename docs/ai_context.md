@@ -1429,10 +1429,14 @@ and without a 1 January index the shared beat is a first handicap (no chart, sta
 poster's stand-in tile follows it, `FilmView.js` `shareHandicapTile`); the share map's
 distance line is the two named public clubs farthest apart ("Farthest
 apart: A and B, N miles", 10 miles or more), never measured from the
-golfer's most-played club; the shared film names no state when any club
-was played only in private rounds (it still counts every course, so "in
-Arizona" could be false, and such a club's state is never read, so the
-line can't tell whether the private rounds were elsewhere; `shareStates`);
+golfer's most-played club; the shared film's states line ("in Arizona",
+"Across 3 states") is left out when any club was played only in private
+rounds (it still counts every course, so "in Arizona" could be false, and
+such a club's state is never read, so the line can't tell whether the
+private rounds were elsewhere; `shareStates`); a map close-up's corner
+still names the state (or two) of the public pins in view (`deriveMap`
+keeps each public pin's own state; a private-only club has no pin), the
+same whichever state the private-only club is in;
 whether the shared map replays is judged from public rounds' days only
 (`shareDatesReliable`); moving a private round to another club, course,
 tee or day of its month never changes the share plan or a drawn frame
@@ -1442,9 +1446,11 @@ picks, its handicap series one point per rated day, and the badges as
 a private best round (the film's hero, or v1's `best_round` with
 `is_private`), or for a public one that a private round ties (`derive.js`
 `tiesBest`, so the picture never tells which came first), it shows the
-score without its to-par (`fallbackVsPar`), and
-the v1 story's picture after an engine failure on the end screen keeps
-the switches (`shareOptionsRef`); to par only from a real par at +9 or
+score without its to-par (`fallbackVsPar`), and never the WEEK STREAK
+tile (`recapShareTiles` `streak: false`: `get_year_recap`'s streak counts
+private rounds, so it moved with a private round's week); the v1 story's
+picture after an engine failure on the end screen keeps the switches and
+leaves out the streak too (`shareOptionsRef`); to par only from a real par at +9 or
 better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
 `copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
@@ -1453,9 +1459,11 @@ text under 13 u (13 CSS px or more on phones from 360 px wide, about
 centred on the season, so a 0.1 change isn't a full-height cliff) and its
 start, end and low labels are placed where the chart's line never crosses
 them; every count runs 1, 2, 3 ... with its unit singular at 1 (`unitFor`);
-a counting hero's unit sits past the widest count with as many digits as
-the one shown (`countUnit`'s `byLen`, `unitXFollow`), glides on when the
-count gains a digit and settles next to the final number; a golfer's club
+a counting hero's unit waits past the widest count still to come in the
+shown count's run (its number of digits, and at the total's length its
+first digit; `countUnit`'s `slots`, `unitSlots`, `unitXFollow`; `byLen`
+past 100,000), only steps left within a run, glides right when a new run
+starts and settles next to the final number; a golfer's club
 name is never cut mid-word (the birdie grid wraps it onto two lines or
 keeps whole words, `clubLabel`; `shortName` keeps "GC" / "CC" on a club
 named after a state or country, so "Colorado Golf Club" is never just

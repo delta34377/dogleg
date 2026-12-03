@@ -528,6 +528,9 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
             handicap: shareHandicapTile(filmRef.current, togglesRef.current.handicap !== false),
             // a private best round shows only its score in the shared film
             vsPar: fallbackVsPar(filmRef.current, recap),
+            // the weeks in a row count private rounds, so they could tell
+            // a private round's week (StoryFallback recapShareTiles)
+            streak: false,
           })
           blob = await canvasToBlob(canvas)
           canvas.width = 0
@@ -617,14 +620,16 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
   }, [phase, refreshShare])
 
   // What the v1 story's share picture must follow if the engine fails from
-  // here on: the switches (and a private best round's to-par), as the
-  // poster's fallback does (final pass round 1: after a switch, a failure
-  // showed the v1 story's picture with the HANDICAP tile back)
+  // here on: the switches (and a private best round's to-par), and no WEEK
+  // STREAK tile, as the poster's fallback does (final pass round 1: after a
+  // switch, a failure showed the v1 story's picture with the HANDICAP tile
+  // back)
   const rememberStoryShare = useCallback(() => {
     if (!storyShareRef) return
     storyShareRef.current = {
       handicap: shareHandicapTile(filmRef.current, togglesRef.current.handicap !== false),
       vsPar: fallbackVsPar(filmRef.current, recap),
+      streak: false,
     }
   }, [storyShareRef, recap])
 

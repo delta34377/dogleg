@@ -518,7 +518,9 @@ At the end the phone makes a video (MP4, H.264, 1080 x 1920, silent; 720p
 on a slow phone) and a picture (PNG 1080 x 1920) of the **share film**: the
 same film without private-round names, dates and cards (a private round
 is drawn from its total) or private-only clubs (not even their
-state: with one, the share film names no state at all) and with its
+state: with one, the share film has no states line ("in Arizona",
+"Across 3 states"); a map close-up still names the state of the public
+courses it shows, never the private-only club's) and with its
 handicap chart drawn one point per month (the index after the month's
 last rated day), never by day, and
 without what the golfer switched off (Course names, Map, Your handicap). "Send to my golf group" (right under the poster, above the
@@ -716,8 +718,9 @@ season, on `/join/...` and on `/j/.../c` it is the plain invite sign-up.
 **Re-checked after the final-pass fixes (2026-12-03):** the shared film
 no longer reads where a club played only in private rounds is (comparing
 its state with the public clubs' told viewers whether the private rounds
-were played elsewhere): with such a club it names no state
-(`shareStates`); whether the shared map replays is judged from public
+were played elsewhere): with such a club its states line names no state
+(`shareStates`; a map close-up, added later, names only its public pins'
+state); whether the shared map replays is judged from public
 rounds only; the map part is 8.0 s, so its end line ("Farthest apart:
 …") reads for 1.65 s (was 0.65 s; films now run up to 50.0 s, `rich`
 50.0 s) and the handicap chart's line for 1.75 s (was 1.35 s); after the
@@ -976,9 +979,34 @@ Fixes from the Daylight review (same branch):
   shows its holes and strokes on the end card; the save sheet's white
   poster has an edge; the preview picture's hole sits wholly inside it,
   clear of the landing's crop.
-- Privacy 3.6 is unchanged: nothing new is shown (the corner state is one
-  the film already counts; in the shared film only clubs with public
-  rounds have a pin), and B2 no longer carries any hole score.
+- Privacy 3.6 is unchanged: nothing new is shown (the corner state is a
+  public course's own state, one of "the states" 3.6 lists; in the shared
+  film only clubs with public rounds have a pin, so it is never a
+  private-only club's state; with such a club the courses part names no
+  state, and the corner is then the only state the shared film names),
+  and B2 no longer carries any hole score.
+
+Fixes from the second Daylight review (same branch):
+- The stand-in picture (v1's share card, when the film's poster can't be
+  drawn or the engine fails on the end screen) has no WEEK STREAK tile:
+  the streak counts private rounds, so it could tell a private round's
+  week. See Known limits for the 3.6 wording this asks of the founder.
+- Count-ups: the unit waits past the widest count still to come in its
+  run (its number of digits, and at the total's length its first digit),
+  not the widest of the whole length, so "shots" sits much closer while a
+  four-digit count slows to its total; it still never moves with each
+  number (`unitSlots`, `unitXFollow`).
+- The hole-of-the-year line sits about 23 u under four rows of two-line
+  club names (13-16 badges) or five rows (17-20), not 9 u, so it no longer
+  reads as one more row (`holeLineY`).
+- The pars version of the birdies part (no birdies, 5 or more pars) sits
+  in the middle of its band with fewer than 8 rounds, with bigger squares
+  for 4 or fewer (`parsGrid`).
+- The map: labels keep 10 u from each other and 16 u from every other pin
+  where they can (`LABEL_GAP`, `PIN_AIR`), so two clubs a few miles apart
+  no longer read as one two-line block; they fade in once the camera is
+  at rest, never while it is still zooming; a close-up's corner state is
+  ink2 (6.9:1 on the card; ink3 was 4.4:1).
 
 **Known limits**
 - One leftover in the shared film's privacy, rare: with more than 40
@@ -1002,10 +1030,18 @@ Fixes from the Daylight review (same branch):
   touches the nine-hole beginners the landing brings in. For the founder
   at the 3.6 sign-off.
 - The stand-in picture (used when the film's poster can't be drawn, and
-  the v1 story's share picture) counts private rounds in its WEEK STREAK
-  ("weeks in a row") and BADGES tiles, so those two numbers can change
-  with a private round's week or course. Numbers only, with no dates or
-  names on that picture; for the founder at the 3.6 sign-off.
+  the v1 story's share picture after the engine fails on the end screen)
+  counts private rounds in its BADGES tile, so that number can change
+  with a private round's course. A number only, with no dates or names on
+  that picture; for the founder at the 3.6 sign-off. It no longer has the
+  WEEK STREAK tile (`recapShareTiles` `streak: false`, from both of
+  FilmView's stand-ins): `get_year_recap` counts private rounds in the
+  streak, so with the other numbers the same the tile moved with a
+  private round's week (public rounds on May 4, 11 and 25 read 4 with a
+  private one on May 18, 2 with it on May 29), and across a month's edge
+  could give its day. v1's own picture, on a phone that can't play the
+  film, keeps the tile. Privacy 3.6's third paragraph still lists "weeks
+  in a row" for this picture; a wording change is with the founder.
 - The Feed banner ("Your 2026 film is ready") asks again only when it
   mounts: after a new golfer's first saved rounds it shows on the next
   reload, or when the Feed switches from its empty view to its list, not

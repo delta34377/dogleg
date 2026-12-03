@@ -15,8 +15,9 @@ import { cameraAt, toScreen } from '../mapTour'
 import { prepareFilm } from './prepare'
 import { drawFilm } from './drawFilm'
 import { createLayerCache } from './layers'
+import { COLORS } from './theme'
 import { BEATS } from './beats'
-import { crossings, placeLabels, regionLabel, viewKey } from './beats/map'
+import { LABELS_IN, LABEL_GAP, PIN_AIR, crossings, labelsAt, placeLabels, regionLabel, viewKey } from './beats/map'
 
 let mock
 beforeAll(() => { mock = installCanvasMock() })
@@ -169,7 +170,29 @@ test('a close-up names its state in a free corner of the card', async () => {
   const ctx = createRecordingCtx()
   BEATS.map.draw(ctx, move.t1 + 0.2, beat, prep)
   expect(texts(ctx)).toContain('ARIZONA')
+  // in ink2: 13 u caps on the card's `track` grey need 4.5:1 (ink3 there
+  // was 4.39:1)
+  let fill = null
+  let color = null
+  for (const e of ctx.__log) {
+    if (e[0] === 'set:fillStyle') fill = e[1]
+    if (e[0] === 'fillText' && e[1] === 'ARIZONA') color = fill
+  }
+  expect(color).toBe(COLORS.ink2)
+  expect(contrast(color, COLORS.track)).toBeGreaterThanOrEqual(4.5)
+  expect(contrast(COLORS.ink3, COLORS.track)).toBeLessThan(4.5)
 })
+
+// WCAG 2 contrast of two #rrggbb colours
+function contrast(a, b) {
+  const lum = (hex) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl
+  }
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
 
 test('regionLabel: one or two states, never three; a corner nothing else takes', () => {
   const w = (s) => s.length * 8
@@ -206,4 +229,73 @@ test('a label goes where the fewest arcs cross it, and is marked when one still 
   expect(crossed.crossed).toBe(true)
   expect(crossings([100, 0, 110, 10], [flat(40, 200, 5)])).toBe(1)
   expect(crossings([100, 0, 110, 10], [flat(40, 200, 50)])).toBe(0)
+})
+
+// ---- Two clubs a few miles apart in a close-up ------------------------------
+//
+// Verify round 1 (Daylight): the first label ran left of its pin, over the
+// second club; the second sat 6 u under it, right of its own pin and right
+// under the first pin, so the two names read as one block and neither pin
+// had a clear name. Each label now keeps LABEL_GAP from the other and is
+// nearer its own pin than any other
+
+const CARD = [32, 188, 328, 492]
+const labelBox = (l) => {
+  const x0 = l.align === 'right' ? l.x - l.w : l.align === 'center' ? l.x - l.w / 2 : l.x
+  return [x0, l.y - 11, x0 + l.w, l.y + 2.5]
+}
+const pinToBox = ([x, y], b) => Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3]))
+const boxGap = (a, b) => Math.max(a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3])
+
+test('two nearby clubs: their labels keep apart, each nearer its own pin', () => {
+  const upper = { clubKey: 'u', label: 'Synthetic Upper Club', xy: [195.6, 215.4], big: false }
+  const lower = { clubKey: 'l', label: 'Synthetic Lower Club', xy: [126.9, 248], big: false }
+  const w = (s) => (s === upper.label ? 124.7 : 128.4)
+  // arcs through the places right of and under the lower pin
+  const lines = [flat(150, 300, 250), flat(40, 200, 268)]
+  const placed = placeLabels([upper, lower], w, lines, CARD)
+  expect(placed.size).toBe(2)
+  const a = labelBox(placed.get('u'))
+  const b = labelBox(placed.get('l'))
+  expect(boxGap(a, b)).toBeGreaterThanOrEqual(LABEL_GAP - 0.5)
+  for (const [own, other, box] of [[upper, lower, a], [lower, upper, b]]) {
+    expect(pinToBox(own.xy, box)).toBeLessThan(pinToBox(other.xy, box))
+    expect(pinToBox(other.xy, box)).toBeGreaterThanOrEqual(PIN_AIR - 2.5)
+  }
+  // (with no room to keep apart, a label still goes where it touches nothing)
+  const tight = placeLabels([upper, lower], w, lines, [58, 200, 268, 262])
+  expect(tight.size).toBeGreaterThanOrEqual(1)
+})
+
+// The labels are placed for the view at rest: they fade in once the camera
+// is there, never while the pins are still closer together
+test('labels are hidden while the camera moves in, and fade in once it rests', async () => {
+  const film = pairYear()
+  const plan = planFilm(forAudience(film, 'app'), { audience: 'app' })
+  const beat = plan.beats.find((b) => b.id === 'map')
+  const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
+  const { tour, labels, byKey } = prep.byBeat.map
+  expect(tour.moves.length).toBeGreaterThan(0)
+  let shown = 0
+  const inMove = []
+  const touching = []
+  for (let t = 0; t < beat.dur; t += 1 / 30) {
+    const cam = cameraAt(tour, t)
+    const ls = labelsAt(tour, t, cam)
+    if (cam.move && t >= cam.move.t0 + 0.15 && ls.alpha > 0) inMove.push(t)
+    if (ls.set === null || ls.alpha <= 0) continue
+    shown += 1
+    // drawn where they are at this moment: never on top of each other
+    const boxes = (labels[ls.set] || []).map((l) => {
+      const [x, y] = toScreen(byKey.get(l.clubKey).base, cam.view)
+      return labelBox({ ...l, x: x + l.dx, y: y + l.dy })
+    })
+    boxes.forEach((p, i) => boxes.slice(i + 1).forEach((q) => { if (boxGap(p, q) < 0) touching.push(t) }))
+  }
+  expect(inMove).toEqual([])
+  expect(touching).toEqual([])
+  expect(shown).toBeGreaterThan(30)
+  const m = tour.moves[0]
+  expect(labelsAt(tour, m.t1 + LABELS_IN / 2, cameraAt(tour, m.t1 + LABELS_IN / 2)).alpha).toBeCloseTo(0.5, 6)
+  expect(labelsAt(tour, m.t1 + LABELS_IN, cameraAt(tour, m.t1 + LABELS_IN)).alpha).toBe(1)
 })

@@ -133,6 +133,17 @@ async function toEnd() {
 // The v1 story's first card
 const findStory = () => screen.findByText('rounds posted')
 
+// (the v1 card has a radial glow the recording canvas lacks)
+function withRadialGradient() {
+  const recording = HTMLCanvasElement.prototype.getContext
+  HTMLCanvasElement.prototype.getContext = function getContext(kind) {
+    const ctx = recording.call(this, kind)
+    if (ctx && !ctx.__state.createRadialGradient) ctx.createRadialGradient = () => ({ addColorStop() {} })
+    return ctx
+  }
+}
+const drewStreak = (ctx) => ctx.__log.some((e) => e[0] === 'fillText' && /WEEK STREAK|weeks in a row/.test(String(e[1])))
+
 describe('when the engine fails, the v1 story', () => {
   test('buildFilmData throwing', async () => {
     buildFilmData.mockImplementation(() => { throw new Error('odd data') })
@@ -259,6 +270,32 @@ describe('the poster', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Your handicap' }))
     await waitFor(() => expect(v1Cards().length).toBeGreaterThan(before))
     expect(drewHandicap(v1Cards()[v1Cards().length - 1])).toBe(false)
+    // (with the HANDICAP tile out, v1's own picture would have room for
+    // WEEK STREAK; standing in for the film's, it never has it)
+    expect(v1Cards().some(drewStreak)).toBe(false)
+  })
+
+  // The weeks in a row count private rounds, so the tile told a private
+  // round's week (public rounds on May 4, 11 and 25: 4 with a private one
+  // on May 18, 2 with it on May 29); the film's picture never tells its day
+  test('the v1 card as the poster has no WEEK STREAK tile, whatever the streak', async () => {
+    renderPoster.mockRejectedValue(new Error('toBlob gave nothing'))
+    withRadialGradient()
+    const v1Cards = () => canvasMock.contexts.filter((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && e[1] === 'MY 2026 ON DOGLEG'))
+    const p = persona('upIndex')
+    const recap = { ...p.recap, longest_streak_weeks: 4, reactions_received: 0, achievements_count: 0 }
+    // (v1's own tiles for this year do have it)
+    expect(recapShareTiles(recap).map((x) => x.label)).toContain('WEEK STREAK')
+    render(
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <FilmView recap={recap} wrap={p.wrap} year={2026} username={p.username} onClose={jest.fn()} />
+      </MemoryRouter>,
+    )
+    await toEnd()
+    await screen.findByRole('img', { name: /^The end of your 2026 film/ })
+    await waitFor(() => expect(v1Cards().length).toBeGreaterThan(0))
+    expect(v1Cards().some(drewStreak)).toBe(false)
+    expect(v1Cards().some((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && e[1] === 'BIRDIES'))).toBe(true)
   })
 
   // Final pass round 1: a switch refreshes the share film; when that fails,
@@ -282,6 +319,8 @@ describe('the poster', () => {
     expect(await findStory()).toBeInTheDocument()
     await waitFor(() => expect(v1Cards().length).toBeGreaterThanOrEqual(2))
     expect(v1Cards().some(drewHandicap)).toBe(false)
+    // it stands in for the film's picture: no WEEK STREAK either
+    expect(v1Cards().some(drewStreak)).toBe(false)
   })
 
   test('fallbackHandicapTile: the switch, and every direction stated neutrally', () => {

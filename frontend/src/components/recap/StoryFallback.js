@@ -298,7 +298,13 @@ const font = (weight, size) => `${weight} ${size}px ${FONT_STACK}`
 // vsPar false (FilmView, when this picture stands in for the film's poster
 // and the film's best round is private): the best round's score only, as
 // the shared film shows a private best round
-export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true } = {}) {
+// streak false (FilmView, whenever this picture stands in for the film's
+// picture): no WEEK STREAK tile. get_year_recap counts private rounds in
+// the streak, so with the other numbers fixed it moved with a private
+// round's week (public rounds on May 4, 11 and 25 read 4 with a private
+// one on May 18, 2 with it on May 29), which the film's picture never
+// tells. v1's own picture keeps the tile
+export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true, streak = true } = {}) {
   const tiles = []
   if (recap.best_round) {
     const vsPar = withVsPar === false ? null : shownVsPar(recap.best_round.vs_par)
@@ -326,7 +332,7 @@ export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true } = {
   }
   if (recap.reactions_received > 0) tiles.push({ label: 'REACTIONS', value: formatCount(recap.reactions_received), sub: 'from friends' })
   if (recap.achievements_count > 0) tiles.push({ label: 'BADGES', value: formatCount(recap.achievements_count), sub: 'earned' })
-  if (recap.longest_streak_weeks >= 2) tiles.push({ label: 'WEEK STREAK', value: String(recap.longest_streak_weeks), sub: 'weeks in a row' })
+  if (streak !== false && recap.longest_streak_weeks >= 2) tiles.push({ label: 'WEEK STREAK', value: String(recap.longest_streak_weeks), sub: 'weeks in a row' })
   return tiles.slice(0, 6)
 }
 
@@ -360,8 +366,8 @@ function loadImage(src, timeoutMs = 3000) {
 // keeps the channel in the path (utils/invite.js). (FilmView also uses this
 // image as the poster when the film's own poster can't be drawn, passing
 // `handicap` so the image follows the "Your handicap" switch and says what
-// the film says; see recapShareTiles.)
-export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, handicap, vsPar = true }) {
+// the film says, and `streak: false`; see recapShareTiles.)
+export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, handicap, vsPar = true, streak = true }) {
   const canvas = document.createElement('canvas')
   canvas.width = IMG_W * scale
   canvas.height = IMG_H * scale
@@ -449,7 +455,7 @@ export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, ha
     20, 228, 320, 14, 500)
 
   // Stat tiles, two to a row
-  const tiles = recapShareTiles(recap, { handicap, vsPar })
+  const tiles = recapShareTiles(recap, { handicap, vsPar, streak })
   const tileW = 154
   const tileH = 78
   const gap = 12
@@ -540,9 +546,10 @@ function StoryCard({ card }) {
 }
 
 // shareOptionsRef (FilmView): when the film fell back after its end screen
-// opened, { handicap, vsPar } for the share picture, so it keeps the
-// golfer's switches (no HANDICAP tile after "Your handicap" was switched
-// off) and a private best round's score without its to-par
+// opened, { handicap, vsPar, streak } for the share picture, so it keeps
+// the golfer's switches (no HANDICAP tile after "Your handicap" was
+// switched off), a private best round's score without its to-par, and no
+// WEEK STREAK tile (it then stands in for the film's picture)
 export default function StoryFallback({ recap, year, username, onClose, shareOptionsRef = null }) {
   const [index, setIndex] = useState(0)
   const [image, setImage] = useState({ status: 'idle', preview: null, blob: null })
@@ -579,7 +586,10 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
     let cancelled = false
     setImage({ status: 'drawing', preview: null, blob: null })
     const shareOptions = shareOptionsRef?.current || null
-    const options = shareOptions ? { handicap: shareOptions.handicap, vsPar: shareOptions.vsPar !== false } : {}
+    // (a stand-in for the film's picture: no WEEK STREAK unless asked for)
+    const options = shareOptions
+      ? { handicap: shareOptions.handicap, vsPar: shareOptions.vsPar !== false, streak: shareOptions.streak === true }
+      : {}
     ;(async () => {
       try {
         const small = await drawRecapImage({ recap, username, inviteUrl, scale: 1.5, ...options })

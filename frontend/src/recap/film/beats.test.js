@@ -13,7 +13,7 @@ import { MIN_RANGE, chartGeometry, segmentHitsBox } from './beats/handicap'
 import { ARC_WIDTH, SETTLED_ALPHA, arcInBox, arcPoints, bordersAlpha } from './beats/map'
 import { MIN_ARC, cameraAt, toScreen, viewRect } from '../mapTour'
 import { createLayerCache } from './layers'
-import { GLIDE, HOLE_GREEN, HOLE_PATH, HOLE_WIDTH, UNIT_GAP, X0, countUp, countWidth, holeBox } from './kit'
+import { GLIDE, HOLE_GREEN, HOLE_PATH, HOLE_WIDTH, UNIT_GAP, X0, countUp, countWidth, countWidths, holeBox, unitSlots } from './kit'
 import { CTA, DOG, FINISH, HANDLE_Y, HEAD, TILES, TILES_BOTTOM, YEAR_Y } from './beats/end'
 import { COVER } from './beats/cover'
 
@@ -622,12 +622,48 @@ test('countWidth: the widest count on the way to 712 is 699, not 712', () => {
   expect(countWidth(w, 1204)).toBeCloseTo(widest2, 6)
 })
 
+// countWidths adds each pair's kerning to its characters' widths (the
+// display face kerns ',1' and '47', for example): the same as measuring
+// every count, at 132 measures
+test('countWidths: every count\'s width from its characters and pairs, kerning included', () => {
+  const KERN = { ',1': -6.5, 47: -3.6, 74: -2.9, '7,': -5.5 }
+  const w = (s) => {
+    const str = String(s)
+    let x = proportionalCtx().measureText(str).width
+    for (let i = 1; i < str.length; i++) x += KERN[str.slice(i - 1, i + 1)] || 0
+    return x
+  }
+  let calls = 0
+  const counted = (s) => { calls += 1; return w(s) }
+  const widths = countWidths(counted, 2500)
+  expect(calls).toBe(11 + 121)
+  for (const k of [0, 7, 47, 74, 471, 1000, 1147, 1471, 2500]) expect(widths[k]).toBeCloseTo(w(formatCount(k)), 9)
+  // where the unit waits: past the widest count still to come in its run
+  // (its length; at the total's length, its first digit too)
+  const slots = unitSlots(widths, X0)
+  const widestFrom = (k, hi) => Math.max(...Array.from({ length: hi - k + 1 }, (_, i) => w(formatCount(k + i))))
+  expect(slots[1471]).toBeCloseTo(X0 + widestFrom(1471, 1999) + UNIT_GAP, 9)
+  expect(slots[2100]).toBeCloseTo(X0 + widestFrom(2100, 2500) + UNIT_GAP, 9)
+  expect(slots[42]).toBeCloseTo(X0 + widestFrom(42, 99) + UNIT_GAP, 9)
+  expect(slots[420]).toBeCloseTo(X0 + widestFrom(420, 999) + UNIT_GAP, 9)
+  expect(slots[2500]).toBeCloseTo(X0 + w('2,500') + UNIT_GAP, 9)
+  // (nothing is drawn at 0: it waits where 1 will)
+  expect(slots[0]).toBe(slots[1])
+  // within a run it never moves right
+  const rightward = []
+  for (let k = 1001; k <= 2500; k++) if (k !== 2000 && slots[k] > slots[k - 1]) rightward.push(k)
+  expect(rightward).toEqual([])
+})
+
 // Founder feedback round 2: the unit waited past the widest the whole
-// count could reach ("1 shot" with "shot" 200 u away). It now sits past the
-// widest count of the shown count's length: it clears the number, never
-// jitters with a digit, only glides right when the count gains a digit,
-// then settles next to the total
-test('B2 counting up to 712 shots: "shots" always clears the number and only moves on a new digit', async () => {
+// count could reach ("1 shot" with "shot" 200 u away). It then sat past the
+// widest count of the shown count's length, so while a count with 1s in it
+// slowed to its total, "shots" sat 50-70 u away (verify round 1, Daylight).
+// It now waits past the widest count still to come at that length: it
+// clears the number, never moves with each number, only steps left within
+// a length (as the widest still to come goes by) and glides right when the
+// count gains a digit, then settles next to the total
+test('B2 counting up to 712 shots: "shots" always clears the number and never jitters with it', async () => {
   const plan = planOf('typical')
   const beat = plan.beats.find((b) => b.id === 'shots')
   beat.data = { ...beat.data, shots: 712, shotsText: '712' }
@@ -654,24 +690,45 @@ test('B2 counting up to 712 shots: "shots" always clears the number and only mov
     counted += 1
     expect(unit).toBeTruthy()
     expect(hero.x).toBe(X0)
-    expect(unit.x).toBeGreaterThanOrEqual(Math.round((X0 + heroW(hero.text) + UNIT_GAP) * 100) / 100 - 0.01)
-    if (t < 4.4) xs.push({ t, x: unit.x, len: hero.text.replace(/,/g, '').length })
+    const need = Math.round((X0 + heroW(hero.text) + UNIT_GAP) * 100) / 100
+    expect(unit.x).toBeGreaterThanOrEqual(need - 0.01)
+    if (t < 4.4) xs.push({ t, x: unit.x, len: hero.text.replace(/,/g, '').length, extra: unit.x - need, n: Number(hero.text.replace(/,/g, '')) })
     if (t > 4.4 + GLIDE + 0.02) settled.push(unit.x)
   }
   expect(counted).toBeGreaterThan(100)
   // settled: next to the total
   expect(settled.length).toBeGreaterThan(0)
   settled.forEach((x) => expect(x).toBeCloseTo(X0 + heroW('712') + UNIT_GAP, 1))
-  // while counting: never back left; away from a new digit, one place per
-  // length of the count (no jitter with each number)
-  xs.slice(1).forEach((p, i) => expect(p.x).toBeGreaterThanOrEqual(xs[i].x - 0.01))
+  // while counting: it moves right only on its way to a new digit, never
+  // with each number; within a length, only left, and only a few times
   const newDigit = xs.filter((p, i) => i > 0 && p.len > xs[i - 1].len).map((p) => p.t)
   expect(newDigit).toHaveLength(2)
-  const rest = new Map()
-  xs.filter((p) => !newDigit.some((tc) => p.t > tc - GLIDE - 0.05 && p.t < tc + 0.05))
-    .forEach((p) => rest.set(p.len, (rest.get(p.len) || new Set()).add(p.x.toFixed(2))))
-  expect(rest.get(3).size).toBe(1)
-  rest.forEach((set) => expect(set.size).toBe(1))
+  // (a new run: a new digit, or at the total's length a new first digit)
+  const newRun = xs.filter((p, i) => i > 0 && (p.len > xs[i - 1].len || (p.len === 3 && String(p.n)[0] !== String(xs[i - 1].n)[0]))).map((p) => p.t)
+  expect(newRun.length).toBeGreaterThanOrEqual(2)
+  expect(newRun.length).toBeLessThanOrEqual(2 + 6)
+  const nearNewRun = (p) => newRun.some((tc) => p.t > tc - GLIDE - 0.05 && p.t < tc + 0.05)
+  const nearNewDigit = (p) => newDigit.some((tc) => p.t > tc - GLIDE - 0.05 && p.t < tc + 0.05)
+  const rightward = xs.slice(1).filter((p, i) => p.x > xs[i].x + 0.01 && !nearNewRun(p)).map((p) => p.t)
+  expect(rightward).toEqual([])
+  // (a step glides over a few frames: count where each one starts)
+  const moving = xs.map((p, i) => i > 0 && Math.abs(p.x - xs[i - 1].x) > 0.01)
+  const steps = moving.filter((m, i) => m && !moving[i - 1]).length
+  const numbers = new Set(xs.map((p) => p.n)).size
+  expect(numbers).toBeGreaterThan(100)
+  expect(steps).toBeGreaterThan(0)
+  expect(steps).toBeLessThan(numbers / 6)
+  // never further than the old rule put it (past the widest count of the
+  // shown length), and as the count slows to its total, close to it
+  const { byLen } = prep.byBeat.shots.unit
+  const further = xs.filter((p) => !nearNewDigit(p) && p.x > byLen[p.len] + 0.01).map((p) => p.n)
+  expect(further).toEqual([])
+  const tail = xs.filter((p) => p.t > 3.4)
+  expect(tail.length).toBeGreaterThan(20)
+  const meanExtra = (list) => list.reduce((a, p) => a + p.extra, 0) / list.length
+  const oldExtra = tail.map((p) => byLen[p.len] - (p.x - p.extra))
+  expect(meanExtra(tail)).toBeLessThan(0.75 * (oldExtra.reduce((a, b) => a + b, 0) / oldExtra.length))
+  expect(meanExtra(xs)).toBeLessThan(0.9 * (xs.reduce((a, p) => a + byLen[p.len] - (p.x - p.extra), 0) / xs.length))
   // "1 shot" has its unit next to a one-digit number, not past "699"
   const first = xs.find((p) => p.len === 1)
   expect(first.x).toBeLessThan(X0 + heroW('99') + UNIT_GAP)
@@ -757,6 +814,90 @@ describe('the hole-of-the-year line is never cut short', () => {
       expect(ys).toHaveLength(p.lines.length)
       expect(Math.max(...ys)).toBeLessThanOrEqual(572 - 20)
     }
+  })
+})
+
+// Verify round 1 (Daylight): under four rows of two-line club names the
+// hole line sat 9 u below the last name, the grid's own gap, and read as
+// one more row (or a third line of the name above it). Its capitals (about
+// 0.72 em) now clear the last name's baseline by 18 u or more, at every
+// grid size, and its lines stay above the watermark
+describe('the hole-of-the-year line sits clear of the grid above it', () => {
+  test.each([7, 9, 12, 13, 14, 16, 17, 20])('%i badges, club names on one or two lines', async (count) => {
+    const { birdieLayout, holeLineY, HOLE_LINE_STEP } = await import('./beats/birdies')
+    for (const wrap of [false, true]) {
+      const layout = birdieLayout(count, { wrap })
+      const last = layout.cells[layout.cells.length - 1]
+      const nameBottom = layout.monthDy ? last.y + layout.monthDy : last.y + layout.clubDy + ((layout.clubLines || 1) - 1) * 15
+      const y = holeLineY(count, layout)
+      expect(y - 0.72 * 15 - nameBottom).toBeGreaterThanOrEqual(18)
+      // two lines, or three at 13 u, end above the content zone's 545
+      expect(y + 2 * HOLE_LINE_STEP).toBeLessThanOrEqual(545)
+    }
+  })
+
+  test('drawn: rich, 14 badges with two-line names', async () => {
+    const plan = planOf('rich')
+    const beat = plan.beats.find((b) => b.id === 'birdies')
+    const prep = await prepOf(plan)
+    const p = prep.byBeat.birdies
+    expect(p.layout.clubLines).toBe(2)
+    const ctx = createRecordingCtx()
+    BEATS.birdies.draw(ctx, beat.dur - 0.5, beat, prep)
+    const fills = ctx.__log.filter((e) => e[0] === 'fillText')
+    const names = new Set(p.clubs.flat().filter(Boolean))
+    const lowestName = Math.max(...fills.filter((e) => names.has(String(e[1]))).map((e) => e[3]))
+    const lineYs = fills.filter((e) => p.lines.includes(String(e[1]))).map((e) => e[3])
+    expect(lineYs).toHaveLength(p.lines.length)
+    expect(Math.min(...lineYs) - 0.72 * (p.linePx || 15) - lowestName).toBeGreaterThanOrEqual(18)
+    expect(Math.max(...lineYs)).toBeLessThanOrEqual(572 - 20)
+  })
+})
+
+// Verify round 1 (Daylight): the pars version started its rows at 220 u
+// whatever their number, so three rounds ended at 330 u over an empty
+// lower half. Fewer than eight rows sit in the band's middle, and four or
+// fewer get bigger squares; eight rows stay as they were
+describe('the pars grid fills its band', () => {
+  test('parsGrid: eight rows from 220 u as before; fewer in the middle, bigger with four or fewer', async () => {
+    const { parsGrid, PARS_TOP, PARS_BOTTOM } = await import('./beats/birdies')
+    const rows = (n, pars = 3) => Array.from({ length: n }, () => ({ label: 'ROUND 1', pars }))
+    expect(parsGrid(rows(8))).toEqual({ pitch: 20, size: 16, rowStep: 38, top: 220 })
+    for (let n = 1; n <= 8; n++) {
+      const g = parsGrid(rows(n))
+      const bottom = g.top + (n - 1) * g.rowStep + 18 + g.size
+      // centred in the band (to a unit), never above its top
+      expect(g.top).toBeGreaterThanOrEqual(PARS_TOP)
+      expect(Math.abs((g.top - PARS_TOP) - (PARS_BOTTOM - bottom))).toBeLessThanOrEqual(1)
+      expect(g.size).toBe(n <= 4 ? 24 : 16)
+      // each label clear of the squares above it
+      expect(g.rowStep - 18 - g.size).toBeGreaterThanOrEqual(4)
+    }
+    // long rows still fit the column
+    for (const pars of [11, 12, 18]) {
+      const g = parsGrid(rows(3, pars))
+      expect((pars - 1) * g.pitch + g.size).toBeLessThanOrEqual(312 + 1e-9)
+    }
+  })
+
+  test('parsOnly: three rounds use the middle of the frame', async () => {
+    const plan = planOf('parsOnly')
+    const beat = plan.beats.find((b) => b.id === 'birdies')
+    expect(beat.variant).toBe('pars')
+    expect(beat.data.rows).toHaveLength(3)
+    const prep = await prepOf(plan)
+    const ctx = createRecordingCtx()
+    BEATS.birdies.draw(ctx, beat.dur - 0.3, beat, prep)
+    const g = prep.byBeat.birdies.grid
+    // each row's label drawn where the grid says, the first below 220 u
+    const labelYs = ctx.__log.filter((e) => e[0] === 'fillText' && beat.data.rows.some((r) => r.label.toUpperCase() === String(e[1]))).map((e) => e[3])
+    expect(labelYs).toEqual([0, 1, 2].map((i) => g.top + i * g.rowStep + 13))
+    expect(g.top).toBeGreaterThan(220)
+    // the lowest squares end in the lower half of the content zone (80-545),
+    // well clear of the watermark
+    const lastBottom = g.top + 2 * g.rowStep + 18 + g.size
+    expect(lastBottom).toBeGreaterThan(400)
+    expect(lastBottom).toBeLessThan(545 - 60)
   })
 })
 

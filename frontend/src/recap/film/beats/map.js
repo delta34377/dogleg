@@ -66,7 +66,18 @@ export const crossings = (box, lines) => lines.filter((pts) => crossesLine(box, 
 // no arc runs through; else where the fewest arcs do (a straight place
 // first). A label an arc still crosses is drawn on a small white tag
 // (`crossed`), so the line runs under it, not through its letters (the
-// halo alone left the arc in dashes through the text)
+// halo alone left the arc in dashes through the text).
+// Places that keep LABEL_GAP from the labels already placed and PIN_AIR
+// from every other pin come first; only when a label has none does it take
+// one that merely doesn't touch them. (Verify round 1, Daylight: in a
+// close-up of two clubs a few miles apart the second label sat 6 u under
+// the first, with the other club's pin 11 u above it and its own below
+// left, so the two names read as one block and neither pin had a clear
+// name; a label is now nearer its own pin than any other)
+export const LABEL_GAP = 10
+export const PIN_AIR = 16
+const near = (box, gap) => [box[0] - gap, box[1] - gap, box[2] + gap, box[3] + gap]
+const pinToBox = (xy, b) => Math.hypot(Math.max(b[0] - xy[0], 0, xy[0] - b[2]), Math.max(b[1] - xy[1], 0, xy[1] - b[3]))
 export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS) {
   const placed = []
   // Every pin may wear a ring (r 7.5 while the replay stops there, r 9 round
@@ -92,9 +103,15 @@ export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS) 
       { x: x - d, y: y - d - 2, align: 'right', box: [x - d - w, y - d - 13, x - d, y - d] },
       { x: x - d, y: y + d + 11, align: 'right', box: [x - d - w, y + d, x - d, y + d + 13] },
     ]
-    const fits = candidates.filter((c) => inside(c.box, bounds)
-      && !placed.some((b) => overlaps(b, c.box))
-      && !taken.some((b, i) => pins[i] !== pin && overlaps(b, c.box)))
+    const touches = (c) => !inside(c.box, bounds)
+      || placed.some((b) => overlaps(b, c.box))
+      || taken.some((b, i) => pins[i] !== pin && overlaps(b, c.box))
+    // (a pin on the same spot, which shares this label, doesn't count)
+    const clear = (c) => !placed.some((b) => overlaps(near(b, LABEL_GAP), c.box))
+      && !pins.some((q) => Math.hypot(q.xy[0] - x, q.xy[1] - y) >= 10 && pinToBox(q.xy, c.box) < PIN_AIR)
+    const allowed = candidates.filter((c) => !touches(c))
+    const roomy = allowed.filter(clear)
+    const fits = roomy.length ? roomy : allowed
     let ok = null
     let crossed = 0
     if (fits.length) {
@@ -262,14 +279,19 @@ export const viewKey = (v) => `${v.cx.toFixed(2)},${v.cy.toFixed(2)},${v.s.toFix
 const NO_TOUR = Object.freeze({ views: [OVERVIEW], moves: [], stopAt: [], arcs: [], replayEnd: null, endAt: 5.6 })
 
 // Which view's labels show, and how far in: they ride with their pins, fade
-// out as the camera starts to move and in as it comes to rest
-function labelsAt(tour, t, cam) {
+// out as the camera starts to move and in once it is at rest. (They were
+// placed for the view at rest: fading in over the move's last 0.2 s, while
+// the pins were still closer together, two of them overlapped for a frame)
+export const LABELS_IN = 0.15
+export function labelsAt(tour, t, cam) {
   if (cam.move) {
     const m = cam.move
     if (t < m.t0 + 0.15) return { set: m.from, alpha: 1 - seg(t, m.t0, m.t0 + 0.15) }
-    return { set: m.to, alpha: seg(t, m.t1 - 0.2, m.t1) }
+    return { set: m.to, alpha: 0 }
   }
-  return { set: cam.at, alpha: 1 }
+  let arrived = null
+  for (const m of tour.moves || []) if (m.t1 <= t) arrived = m.t1
+  return { set: cam.at, alpha: arrived === null ? 1 : seg(t, arrived, arrived + LABELS_IN) }
 }
 
 // The land (its fill and the state borders) fades out as the camera zooms
@@ -517,7 +539,8 @@ const mapBeat = {
         // Where a close-up is, in its corner, as the land fades
         const region = p.regions && p.regions[ls.set]
         if (region && land < 1) {
-          faded(ctx, base, ls.alpha * (1 - land) * seg(t, 0.4, 0.8), () => caps(ctx, prep, region.text, region.x, region.y, COLORS.ink3, { align: region.align }))
+          // (ink2: on the card's `track` grey ink3 is 4.4:1, under the 4.5 small text needs)
+          faded(ctx, base, ls.alpha * (1 - land) * seg(t, 0.4, 0.8), () => caps(ctx, prep, region.text, region.x, region.y, COLORS.ink2, { align: region.align }))
         }
       }
       if (active >= 0 && n >= 2) {

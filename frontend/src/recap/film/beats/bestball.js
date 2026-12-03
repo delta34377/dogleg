@@ -1,6 +1,7 @@
-// The best-ball card (5.0 s): his best score on every hole of the course he
-// played most often hole by hole, on white, with B3's scorecard (green header
-// band, golf notation; pars from that course's own card).
+// The best-ball card (8.0 s: printed by about 4.0 s, then held 3.6 s): the
+// golfer's best score on every hole of the course they played most often
+// hole by hole, on white, with B3's scorecard (green header band, golf
+// notation; pars from that course's own card).
 
 import { COLORS } from '../theme'
 import { out, seg } from '../ease'

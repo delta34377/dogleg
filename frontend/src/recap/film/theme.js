@@ -1,6 +1,8 @@
 // The year film's look, "Daylight": Dogleg's own app look, bright and
-// friendly. One set of tokens for the canvas and the DOM chrome around it
-// (FilmPlayer, EndScreen, FilmView, SaveSheet, TextView).
+// friendly. These are the canvas's colours; the DOM chrome around it
+// (EndScreen, FilmView, SaveSheet, TextView, YearRecap) uses the same
+// Tailwind colours as classes (white, gray-900/600, green-700), and
+// FilmPlayer reads COLORS.bg for its opaque bars.
 //
 // White, the app's Tailwind greens (green-600 #16a34a is the brand), gray
 // text, one warm orange for the pin flag and the hole of the year, the dog
@@ -10,7 +12,8 @@
 //
 // Contrast (small text needs 4.5:1): ink 17.7, ink2 7.6, ink3 4.8 and
 // greenText 5.0 on white; white on `panel` 5.0; mint on `panel` 4.6;
-// deep on `soft` 6.5; ink2 on `mist` 7.2.
+// deep on `soft` 6.5; ink2 on `mist` 7.2; ink2 on `track` 6.9 (a map
+// close-up's corner state; ink3 there is only 4.4).
 // `green` (3.3 on white) is for big numbers, bars, lines and shapes only.
 
 const gray900 = (a) => `rgba(17, 24, 39, ${a})`
@@ -43,8 +46,8 @@ export const COLORS = Object.freeze({
   sand: '#FEF3C7',
 })
 
-// The same tokens under their CSS names (--bg, --green, ...), for inline
-// styles in the DOM chrome
+// The same tokens under CSS names (--bg, --green, ...); not used by the DOM
+// chrome today, which uses Tailwind classes of the same colours
 export const THEME = Object.freeze(Object.fromEntries(
   Object.entries(COLORS).map(([k, v]) => [`--${k.replace(/[A-Z0-9]+/g, (m) => `-${m.toLowerCase()}`)}`, v]),
 ))

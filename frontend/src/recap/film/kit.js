@@ -229,14 +229,19 @@ export function drawWatermark(ctx, prep, wm, { onPanel = false } = {}) {
 //
 // The display face's digits are proportional ('1' is narrower than '0'), so
 // a count on its way up can be wider than the total it lands on ('1,000' on
-// the way to '1,117'). Beats that count work out in prepare how wide the
-// count can get with each number of digits (countUnit's byLen) and keep the
-// unit past that while it counts, so it never touches the number nor
-// jitters with each digit; it glides on when the count gains a digit, then
-// settles next to the final number (unitXFollow). (It used to wait past the
-// widest the whole count could reach: "1 shot" had "shot" 200 u away;
-// founder feedback round 2.) Static heroes pass the measured x too, so
-// nothing is measured per frame.
+// the way to '1,117'). Beats that count work out in prepare where the unit
+// waits at each count (countUnit's `slots`, unitSlots): past the widest
+// count still to come in that count's run (its number of digits, and at the
+// total's length its first digit). So it never touches the number nor
+// jitters with each digit: within a run it only steps left, as the widest
+// still to come goes by; it glides on when a new run starts, then settles
+// next to the final number (unitXFollow). (It used to wait past the widest
+// the whole count could reach: "1 shot" had "shot" 200 u away; founder
+// feedback round 2. Then past the widest count of the shown length (byLen,
+// still the fallback): in Outfit '1' is 27 u narrower than '0', so while a
+// four-digit count with 1s in it slowed to its total, "shots" sat 50-70 u
+// from it; verify round 1, Daylight.) Static heroes pass the measured x
+// too, so nothing is measured per frame.
 
 export const UNIT_GAP = 10
 export const HERO_PX = 96
@@ -270,16 +275,91 @@ export function countWidth(measureFn, n) {
   return max
 }
 
+// The width of every count from 0 to n (formatCount) at one size, from each
+// character's measure and each pair's: the face kerns some pairs (',1' by
+// 6.5 u at 96 u), and a pair's kerning is all a count's width adds to its
+// characters', so a count of 20,000 costs 132 measures, not 20,000
+const COUNT_CHARS = '0123456789,'
+export function countWidths(measureFn, n) {
+  const top = Math.max(0, Math.floor(Number(n) || 0))
+  const one = {}
+  for (const c of COUNT_CHARS) one[c] = measureFn(c)
+  const pair = {}
+  for (const a of COUNT_CHARS) for (const b of COUNT_CHARS) pair[a + b] = measureFn(a + b) - one[a] - one[b]
+  const widths = new Float64Array(top + 1)
+  for (let k = 0; k <= top; k++) {
+    const s = formatCount(k)
+    let w = 0
+    for (let i = 0; i < s.length; i++) w += one[s[i]] + (i ? pair[s[i - 1] + s[i]] : 0)
+    widths[k] = w
+  }
+  return widths
+}
+
+// Where the unit waits while the count shows k (x of its left edge): past
+// the widest count from k to the end of k's run: the last count of its
+// length (99 for 42), or at the total's length, the last with its first
+// digit (1,999 for 1,462 on the way to 2,350; the total for 2,100). So it
+// moves left only as the widest still to come goes by, and right only when
+// the count gains a digit or, at the total's length, its first digit goes
+// up: the moments the number itself widens most. (By length alone, "1,462"
+// waited past "2,000", about 50 u away)
+const runOf = (k, top) => {
+  const s = String(Math.max(0, Math.floor(k)))
+  return s.length === String(top).length ? `${s.length}:${s[0]}` : `${s.length}`
+}
+// The first count of each run after the first (10, 100, ..., and at the
+// total's length 2,000, 3,000 ...)
+export function runStarts(top) {
+  const out = []
+  for (let k = 2; k <= top; k++) {
+    if (runOf(k, top) !== runOf(k - 1, top)) out.push(k)
+  }
+  return out
+}
+export function unitSlots(widths, x) {
+  const top = widths.length - 1
+  const slots = new Float64Array(top + 1)
+  let widest = -Infinity
+  let run = runOf(top, top)
+  for (let k = top; k >= 0; k--) {
+    if (runOf(k, top) !== run) {
+      run = runOf(k, top)
+      widest = -Infinity
+    }
+    // (0 is never drawn, nothing is: it waits where 1 will)
+    if (k > 0 || top === 0) widest = Math.max(widest, widths[k])
+    slots[k] = x + widest + UNIT_GAP
+  }
+  return slots
+}
+
 // Where a counting hero's unit sits at local time t, given the count shown
-// at any time (shownAt): past the widest count of the shown count's length
-// until `doneAt`, then next to the final number. A move glides over GLIDE s
-// (no state: the mean of where it should be over a GLIDE s window): to the
-// right it sets off early and is there when the new digit is, to the left
-// (the settle) it sets off once the count is done, so it never touches it
+// at any time (shownAt): at its slot until `doneAt` (past the widest count
+// of the shown count's length without slots), then next to the final
+// number. A move glides over GLIDE s (no state: the mean of where it should
+// be over a GLIDE s window): to the right (a new run) it sets off early and
+// is there when the wider number is, to the left (a step as the count goes
+// on, and the settle) it sets off once the count has moved on, so it never
+// touches it
 export const GLIDE = 0.16
 const digitsOf = (k) => String(Math.max(0, Math.floor(k))).length
-export function unitXFollow(t, { byLen, maxX, finalX, doneAt }, shownAt) {
-  const at = (tt) => (tt > doneAt ? finalX : (byLen && byLen[digitsOf(shownAt(Math.max(0, tt)))]) ?? maxX)
+export function unitXFollow(t, { byLen, maxX, finalX, doneAt, slots = null, starts = [] }, shownAt) {
+  const shown = (tt) => shownAt(Math.max(0, tt))
+  // Where it waits at tt: past every count shown over the last GLIDE s (the
+  // widest of a run is often its first, x00, shown for a moment: held a
+  // glide's length, the means below never flicker with it), so it is the
+  // same or further left as tt goes on within a run
+  const held = (tt) => {
+    if (!(slots && slots.length)) return (byLen && byLen[digitsOf(shown(tt))]) ?? maxX
+    const k = (v) => Math.min(slots.length - 1, Math.max(0, Math.floor(v)))
+    const a = k(shown(tt - GLIDE))
+    const b = k(shown(tt))
+    let x = Math.max(slots[a], slots[b])
+    for (const s of starts) if (s > Math.min(a, b) && s <= Math.max(a, b)) x = Math.max(x, slots[s])
+    return x
+  }
+  const at = (tt) => (tt > doneAt ? finalX : held(tt))
   const n = 8
   let ahead = 0
   let behind = 0
@@ -287,7 +367,9 @@ export function unitXFollow(t, { byLen, maxX, finalX, doneAt }, shownAt) {
     ahead += at(t + (GLIDE * k) / (n - 1))
     behind += at(t - (GLIDE * k) / (n - 1))
   }
-  return Math.max(ahead, behind) / n
+  // (never short of where it waits now: a slot clears the count shown, and
+  // the next ones may not, e.g. "1,000" on the way to 1,850)
+  return Math.max(ahead / n, behind / n, at(t))
 }
 
 // A count on its way up to n: 0 (nothing drawn) until a whole one counts,
@@ -303,6 +385,9 @@ export function countUp(n, frac) {
 
 // The unit next to a count: `one` at exactly 1 (when there is one), else the plural
 export const unitFor = (count, many, one) => (count === 1 && one ? one : many)
+
+// (a count past MAX_SLOTS waits by length, as it used to)
+export const MAX_SLOTS = 100000
 
 // For a beat's prepare: the unit's x for a count up to n (and for its final
 // text), at the hero's size. The heavy face is wide: a five-digit count
@@ -322,7 +407,8 @@ export function countUnit(env, n, finalText, { px = HERO_PX, x = X0, unit = null
   const D = digitsOf(top)
   const byLen = [null]
   for (let L = 1; L <= D; L++) byLen.push(L === D ? maxX : x + countWidth(w, 10 ** L - 1) + UNIT_GAP)
-  return { maxX, finalX, byLen, px: size }
+  const slots = top <= MAX_SLOTS ? unitSlots(countWidths(w, top), x) : null
+  return { maxX, finalX, byLen, slots, starts: slots ? runStarts(top) : [], px: size }
 }
 
 export function heroWithUnit(ctx, prep, { text, finalText = text, unit, unitX = null, y = 150, px = HERO_PX, unitPx = 17, unitColor = COLORS.ink2, color = COLORS.green, x = X0 }) {

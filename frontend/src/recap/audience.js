@@ -34,8 +34,9 @@
 // - clubs: private-only clubs lose their tile, name, state, coordinates and
 //   skyline (they still count in clubsTotal; a 1-club film whose club is
 //   private-only has no courses part at all);
-//   counts are public rounds; states come from public clubs only, and
-//   none at all when a club is private-only (shareStates); the tiles'
+//   counts are public rounds; the states line comes from public clubs
+//   only, and is left out when a club is private-only (shareStates; a map
+//   close-up still names its public pins' own state, deriveMap); the tiles'
 //   order and each tile's skyline (course, tees, hole lengths or pars)
 //   come from public rounds only (get_year_wrap ranks clubs and courses,
 //   and picks a course's hole lengths and pars, from every round, private
@@ -336,7 +337,8 @@ function shareClubs(clubs, names, rounds, courses) {
 // states could be false for a club played only in private rounds. The state
 // of such a club is never read (comparing it with the public clubs' states
 // told viewers whether the private rounds were played elsewhere, final pass
-// round 1): when any club is private-only, the shared film names no state.
+// round 1): when any club is private-only, the shared film's states line
+// names no state (the map's close-ups name only public pins' states).
 // In a film of 12 clubs or fewer, "N courses" over fewer tiles already shows
 // that such a club exists, so this gives nothing new away.
 const NO_STATES = Object.freeze({ count: 0, onlyCode: null, onlyName: null, abroad: 0 })

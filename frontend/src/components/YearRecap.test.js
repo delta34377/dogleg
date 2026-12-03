@@ -449,6 +449,28 @@ describe('the share image', () => {
     const few = normalizeRecap({ ...FULL, reactions_received: 0, achievements_count: 0, best_dogleg_round: null })
     expect(recapShareTiles(few).map((t) => t.label)).toEqual(['BEST ROUND', 'HANDICAP', 'BIRDIES', 'WEEK STREAK'])
   })
+
+  // The weeks in a row count private rounds (get_year_recap's streak reads
+  // every round of the year), so with the rounds, holes and strokes the
+  // same, the tile moved with a private round's week. Standing in for the
+  // film's picture (streak: false) it is left out; v1's own picture keeps it
+  test('standing in for the film\'s picture: no WEEK STREAK tile', async () => {
+    const few = normalizeRecap({ ...FULL, reactions_received: 0, achievements_count: 0, best_dogleg_round: null })
+    expect(recapShareTiles(few, { streak: false }).map((t) => t.label)).toEqual(['BEST ROUND', 'HANDICAP', 'BIRDIES'])
+    // a streak of 4 with a private round in its third week, or of 2 with it
+    // at the month's end: the same picture
+    const weekA = recapShareTiles(normalizeRecap({ ...FULL, longest_streak_weeks: 4 }), { handicap: false, streak: false })
+    const weekB = recapShareTiles(normalizeRecap({ ...FULL, longest_streak_weeks: 2 }), { handicap: false, streak: false })
+    expect(weekA).toEqual(weekB)
+    expect(weekA.map((t) => t.label)).not.toContain('WEEK STREAK')
+    // drawn: nothing about weeks
+    drawnText.length = 0
+    await drawRecapImage({ recap: few, username: 'alex_fairway', inviteUrl: null, scale: 1, streak: false })
+    expect(drawnText.join(' ')).not.toMatch(/WEEK STREAK|weeks in a row/)
+    drawnText.length = 0
+    await drawRecapImage({ recap: few, username: 'alex_fairway', inviteUrl: null, scale: 1 })
+    expect(drawnText).toContain('WEEK STREAK')
+  })
 })
 
 describe('other answers', () => {

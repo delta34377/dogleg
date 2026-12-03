@@ -2,6 +2,7 @@
 // Playwright sheets cover the look, these pin down what is said).
 
 import { DEFAULT_TOGGLES, XF } from '../contracts'
+import { COLORS } from './theme'
 import { formatCount } from '../format'
 import { calls, createRecordingCtx, fontPx, installCanvasMock, texts, textsWithFonts } from '../__fixtures__/recordingCtx'
 import { TEST_FONTS, planOf, prepOf } from '../__fixtures__/films'
@@ -9,10 +10,11 @@ import { drawFilm } from './drawFilm'
 import { stillTime } from './timeline'
 import { BEATS } from './beats'
 import { MIN_RANGE, chartGeometry, segmentHitsBox } from './beats/handicap'
-import { arcInBox, arcPoints, bordersAlpha } from './beats/map'
+import { ARC_WIDTH, arcInBox, arcPoints, bordersAlpha } from './beats/map'
 import { MIN_ARC, toScreen, viewRect } from '../mapTour'
 import { createLayerCache } from './layers'
 import { UNIT_GAP, X0, countUp, countWidth } from './kit'
+import { CTA, HEAD, TILES, TILES_BOTTOM } from './beats/end'
 
 let mock
 beforeAll(() => { mock = installCanvasMock() })
@@ -271,7 +273,7 @@ describe('the map draws its borders and arcs inside the map box only', () => {
     for (let t = 0; t < beat.dur; t += 1 / 30) {
       const ctx = createRecordingCtx()
       BEATS.map.draw(ctx, t, beat, prep)
-      // complete arcs at full strength: 25-point polylines stroked at 1.2 u, alpha 1
+      // complete arcs at full strength: 25-point polylines stroked ARC_WIDTH wide, alpha 1
       let pts = []
       let alpha = 1
       let width = 1
@@ -280,7 +282,7 @@ describe('the map draws its borders and arcs inside the map box only', () => {
         else if (e[0] === 'set:lineWidth') width = e[1]
         else if (e[0] === 'beginPath') pts = []
         else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
-        else if (e[0] === 'stroke' && width === 1.2 && alpha >= 0.99 && pts.length === 25) {
+        else if (e[0] === 'stroke' && width === ARC_WIDTH && alpha >= 0.99 && pts.length === 25) {
           lens.push(Math.hypot(pts[24][0] - pts[0][0], pts[24][1] - pts[0][1]))
         }
       }
@@ -324,13 +326,18 @@ describe('the map draws its borders and arcs inside the map box only', () => {
     const plan = planOf('roadTrip')
     const beat = plan.beats.find((b) => b.id === 'map')
     const prep = await prepOf(plan, { layers: null })
-    const closed = (t) => {
+    const logAt = (t) => {
       const ctx = createRecordingCtx()
       BEATS.map.draw(ctx, t, beat, prep)
-      return ctx.__log.filter((e) => e[0] === 'closePath').length
+      return ctx.__log
     }
-    expect(closed(beat.data.tour.arcs[0].at + 0.2)).toBe(0)
-    expect(closed(beat.dur - 0.6)).toBeGreaterThan(10)
+    // (a state is a run of lineTo, closed; the card's rounded corners are arcs)
+    const rings = (log) => log.filter((e, i) => e[0] === 'closePath' && log[i - 1][0] === 'lineTo').length
+    const closeUp = logAt(beat.data.tour.arcs[0].at + 0.2)
+    expect(rings(closeUp)).toBe(0)
+    expect(rings(logAt(beat.dur - 0.6))).toBeGreaterThan(10)
+    // the card stays under the close-up, filled plain
+    expect(closeUp.some((e) => e[0] === 'set:fillStyle' && e[1] === COLORS.track)).toBe(true)
   })
 
   // Two clubs a few u apart share one label: in a close-up it is the
@@ -473,7 +480,7 @@ describe('B6 chart: the vertical scale spans at least 2 strokes, centred on the 
 
 // ---- Count-ups: the unit is never run into -------------------------------
 
-// Instrument Serif's digits are proportional: a measuring ctx with widths
+// The display face's digits are proportional: a measuring ctx with widths
 // like it (the recording ctx's are monospace, which would hide the bug)
 const SERIF = { 0: 0.52, 1: 0.33, 2: 0.47, 3: 0.46, 4: 0.5, 5: 0.46, 6: 0.5, 7: 0.42, 8: 0.5, 9: 0.5, ',': 0.22 }
 function proportionalCtx() {
@@ -596,9 +603,12 @@ test('a grid of 14 birdies counts one per circle that lands', async () => {
   expect(beat.data.units[13]).toBe('birdies & eagles')
 })
 
-describe('end card: every stat label reads with its own number', () => {
-  const LABEL_CAP = 9
-  const CAP = 0.7265
+// (Daylight look: the numbers sit in tiles under a green header card, the
+// link in a green button under them; this replaced the old layout check of
+// numbers at x 24 / 186 over a season print)
+describe('end card: every stat label reads with its own number, inside its own tile', () => {
+  const CAP = 0.72
+  const LABEL_CAP = 9.4
   test.each(['typical', 'rich', 'thinHbh', 'thinTotal', 'backfill', 'upIndex', 'twoClubs', 'big', 'v1Only', 'roadTrip'])('%s', async (id) => {
     const plan = planOf(id, 'share')
     const end = plan.beats.find((b) => b.id === 'end')
@@ -611,37 +621,34 @@ describe('end card: every stat label reads with its own number', () => {
       if (e[0] === 'set:font') font = e[1]
       if (e[0] === 'fillText') items.push({ text: String(e[1]), x: e[2], y: e[3], px: fontPx(font) })
     }
-    const cells = end.data.cells
-    expect(cells.length).toBeGreaterThan(0)
-    const cellX = (c) => (c.col === 0 ? 24 : 186)
-    const capOf = (c) => CAP * c.px
-    const gaps = []
-    for (const c of cells) {
-      const num = items.find((i) => i.text === c.value && i.px === c.px && i.x === cellX(c))
-      const label = items.find((i) => i.text === c.label && i.px === 13 && i.x === cellX(c))
+    const tiles = prep.byBeat.end.tiles
+    expect(tiles.map((c) => c.label)).toEqual(end.data.cells.map((c) => c.label))
+    expect(tiles.length).toBeGreaterThan(0)
+    for (const c of tiles) {
+      const num = items.find((i) => i.text === c.value && i.px === c.vpx && i.x === c.vx)
+      const label = items.find((i) => i.text === c.label && i.px === 13 && i.x === c.lx)
       expect({ cell: c.label, num: !!num, label: !!label }).toEqual({ cell: c.label, num: true, label: true })
+      // the label close under its own number, both inside the tile
       const above = (label.y - LABEL_CAP) - num.y
-      expect(above).toBeGreaterThanOrEqual(6)
-      const below = cells.find((n) => n.col === c.col && n.row === c.row + 1)
-      if (below) gaps.push({ cell: c.label, above, below: (below.baseline - capOf(below)) - label.y })
+      expect(above).toBeGreaterThanOrEqual(3)
+      expect(above).toBeLessThanOrEqual(30)
+      expect(num.y - c.vpx * CAP).toBeGreaterThanOrEqual(c.ty + 4)
+      expect(label.y + 3).toBeLessThanOrEqual(c.ty + c.th)
     }
-    // more air under each label (to the next number) than over it (to its own)
-    expect(gaps.filter((g) => g.below < 10 || g.below <= g.above + 3)).toEqual([])
-    // 14 u of air between the header and the first row of numbers
-    const headerY = Math.max(...items.filter((i) => i.text === end.data.soFar || i.text === end.data.handle).map((i) => i.y))
-    expect((cells[0].baseline - capOf(cells[0])) - headerY).toBeGreaterThanOrEqual(13.5)
-    // a one-round film: its one number big (80 u); else 40 u
-    expect(cells.map((c) => c.px)).toEqual(cells.map(() => (cells.length === 1 ? 80 : 40)))
+    // the tiles sit under the header card and above the link button
+    expect(Math.min(...tiles.map((c) => c.ty))).toBeGreaterThanOrEqual(HEAD.y + HEAD.h + 8)
+    expect(Math.max(...tiles.map((c) => c.ty + c.th))).toBeLessThanOrEqual(CTA.y - 8)
+    const link = items.find((i) => i.text === end.data.cta.line2 || i.text.startsWith('www.dogleg.io'))
+    expect(link.y).toBeLessThanOrEqual(528)
+    // a one-round film: its one number big
+    expect(tiles.length === 1 ? tiles[0].vpx >= 64 : true).toBe(true)
     // Founder feedback round 1: no season print (it read as TV static). The
-    // cells are centred between the header and the link box: no empty band
-    const top = Math.min(...cells.map((c) => c.baseline - capOf(c)))
-    const bottom = Math.max(...cells.map((c) => c.baseline + c.labelDy))
+    // tiles fill the room between the header card and the link: no empty band
     expect(end.data.print).toBeUndefined()
-    expect(Math.abs((top - 289) - (468 - bottom))).toBeLessThanOrEqual(1.5)
-    expect(bottom).toBeLessThanOrEqual(482 - 13)
-    // nothing else is drawn between the header and the link box (no bars)
-    // (the mowing stripes are 912 u long bands, drawn rotated, behind everything)
-    const rects = ctx.__log.filter((e) => e[0] === 'fillRect' && e[3] < 400 && e[2] > 260 && e[2] < 482)
+    expect(Math.min(...tiles.map((c) => c.ty))).toBe(TILES.top)
+    expect(Math.abs(Math.max(...tiles.map((c) => c.ty + c.th)) - TILES_BOTTOM)).toBeLessThan(0.01)
+    // nothing else is drawn between the header card and the link (no bars)
+    const rects = ctx.__log.filter((e) => e[0] === 'fillRect' && e[3] < 400 && e[2] > HEAD.y + HEAD.h && e[2] < CTA.y)
     expect(rects).toEqual([])
   })
 
@@ -651,7 +658,7 @@ describe('end card: every stat label reads with its own number', () => {
     const plan = planOf(id, 'share')
     const end = plan.beats.find((b) => b.id === 'end')
     const prep = await prepOf(plan)
-    const counted = end.data.cells.filter((c) => Number.isInteger(c.count))
+    const counted = prep.byBeat.end.tiles.filter((c) => Number.isInteger(c.count))
     const firsts = new Map()
     for (let t = end.start + XF; t <= plan.total; t += 1 / 30) {
       const ctx = createRecordingCtx()
@@ -663,12 +670,11 @@ describe('end card: every stat label reads with its own number', () => {
         if (e[0] === 'fillText') items.push({ text: String(e[1]), x: e[2], y: e[3], px: fontPx(font) })
       }
       for (const c of counted) {
-        const x = c.col === 0 ? 24 : 186
-        const num = items.find((i) => i.px === c.px && i.x === x && Math.abs(i.y - c.baseline) < 0.01)
+        const num = items.find((i) => i.px === c.vpx && i.x === c.vx && Math.abs(i.y - c.vy) < 0.01)
         if (!num) continue
         const v = Number(num.text.replace(/,/g, ''))
         if (!firsts.has(c.label)) firsts.set(c.label, v)
-        const label = items.find((i) => i.px === 13 && i.x === x && Math.abs(i.y - (c.baseline + c.labelDy)) < 0.01)
+        const label = items.find((i) => i.px === 13 && i.x === c.lx && Math.abs(i.y - c.ly) < 0.01)
         expect([c.label, v, label && label.text]).toEqual([c.label, v, v === 1 ? c.labelOne : c.label])
       }
     }

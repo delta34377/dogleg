@@ -55,7 +55,7 @@ export default function SaveSheet({ posterUrl, onClose, alt = 'Your poster' }) {
     <div
       role="dialog"
       aria-label="Save the poster"
-      className="fixed inset-0 z-[90] flex flex-col bg-[#10291C] text-[#F3EEDF]"
+      className="fixed inset-0 z-[90] flex flex-col bg-white text-gray-900"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -77,7 +77,7 @@ export default function SaveSheet({ posterUrl, onClose, alt = 'Your poster' }) {
           ref={closeRef}
           type="button"
           onClick={onClose}
-          className="w-full min-h-[44px] rounded-xl bg-[#F3EEDF] text-[#12301F] font-semibold"
+          className="w-full min-h-[44px] rounded-xl bg-green-700 text-white font-semibold"
         >
           Close
         </button>

@@ -277,8 +277,8 @@ export default function EndScreen({
   const posterReady = !!poster.url
   const statusNote = NOTES[video.status] || ''
 
-  const primaryClass = 'w-full min-h-[48px] rounded-xl bg-[#F3EEDF] text-[#12301F] font-semibold aria-disabled:opacity-70 disabled:opacity-70'
-  const secondaryClass = 'w-full min-h-[44px] rounded-xl border border-[#F3EEDF]/40 text-[#F3EEDF] font-semibold aria-disabled:opacity-60'
+  const primaryClass = 'w-full min-h-[48px] rounded-xl bg-green-700 text-white font-semibold aria-disabled:opacity-70 disabled:opacity-70'
+  const secondaryClass = 'w-full min-h-[44px] rounded-xl border border-gray-300 text-gray-900 font-semibold aria-disabled:opacity-60'
 
   return (
     // A page drawn over the app shell, not a pop-up (no aria-modal)
@@ -286,7 +286,7 @@ export default function EndScreen({
       ref={sectionRef}
       tabIndex={-1}
       aria-label={`Your ${year} on Dogleg`}
-      className="fixed inset-0 z-[70] overflow-y-auto bg-[#10291C] text-[#F3EEDF] outline-none"
+      className="fixed inset-0 z-[70] overflow-y-auto bg-white text-gray-900 outline-none"
       style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="max-w-sm mx-auto px-4 pt-5 pb-8">
@@ -302,11 +302,11 @@ export default function EndScreen({
               width={1080}
               height={1920}
               alt={`The end of your ${year} film: ${endCaption}`.trim()}
-              className={`h-[58vh] ${POSTER_MAX_H} aspect-[9/16] w-auto rounded-lg ring-1 ring-[#F3EEDF]/20`}
+              className={`h-[58vh] ${POSTER_MAX_H} aspect-[9/16] w-auto rounded-lg ring-1 ring-gray-200 shadow-lg`}
             />
           ) : noPoster ? null : (
-            <div className={`h-[58vh] ${POSTER_MAX_H} aspect-[9/16] rounded-lg ring-1 ring-[#F3EEDF]/20 flex items-center justify-center`} role="status">
-              <span className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#F3EEDF]" aria-hidden="true" />
+            <div className={`h-[58vh] ${POSTER_MAX_H} aspect-[9/16] rounded-lg ring-1 ring-gray-200 shadow-lg flex items-center justify-center`} role="status">
+              <span className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-600" aria-hidden="true" />
               <span className="sr-only">Drawing your poster</span>
             </div>
           )}
@@ -354,7 +354,7 @@ export default function EndScreen({
         {shown.length > 0 && (
           <fieldset className="mt-4">
             <legend className="text-sm font-semibold">In your video and poster</legend>
-            <div className="mt-2 divide-y divide-[#F3EEDF]/15 rounded-xl border border-[#F3EEDF]/20">
+            <div className="mt-2 divide-y divide-gray-200 rounded-xl border border-gray-200">
               {shown.map((sw) => {
                 const on = toggles[sw.key] !== false
                 return (
@@ -371,11 +371,11 @@ export default function EndScreen({
                       />
                       <span
                         aria-hidden="true"
-                        className="block w-11 h-6 rounded-full bg-[#F3EEDF]/25 transition-colors peer-checked:bg-[#4ADE80] peer-focus-visible:ring-2 peer-focus-visible:ring-[#F3EEDF] peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-[#10291C]"
+                        className="block w-11 h-6 rounded-full bg-gray-300 transition-colors peer-checked:bg-green-600 peer-focus-visible:ring-2 peer-focus-visible:ring-green-600 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-white"
                       />
                       <span
                         aria-hidden="true"
-                        className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-[#F3EEDF] transition-transform peer-checked:translate-x-5"
+                        className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-5"
                       />
                     </span>
                   </label>
@@ -389,7 +389,7 @@ export default function EndScreen({
           <button type="button" onClick={shareLink} aria-disabled={busy} className={secondaryClass}>
             Send my link
           </button>
-          <button type="button" onClick={preview} className="min-h-[44px] text-sm font-semibold underline underline-offset-4 text-[#F3EEDF]">
+          <button type="button" onClick={preview} className="min-h-[44px] text-sm font-semibold underline underline-offset-4 text-green-700">
             Preview what friends see
           </button>
         </div>
@@ -403,31 +403,31 @@ export default function EndScreen({
               readOnly
               value={link}
               onFocus={(event) => event.target.select()}
-              className="mt-1 w-full rounded-lg bg-[#F3EEDF] text-[#12301F] px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg bg-gray-100 text-gray-900 px-3 py-2 text-sm"
             />
           </div>
         )}
 
-        <p className="mt-4 text-[13px] leading-snug text-[#F3EEDF]/65">
+        <p className="mt-4 text-[13px] leading-snug text-gray-600">
           Posting to Instagram? Save the video (or the poster), then post it from Instagram, and add your link with the Link sticker.{' '}
-          <button type="button" onClick={copyLink} aria-disabled={busy} className="inline underline underline-offset-2 text-[#F3EEDF] font-medium min-h-[24px]">
+          <button type="button" onClick={copyLink} aria-disabled={busy} className="inline underline underline-offset-2 text-green-700 font-medium min-h-[24px]">
             Copy link
           </button>
         </p>
 
-        <p className="mt-3 text-[13px] leading-snug text-[#F3EEDF]/65">
+        <p className="mt-3 text-[13px] leading-snug text-gray-600">
           What you share shows your own golf: no friends' names, and from a private round only its numbers and its month. Nothing is posted unless you share it.
         </p>
 
         {addRounds && (
-          <div className="mt-5 rounded-xl border border-[#F3EEDF]/20 px-3 py-3">
+          <div className="mt-5 rounded-xl border border-gray-200 bg-green-50 px-3 py-3">
             <p className="text-[15px] leading-snug">
               Played a round in {year} you didn't post? Add the course, date and score, and it'll be in your film.
             </p>
             <button type="button" onClick={openAddRounds} className="mt-1 min-h-[44px] font-semibold underline underline-offset-4">
               Add past rounds →
             </button>
-            <p className="text-[13px] leading-snug text-[#F3EEDF]/65">
+            <p className="text-[13px] leading-snug text-gray-600">
               Rounds you add there are saved by the date you played, and nobody gets a notification.
             </p>
           </div>

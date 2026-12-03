@@ -1,7 +1,7 @@
 // B6 Handicap (5.5 s with the chart; 4.0 s without). The index at the end
 // of the season, in every direction, stated neutrally (founder decision):
 //   down   "Down 2.1 since May" (accent), with the chart
-//   up     "From 12.0 in January" (cream), with the chart: a rising line, no
+//   up     "From 12.0 in January" (ink), with the chart: a rising line, no
 //          arrow, no colour that reads as good or bad
 //   first  "my Dogleg handicap", "Built from 5 rounds" when knowable
 //   steady "Steady all season"
@@ -12,7 +12,7 @@
 import { COLORS } from '../theme'
 import { inout, inoutTimeAt, out, seg } from '../ease'
 import { measure, paint } from '../text'
-import { COL_W, X0, X1, UNIT_GAP, caps, display, dot, drawWatermark, faded, heroWithUnit, sans } from '../kit'
+import { COL_W, X0, X1, UNIT_GAP, big, caps, dot, drawWatermark, faded, heroWithUnit, measureBig, sans } from '../kit'
 
 const BOX = { x0: 24, x1: 336, y0: 232, y1: 460 }
 // Without the chart (first, steady) the number, its line and the rule sit
@@ -146,19 +146,39 @@ export function chartGeometry(chart, measureFn) {
   return { pts, cum, total, dotIdx, start, end, low, reachAt, lowIdx: chart.lowIdx }
 }
 
-function drawPartial(ctx, pts, cum, total, k) {
+// The line from its start up to k of its length: its points, the last one
+// cut part way along its segment
+function partialPoints(pts, cum, total, k) {
   const want = total * k
-  ctx.beginPath()
-  ctx.moveTo(pts[0][0], pts[0][1])
+  const outPts = [pts[0]]
   for (let i = 1; i < pts.length; i++) {
     if (cum[i] <= want) {
-      ctx.lineTo(pts[i][0], pts[i][1])
+      outPts.push(pts[i])
       continue
     }
     const f = (want - cum[i - 1]) / (cum[i] - cum[i - 1] || 1)
-    ctx.lineTo(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f)
+    outPts.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f])
     break
   }
+  return outPts
+}
+
+// The area under the line, down to the chart's floor (pale green)
+export const CHART_FLOOR = 470
+function fillArea(ctx, pts) {
+  if (pts.length < 2) return
+  ctx.beginPath()
+  ctx.moveTo(pts[0][0], CHART_FLOOR)
+  pts.forEach(([x, y]) => ctx.lineTo(x, y))
+  ctx.lineTo(pts[pts.length - 1][0], CHART_FLOOR)
+  ctx.closePath()
+  ctx.fillStyle = COLORS.mist
+  ctx.fill()
+}
+
+function strokeLine(ctx, pts) {
+  ctx.beginPath()
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
   ctx.stroke()
 }
 
@@ -168,8 +188,8 @@ const handicap = {
     const d = beat.data
     const f = env.fonts.sans
     const m = (s, px, weight) => measure(env.measure, s, px, f, weight)
-    const bigW = measure(env.measure, d.big, 96, env.fonts.display)
-    const unitW = m(d.unit, 17, 400)
+    const bigW = measureBig(env.measure, d.big, 96, env.fonts.display)
+    const unitW = m(d.unit, 17, 600)
     const unitWraps = X0 + bigW + UNIT_GAP + unitW > X1
     const dy = d.chart ? 0 : SHORT_DY
     return {
@@ -188,53 +208,73 @@ const handicap = {
     const f = sans(prep)
     faded(ctx, base, seg(t, 0.35, 0.75), () => {
       if (p.unitWraps) {
-        paint(ctx, d.big, X0, p.bigY, { px: 96, family: display(prep), color: COLORS.cream })
-        paint(ctx, d.unit, X0, p.bigY + 28, { px: 17, family: f, color: COLORS.cream64 })
+        big(ctx, prep, d.big, X0, p.bigY, { px: 96, color: COLORS.green })
+        paint(ctx, d.unit, X0, p.bigY + 28, { px: 17, family: f, weight: 600, color: COLORS.ink2 })
       } else {
         heroWithUnit(ctx, prep, { text: d.big, unit: d.unit, unitX: p.unitX, y: p.bigY })
       }
     })
-    const lineColor = d.lineAccent ? COLORS.accent : COLORS.cream64
+    // (the down line keeps its accent; every other line is plain ink)
+    const lineColor = d.lineAccent ? COLORS.greenText : COLORS.ink
     const c = p.chart
     if (c) {
       const k = inout(seg(t, LINE[0], LINE[1]))
       faded(ctx, base, seg(t, LINE[0], LINE[0] + 0.4), () => {
-        caps(ctx, prep, d.chart.firstMonth, X0, 484)
+        ctx.fillStyle = COLORS.hair
+        ctx.fillRect(X0, CHART_FLOOR, COL_W, 1)
+        caps(ctx, prep, d.chart.firstMonth, X0, 490)
         // (a season inside one month: the month once)
-        if (d.chart.lastMonth !== d.chart.firstMonth) caps(ctx, prep, d.chart.lastMonth, X1, 484, undefined, { align: 'right' })
+        if (d.chart.lastMonth !== d.chart.firstMonth) caps(ctx, prep, d.chart.lastMonth, X1, 490, undefined, { align: 'right' })
       })
       if (k > 0) {
-        ctx.strokeStyle = COLORS.cream
-        ctx.lineWidth = 2
+        const pts = partialPoints(c.pts, c.cum, c.total, k)
+        fillArea(ctx, pts)
+        ctx.strokeStyle = COLORS.green
+        ctx.lineWidth = 3
         ctx.lineJoin = 'round'
         ctx.lineCap = 'round'
-        drawPartial(ctx, c.pts, c.cum, c.total, k)
+        strokeLine(ctx, pts)
       }
+      const last = c.pts.length - 1
       c.dotIdx.forEach((i) => {
         const g = out(seg(t, c.reachAt[i], c.reachAt[i] + 0.15))
-        const r = i === c.lowIdx && c.low ? 4 : 3
-        dot(ctx, c.pts[i][0], c.pts[i][1], r * g, COLORS.cream)
+        // The start, the end and the season low: white with a green ring
+        const key = i === 0 || i === last || (i === c.lowIdx && c.low)
+        // (one arc per point: drawFilm.privacy.test.js counts them)
+        if (key) {
+          if (g > 0) {
+            ctx.beginPath()
+            ctx.arc(c.pts[i][0], c.pts[i][1], 4.5 * g, 0, Math.PI * 2)
+            ctx.fillStyle = COLORS.white
+            ctx.fill()
+            ctx.lineWidth = 2.5
+            ctx.strokeStyle = COLORS.green
+            ctx.stroke()
+          }
+        } else {
+          dot(ctx, c.pts[i][0], c.pts[i][1], 2.5 * g, COLORS.green)
+        }
       })
       faded(ctx, base, seg(t, c.reachAt[0], c.reachAt[0] + 0.3), () => {
-        paint(ctx, c.start.text, c.start.x, c.start.y, { px: 15, family: f, color: COLORS.cream64 })
+        paint(ctx, c.start.text, c.start.x, c.start.y, { px: 15, family: f, weight: 600, color: COLORS.ink2 })
       })
       if (c.low) {
         const at = c.reachAt[c.lowIdx] + 0.15
-        faded(ctx, base, seg(t, at, at + 0.3), () => paint(ctx, c.low.text, c.low.x, c.low.y, { px: 13, family: f, color: COLORS.cream64, align: 'center' }))
+        faded(ctx, base, seg(t, at, at + 0.3), () => paint(ctx, c.low.text, c.low.x, c.low.y, { px: 13, family: f, weight: 600, color: COLORS.ink2, align: 'center' }))
       }
       faded(ctx, base, seg(t, 3.0, 3.4), () => {
-        paint(ctx, c.end.text, c.end.x, c.end.y, { px: 15, family: f, weight: 700, color: COLORS.cream, align: 'right' })
+        paint(ctx, c.end.text, c.end.x, c.end.y, { px: 15, family: f, weight: 700, color: COLORS.greenText, align: 'right' })
       })
       // with the end label, so the line reads for 1.75 s before the
       // cross-fade (it was 1.35 s from 3.8 s; final pass round 1)
-      if (d.line) faded(ctx, base, seg(t, 3.0, 3.4), () => paint(ctx, d.line, X0, p.lineY, { px: 17, family: f, color: lineColor }))
+      if (d.line) faded(ctx, base, seg(t, 3.0, 3.4), () => paint(ctx, d.line, X0, p.lineY, { px: 17, family: f, weight: 700, color: lineColor }))
     } else {
       const k = out(seg(t, 0.8, 1.8))
       if (k > 0) {
-        ctx.fillStyle = COLORS.cream64
+        ctx.fillStyle = COLORS.green
         ctx.fillRect(X0, p.ruleY - 0.5, COL_W * k, 1)
       }
-      if (d.line) faded(ctx, base, seg(t, 1.6, 2.0), () => paint(ctx, d.line, X0, p.lineY, { px: 17, family: f, color: lineColor }))
+      if (d.line) faded(ctx, base, seg(t, 1.6, 2.0), () => paint(ctx, d.line, X0, p.lineY, { px: 17, family: f, weight: 700, color: lineColor }))
     }
     drawWatermark(ctx, prep, d.watermark)
   },

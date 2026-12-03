@@ -10,19 +10,20 @@ describe('loadFilmFonts', () => {
     jest.useRealTimers()
   })
 
-  test('falls back to Georgia without FontFace', async () => {
+  test('falls back to the system sans without FontFace', async () => {
     delete global.FontFace
     await expect(loadFilmFonts()).resolves.toEqual({ display: DISPLAY_FALLBACK, sans: SANS_STACK })
   })
 
-  test('registers Instrument Serif as "Dogleg Display" and waits for it (never fonts.check)', async () => {
+  test('registers Outfit ExtraBold as "Dogleg Display" at 800 and waits for it (never fonts.check)', async () => {
     const added = []
     const check = jest.fn(() => true)
     Object.defineProperty(document, 'fonts', { configurable: true, value: { add: (f) => added.push(f), load: jest.fn(() => Promise.resolve([])), check } })
     global.FontFace = class {
-      constructor(family, source) {
+      constructor(family, source, descriptors) {
         this.family = family
         this.source = source
+        this.descriptors = descriptors
         this.status = 'unloaded'
       }
 
@@ -33,12 +34,13 @@ describe('loadFilmFonts', () => {
     }
     await expect(loadFilmFonts()).resolves.toEqual({ display: DISPLAY_STACK, sans: SANS_STACK })
     expect(added[0].family).toBe('Dogleg Display')
-    expect(added[0].source).toMatch(/InstrumentSerif-Regular\.woff2/)
-    expect(document.fonts.load).toHaveBeenCalledWith('400 64px "Dogleg Display"')
+    expect(added[0].source).toMatch(/Outfit-ExtraBold\.woff2/)
+    expect(added[0].descriptors).toEqual(expect.objectContaining({ weight: '800' }))
+    expect(document.fonts.load).toHaveBeenCalledWith('800 64px "Dogleg Display"')
     expect(check).not.toHaveBeenCalled()
   })
 
-  test('a font that never arrives: Georgia after 3 s', async () => {
+  test('a font that never arrives: the system sans after 3 s', async () => {
     jest.useFakeTimers()
     Object.defineProperty(document, 'fonts', { configurable: true, value: { add() {}, load: () => new Promise(() => {}) } })
     global.FontFace = class {
@@ -51,7 +53,7 @@ describe('loadFilmFonts', () => {
     await expect(p).resolves.toEqual({ display: DISPLAY_FALLBACK, sans: SANS_STACK })
   })
 
-  test('assets: fonts plus the logo (null when it fails)', async () => {
+  test('assets: fonts plus the dog (null when it fails)', async () => {
     delete global.FontFace
     const RealImage = global.Image
     global.Image = class {

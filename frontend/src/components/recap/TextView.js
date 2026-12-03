@@ -25,7 +25,7 @@ export default function TextView({ captions = [], onClose }) {
     <div
       role="dialog"
       aria-labelledby="film-text-heading"
-      className="absolute inset-0 z-20 flex flex-col bg-[#10291C] text-[#F3EEDF]"
+      className="absolute inset-0 z-20 flex flex-col bg-white text-gray-900"
     >
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5">
         <div className="max-w-sm mx-auto">
@@ -42,7 +42,7 @@ export default function TextView({ captions = [], onClose }) {
           ref={closeRef}
           type="button"
           onClick={onClose}
-          className="w-full max-w-sm mx-auto block min-h-[44px] rounded-xl bg-[#F3EEDF] text-[#12301F] font-semibold"
+          className="w-full max-w-sm mx-auto block min-h-[44px] rounded-xl bg-green-700 text-white font-semibold"
         >
           Back to the film
         </button>

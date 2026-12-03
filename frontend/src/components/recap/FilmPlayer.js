@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { drawFilm } from '../../recap/film/drawFilm'
+import { COLORS } from '../../recap/film/theme'
 import { releaseCanvas } from '../../recap/film/layers'
 import { entryTime, indexAt, stillTime } from '../../recap/film/timeline'
 import TextView from './TextView'
@@ -38,8 +39,9 @@ const BAR_PX = 44
 const CONTENT_U = 465 // the frame's content zone, y 80-545
 const CONTENT_TOP_U = 80
 const WATERMARK_TOP_U = 560 // the top of the watermark's letters (baseline 572)
-const BAR_BG = 'rgba(16, 41, 28, 0.72)'
-const BAR_BG_SOLID = '#10291C'
+// The bars over the film: white at 88% (the Daylight look), solid on a short screen
+const BAR_BG = 'rgba(255, 255, 255, 0.88)'
+const BAR_BG_SOLID = COLORS.bg
 const MAX_SCALE = 4 / 3
 const HOLD_MS = 250
 const FALLBACK_STAGE = { width: 390, height: 763 }
@@ -510,7 +512,7 @@ export default function FilmPlayer({
       ref={sectionRef}
       tabIndex={-1}
       aria-label={`Your ${year} on Dogleg`}
-      className="fixed inset-0 z-[70] bg-[#10291C] text-[#F3EEDF] outline-none"
+      className="fixed inset-0 z-[70] bg-white text-gray-900 outline-none"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -552,17 +554,17 @@ export default function FilmPlayer({
         <div className="absolute top-0 inset-x-0 z-10" style={barStyle}>
           <div className="absolute top-0 inset-x-2 flex gap-1" aria-hidden="true">
             {beats.map((b, i) => (
-              <span key={`${b.id}-${i}`} className="relative h-[2px] flex-1 overflow-hidden rounded-full bg-[#F3EEDF]/25">
+              <span key={`${b.id}-${i}`} className="relative h-[3px] flex-1 overflow-hidden rounded-full bg-gray-900/10">
                 <span
                   ref={(el) => { segRefs.current[i] = el }}
-                  className="absolute inset-0 origin-left bg-[#F3EEDF]"
+                  className="absolute inset-0 origin-left bg-green-600"
                   style={{ transform: `scaleX(${i < index ? 1 : 0})` }}
                 />
               </span>
             ))}
           </div>
           <div className="flex h-full items-center justify-between pl-3 pr-1 pt-[2px]">
-            <span className="text-sm font-semibold text-[#F3EEDF]/80">
+            <span className="text-sm font-bold text-green-700">
               dogleg.io
               <span className="sr-only">{` Part ${Math.min(index, lastIndex) + 1} of ${beats.length}`}</span>
             </span>
@@ -570,7 +572,7 @@ export default function FilmPlayer({
               <button
                 type="button"
                 onClick={openText}
-                className="px-2 min-h-[42px] text-[13px] font-semibold text-[#F3EEDF]/90 hover:text-[#F3EEDF]"
+                className="px-2 min-h-[42px] text-[13px] font-semibold text-gray-700 hover:text-gray-900"
               >
                 Show as text
               </button>
@@ -578,7 +580,7 @@ export default function FilmPlayer({
                 type="button"
                 onClick={() => setUserPaused((paused) => !paused)}
                 aria-label={playing ? 'Pause film' : 'Play film'}
-                className="w-11 min-h-[42px] flex items-center justify-center text-[#F3EEDF]/90 hover:text-[#F3EEDF]"
+                className="w-11 min-h-[42px] flex items-center justify-center text-gray-700 hover:text-gray-900"
               >
                 {playing ? <PauseIcon /> : <PlayIcon />}
               </button>
@@ -586,7 +588,7 @@ export default function FilmPlayer({
                 type="button"
                 onClick={onClose}
                 aria-label="Close"
-                className="w-11 min-h-[42px] flex items-center justify-center text-2xl leading-none text-[#F3EEDF]/90 hover:text-[#F3EEDF]"
+                className="w-11 min-h-[42px] flex items-center justify-center text-2xl leading-none text-gray-700 hover:text-gray-900"
               >
                 ×
               </button>
@@ -599,19 +601,19 @@ export default function FilmPlayer({
           <button
             type="button"
             onClick={back}
-            className="px-3 min-w-[44px] min-h-[44px] text-sm font-medium text-[#F3EEDF]/90 hover:text-[#F3EEDF]"
+            className="px-3 min-w-[44px] min-h-[44px] text-sm font-medium text-gray-700 hover:text-gray-900"
           >
             ‹ Back
           </button>
           {chip && (
-            <span className="px-2.5 py-1 rounded-full border border-[#F3EEDF]/40 text-[13px] font-medium text-[#F3EEDF] whitespace-nowrap">
+            <span className="px-2.5 py-1 rounded-full bg-green-50 border border-green-200 text-[13px] font-semibold text-green-800 whitespace-nowrap">
               {chip}
             </span>
           )}
           <button
             type="button"
             onClick={next}
-            className="px-3 min-w-[44px] min-h-[44px] text-sm font-semibold text-[#F3EEDF] hover:text-white"
+            className="px-3 min-w-[44px] min-h-[44px] text-sm font-bold text-green-700 hover:text-green-800"
           >
             Next ›
           </button>

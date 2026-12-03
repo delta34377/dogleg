@@ -165,23 +165,23 @@ function Preparing({ year, onClose }) {
   return (
     <section
       aria-label={`Your ${year} on Dogleg`}
-      className="fixed inset-0 z-[70] flex flex-col bg-[#10291C] text-[#F3EEDF]"
+      className="fixed inset-0 z-[70] flex flex-col bg-white text-gray-900"
     >
       <div className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-center justify-between">
-        <span className="text-sm font-semibold text-[#F3EEDF]/80">dogleg.io</span>
+        <span className="text-sm font-bold text-green-700">dogleg.io</span>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="-mr-2 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-2xl leading-none text-[#F3EEDF]/80"
+          className="-mr-2 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-2xl leading-none text-gray-700"
         >
           ×
         </button>
       </div>
       <div className="flex-1 flex items-center justify-center" role="status">
         <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-[#F3EEDF]" aria-hidden="true" />
-          <p className="mt-4 text-[#F3EEDF]/80">Adding up your year…</p>
+          <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-green-600" aria-hidden="true" />
+          <p className="mt-4 text-gray-600">Adding up your year…</p>
         </div>
       </div>
     </section>

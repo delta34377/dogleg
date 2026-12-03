@@ -738,21 +738,12 @@ function planHandicap(film) {
 
 // ---- B7 End card -----------------------------------------------------------------------------
 
-// The stat cells: a 40 u number (cap height about 29 u), its caps label
-// 18 u under it, rows 60 u apart (13 u of air from a label to the next
-// number), the block centred between the header (whose last line, "So far
-// in 2026", is at 275) and the link box (482). The season print band that
-// sat between them (every round, every stroke) read as TV static and is
-// gone (founder feedback round 1); the numbers grew into its room.
-export const CELL_PX = 40
-export const CELL_ROW_STEP = 60
-// A cell's label sits this far under its number (clear of a comma's tail)
-export const CELL_LABEL_DY = 18
-// The band the cells are centred in: from the top of the first number to
-// the last label's baseline
-export const CELL_BAND = Object.freeze({ top: 289, bottom: 468 })
-const CAP = 0.7265
-
+// The stat cells, up to six, in reading order: { label, value, extra } and,
+// for a count, `count` and the singular `labelOne` (withCounts). Where they
+// go is the end card's (film/beats/end.js endTiles: tiles filling the room
+// between the header card and the link). The season print band that sat
+// there (every round, every stroke) read as TV static and is gone (founder
+// feedback round 1).
 export function endCells(film, beats) {
   const has = (id) => beats.find((b) => b.id === id)
   const cells = []
@@ -784,26 +775,6 @@ export function endCells(film, beats) {
   return cells.slice(0, 6)
 }
 
-// A lone cell (a one-round film: "97 / MY ROUND") is set big, 80 u, its
-// label 22 u under it, centred in the same band
-export const ONE_CELL = Object.freeze({ px: 80, labelDy: 22 })
-
-const centredTop = (blockH) => CELL_BAND.top + Math.max(0, (CELL_BAND.bottom - CELL_BAND.top - blockH) / 2)
-
-export function placeCells(cells) {
-  if (!cells.length) return []
-  if (cells.length === 1) {
-    const baseline = Math.round(centredTop(ONE_CELL.px * CAP + ONE_CELL.labelDy) + ONE_CELL.px * CAP)
-    return [{ ...cells[0], col: 0, row: 0, px: ONE_CELL.px, baseline, labelDy: ONE_CELL.labelDy }]
-  }
-  const rows = Math.ceil(cells.length / 2)
-  const capH = CELL_PX * CAP
-  const first = Math.round(centredTop(capH + (rows - 1) * CELL_ROW_STEP + CELL_LABEL_DY) + capH)
-  return cells.map((cell, i) => ({
-    ...cell, col: i % 2, row: Math.floor(i / 2), px: CELL_PX, baseline: first + CELL_ROW_STEP * Math.floor(i / 2), labelDy: CELL_LABEL_DY,
-  }))
-}
-
 // Which cells count up (their numbers run 1, 2, 3 ... to the total, the
 // label singular at 1): whole counts of 2 or more whose label has a
 // singular. Scores, indexes and BIRDIES & EAGLES fade in whole.
@@ -817,7 +788,7 @@ function withCounts(cells) {
 }
 
 function planEnd(film, beats) {
-  const cells = withCounts(placeCells(endCells(film, beats)))
+  const cells = withCounts(endCells(film, beats))
   const link = printedInviteLink(film.username, 'recap') || SITE
   return {
     id: 'end',

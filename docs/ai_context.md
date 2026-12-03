@@ -1352,7 +1352,8 @@ the main bundle):
 - Drawing: `recap/film/` (`prepare.js`, `validate.js`, `drawFilm.js`,
   `timeline.js`, `layers.js` (at most 3 cached offscreen canvases,
   cleared when `FilmView` unmounts),
-  `poster.js`, `fonts.js` with `fonts/InstrumentSerif-Regular.woff2` (OFL),
+  `poster.js`, `fonts.js` with `fonts/Outfit-ExtraBold.woff2` (OFL) and
+  `art/dogleg-dog.png` (the dog, cut out of `public/icon-512.png`),
   `albers.js` and `usStates.json` (lower 48 + DC, its own chunk, loaded only
   for a map), and one module per part in `film/beats/`: cover, shots,
   best, bestball, birdies, courses, map, handicap, end).
@@ -1431,7 +1432,7 @@ a private best round (the film's hero, or v1's `best_round` with
 score without its to-par (`fallbackVsPar`), and
 the v1 story's picture after an engine failure on the end screen keeps
 the switches (`shareOptionsRef`); to par only from a real par at +9 or
-better; a rising handicap is "From {start} in {Month}", cream, no arrow;
+better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
 `copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
 text under 13 u (13 CSS px or more on phones from 360 px wide, about
@@ -1622,7 +1623,7 @@ registration in `src/serviceWorkerRegistration.js`):
   680 KB to download (32 files, 1.8 MB and 535 KB before the year-in-review
   film). The film's share of that: the `/recap` chunk (165 KB, 54 KB gz),
   Mediabunny (228 KB, 59 KB gz), the US map (36 KB, 11 KB gz) and the
-  Instrument Serif font (21 KB). Many more entries than the build's
+  Instrument Serif font (21 KB; since replaced by Outfit ExtraBold, 14 KB). Many more entries than the build's
   `asset-manifest.json` lists can be normal after a failed install (the
   next version's files fetched before the failure); the next good install
   removes them. Files in `public/` other than `index.html` are not

@@ -11,6 +11,7 @@ import { createRecordingCtx, installCanvasMock } from '../__fixtures__/recording
 import { decodeBars, drawAll, filmOf, planOf, prepOf, privateVariant } from '../__fixtures__/films'
 import { drawFilm } from './drawFilm'
 import { stillTime } from './timeline'
+import { BEATS } from './beats'
 
 let mock
 beforeAll(() => { mock = installCanvasMock() })
@@ -166,8 +167,11 @@ async function decodedFrames(plan) {
   }
   const out = []
   const end = plan.beats.find((b) => b.id === 'end')
+  // (the end card has no season print any more: founder feedback round 1;
+  // every narrow bar on the poster is still read back, in case one returns)
+  expect(end.data.print).toBeUndefined()
   out.push(decodeBars(rects(plan.total - 0.001)
-    .filter((r) => r.y >= end.data.print.top - 4 && r.y + r.h <= end.data.print.bottom + 4 && r.w > 0.3 && r.w < 20)
+    .filter((r) => r.y > 150 && r.y < 540 && r.w > 0.3 && r.w < 20 && r.h > 0.5)
     .map((r) => r.w)))
   const shots = plan.beats.find((b) => b.id === 'shots')
   if (shots) {
@@ -191,11 +195,9 @@ describe('a private round\'s scorecard never reaches the video or the poster', (
       // no private round carries a card into the share film
       expect(share.rounds.filter((r) => r.private && (r.scores || r.pars || r.yards || r.f9 !== null || r.b9 !== null))).toEqual([])
       const plan = planFilm(share, { audience: 'share' })
-      // the plan's own data: only public rounds are drawn bar by bar
+      // the plan's own data: the end card carries no round at all
       const end = plan.beats.find((b) => b.id === 'end')
-      const publicCards = app.rounds.filter((r) => !r.private && Array.isArray(r.scores) && r.scores.some(Number.isInteger)).length
-      expect(end.data.print.rounds.filter((r) => r.scores).length).toBe(publicCards)
-      expect(end.data.print.rounds.filter((r) => !r.scores && r.under.length)).toEqual([])
+      expect(JSON.stringify(end.data)).not.toMatch(/"scores"|"rounds"/)
       // and what a viewer could measure off the frames
       for (const decoded of await decodedFrames(plan)) {
         for (const card of cards) expect({ card, found: `,${decoded},`.includes(`,${card},`) }).toEqual({ card, found: false })
@@ -229,7 +231,12 @@ describe.each(Object.keys(VARIANTS))('%s, share plan', (id) => {
     // no private-only club's state (Privacy 3.6: "only its numbers")
     const pubStates = new Set(app.clubs.filter((c) => !c.privateOnly && c.state).map((c) => stateName(c.state)))
     const privStates = app.clubs.filter((c) => c.privateOnly && c.state).map((c) => stateName(c.state)).filter((x) => x && !pubStates.has(x))
-    expect(privStates.filter((x) => all.includes(x))).toEqual([])
+    // (in any case: a map close-up names its state in caps in a corner)
+    expect(privStates.filter((x) => lower.includes(x.toLowerCase()))).toEqual([])
+    // nor its code, where a busy close-up names its states by code ("OR · WA")
+    const privCodes = new Set(app.clubs.filter((c) => c.privateOnly && c.state && !pubStates.has(stateName(c.state))).map((c) => c.state))
+    const codes = strings.filter((x) => /^[A-Z]{2}( · [A-Z]{2})?$/.test(x)).flatMap((x) => x.split(' · '))
+    expect(codes.filter((c) => privCodes.has(c))).toEqual([])
   })
 })
 
@@ -319,5 +326,100 @@ describe('the share film\'s handicap chart never gives back a day', () => {
     const off = forAudience(app, 'share', { ...DEFAULT_TOGGLES, handicap: false })
     expect(JSON.stringify(off.handicap)).not.toMatch(/\d{4}-\d{2}-\d{2}/)
     expect(off.handicap.kind).toBeNull()
+  })
+})
+
+// ---- The birdie count's unit never points at a private eagle ---------------
+//
+// B4 counts up one cell at a time and names what has landed so far ("1
+// birdie", "2 birdies", then "3 birdies & eagles"): in the share film the
+// moment the unit changed told a viewer which private hole was the eagle.
+// Shared, a private cell counts as a birdie on the way up and the true unit
+// comes with the last cell. Moving an eagle from a private round to the
+// last (public) cell must change nothing drawn before that cell lands.
+
+// The persona with `privateIf` rounds made private and each move applied:
+// { roundId, slot, delta } changes that hole by delta strokes (-1: a birdie
+// made an eagle, +1: an eagle made a birdie) and another hole of the same
+// nine, at par or worse either way, by -delta, so the round's total and
+// nines don't move
+function eagleVariant(id, privateIf, moves = []) {
+  return privateVariant(id, (raw) => {
+    raw.wrap.rounds.forEach((r, i) => { if (privateIf(r, i)) r.private = true })
+    for (const { roundId, slot, delta } of moves) {
+      const r = raw.wrap.rounds.find((x) => x.id === roundId)
+      const i = slot - 1
+      const nine = i < 9 ? [0, 9] : [9, 18]
+      let j = -1
+      for (let k = nine[0]; k < nine[1] && j < 0; k++) {
+        if (k !== i && Number.isInteger(r.scores[k]) && r.scores[k] >= r.pars[k] && r.scores[k] - delta >= r.pars[k]) j = k
+      }
+      if (j < 0) throw new Error('no hole to move the stroke to')
+      r.scores[i] += delta
+      r.scores[j] -= delta
+    }
+  })
+}
+
+// Every frame of B4 before its last cell lands, at 30 fps, on a recording ctx
+async function framesBeforeLastCell(app, audience) {
+  const film = audience === 'share' ? forAudience(app, 'share', DEFAULT_TOGGLES) : app
+  const plan = planFilm(film, { audience })
+  const beat = plan.beats.find((b) => b.id === 'birdies')
+  const prep = await prepOf(plan)
+  const lastLands = prep.byBeat.birdies.timing.starts[beat.data.cells.length - 1] + 0.3
+  const log = []
+  const ctx = createRecordingCtx()
+  for (let t = 0; t < lastLands - 1e-6; t += 1 / 30) {
+    ctx.__log.length = 0
+    BEATS.birdies.draw(ctx, t, beat, prep)
+    log.push(...ctx.__log.map((e) => JSON.stringify(e)))
+  }
+  const settled = createRecordingCtx()
+  BEATS.birdies.draw(settled, beat.dur - 0.5, beat, prep)
+  return { beat, log, settledTexts: settled.__log.filter((e) => e[0] === 'fillText').map((e) => e[1]) }
+}
+
+describe('the share film\'s birdie count never tells which private hole was an eagle', () => {
+  // typical: two birdies, May (made private) and July (public, the last
+  // cell). rich: every other round private but the last cell's (an eagle in
+  // August), 14 holes under par with a public ace among them
+  const CASES = {
+    typical: (r) => r.on === '2026-05-03',
+    rich: (r, i) => i % 2 === 1 && r.on !== '2026-08-29',
+  }
+  test.each(Object.keys(CASES))('%s', async (id) => {
+    const privateIf = CASES[id]
+    const cells = eagleVariant(id, privateIf).holes.underPar
+    const last = cells[cells.length - 1]
+    // the last cell is public; an earlier private birdie to move the eagle to or from
+    expect(last.private).toBe(false)
+    expect(last.par).toBeGreaterThanOrEqual(4)
+    const from = cells.find((h) => h.private && h.kind === 'birdie' && h.par >= 4)
+    expect(from).toBeTruthy()
+    const at = (h, delta) => ({ roundId: h.roundId, slot: h.slot, delta })
+    // the eagle on the private hole, the last cell a birdie; or the other way round
+    const onPrivate = eagleVariant(id, privateIf, last.kind === 'eagle' ? [at(from, -1), at(last, +1)] : [at(from, -1)])
+    const onPublic = eagleVariant(id, privateIf, last.kind === 'eagle' ? [] : [at(last, -1)])
+    const kindOf = (film, h) => film.holes.underPar.find((x) => x.roundId === h.roundId && x.slot === h.slot).kind
+    expect([kindOf(onPrivate, from), kindOf(onPrivate, last)]).toEqual(['eagle', 'birdie'])
+    expect([kindOf(onPublic, from), kindOf(onPublic, last)]).toEqual(['birdie', 'eagle'])
+
+    const a = await framesBeforeLastCell(onPrivate, 'share')
+    const b = await framesBeforeLastCell(onPublic, 'share')
+    expect(b.beat.data.cells.map((c) => c.hole)).toEqual(a.beat.data.cells.map((c) => c.hole))
+    expect(a.log.length).toBeGreaterThan(0)
+    expect(b.log.length).toBe(a.log.length)
+    const diff = a.log.findIndex((e, i) => e !== b.log[i])
+    expect(diff === -1 ? null : { at: diff, was: a.log[diff], now: b.log[diff] }).toBeNull()
+    // the true unit is there once the last cell has landed
+    expect(a.settledTexts).toContain('birdies & eagles')
+    expect(b.settledTexts).toContain('birdies & eagles')
+
+    // (the golfer's own film names each cell as it lands, so the same move
+    // shows there: the test can see one)
+    const appA = await framesBeforeLastCell(onPrivate, 'app')
+    const appB = await framesBeforeLastCell(onPublic, 'app')
+    expect(appA.log).not.toEqual(appB.log)
   })
 })

@@ -5,6 +5,11 @@ import { planOf, prepOf } from '../../recap/__fixtures__/films'
 import { notInVideo } from '../../recap/plan'
 import { BEATS } from '../../recap/film/beats'
 import { XF } from '../../recap/contracts'
+import { FULL_VIEW, drawFilm } from '../../recap/film/drawFilm'
+import { ART_AIR, fittedBox, holeBox } from '../../recap/film/kit'
+import { coverHoleFit } from '../../recap/film/beats/cover'
+import { CTA, FINISH, HEAD, TILES_BOTTOM, finishFit, headShift } from '../../recap/film/beats/end'
+import { createRecordingCtx, fontPx } from '../../recap/__fixtures__/recordingCtx'
 
 // The film player with the real engine (persona plans, recording canvas)
 // and Jest's fake clock, which drives requestAnimationFrame and
@@ -92,6 +97,68 @@ describe('playback', () => {
     expect(frameLayout(375, 553).s).toBeCloseTo(1, 3)
     // no bigger than 480 x 853 on a desktop
     expect(frameLayout(1400, 1000).width).toBeCloseTo(480, 5)
+  })
+
+  // The holes on the cover and the end card are drawn below the content
+  // zone: on these phones the bars covered them (and the top bar the end
+  // card's header). The player passes the band its bars leave (`view`)
+  describe('the cover and the end card keep clear of the bars', () => {
+    const PHONES = [[375, 667], [390, 664], [393, 659], [375, 553], [390, 797], [390, 844]]
+    test.each(PHONES)('%i x %i', (w, h) => {
+      const L = frameLayout(w, h)
+      const v = L.view
+      // the band between the two 44 px bars, in u
+      expect(v.top).toBeCloseTo(Math.max(0, (44 - L.top) / L.s), 6)
+      expect(v.bottom).toBeCloseTo(Math.min(640, (h - 44 - L.top) / L.s), 6)
+      expect(v.top).toBeLessThanOrEqual(80 + 1e-9)
+      expect(v.bottom).toBeGreaterThanOrEqual(545 - 1e-9)
+      // the cover's hole: drawn, wholly inside the band
+      const cover = fittedBox(holeBox(), coverHoleFit(v))
+      expect(cover).not.toBeNull()
+      expect(cover[1]).toBeGreaterThanOrEqual(v.top)
+      expect(cover[3]).toBeLessThanOrEqual(v.bottom - ART_AIR + 1e-6)
+      // the end card's hole: under the link and inside the band, or left out
+      const fit = finishFit(v)
+      const box = fit ? fittedBox(holeBox({ ...FINISH }), fit) : null
+      expect(fit === null || box[1] >= CTA.y + CTA.h).toBe(true)
+      expect(fit === null || box[3] <= v.bottom - ART_AIR + 1e-6).toBe(true)
+      expect(fit === null || fit.k >= 0.5).toBe(true)
+      // the header card's top clear of the top bar
+      expect(HEAD.y + headShift(v)).toBeGreaterThanOrEqual(v.top + 4)
+    })
+
+    test('a tall phone, the poster and the video: nothing moves', () => {
+      for (const v of [FULL_VIEW, frameLayout(390, 844).view]) {
+        expect(headShift(v)).toBe(0)
+        expect(finishFit(v)).toEqual(expect.objectContaining({ k: 1, top: holeBox({ ...FINISH })[1] }))
+        expect(coverHoleFit(v)).toEqual(expect.objectContaining({ k: 1, top: holeBox()[1] }))
+      }
+      // the iPhone SE in Safari: the end card's hole would be a sliver; it goes
+      expect(finishFit(frameLayout(375, 553).view)).toBeNull()
+    })
+
+    test.each([[390, 664], [375, 553]])('%i x %i: every word of the end card is between the bars, the tiles under the header', async (w, h) => {
+      const plan = planOf('rich', 'app')
+      const prep = await prepOf(plan)
+      const v = frameLayout(w, h).view
+      const ctx = createRecordingCtx()
+      drawFilm(ctx, plan.total - 0.001, prep, 1, (id, e) => { throw e }, v)
+      let font = null
+      const words = []
+      for (const e of ctx.__log) {
+        if (e[0] === 'set:font') font = e[1]
+        if (e[0] === 'fillText') words.push({ text: String(e[1]), top: e[3] - fontPx(font) * 0.72, y: e[3] })
+      }
+      expect(words.length).toBeGreaterThan(8)
+      expect(words.filter((x) => x.top < v.top || x.y > v.bottom)).toEqual([])
+      const dy = headShift(v)
+      expect(dy).toBeGreaterThan(0)
+      const tiles = prep.byBeat.end.tilesBy[[0, 24, 48].indexOf(dy)]
+      tiles.forEach((c) => {
+        expect(c.ty).toBeGreaterThanOrEqual(HEAD.y + dy + HEAD.h)
+        expect(c.ty + c.th).toBeLessThanOrEqual(TILES_BOTTOM + 1e-6)
+      })
+    })
   })
 
   test('the bottom bar turns solid only where the watermark would show through it', () => {

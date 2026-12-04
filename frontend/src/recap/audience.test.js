@@ -55,28 +55,29 @@ describe('forAudience', () => {
     expect(s.holes.underPar[0]).toEqual(expect.objectContaining({ hole: 1, month: null, clubShort: null, si: null, yards: null }))
   })
 
-  test('private-only clubs lose their tile details but still count; states from public clubs', () => {
+  // The share-safe rule (shareSafe.js): a private round at another course is
+  // one more course, so the shared film counts and names only the clubs with
+  // public rounds, and its states line is theirs
+  test('private-only clubs leave the share film: not counted, no tile; the states are the public clubs\'', () => {
     const s = share('allPrivate')
-    expect(s.clubsTotal).toBe(2)
-    expect(s.clubs.every((c) => c.privateOnly && c.name === null && c.skyline === null && c.lat === null)).toBe(true)
+    expect(s.clubsTotal).toBe(0)
+    expect(s.clubs).toEqual([])
     expect(s.states.count).toBe(0)
     const mixed = share('mapMixed')
-    expect(mixed.clubs.filter((c) => !c.privateOnly).map((c) => c.short)).toEqual(['Papago', 'Starr Pass', 'Dobson Ranch'])
-    // (verify round 3) the hidden private-only club is in California: "4
-    // courses in Arizona" would be false, so the shared film names no state
-    expect(mixed.clubsTotal).toBe(4)
-    expect(mixed.states).toEqual({ count: 0, onlyCode: null, onlyName: null, abroad: 0 })
+    expect(mixed.clubs.map((c) => c.short)).toEqual(['Papago', 'Starr Pass', 'Dobson Ranch'])
+    expect(mixed.clubs.every((c) => !c.privateOnly)).toBe(true)
+    // (the app film counts 4, the private-only club in California too)
+    expect(filmOf('mapMixed').clubsTotal).toBe(4)
+    expect(mixed.clubsTotal).toBe(3)
+    expect(mixed.states).toEqual(expect.objectContaining({ count: 1, onlyCode: 'AZ' }))
     expect(filmOf('mapMixed').states.count).toBe(2)
-    // (final pass round 1) a private-only club in a state the public clubs
-    // already name: still no state, since keeping "In Arizona" here and
-    // dropping it when the club is elsewhere told viewers where the private
-    // rounds were played
+    // a private-only club in a state the public clubs already name, or none:
+    // the same line either way
     const azFilm = privateVariant('typical', (raw) => {
       raw.wrap.rounds.forEach((r) => { if (r.club_key === 'club-encanto') r.private = true })
     })
     expect(azFilm.clubs.find((c) => c.clubKey === 'club-encanto').privateOnly).toBe(true)
-    expect(forAudience(azFilm, 'share').states).toEqual({ count: 0, onlyCode: null, onlyName: null, abroad: 0 })
-    // with every club public, the public clubs' states are named
+    expect(forAudience(azFilm, 'share').states).toEqual(share('typical').states)
     expect(share('typical').states).toEqual(expect.objectContaining({ count: 1, onlyCode: 'AZ' }))
   })
 
@@ -123,8 +124,8 @@ describe('forAudience', () => {
       clubs: film.clubs.map((c) => ({ ...c, privateOnly: true, publicRounds: 0 })),
     }
     const s = forAudience(priv, 'share', DEFAULT_TOGGLES)
-    expect(s.clubs).toHaveLength(1)
-    expect(s.clubs[0]).toEqual(expect.objectContaining({ name: null, short: null, skyline: null, state: null, abroad: false, lat: null, lng: null }))
+    expect(s.clubs).toEqual([])
+    expect(s.clubsTotal).toBe(0)
     // so the shared film has no courses part (its title would be the state)
     const plan = planFilm(s, { audience: 'share' })
     expect(plan.beats.map((b) => b.id)).not.toContain('courses')

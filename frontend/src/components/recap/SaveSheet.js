@@ -55,7 +55,7 @@ export default function SaveSheet({ posterUrl, onClose, alt = 'Your poster' }) {
     <div
       role="dialog"
       aria-label="Save the poster"
-      className="fixed inset-0 z-[90] flex flex-col bg-[#10291C] text-[#F3EEDF]"
+      className="fixed inset-0 z-[90] flex flex-col bg-white text-gray-900"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingBottom: 'env(safe-area-inset-bottom)',
@@ -65,10 +65,12 @@ export default function SaveSheet({ posterUrl, onClose, alt = 'Your poster' }) {
         <p className="text-base font-semibold text-center">
           Press and hold the picture, then tap {photosAction()}.
         </p>
+        {/* (the poster is white on a white sheet: the ring and shadow, as
+            on the end screen, show where the picture to press is) */}
         <img
           src={posterUrl}
           alt={alt}
-          className="mt-4 w-auto max-w-full max-h-[78vh] rounded-lg"
+          className="mt-4 w-auto max-w-full max-h-[78vh] rounded-lg ring-1 ring-gray-200 shadow-lg"
           style={{ WebkitTouchCallout: 'default', WebkitUserSelect: 'auto', userSelect: 'auto' }}
         />
       </div>
@@ -77,7 +79,7 @@ export default function SaveSheet({ posterUrl, onClose, alt = 'Your poster' }) {
           ref={closeRef}
           type="button"
           onClick={onClose}
-          className="w-full min-h-[44px] rounded-xl bg-[#F3EEDF] text-[#12301F] font-semibold"
+          className="w-full min-h-[44px] rounded-xl bg-green-700 text-white font-semibold"
         >
           Close
         </button>

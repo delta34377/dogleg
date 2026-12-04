@@ -3,15 +3,16 @@
 // Beat i starts at start[i-1] + dur[i-1] - XF; during an overlap the
 // outgoing beat fades out ((end - t) / XF) while the incoming one fades in
 // (localT / XF), so the two alphas always sum to 1. Two exceptions:
-// - B3 (`best`) enters with a paper wipe: the beat before it stays at alpha 1,
-//   frozen on its last frame once it ends, until the wipe completes at B3's
-//   localT 0.5, and B3 itself draws at alpha 1 from its first frame;
+// - B3 (`best`) enters with a wipe (its green card rises): the beat before
+//   it stays at alpha 1, frozen on its last frame once it ends, until the
+//   wipe completes at B3's localT 0.5, and B3 itself draws at alpha 1 from
+//   its first frame;
 // - the end card never fades out: alpha 1 from its fade-in to `total`, so the
 //   poster frame (total - 0.001) is fully opaque.
 
-import { XF } from '../contracts'
+import { WIPE, XF } from '../contracts'
 
-export const WIPE = 0.5
+export { WIPE }
 
 export const startTimes = (plan) => plan.beats.map((b) => b.start)
 

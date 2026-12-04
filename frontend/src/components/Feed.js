@@ -185,7 +185,7 @@ function withFreshSocialData(round, social, touched) {
 
 // "Your 2026 film is ready": from 1 December to 15 January, a slim link at
 // the very top of the Feed to the year film (/recap, components/YearRecap.js),
-// in the film's own colours (clubhouse green and cream, no emoji). The ×
+// in the film's own look (white and Dogleg green with the dog, no emoji). The ×
 // hides it for that year, in this browser. It waits until the film can
 // really be built (checkRecapReady): before get_year_recap is pasted into
 // the database, or for a year with no rounds, "is ready" would lead to
@@ -208,13 +208,14 @@ function YearRecapBanner() {
   if (hidden || !ready) return null
 
   return (
-    <div className="mb-3 flex items-center rounded-xl bg-[#10291C] text-[#F3EEDF] shadow-sm">
+    <div className="mb-3 flex items-center rounded-xl bg-green-50 border border-green-200 text-green-800 shadow-sm">
       <Link
         to="/recap"
         onClick={() => trackEvent('recap_banner_open', { year })}
-        className="flex-1 min-w-0 pl-4 pr-2 py-2.5 text-sm font-semibold hover:underline"
+        className="flex-1 min-w-0 flex items-center gap-2.5 pl-2 pr-2 py-1.5 text-sm font-semibold hover:underline"
       >
-        Your {year} film is ready <span aria-hidden="true">→</span>
+        <img src="/logo-share.png" alt="" width={32} height={32} className="w-8 h-8 flex-shrink-0" />
+        <span>Your {year} film is ready <span aria-hidden="true">→</span></span>
       </Link>
       <button
         type="button"
@@ -222,7 +223,7 @@ function YearRecapBanner() {
           hideRecapBanner(year)
           setHidden(true)
         }}
-        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-xl leading-none text-[#F3EEDF]/70 hover:text-[#F3EEDF]"
+        className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-xl leading-none text-gray-500 hover:text-gray-700"
         aria-label={`Hide the ${year} year in review banner`}
       >
         ×

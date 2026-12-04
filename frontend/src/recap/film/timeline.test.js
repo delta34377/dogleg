@@ -23,7 +23,7 @@ describe('timeline', () => {
     }
   })
 
-  test('B3 enters with the paper wipe: the beat before stays at alpha 1, frozen, until localT 0.5', () => {
+  test('B3 enters with its green card\'s wipe: the beat before stays at alpha 1, frozen, until localT 0.5', () => {
     const best = byId('best')
     const shots = byId('shots')
     const during = beatsAt(plan, best.start + 0.2)

@@ -1,16 +1,23 @@
-// The film's display face and assets (SPEC 3.2).
+// The film's display face and assets (SPEC 3.2, "Daylight" look).
 //
-// Instrument Serif 400 (latin, OFL-1.1, from @fontsource/instrument-serif
-// 5.3.0; licence in fonts/OFL.txt) is imported from src, so CRA hashes it
-// into /static/media and the service worker precaches it. It is registered
-// as "Dogleg Display". loadFilmFonts never gates on document.fonts.check()
-// (true before the face is even registered): it waits for the face itself,
-// at most 3 s, and falls back to Georgia.
+// Outfit ExtraBold 800 (latin, OFL-1.1, from @fontsource/outfit 5.3.0
+// files/outfit-latin-800-normal.woff2, 14 KB; licence in fonts/OFL.txt) is
+// imported from src, so CRA hashes it into /static/media and the service
+// worker precaches it. It is registered as "Dogleg Display" at weight 800.
+// loadFilmFonts never gates on document.fonts.check() (true before the face
+// is even registered): it waits for the face itself, at most 3 s, and falls
+// back to the system sans (drawn at the same weight).
+//
+// The dog (art/dogleg-dog.png: public/icon-512.png cut out of its white
+// square, 400 px, 25 KB) is imported from src the same way. It is the
+// film's `logo`: the cover and the end card draw it; null on failure.
 
-import displayFontUrl from './fonts/InstrumentSerif-Regular.woff2'
-import { DISPLAY_FALLBACK, DISPLAY_FAMILY, DISPLAY_STACK, SANS_STACK } from './theme'
+import displayFontUrl from './fonts/Outfit-ExtraBold.woff2'
+import dogUrl from './art/dogleg-dog.png'
+import { DISPLAY_FALLBACK, DISPLAY_FAMILY, DISPLAY_STACK, DISPLAY_WEIGHT, SANS_STACK } from './theme'
 
 export const ASSET_TIMEOUT_MS = 3000
+export const DOG_URL = dogUrl
 const FALLBACK = Object.freeze({ display: DISPLAY_FALLBACK, sans: SANS_STACK })
 
 function race(promise, ms) {
@@ -26,14 +33,14 @@ export async function loadFilmFonts({ timeoutMs = ASSET_TIMEOUT_MS } = {}) {
   try {
     if (typeof FontFace !== 'function' || typeof document === 'undefined' || !document.fonts) return { ...FALLBACK }
     if (!face || face.status === 'error') {
-      face = new FontFace(DISPLAY_FAMILY, `url(${displayFontUrl}) format("woff2")`, { weight: '400', style: 'normal' })
+      face = new FontFace(DISPLAY_FAMILY, `url(${displayFontUrl}) format("woff2")`, { weight: String(DISPLAY_WEIGHT), style: 'normal' })
       document.fonts.add(face)
     }
     if (face.status !== 'loaded') {
       const loaded = await race(face.load(), timeoutMs)
       if (loaded !== 'ok') return { ...FALLBACK }
     }
-    const ready = await race(document.fonts.load(`400 64px "${DISPLAY_FAMILY}"`), timeoutMs)
+    const ready = await race(document.fonts.load(`${DISPLAY_WEIGHT} 64px "${DISPLAY_FAMILY}"`), timeoutMs)
     if (ready !== 'ok') return { ...FALLBACK }
     return { display: DISPLAY_STACK, sans: SANS_STACK }
   } catch {
@@ -41,7 +48,7 @@ export async function loadFilmFonts({ timeoutMs = ASSET_TIMEOUT_MS } = {}) {
   }
 }
 
-// The round "d" badge for B1 and B7 (public/logo-share.png); null on failure
+// An image for the canvas; null on failure
 export function loadImage(src, { timeoutMs = ASSET_TIMEOUT_MS } = {}) {
   return new Promise((resolve) => {
     try {
@@ -67,7 +74,7 @@ export function loadImage(src, { timeoutMs = ASSET_TIMEOUT_MS } = {}) {
 export async function loadFilmAssets({ timeoutMs = ASSET_TIMEOUT_MS } = {}) {
   const [fonts, logo] = await Promise.all([
     loadFilmFonts({ timeoutMs }),
-    loadImage('/logo-share.png', { timeoutMs }),
+    loadImage(dogUrl, { timeoutMs }),
   ])
   return { fonts, logo }
 }

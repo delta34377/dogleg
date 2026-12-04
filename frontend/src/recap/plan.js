@@ -10,13 +10,13 @@
 // Pure. Shapes: Plan and Beat in recap/contracts.js.
 
 import {
-  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, XF,
+  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, MAP_MAX_DUR, WIPE, XF,
 } from './contracts'
 import {
-  BESTBALL_EYEBROW, BRAND, CELL, CTA_LINE, EYEBROW_BEST, EYEBROW_NINE, IN, OUT, PARS_UNIT, SHOTS_UNIT, SITE,
+  BESTBALL_EYEBROW, BRAND, CELL, CTA_LINE, EYEBROW_BEST, EYEBROW_NINE, IN, OUT, PARS_UNIT, PAR_UNIT, SHOTS_UNIT, SHOT_UNIT, SITE,
   UNIT_FIRST, UNIT_INDEX, bestBallLine, captionBest, captionBestBall, captionBirdies, captionBirdiesLite,
   captionCover, captionCoursesLite, captionCoursesOne, captionCoursesTiles, captionEnd, captionHandicap,
-  captionMap, captionPars, captionShots, chartMonthLabel, coursesTitle, coverSubtitle, downArrow,
+  captionMap, captionPars, captionShots, cellLabelOne, chartMonthLabel, coursesTitle, coverSubtitle, downArrow,
   farthestParts, farthestText, handicapLine, handle, holeCapsLabel, holeOfYearLine, includingAces, lowLabel, monthRowLabel,
   moreCell, mostParsLine, oneCountLine, oneHolesLine, parYardsLine, privateHoleLine, replayCaption, roundLabel, shotsFooter,
   soFarLine, statesLine, tileCount, underParCell, underParUnit, watermarkLeft, within25Line,
@@ -24,6 +24,7 @@ import {
 import { dayLabel, dayLong, formatCount, formatIndex, monthLong, monthOf, monthShort } from './format'
 import { stateName } from './states'
 import { drawnStrokes } from './derive'
+import { planTour } from './mapTour'
 import { printedInviteLink } from '../utils/invite'
 
 const r2 = (v) => Math.round(v * 1000) / 1000
@@ -104,103 +105,74 @@ function planCover(film) {
 }
 
 // ---- B2 Every shot -----------------------------------------------------------------
+//
+// The season as towers of rounds (the old rows of per-hole bars, one per
+// month, read as another golf app's sound-wave strips; the founder asked
+// for a film that looks less like that app's).
+// One column per month from the first month played to the last (a month
+// with no golf in between keeps its place, empty), each round a block
+// stacked on its month, as tall as its strokes, the biggest at the bottom.
+// A one-month year: one column per round in date order (a few rounds per
+// column past 12). No per-hole scores and no course names: the blocks are
+// the rounds' totals, by month (Privacy 3.6: "your shots, rounds and holes,
+// by month").
 
-const roundView = (r) => ({
-  strokes: drawnStrokes(r),
-  scores: Array.isArray(r.scores) && r.scores.some((s) => Number.isInteger(s)) ? r.scores.filter((s) => Number.isInteger(s)) : null,
-})
+const byStrokes = (a, b) => b - a
 
-export function shotRows(film, audience) {
+export function shotColumns(film) {
   const rounds = film.rounds
   const months = [...new Set(rounds.map((r) => r.month))].sort((a, b) => a - b)
   if (months.length >= 2) {
-    return {
-      mode: 'months',
-      rows: months.map((m) => ({
-        label: monthRowLabel(m),
-        fact: `month:${m}`,
-        rounds: rounds.filter((r) => r.month === m).map(roundView),
-        privateName: false,
-      })),
+    const columns = []
+    for (let m = months[0]; m <= months[months.length - 1]; m++) {
+      const here = rounds.filter((r) => r.month === m).map(drawnStrokes).sort(byStrokes)
+      columns.push({ label: monthRowLabel(m), month: m, fact: here.length ? `month:${m}` : null, rounds: here })
     }
+    return { mode: 'months', months: months.length, columns }
   }
-  if (rounds.length > 12) {
-    const per = Math.ceil(rounds.length / 12)
-    const rows = []
-    for (let i = 0; i < rounds.length; i += per) {
-      rows.push({
-        label: i === 0 ? monthRowLabel(rounds[0].month) : null,
-        fact: i === 0 ? `month:${rounds[0].month}` : null,
-        rounds: rounds.slice(i, i + per).map(roundView),
-        privateName: false,
-      })
-    }
-    return { mode: 'rounds', rows }
+  const per = Math.ceil(rounds.length / 12)
+  const columns = []
+  for (let i = 0; i < rounds.length; i += per) {
+    columns.push({ label: null, month: months[0], fact: i === 0 ? `month:${months[0]}` : null, rounds: rounds.slice(i, i + per).map(drawnStrokes) })
   }
-  // One row per round. In share, a list of the same club in date order reads
-  // as "where he plays lately", so 3+ rows of one club -> ROUND n everywhere.
-  const perClub = new Map()
-  rounds.forEach((r) => perClub.set(r.clubKey, (perClub.get(r.clubKey) || 0) + 1))
-  const anonymous = audience === 'share' && [...perClub.values()].some((k) => k >= 3)
-  return {
-    mode: 'rounds',
-    rows: rounds.map((r, i) => {
-      const named = !anonymous && r.clubShort
-      return {
-        label: named ? r.clubShort : roundLabel(i + 1),
-        fact: named ? `club:${r.clubKey}` : null,
-        rounds: [roundView(r)],
-        privateName: !!(named && r.private),
-      }
-    }),
-  }
+  return { mode: 'rounds', months: 1, columns }
 }
 
-function planShots(film, audience) {
-  if (film.lite) {
-    if (film.totals.rounds < 2) return null
-    const rows = []
-    film.monthRounds.forEach((n, i) => {
-      if (n > 0) rows.push({ label: monthRowLabel(i + 1), fact: `month:${i + 1}`, blocks: n })
-    })
-    if (!rows.length) return null
-    return {
-      id: 'shots',
-      variant: 'lite',
-      settle: 4.9,
-      facts: [`shots:${film.totals.shots}`, `rounds:${film.totals.rounds}`, `holes:${film.totals.holes}`, ...rows.map((r) => r.fact)],
-      heroFact: `shots:${film.totals.shots}`,
-      caption: captionShots(film.totals.shots, film.totals.rounds, film.totals.holes),
-      data: {
-        mode: 'lite',
-        shots: film.totals.shots,
-        shotsText: formatCount(film.totals.shots),
-        unit: SHOTS_UNIT,
-        footer: shotsFooter(film.totals.rounds, film.totals.holes),
-        rows,
-        watermark: watermark(film),
-      },
-    }
+// The lite film knows each month's number of rounds, not their strokes:
+// every block is the same height (the year's strokes over its rounds)
+function liteColumns(film) {
+  const played = film.monthRounds.map((n, i) => (n > 0 ? i + 1 : null)).filter(Boolean)
+  if (!played.length) return null
+  const each = film.totals.rounds > 0 ? film.totals.shots / film.totals.rounds : 1
+  const columns = []
+  for (let m = played[0]; m <= played[played.length - 1]; m++) {
+    const n = film.monthRounds[m - 1]
+    columns.push({ label: monthRowLabel(m), month: m, fact: n > 0 ? `month:${m}` : null, rounds: Array.from({ length: n }, () => each) })
   }
-  if (film.rounds.length < 2) return null
-  const { mode, rows } = shotRows(film, audience)
+  return { mode: 'lite', months: played.length, columns }
+}
+
+function planShots(film) {
+  if (film.lite ? film.totals.rounds < 2 : film.rounds.length < 2) return null
+  const shape = film.lite ? liteColumns(film) : shotColumns(film)
+  if (!shape) return null
   const facts = [`shots:${film.totals.shots}`, `rounds:${film.totals.rounds}`, `holes:${film.totals.holes}`]
-  rows.forEach((r) => { if (r.fact && !facts.includes(r.fact)) facts.push(r.fact) })
+  shape.columns.forEach((c) => { if (c.fact && !facts.includes(c.fact)) facts.push(c.fact) })
   return {
     id: 'shots',
-    variant: mode,
+    variant: shape.mode,
     settle: 4.9,
-    private: rows.some((r) => r.privateName),
     facts,
     heroFact: `shots:${film.totals.shots}`,
     caption: captionShots(film.totals.shots, film.totals.rounds, film.totals.holes),
     data: {
-      mode,
+      mode: shape.mode,
       shots: film.totals.shots,
       shotsText: formatCount(film.totals.shots),
       unit: SHOTS_UNIT,
-      footer: shotsFooter(film.totals.rounds, film.totals.holes),
-      rows: rows.map(({ label, rounds }) => ({ label, rounds })),
+      unitOne: SHOT_UNIT,
+      footer: shotsFooter(film.totals.rounds, shape.months, shape.mode === 'rounds' ? monthLong(shape.columns[0].month) : null),
+      columns: shape.columns.map(({ label, rounds }) => ({ label, rounds })),
       watermark: watermark(film),
     },
   }
@@ -254,6 +226,9 @@ function planBest(film) {
 
 // ---- Best-ball card ------------------------------------------------------------------
 
+// The card prints by about 4.0 s and then holds, fully drawn, for 3.6 s
+// before the cross-fade (BEAT_DURATIONS.bestball.card 8.0 s; founder
+// feedback round 1: at 5.0 s it held 0.6 s)
 function planBestBall(film) {
   const bb = film.bestBall
   if (!bb || film.lite) return null
@@ -281,14 +256,53 @@ function planBestBall(film) {
 
 // ---- B4 Birdies / Pars ----------------------------------------------------------------
 
-// The cells print within 2.4 s whatever their number, so the hole-of-the-
-// year line ("Hole in one") is fully in by about 4.4 s and stays readable
-// for about 1.8 s before the cross-fade (it had 0.3-0.4 s with 14-20 cells;
-// verify round 3)
+// The birdie cells' clock (founder feedback round 1: a whole grid landed
+// in 2.4 s, the count ran with it, and the finished grid held 1.8 s). Up
+// to 13 cells land 0.34 s apart (under 3 a second; the 13th by 5.2 s);
+// with 14 or more, the first six keep that pace and every one after the
+// sixth lands at one faster pace, so the last starts by 4.9 s and has
+// landed by 5.4 s (0.325 s apart at 14 cells, 0.19 s at 20). The
+// hole-of-the-year line is fully in 0.7 s after the last cell, and the
+// finished grid holds at least 3 s before the cross-fade: the beat is
+// 6.5 s (2 cells) to 9.5 s (14 or more).
+export const BIRDIE_PACE = Object.freeze({ first: 0.6, step: 0.34, slow: 6, span: 4.3, hold: 3.0, minDur: 6.5 })
+
 export function birdieTiming(cells) {
-  const step = Math.min(0.28, 2.4 / Math.max(1, cells))
-  const lastEnd = 0.6 + (cells - 1) * step + 0.5
-  return { step, lastEnd, ringAt: lastEnd + 0.3, lineAt: lastEnd + 0.6, settle: lastEnd + 1.0 }
+  const n = Math.max(1, Math.floor(cells) || 1)
+  const { first, step, slow, span, hold, minDur } = BIRDIE_PACE
+  const slowGaps = Math.min(n - 1, slow - 1)
+  const fastGaps = n - 1 - slowGaps
+  const fast = fastGaps > 0 ? Math.min(step, (span - slowGaps * step) / fastGaps) : step
+  const starts = Array.from({ length: n }, (_, k) => r2(first + Math.min(k, slowGaps) * step + Math.max(0, k - slowGaps) * fast))
+  const lastEnd = starts[n - 1] + 0.5
+  const ringAt = lastEnd + 0.15
+  const lineAt = lastEnd + 0.3
+  const settle = lineAt + 0.4
+  const dur = Math.max(minDur, Math.ceil((settle + hold + XF) * 10 - 1e-6) / 10)
+  return { step, fast, starts, lastEnd, ringAt, lineAt, settle, dur }
+}
+
+// The unit for each count on the way up, one per cell landing: the cells
+// landed so far, as B4 names them ("1 birdie", "2 birdies", then "3
+// birdies & eagles" once an eagle has landed); the "+N more" cell adds the
+// rest. `hidePrivate` (the share film, when the year mixes kinds): a private
+// round's cell counts as a birdie on the way up, so the moment the unit
+// changes never tells which private hole was the eagle (Privacy 3.6: a
+// private round's birdies show by hole number only); the true unit comes
+// with the last cell. (A year of one kind names that kind all the way: it
+// says nothing about any one cell.)
+export function countUnits(cells, { hidePrivate = false } = {}) {
+  const c = { birdies: 0, eagles: 0, aces: 0 }
+  const out = []
+  for (const cell of cells) {
+    if (cell.more) break
+    const kind = hidePrivate && cell.private ? 'birdie' : cell.kind
+    if (kind === 'ace') c.aces += 1
+    else if (kind === 'eagle') c.eagles += 1
+    else c.birdies += 1
+    out.push(underParUnit(c))
+  }
+  return out
 }
 
 // The `one` layout's second line: par and yards, without repeating what the
@@ -389,9 +403,12 @@ function planBirdies(film) {
     if (gridLine) facts.push(`holeline:${gridLine}`)
     const yardsSuffix = gridLine && variant === 'few' && Number.isInteger(hero.yards) && !/yard/.test(gridLine) ? ` · ${hero.yards} yards` : null
     const timing = birdieTiming(cells.length)
+    // (a year of more than one kind: "birdies & eagles")
+    const mixedKinds = [counts.birdies, counts.eagles, counts.aces].filter((k) => k > 0).length > 1
     return {
       id: 'birdies',
       variant,
+      dur: timing.dur,
       settle: r2(timing.settle),
       private: cells.some((c) => c.private && (c.club || c.month)),
       facts,
@@ -401,6 +418,7 @@ function planBirdies(film) {
         n,
         nText: formatCount(n),
         unit,
+        units: countUnits(cells, { hidePrivate: film.audience === 'share' && mixedKinds }),
         including,
         cells,
         line: gridLine,
@@ -411,7 +429,7 @@ function planBirdies(film) {
   }
   if (counts.pars >= 5 && parsRows.length) {
     // One club down three rows reads as a list, not a grid (and, shared, as
-    // "where he plays lately", as in B2): ROUND n on every row then. Shared,
+    // "where he plays lately"): ROUND n on every row then. Shared,
     // a private round's row has no name, so with one of them every row is
     // ROUND n (a club's name over ROUND 4 read oddly; final pass round 3)
     const perLabel = new Map()
@@ -431,6 +449,7 @@ function planBirdies(film) {
         p: counts.pars,
         pText: formatCount(counts.pars),
         unit: PARS_UNIT,
+        unitOne: PAR_UNIT,
         mostLine: mostParsInRound ? mostParsLine(mostParsInRound) : null,
         rows: rows.map(({ label, pars }) => ({ label, pars })),
         watermark: watermark(film),
@@ -442,11 +461,11 @@ function planBirdies(film) {
 
 // ---- B5 Courses --------------------------------------------------------------------------
 
+// The list's rows come in 0.15 s apart, each bar growing in 0.5 s
 export function tilesTiming(tiles) {
   let lastEnd = 0.5
   tiles.forEach((t, k) => {
-    const h = t.skyline ? t.skyline.values.length : 1
-    lastEnd = Math.max(lastEnd, 0.5 + 0.15 * k + 0.3 + 0.012 * (h - 1) + 0.2)
+    lastEnd = Math.max(lastEnd, 0.5 + 0.15 * k + 0.5)
   })
   const captionAt = Math.max(2.6, lastEnd + 0.2)
   return { lastEnd, captionAt, settle: captionAt + 0.4 }
@@ -480,16 +499,18 @@ function planCourses(film) {
     // Share, every club private-only: no tile, no state, only the title on an
     // empty frame for 6 s. Leave the part out (the end card still counts them)
     if (shownClubs.length === 0) return null
+    // One row of the list per club: its name, its rounds ("14 rounds") and,
+    // as a number, the length of its bar (the club's holes are no longer
+    // drawn here, only on the one-club card)
     const tiles = shownClubs.map((c) => ({
       name: c.short || null,
       count: tileCount(c.rounds),
-      skyline: skylineView(c.skyline),
+      rounds: c.rounds,
     }))
     if (n > 12) tiles.push({ more: moreCell(n - 11) })
     const facts = [`clubs:${n}`]
     shownClubs.forEach((c) => {
       facts.push(`club:${c.clubKey}`, `clubrounds:${c.clubKey}:${c.rounds}`)
-      if (c.skyline) facts.push(`skyline:${c.skyline.courseKey}`)
     })
     if (film.states.onlyCode) facts.push(`state:${film.states.onlyCode}`)
     else if (film.states.count >= 2) facts.push(`states:${film.states.count}`)
@@ -573,14 +594,22 @@ function planMap(film) {
     ? farthestText(m.farthest)
     : m.within25 ? within25Line(m.within25.k, m.within25.ofShort) : null
   const endParts = m.farthest ? farthestParts(m.farthest) : null
+  // The clubs the end line names: the map names them first after the most
+  // played, where they have room (beats/map.js)
+  const endKeys = m.farthest ? [m.farthest.fromKey, m.farthest.clubKey].filter(Boolean)
+    : m.within25 ? [m.pins[0].clubKey] : []
   const facts = [`map:${m.pins.length}`, ...m.pins.map((p) => `pin:${p.clubKey}`)]
   if (m.captions) m.stops.forEach((s) => facts.push(`stop:${s.roundId}`))
   if (m.farthest) facts.push(`farthest:${m.farthest.clubKey}`)
   else if (m.within25) facts.push(`within:${m.within25.k}`)
+  // The camera (mapTour.js): the whole map, then each arc in a view where it
+  // reads, then the whole map again for the end line; it sets the length
+  const tour = planTour(m.pins, stops, m.scope, { xf: XF, minDur: BEAT_DURATIONS.map[m.scope] || 8.0, maxDur: MAP_MAX_DUR })
   return {
     id: 'map',
     variant: m.scope,
-    settle: 6.0,
+    dur: tour.dur,
+    settle: r2(tour.endAt + 0.4),
     private: m.private === true,
     facts,
     heroFact: `map:${m.pins.length}`,
@@ -593,11 +622,14 @@ function planMap(film) {
         lat: p.lat,
         lng: p.lng,
         label: m.labels ? p.short : null,
+        state: p.state || null,
         big: m.mostPlayedKey === p.clubKey,
       })),
       stops,
+      tour,
       endLine,
       endParts,
+      endKeys,
       watermark: watermark(film),
     },
   }
@@ -694,32 +726,12 @@ function planHandicap(film) {
 
 // ---- B7 End card -----------------------------------------------------------------------------
 
-export function seasonPrintRounds(film) {
-  const heroId = film.best?.hero?.id ?? null
-  return film.rounds.map((r) => {
-    const view = roundView(r)
-    const under = []
-    if (view.scores && Array.isArray(r.pars)) {
-      let k = 0
-      r.scores.forEach((s, i) => {
-        if (!Number.isInteger(s)) return
-        if (Number.isInteger(r.pars[i]) && s < r.pars[i]) under.push(k)
-        k += 1
-      })
-    }
-    return { ...view, hero: r.id === heroId, under }
-  })
-}
-
-// Cell baselines, 52 u apart: a 34 u number (cap height about 24.7 u), its
-// caps label 16 u under it (7 u of air between them), then 11 u of air
-// before the next row's number, so each label reads with the number above
-// it, never with the one below (verify round 2: at 44 u apart the label sat
-// 2.3 u over the next number)
-export const CELL_ROWS = [314, 366, 418]
-// A cell's label sits this far under its number (clear of a comma's tail)
-export const CELL_LABEL_DY = 16
-
+// The stat cells, up to six, in reading order: { label, value, extra } and,
+// for a count, `count` and the singular `labelOne` (withCounts). Where they
+// go is the end card's (film/beats/end.js endTiles: tiles filling the room
+// between the header card and the link). The season print band that sat
+// there (every round, every stroke) read as TV static and is gone (founder
+// feedback round 1).
 export function endCells(film, beats) {
   const has = (id) => beats.find((b) => b.id === id)
   const cells = []
@@ -743,29 +755,38 @@ export function endCells(film, beats) {
     add(CELL.HANDICAP, formatIndex(h.end), h.kind === 'down' && h.delta !== null ? downArrow(h.delta) : null)
   }
   if (rounds >= 2) add(CELL.SHOTS, formatCount(film.totals.shots))
+  // One round with no best-round beat (the lite film's 12-hole round, say):
+  // its holes and strokes, so the poster is never a header over an empty
+  // band (a single round is its own best: its numbers may show)
+  if (rounds === 1 && !best) {
+    if (film.totals.holes > 0) add(CELL.HOLES, formatCount(film.totals.holes))
+    if (film.totals.shots > 0) add(CELL.SHOTS, formatCount(film.totals.shots))
+  }
   if (rounds >= 3 && cells.length < 4) add(CELL.ROUNDS, formatCount(rounds))
-  if (cells.length < 2 && best && best.data.chip) {
+  // (the golfer's own film only: a Dogleg Score moves with a private
+  // round's day or course, so the shared film has none. shareSafe.js
+  // already drops every chip and score; this is a second lock)
+  if (film.audience !== 'share' && cells.length < 2 && best && best.data.chip) {
     const dog = film.best.hero.dog
     if (Number.isFinite(dog)) add(CELL.DOGLEG_SCORE, dog.toFixed(1))
   }
   return cells.slice(0, 6)
 }
 
-// A lone cell (a one-round film: "97 / MY ROUND") is set big, 64 u, in the
-// middle of the band under the header, its label 18 u under it
-export const ONE_CELL = Object.freeze({ px: 64, baseline: 344, labelDy: 18 })
-
-function placeCells(cells) {
-  if (cells.length === 1) return [{ ...cells[0], col: 0, row: 0, px: ONE_CELL.px, baseline: ONE_CELL.baseline, labelDy: ONE_CELL.labelDy }]
-  return cells.map((cell, i) => ({ ...cell, col: i % 2, row: Math.floor(i / 2), px: 34, baseline: CELL_ROWS[Math.floor(i / 2)], labelDy: CELL_LABEL_DY }))
+// Which cells count up (their numbers run 1, 2, 3 ... to the total, the
+// label singular at 1): whole counts of 2 or more whose label has a
+// singular. Scores, indexes and BIRDIES & EAGLES fade in whole.
+const COUNTED = new Set([CELL.HOLES, CELL.BIRDIES, 'EAGLES', 'HOLES IN ONE', CELL.PARS, CELL.COURSES, CELL.SHOTS, CELL.ROUNDS])
+function withCounts(cells) {
+  return cells.map((c) => {
+    const n = Number(String(c.value).replace(/,/g, ''))
+    const counts = COUNTED.has(c.label) && Number.isInteger(n) && n >= 2 && cellLabelOne(c.label)
+    return counts ? { ...c, count: n, labelOne: cellLabelOne(c.label) } : { ...c, count: null, labelOne: null }
+  })
 }
 
 function planEnd(film, beats) {
-  const cells = placeCells(endCells(film, beats))
-  // (the print starts 12 u under the last label's baseline: 446-474 with
-  // three rows, 394-474 with two, 374-474 with one big cell)
-  const cellsBottom = cells.length ? Math.max(...cells.map((c) => c.baseline + c.labelDy)) : null
-  const printTop = cellsBottom === null ? 312 : Math.max(cellsBottom + 12, 366)
+  const cells = withCounts(endCells(film, beats))
   const link = printedInviteLink(film.username, 'recap') || SITE
   return {
     id: 'end',
@@ -780,13 +801,6 @@ function planEnd(film, beats) {
       brand: BRAND,
       soFar: film.complete ? null : soFarLine(film.year),
       cells,
-      print: {
-        top: printTop,
-        bottom: 474,
-        lite: film.lite,
-        rounds: film.lite ? [] : seasonPrintRounds(film),
-        months: film.lite ? film.monthRounds.slice() : null,
-      },
       cta: { line1: CTA_LINE, line2: link },
     },
   }
@@ -841,6 +855,14 @@ export function planFilm(film, { audience = 'app', reducedMotion = false, exclud
     b.dur = durationOf(b)
     beats.push(b)
   }
+  // B2's line ("8 rounds in 5 months") is fully in from 4.9 s; the best
+  // round's wipe holds the part at full alpha until WIPE into B3. With
+  // another part next (the lite film's share has no best round and goes on
+  // to the handicap) it faded out WIPE sooner, after about 1.25 s: the part
+  // then runs WIPE longer, so the line reads as long either way (review of
+  // the share-safe rule, round 1). (The best round part is never dropped.)
+  const shotsAt = beats.findIndex((b) => b.id === 'shots')
+  if (shotsAt >= 0 && beats[shotsAt + 1]?.id !== 'best') beats[shotsAt].dur = r2(beats[shotsAt].dur + WIPE)
   const endDur = BEAT_DURATIONS.end.default
   const cap = CAPS[aud]
   let total = retime([...beats, { dur: endDur }])
@@ -907,20 +929,41 @@ const handicapSays = (b) => JSON.stringify([
 
 // What the end card says: its cells (label, number, the small ↓ change).
 // The shared one can differ: a first handicap without the app film's
-// "↓7.0", no HANDICAP cell with "Your handicap" off, no Dogleg Score for a
-// private best round (final pass round 5)
+// "↓7.0", no HANDICAP cell with "Your handicap" off, no Dogleg Score
+// (final pass round 5; since the share-safe rule, never one), only the
+// courses with public rounds
 const endSays = (b) => JSON.stringify((b.data.cells || []).map((c) => [c.label, c.value, c.extra ?? null]))
 
+// What the best round says: its eyebrow, score, to-par, milestone tag,
+// date and Dogleg Score chip. The shared one's tag is only what its score
+// says (shareSafe.js: never a badge's "First time under 80", "Personal
+// best" or "Course best"), so the golfer is told when the video says
+// another one; a public best round keeps its date in every share, so a
+// shared best round without the app's date (another round, or one shared
+// with its score alone) is told too. The shared one never has a Dogleg
+// Score chip, so a best round part that shows one in the app is marked
+// too: the end card's DOGLEG SCORE cell already was, and a golfer who
+// checks the marks should learn that the video leaves it out (review of
+// the share-safe rule, round 1). The course a switch takes off doesn't
+// count
+const bestSays = (b) => JSON.stringify([b.data.eyebrow, b.data.score, b.data.toPar, b.data.tag, b.data.date, b.data.chip ?? null])
+
 // App beats the golfer won't see in the video, or will see differently:
-// app-only, a private detail, not in the share plan at all, or a handicap
-// beat or an end card that says something else there
+// app-only, a private detail, not in the share plan at all, drawn another
+// way there (another variant: a year of more than 150 rounds shares the
+// lite film's shots part, every block the year's average, where the app
+// stacks its newest 150 rounds; review of the share-safe rule, round 1),
+// or a handicap beat, a best round or an end card that says something
+// else there
 export function notInVideo(appPlan, sharePlan) {
   const shared = new Map((sharePlan?.beats || []).map((b) => [b.id, b]))
   const out = new Set()
   for (const b of appPlan?.beats || []) {
     const s = shared.get(b.id)
     if (b.appOnly || b.private || !s) out.add(b.id)
+    else if (b.variant !== s.variant) out.add(b.id)
     else if (b.id === 'handicap' && handicapSays(b) !== handicapSays(s)) out.add(b.id)
+    else if (b.id === 'best' && bestSays(b) !== bestSays(s)) out.add(b.id)
     else if (b.id === 'end' && endSays(b) !== endSays(s)) out.add(b.id)
   }
   return out

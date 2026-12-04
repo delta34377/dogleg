@@ -1,7 +1,8 @@
 // Per-beat strings at each beat's still time (instead of snapshots: the
 // Playwright sheets cover the look, these pin down what is said).
 
-import { DEFAULT_TOGGLES } from '../contracts'
+import { DEFAULT_TOGGLES, XF } from '../contracts'
+import { COLORS } from './theme'
 import { formatCount } from '../format'
 import { calls, createRecordingCtx, fontPx, installCanvasMock, texts, textsWithFonts } from '../__fixtures__/recordingCtx'
 import { TEST_FONTS, planOf, prepOf } from '../__fixtures__/films'
@@ -9,9 +10,13 @@ import { drawFilm } from './drawFilm'
 import { stillTime } from './timeline'
 import { BEATS } from './beats'
 import { MIN_RANGE, chartGeometry, segmentHitsBox } from './beats/handicap'
-import { arcInBox, arcPoints } from './beats/map'
+import { ARC_WIDTH, SETTLED_ALPHA, arcInBox, arcPoints, bordersAlpha } from './beats/map'
+import { MIN_ARC, cameraAt, toScreen, viewRect } from '../mapTour'
 import { createLayerCache } from './layers'
-import { UNIT_GAP, X0, countUp, countWidth } from './kit'
+import { CARD_COL, COL_W, GLIDE, HOLE_GREEN, HOLE_PATH, HOLE_WIDTH, TOTAL_COL, UNIT_GAP, X0, colX, countUp, countWidth, countWidths, holeBox, unitSlots } from './kit'
+import { wrapBalanced } from './text'
+import { CTA, DOG, FINISH, HANDLE_Y, HEAD, TILES, TILES_BOTTOM, YEAR_Y } from './beats/end'
+import { COVER } from './beats/cover'
 
 let mock
 beforeAll(() => { mock = installCanvasMock() })
@@ -59,11 +64,13 @@ test('thinHbh', async () => {
 test('typical', async () => {
   const s = await stills('typical')
   expect(s.cover).toEqual(['dogleg.io', '2026', 'My season in golf', '@alex_fairway'])
-  expect(s.shots).toEqual(['968', 'shots', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', '11 rounds · 198 holes', ...WM])
+  expect(s.shots).toEqual(['968', 'shots', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', '11 rounds in 9 months', ...WM])
   expect(s.best).toEqual(['Best round', '80', '+8', 'Raptor @ Grayhawk Golf Club', 'Sep 13', ...WM])
   expect(s.birdies).toEqual(['2', 'birdies', '1', 'Papago', 'May', '13', 'Ken McDonald', 'Jul', 'Birdie on the hardest hole at Papago', ...WM])
   expect(s.courses).toEqual(['4 courses', 'In Arizona', 'Papago', '4 rounds', 'Encanto', '3 rounds', 'Grayhawk', '2 rounds', 'Ken McDonald', '2 rounds', ...WM])
-  expect(s.map).toEqual(['4 courses', 'Papago', 'Encanto', 'Grayhawk', 'Ken McDonald', 'Nov 15 · Papago', 'Farthest from Papago: Grayhawk, 16 miles', ...WM])
+  // (a map as close as a metro area is a plain card from the start: its
+  // corner says where it is)
+  expect(s.map).toEqual(['4 courses', 'Papago', 'Grayhawk', 'Encanto', 'Ken McDonald', 'ARIZONA', 'Nov 15 · Papago', 'Farthest from Papago: Grayhawk, 16 miles', ...WM])
   expect(s.handicap).toEqual(['14.0', 'handicap index', 'MAY', 'NOV', '16.1', '14.0', 'Down 2.1 since May', ...WM])
   expect(s.end).toEqual(['dogleg.io', '2026', '@alex_fairway', 'So far in 2026', '80', 'BEST ROUND', '198', 'HOLES', '2', 'BIRDIES', '4', 'COURSES',
     '14.0', '↓2.1', 'HANDICAP', '968', 'SHOTS', 'Make your own year in golf', 'www.dogleg.io/j/alex_fairway/r'])
@@ -74,14 +81,14 @@ test('typical in share with names off: no names, the date of the best round stay
   expect(s.best).toEqual(['Best round', '80', '+8', 'Sep 13', ...WM])
   expect(s.birdies).toEqual(['2', 'birdies', '1', '13', 'Birdie on the hardest hole on the course', ...WM])
   expect(s.courses).toEqual(['4 courses', 'In Arizona', '4 rounds', '3 rounds', '2 rounds', '2 rounds', ...WM])
-  expect(s.map).toEqual(['4 courses', ...WM])
+  expect(s.map).toEqual(['4 courses', 'ARIZONA', ...WM])
 })
 
 test('rich', async () => {
   const s = await stills('rich')
-  expect(s.cover).toEqual(['dogleg.io', '2026', 'My season, hole by hole', '@alex_fairway'])
+  expect(s.cover).toEqual(['dogleg.io', '2026', 'My season in golf', '@alex_fairway'])
   expect(s.shots.slice(0, 2)).toEqual(['2,659', 'shots'])
-  expect(s.shots).toContain('40 rounds · 558 holes')
+  expect(s.shots).toContain('40 rounds in 11 months')
   expect(s.best.slice(0, 6)).toEqual(['Best round', '79', '+7', 'First time under 80', 'South Course @ Torrey Pines Golf Course', 'Apr 12'])
   expect(s.best).toEqual(expect.arrayContaining(['OUT', '36', '39', 'IN', '40', 'Dogleg Score 8.6 · Heater']))
   expect(s.bestball.slice(0, 4)).toEqual(['My best-ball card', '79', 'Papago Golf Club', 'My best score on every hole, from 3 rounds'])
@@ -135,7 +142,8 @@ test('the map, mapMixed: app vs share', async () => {
   const app = await stills('mapMixed', 'app')
   expect(app.map).toEqual(expect.arrayContaining(['4 courses', 'Papago', 'Starr Pass', 'Coyote Hills', 'Farthest from Papago:', 'Coyote Hills, 344 miles']))
   const share = await stills('mapMixed', 'share')
-  expect(share.map).toEqual(expect.arrayContaining(['4 courses', 'Papago', 'Starr Pass', 'Farthest apart:', 'Papago and Starr Pass, 101 miles']))
+  // (the share-safe rule: the video counts the clubs with public rounds)
+  expect(share.map).toEqual(expect.arrayContaining(['3 courses', 'Papago', 'Starr Pass', 'Farthest apart:', 'Papago and Starr Pass, 101 miles']))
   expect(share.map.join(' ')).not.toMatch(/Farthest from|within 25 miles of/)
   expect(share.map.join(' ')).not.toContain('Coyote')
   const named = share.map.filter((t) => / · /.test(t) && !t.startsWith('@'))
@@ -213,7 +221,8 @@ describe('the map draws its borders and arcs inside the map box only', () => {
     return false
   }
 
-  test.each([['mapMixed', 'app'], ['mapMixed', 'share'], ['rich', 'app'], ['typical', 'share'], ['richPrivate', 'app']])('%s, %s: every border stroke is clipped to the box', async (id, audience) => {
+  // (maps that keep their land: a metro-sized one is a plain card, below)
+  test.each([['mapMixed', 'app'], ['rich', 'share'], ['rich', 'app'], ['richPrivate', 'app']])('%s, %s: every border stroke is clipped to the box', async (id, audience) => {
     const plan = planOf(id, audience)
     const beat = plan.beats.find((b) => b.id === 'map')
     expect(beat).toBeTruthy()
@@ -222,11 +231,11 @@ describe('the map draws its borders and arcs inside the map box only', () => {
       const prep = await prepOf(plan, { layers })
       const p = prep.byBeat.map
       expect(p.rings.length).toBeGreaterThan(0)
-      // only rings that reach into the box are kept
+      // only rings that reach into one of the camera's views are kept
+      const rects = p.tour.views.map(viewRect)
       p.rings.forEach((ring) => {
-        const xs = ring.map((q) => q[0])
-        const ys = ring.map((q) => q[1])
-        expect(Math.max(...xs) >= 24 && Math.min(...xs) <= 336 && Math.max(...ys) >= 180 && Math.min(...ys) <= 500).toBe(true)
+        const [x0, y0, x1, y1] = ring.box
+        expect(rects.some(([a, b, c, d]) => x1 >= a && x0 <= c && y1 >= b && y0 <= d)).toBe(true)
       })
       const before = mock.contexts.length
       const ctx = createRecordingCtx()
@@ -243,18 +252,173 @@ describe('the map draws its borders and arcs inside the map box only', () => {
     }
   })
 
-  test('arcs bend to the side that keeps them in the box', async () => {
-    for (const id of ['mapMixed', 'rich', 'typical', 'richPrivate', 'bestBall', 'twoClubs']) {
+  test('arcs bend to the side that keeps them in the box, in the view each is drawn in', async () => {
+    for (const id of ['mapMixed', 'rich', 'typical', 'richPrivate', 'bestBall', 'twoClubs', 'roadTrip']) {
       const plan = planOf(id, 'app')
       if (!plan.beats.some((b) => b.id === 'map')) continue
       const prep = await prepOf(plan)
-      prep.byBeat.map.arcs.flat().forEach(([x, y]) => {
+      const { arcs, tour } = prep.byBeat.map
+      arcs.forEach((pts, i) => pts.map((q) => toScreen(q, tour.views[tour.arcs[i].view])).forEach(([x, y]) => {
         expect(x).toBeGreaterThanOrEqual(24)
         expect(x).toBeLessThanOrEqual(336)
         expect(y).toBeGreaterThanOrEqual(180)
         expect(y).toBeLessThanOrEqual(500)
-      })
+      }))
     }
+  })
+
+  // Founder feedback round 1: on the lower-48 map the hops between clubs
+  // in one metro area, or within one winter-trip area, drew lines of
+  // 0 to 2 u. Read off the frames: each arc, once drawn and while it is the
+  // newest (orange, full strength), is a stroke at least MIN_ARC long
+  // wherever the camera rests (it shrinks only while the camera flies out)
+  test.each([['roadTrip', 'app'], ['roadTrip', 'share'], ['rich', 'app'], ['richPrivate', 'app'], ['typical', 'share'], ['mapMixed', 'app']])('%s, %s: every replayed arc is drawn at least MIN_ARC long', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'map')
+    const prep = await prepOf(plan, { layers: null })
+    const lens = []
+    for (let t = 0; t < beat.dur; t += 1 / 30) {
+      if (cameraAt(beat.data.tour, t).move) continue
+      const ctx = createRecordingCtx()
+      BEATS.map.draw(ctx, t, beat, prep)
+      // complete arcs at full strength (the newest, orange): 25-point
+      // polylines stroked at least ARC_WIDTH wide, alpha 1
+      let pts = []
+      let alpha = 1
+      let width = 1
+      for (const e of ctx.__log) {
+        if (e[0] === 'set:globalAlpha') alpha = e[1]
+        else if (e[0] === 'set:lineWidth') width = e[1]
+        else if (e[0] === 'beginPath') pts = []
+        else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
+        else if (e[0] === 'stroke' && width >= ARC_WIDTH && alpha >= 0.99 && pts.length === 25) {
+          lens.push(Math.hypot(pts[24][0] - pts[0][0], pts[24][1] - pts[0][1]))
+        }
+      }
+    }
+    expect(lens.length).toBeGreaterThan(0)
+    expect(Math.min(...lens)).toBeGreaterThanOrEqual(MIN_ARC - 0.05)
+  })
+
+  test.each([['roadTrip', 'app'], ['rich', 'share'], ['richPrivate', 'app'], ['typical', 'app']])('%s, %s: in every view the labels clear each other and every pin', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const prep = await prepOf(plan)
+    const { labels, pins, tour } = prep.byBeat.map
+    // the recording ctx measures 0.5 em a character
+    const widthOf = (t) => t.length * 13 * 0.5
+    const hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+    let n = 0
+    labels.forEach((set, k) => {
+      const v = tour.views[k]
+      const boxes = set.map((l) => {
+        const [px, py] = toScreen(pins.find((p) => p.clubKey === l.clubKey).base, v)
+        const x = px + l.dx
+        const x0 = l.align === 'left' ? x : l.align === 'right' ? x - widthOf(l.text) : x - widthOf(l.text) / 2
+        return [x0, py + l.dy - 10, x0 + widthOf(l.text), py + l.dy + 2]
+      })
+      n += boxes.length
+      boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(hit(a, b)).toBe(false)))
+      pins.forEach((p) => {
+        const [x, y] = toScreen(p.base, v)
+        boxes.forEach((b) => expect(hit(b, [x - 4, y - 4, x + 4, y + 4])).toBe(false))
+      })
+    })
+    expect(n).toBeGreaterThan(0)
+  })
+
+  // In a close-up of a few towns the simplified state borders are a few
+  // straight lines in the wrong place (coastal courses "in the sea"; founder
+  // feedback round 2: gone by 3x, and a metro-sized regional map is plain)
+  test('the land fades out in a close-up', async () => {
+    expect(bordersAlpha({ s: 1 })).toBe(1)
+    expect(bordersAlpha({ s: 1.5 })).toBe(1)
+    expect(bordersAlpha({ s: 3 })).toBe(0)
+    expect(bordersAlpha({ s: 56 })).toBe(0)
+    // a regional map of a few states keeps its land; a metro area's is a plain card
+    expect(bordersAlpha({ s: 1 }, 5.7)).toBe(1)
+    expect(bordersAlpha({ s: 1 }, 84)).toBe(0)
+    const plan = planOf('roadTrip')
+    const beat = plan.beats.find((b) => b.id === 'map')
+    const prep = await prepOf(plan, { layers: null })
+    const logAt = (t) => {
+      const ctx = createRecordingCtx()
+      BEATS.map.draw(ctx, t, beat, prep)
+      return ctx.__log
+    }
+    // (a state is a run of lineTo, closed; the card's rounded corners are arcs)
+    const rings = (log) => log.filter((e, i) => e[0] === 'closePath' && log[i - 1][0] === 'lineTo').length
+    const closeUp = logAt(beat.data.tour.arcs[0].at + 0.2)
+    expect(rings(closeUp)).toBe(0)
+    expect(rings(logAt(beat.dur - 0.6))).toBeGreaterThan(10)
+    // the card stays under the close-up, filled plain
+    expect(closeUp.some((e) => e[0] === 'set:fillStyle' && e[1] === COLORS.track)).toBe(true)
+    // a metro-sized regional map draws no land at all, only its card
+    const metro = planOf('typical')
+    const metroBeat = metro.beats.find((b) => b.id === 'map')
+    expect(metroBeat.variant).toBe('regional')
+    const metroPrep = await prepOf(metro, { layers: null })
+    const ctx = createRecordingCtx()
+    BEATS.map.draw(ctx, metroBeat.dur - 0.6, metroBeat, metroPrep)
+    expect(rings(ctx.__log)).toBe(0)
+    expect(ctx.__log.some((e) => e[0] === 'set:fillStyle' && e[1] === COLORS.track)).toBe(true)
+  })
+
+  // Founder feedback round 2: the settled arcs, dimmed to 35% in light
+  // green, all but vanished on the light map. Every arc stroke is at least
+  // ARC_WIDTH wide; the newest is orange, the others green-700 at
+  // SETTLED_ALPHA (never under 0.7) once settled
+  test.each([['roadTrip', 'app'], ['richPrivate', 'app'], ['rich', 'share'], ['typical', 'app']])('%s, %s: the replay\'s arcs stay clearly visible', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'map')
+    const prep = await prepOf(plan, { layers: null })
+    const arcStrokes = (t) => {
+      const ctx = createRecordingCtx()
+      BEATS.map.draw(ctx, t, beat, prep)
+      const out = []
+      let pts = 0
+      let alpha = 1
+      let width = 1
+      let color = null
+      for (const e of ctx.__log) {
+        if (e[0] === 'set:globalAlpha') alpha = e[1]
+        else if (e[0] === 'set:lineWidth') width = e[1]
+        else if (e[0] === 'set:strokeStyle') color = e[1]
+        else if (e[0] === 'beginPath' || e[0] === 'moveTo') pts = e[0] === 'moveTo' ? 1 : 0
+        else if (e[0] === 'lineTo') pts += 1
+        else if (e[0] === 'stroke' && pts >= 2 && pts <= 25 && (color === COLORS.panel || color === COLORS.flag)) out.push({ alpha, width, color })
+      }
+      return out
+    }
+    const { arcs, replayEnd } = beat.data.tour
+    expect(arcs.length).toBeGreaterThan(0)
+    expect(SETTLED_ALPHA).toBeGreaterThanOrEqual(0.7)
+    // at the end line: every arc, green-700, clearly visible
+    const end = arcStrokes(beat.dur - 0.6)
+    expect(end).toHaveLength(arcs.length)
+    end.forEach((s) => expect(s).toEqual({ alpha: SETTLED_ALPHA, width: expect.any(Number), color: COLORS.panel }))
+    end.forEach((s) => expect(s.width).toBeGreaterThanOrEqual(ARC_WIDTH))
+    // while the replay runs: the newest arc orange at full strength
+    for (let i = 0; i < arcs.length; i++) {
+      const until = i + 1 < arcs.length ? arcs[i + 1].at : replayEnd
+      const mid = arcStrokes((arcs[i].at + arcs[i].dur + until) / 2)
+      expect(mid.filter((s) => s.color === COLORS.flag)).toEqual([expect.objectContaining({ alpha: 1 })])
+      expect(mid.filter((s) => s.color === COLORS.panel)).toHaveLength(i)
+    }
+  })
+
+  // Two clubs a few u apart share one label: in a close-up it is the
+  // stop's own name (the caption's), not the club played more
+  test('in a close-up the stop shown there gets its own label', async () => {
+    const plan = planOf('richPrivate')
+    const beat = plan.beats.find((b) => b.id === 'map')
+    const prep = await prepOf(plan)
+    const { labels, tour } = prep.byBeat.map
+    const v = tour.arcs[0].view
+    expect(v).toBeGreaterThan(0)
+    expect(beat.data.stops[0].caption).toBe('Feb 7 · Papago')
+    expect(labels[v].map((l) => l.text)).toContain('Papago')
+    // the whole map keeps the clubs played most
+    expect(labels[0].map((l) => l.text)).toContain('Kierland')
   })
 
   test('arcInBox flips an arc that would leave the box', () => {
@@ -275,15 +439,74 @@ test('the best-ball card, bestBall persona: app (4 rounds) vs share (3 public ro
   expect(Number(share.bestball[1])).toBeGreaterThan(Number(app.bestball[1]))
 })
 
+// The courses list (founder feedback round 2): each bar is sized from the
+// plan's own number of rounds, never read back out of the "14 rounds" text
+describe('the courses list: every bar as long as its rounds', () => {
+  test.each([['rich', 'app'], ['rich', 'share'], ['typical', 'app'], ['roadTrip', 'app'], ['twoClubs', 'share'], ['big', 'app']])('%s, %s', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'courses')
+    expect(beat && beat.variant).toBe('tiles')
+    const tiles = beat.data.tiles.filter((t) => !t.more)
+    // the plan carries the number; its count says the same
+    tiles.forEach((t) => {
+      expect(Number.isInteger(t.rounds) && t.rounds > 0).toBe(true)
+      expect(t.count).toBe(t.rounds === 1 ? '1 round' : `${formatCount(t.rounds)} rounds`)
+      expect(t.skyline).toBeUndefined()
+    })
+    const prep = await prepOf(plan)
+    const { rows, layout } = prep.byBeat.courses
+    const most = Math.max(...tiles.map((t) => t.rounds))
+    // the bars as drawn on the settled frame: green fills on the rows' tracks
+    const ctx = createRecordingCtx()
+    BEATS.courses.draw(ctx, stillTime(beat) - beat.start, beat, prep)
+    const fills = []
+    let color = null
+    let pts = []
+    for (const e of ctx.__log) {
+      if (e[0] === 'set:fillStyle') color = e[1]
+      else if (e[0] === 'beginPath') pts = []
+      else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
+      else if (e[0] === 'fill' && color === COLORS.green && pts.length) {
+        const xs = pts.map((q) => q[0])
+        fills.push(Math.max(...xs) - Math.min(...xs))
+      }
+    }
+    const bars = rows.filter((r) => !r.more)
+    expect(fills).toHaveLength(bars.length)
+    bars.forEach((row, k) => {
+      const want = (312 * tiles[k].rounds) / most
+      expect(row.barW).toBeCloseTo(want, 6)
+      // (a bar is never shorter than its own rounded ends)
+      expect(fills[k]).toBeCloseTo(Math.max(layout.barH, want), 1)
+    })
+    // the longest bar is the club with the most rounds, the full column
+    const longest = fills.indexOf(Math.max(...fills))
+    expect(tiles[longest].rounds).toBe(most)
+    expect(fills[longest]).toBeCloseTo(312, 1)
+  })
+
+  test('a tile without a number draws no bar (the text is never parsed)', async () => {
+    const plan = planOf('typical')
+    const beat = plan.beats.find((b) => b.id === 'courses')
+    const odd = { ...beat, data: { ...beat.data, tiles: beat.data.tiles.map((t, i) => (i === 1 ? { ...t, rounds: undefined } : t)) } }
+    const prep = await prepOf({ ...plan, beats: plan.beats.map((b) => (b === beat ? odd : b)) })
+    expect(prep.byBeat.courses.rows[1].barW).toBe(0)
+    expect(prep.byBeat.courses.rows[0].barW).toBeCloseTo(312, 6)
+  })
+})
+
 test('lite beats', async () => {
   const s = await stills('v1Only')
-  expect(s.shots).toEqual(['712', 'shots', 'MAR', 'APR', 'JUN', 'AUG', 'OCT', '8 rounds · 144 holes', ...WM])
+  // (the months between the ones played keep their place, empty)
+  expect(s.shots).toEqual(['712', 'shots', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', '8 rounds in 5 months', ...WM])
   expect(s.best).toEqual(['Best round', '84', 'Papago Golf Club', 'Aug 16', ...WM])
   expect(s.birdies).toEqual(['3', 'birdies', ...WM])
   expect(s.courses).toEqual(['3 courses', ...WM])
   expect(s.handicap).toEqual(['16.4', 'handicap index', 'Down 1.8 since January', ...WM])
   expect((await stills('v1Up')).handicap).toEqual(['13.4', 'handicap index', 'From 12.3 in January', ...WM])
-  expect((await stills('v1Bare')).end).toEqual(['dogleg.io', '2026', '@alex_fairway', 'So far in 2026', 'Make your own year in golf', 'www.dogleg.io/j/alex_fairway/r'])
+  // one 12-hole round and no best round: its holes and strokes, never an
+  // empty band between the header and the link
+  expect((await stills('v1Bare')).end).toEqual(['dogleg.io', '2026', '@alex_fairway', 'So far in 2026', '12', 'HOLES', '61', 'SHOTS', 'Make your own year in golf', 'www.dogleg.io/j/alex_fairway/r'])
 })
 
 test('no username: no handle anywhere, the link is the site', async () => {
@@ -382,7 +605,7 @@ describe('B6 chart: the vertical scale spans at least 2 strokes, centred on the 
 
 // ---- Count-ups: the unit is never run into -------------------------------
 
-// Instrument Serif's digits are proportional: a measuring ctx with widths
+// The display face's digits are proportional: a measuring ctx with widths
 // like it (the recording ctx's are monospace, which would hide the bug)
 const SERIF = { 0: 0.52, 1: 0.33, 2: 0.47, 3: 0.46, 4: 0.5, 5: 0.46, 6: 0.5, 7: 0.42, 8: 0.5, 9: 0.5, ',': 0.22 }
 function proportionalCtx() {
@@ -401,7 +624,48 @@ test('countWidth: the widest count on the way to 712 is 699, not 712', () => {
   expect(countWidth(w, 1204)).toBeCloseTo(widest2, 6)
 })
 
-test('B2 counting up to 712 shots: "shots" always clears the number, never moves while counting', async () => {
+// countWidths adds each pair's kerning to its characters' widths (the
+// display face kerns ',1' and '47', for example): the same as measuring
+// every count, at 132 measures
+test('countWidths: every count\'s width from its characters and pairs, kerning included', () => {
+  const KERN = { ',1': -6.5, 47: -3.6, 74: -2.9, '7,': -5.5 }
+  const w = (s) => {
+    const str = String(s)
+    let x = proportionalCtx().measureText(str).width
+    for (let i = 1; i < str.length; i++) x += KERN[str.slice(i - 1, i + 1)] || 0
+    return x
+  }
+  let calls = 0
+  const counted = (s) => { calls += 1; return w(s) }
+  const widths = countWidths(counted, 2500)
+  expect(calls).toBe(11 + 121)
+  for (const k of [0, 7, 47, 74, 471, 1000, 1147, 1471, 2500]) expect(widths[k]).toBeCloseTo(w(formatCount(k)), 9)
+  // where the unit waits: past the widest count still to come in its run
+  // (its length; at the total's length, its first digit too)
+  const slots = unitSlots(widths, X0)
+  const widestFrom = (k, hi) => Math.max(...Array.from({ length: hi - k + 1 }, (_, i) => w(formatCount(k + i))))
+  expect(slots[1471]).toBeCloseTo(X0 + widestFrom(1471, 1999) + UNIT_GAP, 9)
+  expect(slots[2100]).toBeCloseTo(X0 + widestFrom(2100, 2500) + UNIT_GAP, 9)
+  expect(slots[42]).toBeCloseTo(X0 + widestFrom(42, 99) + UNIT_GAP, 9)
+  expect(slots[420]).toBeCloseTo(X0 + widestFrom(420, 999) + UNIT_GAP, 9)
+  expect(slots[2500]).toBeCloseTo(X0 + w('2,500') + UNIT_GAP, 9)
+  // (nothing is drawn at 0: it waits where 1 will)
+  expect(slots[0]).toBe(slots[1])
+  // within a run it never moves right
+  const rightward = []
+  for (let k = 1001; k <= 2500; k++) if (k !== 2000 && slots[k] > slots[k - 1]) rightward.push(k)
+  expect(rightward).toEqual([])
+})
+
+// Founder feedback round 2: the unit waited past the widest the whole
+// count could reach ("1 shot" with "shot" 200 u away). It then sat past the
+// widest count of the shown count's length, so while a count with 1s in it
+// slowed to its total, "shots" sat 50-70 u away (verify round 1, Daylight).
+// It now waits past the widest count still to come at that length: it
+// clears the number, never moves with each number, only steps left within
+// a length (as the widest still to come goes by) and glides right when the
+// count gains a digit, then settles next to the total
+test('B2 counting up to 712 shots: "shots" always clears the number and never jitters with it', async () => {
   const plan = planOf('typical')
   const beat = plan.beats.find((b) => b.id === 'shots')
   beat.data = { ...beat.data, shots: 712, shotsText: '712' }
@@ -409,7 +673,8 @@ test('B2 counting up to 712 shots: "shots" always clears the number, never moves
   const measuring = proportionalCtx()
   prep.byBeat.shots = BEATS.shots.prepare(beat, { fonts: TEST_FONTS, measure: measuring, layers: null, basemap: null, logo: null })
   const heroW = (s) => { measuring.font = `96px ${TEST_FONTS.display}`; return measuring.measureText(s).width }
-  const xs = new Set()
+  const xs = []
+  const settled = []
   let counted = 0
   for (let t = 0; t <= beat.dur; t += 0.02) {
     const ctx = createRecordingCtx()
@@ -421,17 +686,54 @@ test('B2 counting up to 712 shots: "shots" always clears the number, never moves
       if (e[0] === 'set:font') font = e[1]
       if (e[0] !== 'fillText') continue
       if (fontPx(font) === 96 && /^[\d,]+$/.test(String(e[1]))) hero = { text: String(e[1]), x: e[2] }
-      if (String(e[1]) === beat.data.unit) unit = { x: e[2] }
+      if (String(e[1]) === beat.data.unit || String(e[1]) === beat.data.unitOne) unit = { x: e[2] }
     }
     if (!hero) continue
     counted += 1
     expect(unit).toBeTruthy()
     expect(hero.x).toBe(X0)
-    expect(unit.x).toBeGreaterThanOrEqual(Math.round((X0 + heroW(hero.text) + UNIT_GAP) * 100) / 100 - 0.01)
-    if (t < 4.4) xs.add(unit.x)
+    const need = Math.round((X0 + heroW(hero.text) + UNIT_GAP) * 100) / 100
+    expect(unit.x).toBeGreaterThanOrEqual(need - 0.01)
+    if (t < 4.4) xs.push({ t, x: unit.x, len: hero.text.replace(/,/g, '').length, extra: unit.x - need, n: Number(hero.text.replace(/,/g, '')) })
+    if (t > 4.4 + GLIDE + 0.02) settled.push(unit.x)
   }
   expect(counted).toBeGreaterThan(100)
-  expect(xs.size).toBe(1)
+  // settled: next to the total
+  expect(settled.length).toBeGreaterThan(0)
+  settled.forEach((x) => expect(x).toBeCloseTo(X0 + heroW('712') + UNIT_GAP, 1))
+  // while counting: it moves right only on its way to a new digit, never
+  // with each number; within a length, only left, and only a few times
+  const newDigit = xs.filter((p, i) => i > 0 && p.len > xs[i - 1].len).map((p) => p.t)
+  expect(newDigit).toHaveLength(2)
+  // (a new run: a new digit, or at the total's length a new first digit)
+  const newRun = xs.filter((p, i) => i > 0 && (p.len > xs[i - 1].len || (p.len === 3 && String(p.n)[0] !== String(xs[i - 1].n)[0]))).map((p) => p.t)
+  expect(newRun.length).toBeGreaterThanOrEqual(2)
+  expect(newRun.length).toBeLessThanOrEqual(2 + 6)
+  const nearNewRun = (p) => newRun.some((tc) => p.t > tc - GLIDE - 0.05 && p.t < tc + 0.05)
+  const nearNewDigit = (p) => newDigit.some((tc) => p.t > tc - GLIDE - 0.05 && p.t < tc + 0.05)
+  const rightward = xs.slice(1).filter((p, i) => p.x > xs[i].x + 0.01 && !nearNewRun(p)).map((p) => p.t)
+  expect(rightward).toEqual([])
+  // (a step glides over a few frames: count where each one starts)
+  const moving = xs.map((p, i) => i > 0 && Math.abs(p.x - xs[i - 1].x) > 0.01)
+  const steps = moving.filter((m, i) => m && !moving[i - 1]).length
+  const numbers = new Set(xs.map((p) => p.n)).size
+  expect(numbers).toBeGreaterThan(100)
+  expect(steps).toBeGreaterThan(0)
+  expect(steps).toBeLessThan(numbers / 6)
+  // never further than the old rule put it (past the widest count of the
+  // shown length), and as the count slows to its total, close to it
+  const { byLen } = prep.byBeat.shots.unit
+  const further = xs.filter((p) => !nearNewDigit(p) && p.x > byLen[p.len] + 0.01).map((p) => p.n)
+  expect(further).toEqual([])
+  const tail = xs.filter((p) => p.t > 3.4)
+  expect(tail.length).toBeGreaterThan(20)
+  const meanExtra = (list) => list.reduce((a, p) => a + p.extra, 0) / list.length
+  const oldExtra = tail.map((p) => byLen[p.len] - (p.x - p.extra))
+  expect(meanExtra(tail)).toBeLessThan(0.75 * (oldExtra.reduce((a, b) => a + b, 0) / oldExtra.length))
+  expect(meanExtra(xs)).toBeLessThan(0.9 * (xs.reduce((a, p) => a + byLen[p.len] - (p.x - p.extra), 0) / xs.length))
+  // "1 shot" has its unit next to a one-digit number, not past "699"
+  const first = xs.find((p) => p.len === 1)
+  expect(first.x).toBeLessThan(X0 + heroW('99') + UNIT_GAP)
 })
 
 // Verify round 2: on the end card (the poster, the MP4's last frame) each
@@ -439,35 +741,195 @@ test('B2 counting up to 712 shots: "shots" always clears the number, never moves
 // so "BEST ROUND" read as the label of the "2" below it. With the display
 // serif's cap height (about 0.73 em: 24.7 u at 34 u) and 13 u caps (about
 // 9 u high), every label must have clearly more air under it than over it.
-// Verify round 3: the counts started at 1 under a plural unit ("1 shots")
-test('countUp: nothing, then 10 or more, then the total', () => {
+// Verify round 3: the counts started at 1 under a plural unit ("1 shots"),
+// so they jumped from nothing to 10. Founder feedback round 1: "for mine it
+// randomly started at 10, and then only kept counting from 11-14". A count
+// now runs 1, 2, 3 ... and the unit is singular at 1
+test('countUp: nothing, then 1, 2, 3 ... to the total, never a jump to 10', () => {
   expect(countUp(712, 0)).toBe(0)
   expect(countUp(712, 0.001)).toBe(0)
-  expect(countUp(712, 0.0015)).toBe(10)
+  expect(countUp(712, 0.0015)).toBe(1)
+  expect(countUp(712, 0.003)).toBe(2)
   expect(countUp(712, 0.5)).toBe(356)
   expect(countUp(712, 1)).toBe(712)
-  expect(countUp(7, 0.2)).toBe(7)
+  expect(countUp(14, 1 / 14)).toBe(1)
+  expect(countUp(14, 2 / 14)).toBe(2)
+  expect(countUp(7, 0.2)).toBe(1)
+  expect(countUp(7, 3)).toBe(7)
 })
 
-test.each(['typical', 'rich', 'parsOnly'])('%s: no count on its way up shows 1 to 9 under a plural unit', async (id) => {
-  const plan = planOf(id)
-  const prep = await prepOf(plan)
-  for (const beat of plan.beats.filter((b) => ['shots', 'birdies'].includes(b.id))) {
-    const total = beat.id === 'shots' ? beat.data.shots : beat.data.n ?? beat.data.p
-    if (!(total >= 10)) continue
-    for (let t = 0; t <= beat.dur; t += 1 / 30) {
-      const ctx = createRecordingCtx()
-      BEATS[beat.id].draw(ctx, t, beat, prep)
-      const heroes = textsWithFonts(ctx).filter((x) => x.px === 96).map((x) => Number(x.text.replace(/,/g, '')))
-      heroes.forEach((v) => expect([beat.id, t, v >= 10]).toEqual([beat.id, t, true]))
+const SINGULAR = new Set(['shot', 'par', 'birdie', 'eagle', 'hole in one'])
+test.each(['typical', 'rich', 'richPrivate', 'parsOnly', 'roadTrip', 'bestBall', 'nineTwice'])('%s: every count runs 1, 2, 3 ... with the unit singular at 1', async (id) => {
+  for (const audience of ['app', 'share']) {
+    const plan = planOf(id, audience)
+    const prep = await prepOf(plan)
+    for (const beat of plan.beats.filter((b) => ['shots', 'birdies'].includes(b.id) && !['one', 'lite'].includes(b.variant))) {
+      const total = beat.id === 'shots' ? beat.data.shots : beat.data.n ?? beat.data.p
+      const seen = []
+      for (let t = 0; t <= beat.dur; t += 1 / 30) {
+        const ctx = createRecordingCtx()
+        BEATS[beat.id].draw(ctx, t, beat, prep)
+        const items = textsWithFonts(ctx)
+        const at = items.findIndex((x) => x.px === 96)
+        if (at < 0) continue
+        const v = Number(items[at].text.replace(/,/g, ''))
+        const unit = items[at + 1].text
+        expect([beat.id, v, SINGULAR.has(unit)]).toEqual([beat.id, v, v === 1])
+        if (seen[seen.length - 1] !== v) seen.push(v)
+      }
+      // it starts low, never goes down, and ends on the total
+      expect([beat.id, seen[0] <= 2]).toEqual([beat.id, true])
+      seen.slice(1).forEach((v, i) => expect(v).toBeGreaterThan(seen[i]))
+      expect(seen[seen.length - 1]).toBe(total)
+      // the birdies: one more per circle that lands, 1 to the total, every number
+      const everyOne = beat.id === 'birdies' && beat.variant !== 'pars' && total <= 20
+      expect(seen).toEqual(everyOne ? Array.from({ length: total }, (_, k) => k + 1) : seen)
     }
   }
 })
 
-describe('end card: every stat label reads with its own number', () => {
-  const NUM_CAP = 24.7
-  const LABEL_CAP = 9
-  test.each(['typical', 'rich', 'thinHbh', 'thinTotal', 'backfill', 'upIndex', 'twoClubs', 'big', 'v1Only'])('%s', async (id) => {
+// Founder feedback round 2: under a grid the hole-of-the-year line was fitted
+// to one line and cut ("Birdie on the 2nd-hardest hole at The Par..."). It
+// wraps instead, before " at <club>" when it can; never an ellipsis
+describe('the hole-of-the-year line is never cut short', () => {
+  const LONG = 'Birdie on the 2nd-hardest hole at Raptor Course @ Grayhawk Golf Club'
+  test.each([['rich', 'app'], ['rich', 'share'], ['typical', 'app'], ['roadTrip', 'app']])('%s, %s', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'birdies')
+    expect(['few', 'grid']).toContain(beat.variant)
+    for (const line of [beat.data.line, LONG]) {
+      const odd = { ...beat, data: { ...beat.data, line, yardsSuffix: null } }
+      const prep = await prepOf({ ...plan, beats: plan.beats.map((b) => (b === beat ? odd : b)) })
+      const p = prep.byBeat.birdies
+      expect(p.lines.join(' ')).toBe(line)
+      expect(p.lines.join(' ')).not.toContain('…')
+      expect(p.lines.length).toBeLessThanOrEqual(2)
+      expect(p.linePx).toBeGreaterThanOrEqual(13)
+      // every line fits the column (the recording ctx: 0.5 em a character)
+      p.lines.forEach((l) => expect(l.length * p.linePx * 0.5).toBeLessThanOrEqual(312))
+      // (a long club goes to the second line whole)
+      expect(line === LONG ? p.lines : null).toEqual(line === LONG ? ['Birdie on the 2nd-hardest hole', 'at Raptor Course @ Grayhawk Golf Club'] : null)
+      // drawn, both lines clear of the watermark
+      const ctx = createRecordingCtx()
+      BEATS.birdies.draw(ctx, odd.dur - 0.5, odd, prep)
+      const ys = ctx.__log.filter((e) => e[0] === 'fillText' && p.lines.includes(String(e[1]))).map((e) => e[3])
+      expect(ys).toHaveLength(p.lines.length)
+      expect(Math.max(...ys)).toBeLessThanOrEqual(572 - 20)
+    }
+  })
+})
+
+// Verify round 1 (Daylight): under four rows of two-line club names the
+// hole line sat 9 u below the last name, the grid's own gap, and read as
+// one more row (or a third line of the name above it). Its capitals (about
+// 0.72 em) now clear the last name's baseline by 18 u or more, at every
+// grid size, and its lines stay above the watermark
+describe('the hole-of-the-year line sits clear of the grid above it', () => {
+  test.each([7, 9, 12, 13, 14, 16, 17, 20])('%i badges, club names on one or two lines', async (count) => {
+    const { birdieLayout, holeLineY, HOLE_LINE_STEP } = await import('./beats/birdies')
+    for (const wrap of [false, true]) {
+      const layout = birdieLayout(count, { wrap })
+      const last = layout.cells[layout.cells.length - 1]
+      const nameBottom = layout.monthDy ? last.y + layout.monthDy : last.y + layout.clubDy + ((layout.clubLines || 1) - 1) * 15
+      const y = holeLineY(count, layout)
+      expect(y - 0.72 * 15 - nameBottom).toBeGreaterThanOrEqual(18)
+      // two lines, or three at 13 u, end above the content zone's 545
+      expect(y + 2 * HOLE_LINE_STEP).toBeLessThanOrEqual(545)
+    }
+  })
+
+  test('drawn: rich, 14 badges with two-line names', async () => {
+    const plan = planOf('rich')
+    const beat = plan.beats.find((b) => b.id === 'birdies')
+    const prep = await prepOf(plan)
+    const p = prep.byBeat.birdies
+    expect(p.layout.clubLines).toBe(2)
+    const ctx = createRecordingCtx()
+    BEATS.birdies.draw(ctx, beat.dur - 0.5, beat, prep)
+    const fills = ctx.__log.filter((e) => e[0] === 'fillText')
+    const names = new Set(p.clubs.flat().filter(Boolean))
+    const lowestName = Math.max(...fills.filter((e) => names.has(String(e[1]))).map((e) => e[3]))
+    const lineYs = fills.filter((e) => p.lines.includes(String(e[1]))).map((e) => e[3])
+    expect(lineYs).toHaveLength(p.lines.length)
+    expect(Math.min(...lineYs) - 0.72 * (p.linePx || 15) - lowestName).toBeGreaterThanOrEqual(18)
+    expect(Math.max(...lineYs)).toBeLessThanOrEqual(572 - 20)
+  })
+})
+
+// Verify round 1 (Daylight): the pars version started its rows at 220 u
+// whatever their number, so three rounds ended at 330 u over an empty
+// lower half. Fewer than eight rows sit in the band's middle, and four or
+// fewer get bigger squares; eight rows stay as they were
+describe('the pars grid fills its band', () => {
+  test('parsGrid: eight rows from 220 u as before; fewer in the middle, bigger with four or fewer', async () => {
+    const { parsGrid, PARS_TOP, PARS_BOTTOM } = await import('./beats/birdies')
+    const rows = (n, pars = 3) => Array.from({ length: n }, () => ({ label: 'ROUND 1', pars }))
+    expect(parsGrid(rows(8))).toEqual({ pitch: 20, size: 16, rowStep: 38, top: 220 })
+    for (let n = 1; n <= 8; n++) {
+      const g = parsGrid(rows(n))
+      const bottom = g.top + (n - 1) * g.rowStep + 18 + g.size
+      // centred in the band (to a unit), never above its top
+      expect(g.top).toBeGreaterThanOrEqual(PARS_TOP)
+      expect(Math.abs((g.top - PARS_TOP) - (PARS_BOTTOM - bottom))).toBeLessThanOrEqual(1)
+      expect(g.size).toBe(n <= 4 ? 24 : 16)
+      // each label clear of the squares above it
+      expect(g.rowStep - 18 - g.size).toBeGreaterThanOrEqual(4)
+    }
+    // long rows still fit the column
+    for (const pars of [11, 12, 18]) {
+      const g = parsGrid(rows(3, pars))
+      expect((pars - 1) * g.pitch + g.size).toBeLessThanOrEqual(312 + 1e-9)
+    }
+  })
+
+  test('parsOnly: three rounds use the middle of the frame', async () => {
+    const plan = planOf('parsOnly')
+    const beat = plan.beats.find((b) => b.id === 'birdies')
+    expect(beat.variant).toBe('pars')
+    expect(beat.data.rows).toHaveLength(3)
+    const prep = await prepOf(plan)
+    const ctx = createRecordingCtx()
+    BEATS.birdies.draw(ctx, beat.dur - 0.3, beat, prep)
+    const g = prep.byBeat.birdies.grid
+    // each row's label drawn where the grid says, the first below 220 u
+    const labelYs = ctx.__log.filter((e) => e[0] === 'fillText' && beat.data.rows.some((r) => r.label.toUpperCase() === String(e[1]))).map((e) => e[3])
+    expect(labelYs).toEqual([0, 1, 2].map((i) => g.top + i * g.rowStep + 13))
+    expect(g.top).toBeGreaterThan(220)
+    // the lowest squares end in the lower half of the content zone (80-545),
+    // well clear of the watermark
+    const lastBottom = g.top + 2 * g.rowStep + 18 + g.size
+    expect(lastBottom).toBeGreaterThan(400)
+    expect(lastBottom).toBeLessThan(545 - 60)
+  })
+})
+
+// rich: 14 cells (12 birdies, an eagle and a hole in one). The count
+// shows 1 when the first circle lands, 2 with the second ... 14 with the
+// last (count-ups started at 10 before founder feedback round 1)
+test('a grid of 14 cells counts one per circle that lands', async () => {
+  const plan = planOf('rich')
+  const beat = plan.beats.find((b) => b.id === 'birdies')
+  const prep = await prepOf(plan)
+  const starts = prep.byBeat.birdies.timing.starts
+  expect(beat.data.cells).toHaveLength(14)
+  for (let k = 0; k < 14; k++) {
+    const ctx = createRecordingCtx()
+    BEATS.birdies.draw(ctx, starts[k] + 0.31, beat, prep)
+    const hero = textsWithFonts(ctx).find((x) => x.px === 96)
+    expect(hero.text).toBe(String(k + 1))
+  }
+  // the unit follows what has landed: an eagle and a hole in one make it "birdies & eagles"
+  expect(beat.data.units[0]).toBe('birdie')
+  expect(beat.data.units[13]).toBe('birdies & eagles')
+})
+
+// (Daylight look: the numbers sit in tiles under a green header card, the
+// link in a green button under them; this replaced the old layout check of
+// numbers at x 24 / 186 over a season print)
+describe('end card: every stat label reads with its own number, inside its own tile', () => {
+  const CAP = 0.72
+  const LABEL_CAP = 9.4
+  test.each(['typical', 'rich', 'thinHbh', 'thinTotal', 'backfill', 'upIndex', 'twoClubs', 'big', 'v1Only', 'roadTrip'])('%s', async (id) => {
     const plan = planOf(id, 'share')
     const end = plan.beats.find((b) => b.id === 'end')
     const prep = await prepOf(plan)
@@ -479,30 +941,408 @@ describe('end card: every stat label reads with its own number', () => {
       if (e[0] === 'set:font') font = e[1]
       if (e[0] === 'fillText') items.push({ text: String(e[1]), x: e[2], y: e[3], px: fontPx(font) })
     }
-    const cells = end.data.cells
-    expect(cells.length).toBeGreaterThan(0)
-    const cellX = (c) => (c.col === 0 ? 24 : 186)
-    const capOf = (c) => (NUM_CAP / 34) * c.px
-    const gaps = []
-    for (const c of cells) {
-      const num = items.find((i) => i.text === c.value && i.px === c.px && i.x === cellX(c))
-      const label = items.find((i) => i.text === c.label && i.px === 13 && i.x === cellX(c))
+    const tiles = prep.byBeat.end.tiles
+    expect(tiles.map((c) => c.label)).toEqual(end.data.cells.map((c) => c.label))
+    expect(tiles.length).toBeGreaterThan(0)
+    for (const c of tiles) {
+      const num = items.find((i) => i.text === c.value && i.px === c.vpx && i.x === c.vx)
+      const label = items.find((i) => i.text === c.label && i.px === 13 && i.x === c.lx)
       expect({ cell: c.label, num: !!num, label: !!label }).toEqual({ cell: c.label, num: true, label: true })
+      // the label close under its own number, both inside the tile
       const above = (label.y - LABEL_CAP) - num.y
-      expect(above).toBeGreaterThanOrEqual(6)
-      const below = cells.find((n) => n.col === c.col && n.row === c.row + 1)
-      if (below) gaps.push({ cell: c.label, above, below: (below.baseline - capOf(below)) - label.y })
+      expect(above).toBeGreaterThanOrEqual(3)
+      expect(above).toBeLessThanOrEqual(30)
+      expect(num.y - c.vpx * CAP).toBeGreaterThanOrEqual(c.ty + 4)
+      expect(label.y + 3).toBeLessThanOrEqual(c.ty + c.th)
     }
-    // more air under each label (to the next number) than over it (to its own)
-    expect(gaps.filter((g) => g.below < 10 || g.below <= g.above + 3)).toEqual([])
-    // 14 u of air between the header and the first row of numbers
-    const headerY = Math.max(...items.filter((i) => i.text === end.data.soFar || i.text === end.data.handle).map((i) => i.y))
-    expect((cells[0].baseline - capOf(cells[0])) - headerY).toBeGreaterThanOrEqual(13.5)
-    // a one-round film: its one number big (64 u)
-    expect(cells.length === 1 ? cells[0].px : 34).toBe(cells.length === 1 ? 64 : cells[0].px)
-    // The season print starts under the last label; the link box under the print
-    const lastLabelY = Math.max(...cells.map((c) => c.baseline + c.labelDy))
-    expect(end.data.print.top).toBeGreaterThanOrEqual(lastLabelY + 10)
-    expect(end.data.print.bottom).toBeLessThanOrEqual(482)
+    // the tiles sit under the header card and above the link button
+    expect(Math.min(...tiles.map((c) => c.ty))).toBeGreaterThanOrEqual(HEAD.y + HEAD.h + 8)
+    expect(Math.max(...tiles.map((c) => c.ty + c.th))).toBeLessThanOrEqual(CTA.y - 8)
+    const link = items.find((i) => i.text === end.data.cta.line2 || i.text.startsWith('www.dogleg.io'))
+    expect(link.y).toBeLessThanOrEqual(528)
+    // a one-round film: its one number big
+    expect(tiles.length === 1 ? tiles[0].vpx >= 64 : true).toBe(true)
+    // Founder feedback round 1: no season print (it read as TV static). The
+    // tiles fill the room between the header card and the link: no empty band
+    expect(end.data.print).toBeUndefined()
+    expect(Math.min(...tiles.map((c) => c.ty))).toBe(TILES.top)
+    expect(Math.abs(Math.max(...tiles.map((c) => c.ty + c.th)) - TILES_BOTTOM)).toBeLessThan(0.01)
+    // nothing else is drawn between the header card and the link (no bars)
+    const rects = ctx.__log.filter((e) => e[0] === 'fillRect' && e[3] < 400 && e[2] > HEAD.y + HEAD.h && e[2] < CTA.y)
+    expect(rects).toEqual([])
   })
+
+  // Every counted cell runs 1, 2, 3 ... (eased, so thousands start low) and
+  // reads singular at 1; BIRDIES & EAGLES and the scores fade in whole
+  test.each(['rich', 'typical', 'roadTrip', 'thinHbh', 'parsOnly'])('%s: the counts start low, the label singular at 1', async (id) => {
+    const plan = planOf(id, 'share')
+    const end = plan.beats.find((b) => b.id === 'end')
+    const prep = await prepOf(plan)
+    const counted = prep.byBeat.end.tiles.filter((c) => Number.isInteger(c.count))
+    const firsts = new Map()
+    for (let t = end.start + XF; t <= plan.total; t += 1 / 30) {
+      const ctx = createRecordingCtx()
+      drawFilm(ctx, t, prep, 1, (beatId, e) => { throw e })
+      let font = null
+      const items = []
+      for (const e of ctx.__log) {
+        if (e[0] === 'set:font') font = e[1]
+        if (e[0] === 'fillText') items.push({ text: String(e[1]), x: e[2], y: e[3], px: fontPx(font) })
+      }
+      for (const c of counted) {
+        const num = items.find((i) => i.px === c.vpx && i.x === c.vx && Math.abs(i.y - c.vy) < 0.01)
+        if (!num) continue
+        const v = Number(num.text.replace(/,/g, ''))
+        if (!firsts.has(c.label)) firsts.set(c.label, v)
+        const label = items.find((i) => i.px === 13 && i.x === c.lx && Math.abs(i.y - c.ly) < 0.01)
+        expect([c.label, v, label && label.text]).toEqual([c.label, v, v === 1 ? c.labelOne : c.label])
+      }
+    }
+    // (under 100: 1 first; a count in the hundreds or thousands may first show a few)
+    counted.forEach((c) => expect([c.label, firsts.get(c.label) <= (c.count >= 100 ? 5 : 1)]).toEqual([c.label, true]))
+    expect(end.data.cells.filter((c) => /&|HANDICAP|BEST/.test(c.label)).every((c) => c.count === null)).toBe(true)
+  })
+
+  // Founder feedback round 2: a counted tile showed its pale fill for about
+  // 0.2 s before its first number. In every frame a counted tile's fill is
+  // drawn, its number is too
+  test.each(['typical', 'rich', 'roadTrip'])('%s: no counted tile is ever empty', async (id) => {
+    const plan = planOf(id, 'share')
+    const end = plan.beats.find((b) => b.id === 'end')
+    const prep = await prepOf(plan)
+    const counted = prep.byBeat.end.tiles.filter((c) => Number.isInteger(c.count))
+    expect(counted.length).toBeGreaterThan(0)
+    for (let t = 0; t < end.dur; t += 1 / 60) {
+      const ctx = createRecordingCtx()
+      BEATS.end.draw(ctx, t, end, prep)
+      let pts = []
+      const fills = []
+      for (const e of ctx.__log) {
+        if (e[0] === 'beginPath') pts = []
+        else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
+        else if (e[0] === 'fill' && pts.length) fills.push([Math.min(...pts.map((q) => q[0])), Math.min(...pts.map((q) => q[1]))])
+      }
+      const nums = ctx.__log.filter((e) => e[0] === 'fillText').map((e) => [e[2], e[3]])
+      for (const c of counted) {
+        const tile = fills.some(([x, y]) => Math.abs(x - c.tx) < 0.01 && Math.abs(y - c.ty) < 0.01)
+        const num = nums.some(([x, y]) => x === c.vx && Math.abs(y - c.vy) < 0.01)
+        expect([c.label, t, !tile || num]).toEqual([c.label, t, true])
+      }
+    }
+  })
+})
+
+// Founder feedback round 2: the poster (the share film's last frame) had
+// 88 u of white over its header card, and the hole under the link (and on
+// the cover) ran out of the frame
+describe('the end card and the cover fill the frame; their holes sit inside it', () => {
+  test('the holes are wholly inside the frame, 8 u or more from every edge', () => {
+    for (const box of [holeBox(), holeBox({ ...FINISH })]) {
+      expect(box[0]).toBeGreaterThanOrEqual(8)
+      expect(box[1]).toBeGreaterThanOrEqual(8)
+      expect(box[2]).toBeLessThanOrEqual(352)
+      expect(box[3]).toBeLessThanOrEqual(632)
+    }
+    // the cover's fairway stays under the handle (its green and flag to the
+    // right of the longest handle); the end card's hole under the link
+    expect(Math.min(...HOLE_PATH.map(([, y]) => y)) - HOLE_WIDTH / 2).toBeGreaterThan(COVER.handleY + 4)
+    expect(HOLE_GREEN.x - HOLE_GREEN.r).toBeGreaterThan(X0 + 21 * 15 * 0.6)
+    expect(holeBox({ ...FINISH })[1]).toBeGreaterThan(CTA.y + CTA.h)
+  })
+
+  test.each(['typical', 'rich', 'thinTotal', 'v1Only'])('%s: the poster has no empty band at the top or the bottom', async (id) => {
+    const plan = planOf(id, 'share')
+    const prep = await prepOf(plan)
+    const ctx = createRecordingCtx()
+    drawFilm(ctx, plan.total - 0.001, prep, 3, (beatId, e) => { throw e })
+    // the header card starts within the frame's top 40 u, the hole ends in its last 24 u
+    expect(HEAD.y).toBeLessThanOrEqual(40)
+    expect(holeBox({ ...FINISH })[3]).toBeGreaterThanOrEqual(616)
+    // every word is in the player's content zone (y 80-545), the dog above the handle
+    expect(YEAR_Y - 72 * 0.72).toBeGreaterThanOrEqual(80)
+    expect(DOG.y + DOG.size).toBeLessThanOrEqual(HANDLE_Y - 17)
+    expect(CTA.y + CTA.h).toBeLessThanOrEqual(545)
+    let font = null
+    const words = []
+    for (const e of ctx.__log) {
+      if (e[0] === 'set:font') font = e[1]
+      if (e[0] === 'fillText') words.push({ text: String(e[1]), top: e[3] - fontPx(font) * 0.72, y: e[3] })
+    }
+    expect(words.length).toBeGreaterThan(5)
+    expect(words.filter((w) => w.top < 80 - 0.5 || w.y > 545)).toEqual([])
+  })
+
+  test('a 20-character handle fits the header card whole, at 15 u or more', async () => {
+    const plan = planOf('typical', 'share')
+    const end = plan.beats.find((b) => b.id === 'end')
+    const long = { ...end, data: { ...end.data, handle: '@abcdefghij_klmnopqrs' } }
+    const prep = await prepOf({ ...plan, beats: plan.beats.map((b) => (b === end ? long : b)) })
+    expect(prep.byBeat.end.name.text).toBe('@abcdefghij_klmnopqrs')
+    expect(prep.byBeat.end.name.px).toBeGreaterThanOrEqual(15)
+  })
+})
+
+// ---- Every shot: the season as towers of rounds ------------------------------
+//
+// The old rows of per-hole bars, one row per month, read as another golf
+// app's sound-wave strips (the founder asked for a film that looks less
+// like it): each round is now one block on its month's tower
+describe('B2: towers of rounds', () => {
+  const greenFills = (ctx) => {
+    const out = []
+    let color = null
+    let pts = []
+    for (const e of ctx.__log) {
+      if (e[0] === 'set:fillStyle') color = e[1]
+      else if (e[0] === 'beginPath') pts = []
+      else if (e[0] === 'moveTo' || e[0] === 'lineTo') pts.push([e[1], e[2]])
+      else if (e[0] === 'fill' && color === COLORS.green && pts.length) {
+        const xs = pts.map((q) => q[0])
+        const ys = pts.map((q) => q[1])
+        out.push({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) })
+      }
+    }
+    return out
+  }
+
+  test.each([['typical', 'app'], ['rich', 'share'], ['backfill', 'app'], ['v1Only', 'app']])('%s, %s: one block per round, standing on the ground, no per-hole bars', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'shots')
+    const prep = await prepOf(plan)
+    const ctx = createRecordingCtx()
+    BEATS.shots.draw(ctx, stillTime(beat) - beat.start, beat, prep)
+    const blocks = greenFills(ctx)
+    const rounds = beat.data.columns.reduce((a, c) => a + c.rounds.length, 0)
+    expect(blocks).toHaveLength(rounds)
+    expect(rounds).toBe(planOf(id, audience).beats.find((b) => b.id === 'shots').data.columns.flatMap((c) => c.rounds).length)
+    // nothing narrow and per-hole: no fillRect bars at all
+    expect(calls(ctx, 'fillRect')).toEqual([])
+    const { geo } = prep.byBeat.shots
+    blocks.forEach((b) => {
+      expect(b.y).toBeGreaterThanOrEqual(geo.top - 0.01)
+      expect(b.y + b.h).toBeLessThanOrEqual(geo.floor + 0.01)
+    })
+  })
+
+  test('the blocks land with the count: none before it starts, all once it is done', async () => {
+    const plan = planOf('typical')
+    const beat = plan.beats.find((b) => b.id === 'shots')
+    const prep = await prepOf(plan)
+    const at = (t) => {
+      const ctx = createRecordingCtx()
+      BEATS.shots.draw(ctx, t, beat, prep)
+      return greenFills(ctx).length
+    }
+    expect(at(0.3)).toBe(0)
+    const mid = at(2.4)
+    expect(mid).toBeGreaterThan(0)
+    expect(mid).toBeLessThan(11)
+    expect(at(4.8)).toBe(11)
+  })
+})
+
+// ---- Birdie grid labels: never cut mid-word -----------------------------------
+
+describe('the birdie grid names each club whole', () => {
+  test.each([['rich', 'app'], ['rich', 'share'], ['richPrivate', 'app']])('%s, %s', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'birdies')
+    expect(beat.variant).toBe('grid')
+    const prep = await prepOf(plan)
+    const { clubs, layout } = prep.byBeat.birdies
+    const names = beat.data.cells.map((c) => c.club)
+    clubs.forEach((lines, k) => {
+      if (!names[k]) return
+      // whole words of the club's own name, no ellipsis
+      lines.forEach((l) => expect(l).not.toContain('…'))
+      expect(names[k].startsWith(lines.join(' ')) || names[k].replace(/^The /, '').startsWith(lines.join(' '))).toBe(true)
+      // at 13 u, inside its cell, with air between neighbours
+      lines.forEach((l) => expect(l.length * 13 * 0.5).toBeLessThanOrEqual(70))
+    })
+    // a name that needed two lines got them, with rows far enough apart
+    const two = clubs.some((l) => l && l.length === 2)
+    expect(two).toBe(true)
+    expect(layout.clubLines).toBe(2)
+    expect(layout.cells[4].y - layout.cells[0].y).toBe(70)
+  })
+
+  test('clubLabel: whole, two lines, whole words, an ellipsis only for one long word', async () => {
+    const { clubLabel } = await import('./beats/birdies')
+    const m = createRecordingCtx()
+    // (13 u at 0.5 em a character: 70 u holds 10 characters)
+    expect(clubLabel(m, 'Papago', 70, 'X')).toEqual(['Papago'])
+    expect(clubLabel(m, 'Ken McDonald', 70, 'X', { lines: 2 })).toEqual(['Ken', 'McDonald'])
+    // the most even break where both lines fit
+    expect(clubLabel(m, 'Oak Hill North', 70, 'X', { lines: 2 })).toEqual(['Oak Hill', 'North'])
+    // no break fits both halves: whole words on both lines
+    expect(clubLabel(m, 'Pebble Creek North', 70, 'X', { lines: 2 })).toEqual(['Pebble', 'Creek'])
+    expect(clubLabel(m, 'Pebble Creek North', 70, 'X')).toEqual(['Pebble'])
+    expect(clubLabel(m, 'The Pebble Creek', 70, 'X')).toEqual(['Pebble'])
+    expect(clubLabel(m, 'Supercalifragilistic', 70, 'X')[0]).toMatch(/…$/)
+  })
+})
+
+// ---- B3 on its own: a shared private best round ------------------------------
+
+test('a shared private best round sits in the middle of its green card', async () => {
+  const plan = planOf('allPrivate', 'share')
+  const beat = plan.beats.find((b) => b.id === 'best')
+  expect(beat.data.course).toBeNull()
+  expect(beat.data.date).toBeNull()
+  expect(beat.data.card).toBeNull()
+  const prep = await prepOf(plan)
+  const L = prep.byBeat.best.L
+  // the block from the eyebrow's top to the score's baseline, centred in y 84-554
+  const top = L.eyebrow - 30 * 0.72
+  expect(Math.abs((top + L.score) / 2 - (84 + 470 / 2))).toBeLessThanOrEqual(1)
+  // the golfer's own film (course, date, nines) keeps its place
+  const app = await prepOf(planOf('allPrivate', 'app'))
+  expect(app.byBeat.best.L.eyebrow).toBeLessThan(L.eyebrow)
+})
+
+// Review of the share-safe rule, round 4: the share plan drops the Dogleg
+// Score chip, which filled the 64 u between the scorecard's foot (490 u)
+// and the green card's (554 u); the shared film showed that strip bare
+// under the card, with 22 u over the eyebrow
+test('a shared best round with its scorecard sits in the middle of its green card', async () => {
+  const { BEST_CARD, bestLayout } = await import('./beats/best')
+  for (const id of ['rich', 'thinHbh']) {
+    const share = planOf(id, 'share')
+    const beat = share.beats.find((b) => b.id === 'best')
+    expect([id, beat.data.chip, beat.data.card.length]).toEqual([id, null, 2])
+    const prep = await prepOf(share)
+    const L = prep.byBeat.best.L
+    const top = L.eyebrow - 30 * 0.72
+    const foot = L.cardTop + 66 + 62
+    // as much green over the eyebrow as under the scorecard, within a unit
+    expect([id, Math.abs((top - BEST_CARD.y) - (BEST_CARD.y + BEST_CARD.h - foot)) <= 1]).toEqual([id, true])
+    expect(top - BEST_CARD.y).toBeGreaterThan(40)
+    // drawn there: the scorecard's OUT and IN, and its last score, at the
+    // layout's rows; everything moved by the same amount
+    const ctx = createRecordingCtx()
+    BEATS.best.draw(ctx, beat.dur - 0.01, beat, prep)
+    const at = (text) => calls(ctx, 'fillText').find(([t]) => String(t) === text)
+    expect(at('OUT')[2]).toBeCloseTo(L.cardTop + 13, 6)
+    expect(at('IN')[2]).toBeCloseTo(L.cardTop + 66 + 13, 6)
+    expect(at(beat.data.eyebrow)[2]).toBeCloseTo(L.eyebrow, 6)
+    const dy = L.cardTop - 362
+    expect(L.eyebrow - 128).toBe(dy)
+    expect(L.score - 282).toBe(dy)
+    // the golfer's own film, with its chip, keeps its place
+    const app = planOf(id, 'app')
+    const appBeat = app.beats.find((b) => b.id === 'best')
+    expect(appBeat.data.chip).toEqual(expect.any(String))
+    expect(bestLayout(true, appBeat.data)).toEqual(expect.objectContaining({ eyebrow: 128, score: 282, cardTop: 362 }))
+    const appPrep = await prepOf(app)
+    expect(appPrep.byBeat.best.L.cardTop).toBe(362)
+  }
+  // a card's own blocks decide it, nothing else
+  expect(bestLayout(true, { chip: null, card: [{}, {}] }).cardTop).toBe(383)
+  expect(bestLayout(true, { chip: 'Dogleg Score 8.6', card: [{}, {}] }).cardTop).toBe(362)
+})
+
+test('a milestone tag on two lines ends above the to-par', async () => {
+  const plan = planOf('rich')
+  const beat = plan.beats.find((b) => b.id === 'best')
+  // a wide sans (as when the display face doesn't load): the tag wraps
+  const wide = { font: '10px x', measureText(s) { return { width: String(s).length * fontPx(this.font) * 0.62 } } }
+  const prep = await prepOf(plan)
+  prep.byBeat.best = BEATS.best.prepare(beat, { fonts: TEST_FONTS, measure: wide, layers: null, basemap: null, logo: null })
+  expect(prep.byBeat.best.tag.lines).toHaveLength(2)
+  const ctx = createRecordingCtx()
+  BEATS.best.draw(ctx, 3, beat, prep)
+  const drawn = textsWithFonts(ctx)
+  const ys = calls(ctx, 'fillText')
+  const lastTag = ys.filter(([text]) => prep.byBeat.best.tag.lines.includes(String(text))).map(([, , y]) => y)
+  const toPar = ys.find(([text]) => String(text) === beat.data.toPar)
+  expect(drawn.find((x) => x.text === beat.data.toPar).px).toBe(26)
+  // the to-par's cap top is at least 12 u under the tag's last baseline
+  expect(toPar[2] - 26 * 0.72 - Math.max(...lastTag)).toBeGreaterThanOrEqual(12)
+})
+
+// Verify round 2: with the system sans (Outfit not loaded) a greedy break
+// left the number alone: "First time under" / "80"
+test('a milestone tag on two lines keeps its number with its words', () => {
+  const plan = planOf('rich')
+  const beat = plan.beats.find((b) => b.id === 'best')
+  // sans faces from narrow to wide: some wrap the tag
+  const widthAt = (k) => ({ font: '10px x', measureText(s) { return { width: String(s).length * fontPx(this.font) * k } } })
+  const tagged = { ...beat, data: { ...beat.data, tag: 'First time under 80' } }
+  let seen = 0
+  for (let k = 0.5; k <= 0.72; k += 0.01) {
+    const p = BEATS.best.prepare(tagged, { fonts: TEST_FONTS, measure: widthAt(k), layers: null, basemap: null, logo: null })
+    if (!p.tag || p.tag.lines.length < 2) continue
+    seen += 1
+    expect([k, p.tag.lines]).toEqual([k, ['First time', 'under 80']])
+  }
+  expect(seen).toBeGreaterThan(0)
+  // the break whose longer line is the shortest
+  const m = widthAt(0.5)
+  expect(wrapBalanced(m, 'First time under 100', 80, { px: 15, family: 'x' }).lines).toEqual(['First time', 'under 100'])
+  expect(wrapBalanced(m, 'Broke 90', 200, { px: 15, family: 'x' })).toEqual({ lines: ['Broke 90'], fits: true })
+  expect(wrapBalanced(m, 'Personal best', 40, { px: 15, family: 'x' }).fits).toBe(false)
+})
+
+// ---- The scorecard's OUT / IN column -------------------------------------------
+//
+// Verify round 2: with ten equal 31.2 u columns the bold "OUT" (about 28.5 u
+// at 13 u in Inter, a little more in SF Pro) ended 0.7 u inside the card's
+// edge, at its rounded corner. Nine holes of 30.4 u and a 38.4 u OUT / IN
+// column keep at least 3 u
+
+test('the OUT / IN label keeps 3 u inside the card edge; a hole still holds a double circle', async () => {
+  expect(9 * CARD_COL + TOTAL_COL).toBeCloseTo(COL_W, 6)
+  const OUT_W = 30 // a bold sans "OUT" at 13 u, with a little to spare
+  expect(colX(9) + OUT_W / 2).toBeLessThanOrEqual(X0 + COL_W - 3)
+  // a double circle is 28 u across, a double square 27 u
+  expect(CARD_COL).toBeGreaterThanOrEqual(28 + 2)
+  expect(colX(8) + CARD_COL / 2).toBeCloseTo(X0 + 9 * CARD_COL, 6)
+  for (const id of ['thinHbh', 'rich']) {
+    const plan = planOf(id)
+    for (const beat of plan.beats.filter((b) => ['best', 'bestball'].includes(b.id) && b.data.card)) {
+      const prep = await prepOf(plan)
+      const ctx = createRecordingCtx()
+      BEATS[beat.id].draw(ctx, beat.dur - 0.5, beat, prep)
+      const label = calls(ctx, 'fillText').find(([text]) => text === 'OUT')
+      expect([id, beat.id, Math.abs(label[1] - colX(9)) < 0.01]).toEqual([id, beat.id, true])
+      // the shaded total band runs from the ninth hole's edge to the card's
+      const band = calls(ctx, 'fillRect').find(([x, , w]) => Math.abs(x - (X0 + 9 * CARD_COL)) < 1e-6 && Math.abs(w - TOTAL_COL) < 1e-6)
+      expect([id, beat.id, !!band]).toEqual([id, beat.id, true])
+    }
+  }
+})
+
+// ---- B5 with few clubs: the list in the middle of the frame ------------------
+
+test('two or three clubs: bigger rows in the middle of the band, not at its top', async () => {
+  const { ROWS_BOTTOM, ROWS_TOP, rowsLayout } = await import('./beats/courses')
+  for (const n of [2, 3, 4]) {
+    const L = rowsLayout(n)
+    const first = L.top
+    const last = L.top + (n - 1) * L.step + L.namePx + L.barDy + L.barH / 2 + 2
+    // as much room over the list as under it, within a unit
+    expect(Math.abs((first - ROWS_TOP) - (ROWS_BOTTOM - last))).toBeLessThanOrEqual(1)
+  }
+  expect(rowsLayout(2).namePx).toBe(20)
+  // a long list still starts at the top of the band
+  expect(rowsLayout(12).top - ROWS_TOP).toBeLessThanOrEqual(4)
+  // twoClubs: its rows are drawn there
+  const plan = planOf('twoClubs', 'share')
+  const prep = await prepOf(plan)
+  expect(prep.byBeat.courses.layout.top).toBeGreaterThan(ROWS_TOP + 60)
+})
+
+// ---- B7: the year never runs into the dog -------------------------------------
+
+test('the end card\'s year steps down when the face that loaded is wider', async () => {
+  const { YEAR_PX, YEAR_ROOM } = await import('./beats/end')
+  const plan = planOf('typical', 'share')
+  const beat = plan.beats.find((b) => b.id === 'end')
+  const narrow = BEATS.end.prepare(beat, { fonts: TEST_FONTS, measure: createRecordingCtx(), layers: null, basemap: null, logo: null })
+  expect(narrow.yearPx).toBe(YEAR_PX)
+  // digits as wide as a heavy system sans's (about 0.66 em)
+  const wide = { font: '10px x', measureText(s) { return { width: String(s).length * fontPx(this.font) * 0.66 } } }
+  const fallback = BEATS.end.prepare(beat, { fonts: TEST_FONTS, measure: wide, layers: null, basemap: null, logo: null })
+  expect(fallback.yearPx).toBeLessThan(YEAR_PX)
+  expect(4 * fallback.yearPx * 0.66).toBeLessThanOrEqual(YEAR_ROOM)
 })

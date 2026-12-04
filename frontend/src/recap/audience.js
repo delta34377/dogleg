@@ -4,42 +4,46 @@
 // THE PRIVACY BOUNDARY. The share film is what the video, the poster and
 // "Preview what friends see" draw, so everything that must never be posted is
 // removed here, before planning: drawing never sees what it must not draw.
+// It starts from shareSafeFilm(film) (shareSafe.js: the founder's share-safe
+// rule, 2026-12-04: nothing a private round's day within its month, or its
+// course, could change, the handicap excepted), so no Dogleg Score, badge,
+// weeks in a row, course count with private rounds' courses, private-only
+// club, or round past get_year_wrap's caps reaches it.
 //
 // 'app' returns the film unchanged (the golfer's own view; toggles ignored).
-// 'share':
+// 'share', on top of shareSafeFilm:
 // - private rounds keep only their numbers: no date, course or club name or
-//   key, and no hole-by-hole card (scores, pars, yards, out/in), so B2 and
-//   the season print draw them as tally gates of their total, never one bar
-//   per hole; they still count in the totals and their month stays for
-//   month rows; their B4 cells keep only the hole number (as every cell does
-//   with course names off; the holes were found from the app film);
+//   key, and no hole-by-hole card (scores, pars, yards, out/in); they
+//   still count in the totals, and their month stays for B2's month
+//   towers (one block per round, its total); their B4 cells keep only the
+//   hole number (as every cell does with course names off; the holes were
+//   found from the app film), and that number is the hole of the round
+//   (its slot: 1 to 18), never a nine-hole course's own number;
 // - the rounds go in their own order (shareOrder): month by month, a
 //   month's public rounds in date order, then its private rounds by id, so
-//   nothing drawn in round order (B2's rows and bars, ROUND n, the pars
-//   rows, the B4 cells, the season print) tells where a private round's day
+//   nothing drawn in round order (B2's blocks, ROUND n, the pars
+//   rows, the B4 cells) tells where a private round's day
 //   falls among the public rounds' days; the B4 cells and pars rows are
 //   worked out again in that order;
-// - a private hero keeps only its score and a tag read off that score
-//   ("Broke 90"; never a milestone such as "First time under 80" or
-//   "Course best", which depend on other rounds and their order); no to-par,
-//   card, chip, course or date; when a public round ties it, the shared
-//   hero is the latest such public round instead (publicTwin);
-// - a public hero's tag is its shareTag (derive.js shareTagFor): the rounds
-//   a milestone needs before it counted in the share order, and no badge
-//   that a private round's day or course could have given or taken ("First
-//   time under N" and "Personal best" with a private 18 in its month,
-//   "Course best" with one up to its month);
+// - the best round (shareSafe.js safeBest, picked again by derive.js
+//   pickShareHero: never a round's records flag, a tie always to
+//   the latest public round, never to a private round by its day): a
+//   private hero keeps only its score and the tag that score gives
+//   ("Broke 90"); no to-par, card, course or date;
+//   every shared hero's tag is only what its score says (never a badge's
+//   "First time under 80", "Personal best" or "Course best") and it has no
+//   Dogleg Score chip;
 // - the hole of the year is picked again from the cells as shared (a
 //   private cell has no stroke index or length to win with);
-// - clubs: private-only clubs lose their tile, name, state, coordinates and
-//   skyline (they still count in clubsTotal; a 1-club film whose club is
-//   private-only has no courses part at all);
-//   counts are public rounds; states come from public clubs only, and
-//   none at all when a club is private-only (shareStates); the tiles'
-//   order and each tile's skyline (course, tees, hole lengths or pars)
-//   come from public rounds only (get_year_wrap ranks clubs and courses,
-//   and picks a course's hole lengths and pars, from every round, private
-//   ones included);
+// - clubs: only clubs with public rounds (shareSafe.js drops private-only
+//   clubs, and counts clubsTotal and the states line from the clubs with
+//   public rounds, so a private round at another course changes neither;
+//   a film whose clubs all are private-only has no courses part at all);
+//   counts are public rounds; a map close-up names its public pins' own
+//   state (deriveMap); the tiles' order and each tile's skyline (course,
+//   tees, hole lengths or pars) come from public rounds only
+//   (get_year_wrap ranks clubs and courses, and picks a course's hole
+//   lengths and pars, from every round, private ones included);
 // - the best-ball card is recomputed from public rounds only, and judged
 //   against public rounds only, with the pars of the latest public round
 //   it uses (never the course row's, which can be a private card);
@@ -48,8 +52,10 @@
 //   judged from public rounds' days too), all pins equal; labels, replay
 //   captions and the end line only with course names; null when the Map
 //   switch is off or < 2 pins;
-// - "My season, hole by hole" on the cover counts the rounds as shared
-//   (a private round is drawn as a total);
+// - hbhShare (the share of rounds with hole scores) counts the rounds as
+//   shared (a private round is a total there); no beat draws it any more
+//   (the cover's "My season, hole by hole" is gone), but the film's model
+//   stays true to what is shared;
 // - the handicap beat goes when the "Your handicap" switch is off (every
 //   kind is shown when it is on, neutrally); with a 1 January index, its
 //   chart has that start, then one point per month, the index after the
@@ -64,9 +70,9 @@
 
 import { DEFAULT_TOGGLES } from './contracts'
 import {
-  compareHoles, datesReliableFor, deriveBestBall, deriveHoles, deriveMap, deriveStates, lastPublicDays,
-  scoreTag, skylineFor,
+  compareHoles, datesReliableFor, deriveBestBall, deriveHoles, deriveMap, lastPublicDays, skylineFor,
 } from './derive'
+import { shareSafeFilm } from './shareSafe'
 
 const cleanToggles = (t) => ({
   courseNames: t?.courseNames !== false,
@@ -117,37 +123,25 @@ export function shareOrder(rounds) {
     .map(({ r }) => r)
 }
 
-function shareBest(app, roundsById, names) {
-  if (!app) return null
-  // A private best round tied by a public one: the latest such public round
-  // (derive.js publicTwin), so the shared film is the same whichever came
-  // first
-  const { shareTwin, shareTag, ...best } = app.hero.private && app.shareTwin ? app.shareTwin : app
-  const hero = roundsById.get(best.hero.id) || shareRound(best.hero, names)
-  if (best.hero.private) {
-    return {
-      ...best,
-      hero,
-      hasCard: false,
-      toPar: null,
-      notation: 'none',
-      dogChip: null,
-      outIn: false,
-      // Only what its score says ("Broke 90"): "First time under 80",
-      // "Personal best" and "Course best" depend on the other rounds and
-      // where this one falls among them (final pass round 2)
-      tag: best.tag ? scoreTag(best.hero) : null,
-    }
-  }
-  // Its tag from what the shared film shows (derive.js shareTagFor): its
-  // place in the share order, and no badge a private round's day or course
-  // could have given or taken (final pass round 3)
-  return { ...best, hero, tag: shareTag === undefined ? best.tag : shareTag }
+// The best round as shareSafeFilm left it (safeBest: picked again, a tie
+// to the latest public round, no chip, the score's own tag), with its
+// round as the share film has it
+function shareBest(best, roundsById, names) {
+  if (!best) return null
+  const hero = best.hero.private
+    ? { ...shareRound(best.hero, names), id: best.hero.id }
+    : roundsById.get(best.hero.id) || shareRound(best.hero, names)
+  return { ...best, hero }
 }
 
 function shareHoles(holes, names) {
   const strip = (h) => {
-    if (h.private) return { ...h, month: null, clubShort: null, si: null, yards: null }
+    // A private cell: its number is the hole of the round it was (its
+    // slot), never the course's own hole number. On a nine-hole course
+    // played twice the 14th hole played is "hole 5", so the number told a
+    // nine-hole course from an 18 with the same pars (review of the share-
+    // safe rule, round 0)
+    if (h.private) return { ...h, hole: h.slot, month: null, clubShort: null, si: null, yards: null }
     // Names off: every cell shows its hole number only (SPEC 2.5)
     return names ? { ...h } : { ...h, clubShort: null, month: null }
   }
@@ -262,7 +256,13 @@ function shareSkyline(list, courses) {
   }
   if (!pick) return null
   const course = courses.get(pick.key) || {}
-  const h = course.num_holes === 9 ? 9 : 18
+  // A nine-hole course from its row, else from its public rounds
+  // (get_year_wrap marks every round at a nine-hole course): with the
+  // course list cut (shareSafe.js coursesWhole) there is no row, and a
+  // nine's 18 slots of lengths (its nine read twice) drew "18 holes" and
+  // twice its yards (review of the share-safe rule, round 1)
+  const nine = course.num_holes != null ? course.num_holes === 9 : pick.rounds.every((r) => r.nineCourse === true)
+  const h = nine ? 9 : 18
   const full = (a, min) => Array.isArray(a) && a.length >= h && a.slice(0, h).every((v) => Number.isInteger(v) && v >= min)
   const newest = pick.rounds.slice().sort((a, b) => ((a.nineCourse ? 1 : 0) - (b.nineCourse ? 1 : 0))
     || cmpAsc(b.on || '', a.on || ''))
@@ -270,13 +270,14 @@ function shareSkyline(list, courses) {
   const withPars = newest.find((r) => full(r.pars, 3))
   return skylineFor({
     course_key: pick.key,
-    num_holes: course.num_holes,
+    num_holes: nine ? 9 : (course.num_holes ?? 18),
     tee_yards: withYards ? withYards.yards : null,
     pars: withPars ? withPars.pars : null,
   })
 }
 
-// rounds: the app film's (private flags kept); courses: its course rows
+// clubs: shareSafeFilm's (only clubs with public rounds); rounds: the app
+// film's (private flags kept); courses: its course rows
 function shareClubs(clubs, names, rounds, courses) {
   const publicAt = new Map()
   for (const r of rounds) {
@@ -285,62 +286,25 @@ function shareClubs(clubs, names, rounds, courses) {
     publicAt.get(r.clubKey).push(r)
   }
   const lastPublic = lastPublicDays(rounds)
-  let hidden = 0
   return clubs
-    .map((c) => {
-      if (c.privateOnly || !(c.publicRounds > 0)) {
-        hidden += 1
-        return {
-          clubKey: `private-club:${hidden}`,
-          name: null,
-          short: null,
-          rounds: 0,
-          publicRounds: 0,
-          privateOnly: true,
-          // Not even its state: a private round shows only its numbers
-          state: null,
-          abroad: false,
-          lat: null,
-          lng: null,
-          firstOn: null,
-          lastOn: null,
-          skyline: null,
-          order: null,
-          lastPublic: '',
-        }
-      }
-      return {
-        ...c,
-        name: names ? c.name : null,
-        short: names ? c.short : null,
-        rounds: c.publicRounds,
-        firstOn: null,
-        lastOn: null,
-        skyline: shareSkyline(publicAt.get(c.clubKey), courses),
-        order: null,
-        lastPublic: lastPublic.get(c.clubKey) || '',
-      }
-    })
+    .filter((c) => !c.privateOnly && c.publicRounds > 0)
+    .map((c) => ({
+      ...c,
+      name: names ? c.name : null,
+      short: names ? c.short : null,
+      rounds: c.publicRounds,
+      firstOn: null,
+      lastOn: null,
+      skyline: shareSkyline(publicAt.get(c.clubKey), courses),
+      order: null,
+      lastPublic: lastPublic.get(c.clubKey) || '',
+    }))
     // Public rounds, then the newest public round's day, then the key: never
     // get_year_wrap's own order, which counts private rounds (the tiles'
     // order gave away which club a private round was played at; final pass
     // round 2)
     .sort((a, b) => (b.rounds - a.rounds) || cmpAsc(b.lastPublic, a.lastPublic) || cmpAsc(a.clubKey, b.clubKey))
     .map(({ lastPublic: _, ...c }, i) => ({ ...c, order: i }))
-}
-
-// States from public clubs only, and never a wrong one: the shared film
-// still counts every club ("4 courses"), so a line naming the public clubs'
-// states could be false for a club played only in private rounds. The state
-// of such a club is never read (comparing it with the public clubs' states
-// told viewers whether the private rounds were played elsewhere, final pass
-// round 1): when any club is private-only, the shared film names no state.
-// In a film of 12 clubs or fewer, "N courses" over fewer tiles already shows
-// that such a club exists, so this gives nothing new away.
-const NO_STATES = Object.freeze({ count: 0, onlyCode: null, onlyName: null, abroad: 0 })
-export function shareStates(clubs) {
-  const hidden = clubs.some((c) => c.privateOnly || !(c.publicRounds > 0))
-  return hidden ? { ...NO_STATES } : deriveStates(clubs, { publicOnly: true })
 }
 
 // Whether the shared map replays at all, from public rounds only: a round's
@@ -354,8 +318,11 @@ export function shareDatesReliable(rounds) {
   return datesReliableFor(pub.map((r) => ({ ...r, sameDay: (r.on && perDay.get(r.on)) || 1 })))
 }
 
-export function forAudience(film, audience, toggles = DEFAULT_TOGGLES) {
-  if (!film || audience !== 'share') return film
+export function forAudience(appFilm, audience, toggles = DEFAULT_TOGGLES) {
+  if (!appFilm || audience !== 'share') return appFilm
+  // The share-safe rule first: from here on, nothing a private round's day
+  // or course could change
+  const film = shareSafeFilm(appFilm)
   const t = cleanToggles(toggles)
   const names = t.courseNames
 
@@ -383,7 +350,7 @@ export function forAudience(film, audience, toggles = DEFAULT_TOGGLES) {
     // B4's cells and pars rows in the share film's round order
     holes: shareHoles(film.lite ? film.holes : deriveHoles(ordered, courses), names),
     clubs: shareClubs(film.clubs, names, film.rounds, courses),
-    states: shareStates(film.clubs),
+    states: film.states,
     handicap,
     map,
     datesReliable,

@@ -1,6 +1,8 @@
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
-import YearRecap, { buildStoryCards, recapShareTiles, drawRecapImage } from './YearRecap'
+import YearRecap, { buildStoryCards, recapShareTiles, drawRecapImage, simplerPicture } from './YearRecap'
+import { pictureTiles } from './recap/StoryFallback'
+import { shareSafeRecap } from '../recap/shareSafe'
 import { normalizeRecap, recapYearFor } from '../services/recapService'
 import { supabase } from '../services/supabase'
 import { trackEvent } from '../utils/track'
@@ -234,10 +236,131 @@ describe('the story', () => {
     expect(screen.getByRole('button', { name: 'Invite friends' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Next ›' })).not.toBeInTheDocument()
     expect(trackEvent).toHaveBeenCalledWith('recap_finish', { year: 2026 })
+    // (a phone on its side: the preview in the left column, Share in the
+    // right one, so it is in view at 844x390; the harness renders it.
+    // Review of the share-safe rule, round 3)
+    const land = (el) => el.className.split(/\s+/)
+      .filter((c) => c.startsWith('[@media(orientation:landscape)_and_(max-height:500px)]:')).map((c) => c.split(']:')[1])
+    expect(land(screen.getByTestId('recap-card'))).toContain('grid')
+    expect(land(screen.getByTestId('recap-preview'))).toContain('col-start-1')
+    expect(land(screen.getByRole('button', { name: 'Share' }))).toContain('col-start-2')
+    // "Bring your golf buddies" beside its Invite friends button, and the
+    // card's sizes by the screen's height, so all of it is in the box: at
+    // 740x360 Invite friends was cut by the box's edge, at 375x667 cut in
+    // half, at 360x640 below the box (review of the rule, round 5; the
+    // harness renders every size)
+    const invite = screen.getByTestId('recap-invite')
+    expect(land(invite)).toEqual(expect.arrayContaining(['col-start-2', 'flex', 'items-center']))
+    expect(invite).toContainElement(screen.getByText('Bring your golf buddies into 2027.'))
+    expect(invite).toContainElement(screen.getByRole('button', { name: 'Invite friends' }))
+    const sized = (el, variant) => el.className.split(/\s+/)
+      .filter((c) => c.startsWith(`${variant}:`)).map((c) => c.slice(variant.length + 1))
+    const preview = screen.getByTestId('recap-preview')
+    expect(sized(preview, '[@media(min-height:601px)_and_(max-height:700px)]')).toContain('w-32')
+    expect(sized(preview, '[@media(max-height:600px)]')).toContain('w-24')
+    expect(sized(preview, '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]')).toContain('w-28')
+    // (600 px tall or less, and on its side 359 px or less, no "That's a wrap")
+    expect(sized(screen.getByTestId('recap-wrap-eyebrow'), '[@media(max-height:600px)]')).toContain('hidden')
+    expect(sized(screen.getByTestId('recap-wrap-eyebrow'), '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]')).toContain('block')
+    expect(sized(screen.getByTestId('recap-stage'), '[@media(max-height:700px)]')).toContain('py-2')
+    // Watch again sits in the bar next to Done, outside the box that
+    // scrolls (at the card's foot it started below the box on a phone on
+    // its side and at 375x553 and 375x667; review of the rule, round 4)
+    const watch = screen.getByRole('button', { name: 'Watch again' })
+    expect(screen.getByTestId('recap-stage')).not.toContainElement(watch)
+    expect(within(screen.getByTestId('recap-bar')).getByRole('button', { name: 'Done' })).toBeInTheDocument()
+    expect(screen.getByTestId('recap-bar')).toContainElement(watch)
 
     // Watch again starts over
-    fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
+    fireEvent.click(watch)
     expect(screen.getByText('rounds posted')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Watch again' })).not.toBeInTheDocument()
+  })
+
+  // A phone on its side (500 px tall or less): every card was taller than
+  // its box (262 px at 844x390) and started its lines below it, while a
+  // tap moves on. Its words under the big number go in a second column,
+  // and the head is a little smaller (review of the share-safe rule, round
+  // 4; the harness renders it), a step smaller again at 359 px tall or
+  // less (at 568x320 a falling handicap's two-line unit and the crew card
+  // ran past the box: round 5). A card with nothing under its number keeps
+  // one column.
+  test('a phone on its side: each card is two columns, the lines next to the big number', async () => {
+    supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    const SIDE = '[@media(orientation:landscape)_and_(max-height:500px)]'
+    const SIDE_L = '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]'
+    const SIDE_S = '[@media(orientation:landscape)_and_(max-height:359px)]'
+    const sized = (el, variant) => el.className.split(/\s+/)
+      .filter((c) => c.startsWith(`${variant}:`)).map((c) => c.slice(variant.length + 1))
+    const land = (el) => sized(el, SIDE)
+    for (let i = 0; i < 6; i++) {
+      const card = screen.getByTestId('recap-card')
+      expect(land(card)).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'max-w-2xl']))
+      expect(within(card).getByTestId('recap-card-head')).toContainElement(within(card).getByTestId('recap-card-big'))
+      const big = within(card).getByTestId('recap-card-big')
+      expect(land(big)).toContain('text-6xl')
+      expect(sized(big, SIDE_L)).toContain('mt-2')
+      expect(sized(big, SIDE_S)).toContain('mt-1')
+      // (the two sizes never both apply, and the plain one sets no space
+      // that either changes: the smaller would lose to it, as Tailwind puts
+      // arbitrary variants in the order of their names)
+      expect(land(big).filter((c) => /^mt-/.test(c))).toEqual([])
+      // the right column's first line has no space over it
+      const [firstPart, ...others] = within(within(card).getByTestId('recap-card-rest')).getAllByTestId('recap-card-part')
+      expect(land(firstPart)).toContain('mt-0')
+      others.forEach((el) => {
+        expect(land(el)).not.toContain('mt-0')
+        expect(sized(el, SIDE_S).some((c) => /^mt-/.test(c))).toBe(true)
+      })
+      next()
+    }
+    // the handicap went up with no line under it: one column
+    cleanup()
+    supabase.rpc.mockResolvedValue({ data: { ...FULL, handicap: { start: 12.1, end: 13.1, change: 1.0 } }, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    for (let i = 0; i < 3; i++) next()
+    expect(screen.getByText('handicap index, from 12.1 in January')).toBeInTheDocument()
+    expect(land(screen.getByTestId('recap-card'))).not.toContain('grid')
+    expect(screen.queryByTestId('recap-card-rest')).not.toBeInTheDocument()
+  })
+
+  // Review of the share-safe rule, round 5: "and 48 comments, from 17
+  // golfers" finishes the unit's phrase. As the first of the lines it
+  // opened the right-hand column on a phone on its side, above the phrase
+  // it ends; it sits under the unit, with the big number, in every layout
+  test('the crew card: "and N comments" stays with its unit, never the first of the lines', async () => {
+    supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    for (let i = 0; i < 5; i++) next()
+    const head = screen.getByTestId('recap-card-head')
+    expect(within(head).getByText('reactions on your rounds')).toBeInTheDocument()
+    expect(within(head).getByTestId('recap-card-more')).toHaveTextContent('and 48 comments, from 17 golfers')
+    // right after the unit, with the big number
+    expect(within(head).getAllByText(/\S/).map((el) => el.textContent))
+      .toEqual(['🙌', 'Your golf crew', '212', 'reactions on your rounds', 'and 48 comments, from 17 golfers'])
+    const [firstPart] = within(screen.getByTestId('recap-card-rest')).getAllByTestId('recap-card-part')
+    expect(firstPart).toHaveTextContent('Biggest fan: @mike (34 reactions)')
+    expect(screen.getByTestId('recap-card-rest')).not.toHaveTextContent(/comments, from/)
+  })
+
+  // Review of the share-safe rule, round 1: the box no longer centres its
+  // card (a card taller than the box had its top pushed above the box,
+  // where no scroll reaches: "That's a wrap / Share your 2026" at 375x553);
+  // the card centres itself with auto margins, which give way to a scroll
+  // from the top. (The layout itself: the harness renders at 375x553.)
+  test('the card centres itself, so a tall one scrolls from its top', async () => {
+    supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    const stage = screen.getByTestId('recap-stage')
+    expect(stage.className).toMatch(/\boverflow-y-auto\b/)
+    expect(stage.className).toMatch(/\bflex-col\b/)
+    expect(stage.className).not.toMatch(/\b(items-center|justify-center)\b/)
+    expect(screen.getByTestId('recap-card').className).toMatch(/\bmy-auto\b/)
   })
 
   test('tapping the screen moves on; its left side, Back and the left arrow go back', async () => {
@@ -393,13 +516,40 @@ describe('sharing', () => {
   })
 })
 
+// A film's data with the year's rounds (shareSafe.js reads the best round,
+// the birdies and the courses with public rounds only from them): a public
+// best round on a par 72 (or `par`), 8 more public rounds at 8 more clubs,
+// and the film's own hole counts (23 birdies, 1 eagle)
+const filmWithBest = (score = 79, { par = 72, priv = false, counts = { birdies: 23, eagles: 1, aces: 0, pars: 140 } } = {}) => ({
+  lite: false,
+  truncated: false,
+  rounds: [
+    { id: 'r-best', private: priv, holes: 18, score, par, counts: true, clubKey: 'k0' },
+    ...Array.from({ length: 8 }, (_, i) => ({ id: `r${i}`, private: false, holes: 18, score: 90 + i, par: 72, counts: true, clubKey: `k${i + 1}` })),
+  ],
+  holes: { counts },
+})
+
+// The picture's numbers come only through shareSafeRecap (recap/
+// shareSafe.js, the founder's share-safe rule of 2026-12-04): nothing a
+// private round's day or course could change, the handicap excepted
 describe('the share image', () => {
+
   test('has the year, the headline numbers and the short invite link, and no one else', async () => {
     const recap = normalizeRecap(FULL)
-    await drawRecapImage({ recap, username: 'alex_fairway', inviteUrl: 'https://www.dogleg.io/join/alex_fairway?ch=recap', scale: 1 })
+    await drawRecapImage({ share: shareSafeRecap(recap, { film: filmWithBest() }), username: 'alex_fairway', inviteUrl: 'https://www.dogleg.io/join/alex_fairway?ch=recap', scale: 1 })
+    for (const text of ['MY 2026 ON DOGLEG', '@alex_fairway', '42', 'rounds', '720 holes · 3,612 strokes · 9 courses', 'BEST ROUND', '79',
+      '+7 vs par', 'HANDICAP', '13.1', 'down 3.1 since Jan', 'BIRDIES', '23', '+ 1 eagle', 'REACTIONS', '212',
+      'Play along in 2027', 'www.dogleg.io/j/alex_fairway/r']) {
+      expect(drawnText).toContain(text)
+    }
+    expect(drawnText.join(' ')).not.toMatch(/mike|sam|Balboa|Torrey|Most played|AVERAGE|DOGLEG SCORE|BADGES|WEEK/)
 
-    for (const text of ['MY 2026 ON DOGLEG', '@alex_fairway', '42', 'rounds', 'BEST ROUND', '79', '+7 vs par',
-      'HANDICAP', '13.1', 'down 3.1 since Jan', 'BIRDIES', '23', 'BEST DOGLEG SCORE', '9.4',
+    // v1 alone (no film data yet, the lite reply)
+    drawnText.length = 0
+    await drawRecapImage({ recap, username: 'alex_fairway', inviteUrl: 'https://www.dogleg.io/join/alex_fairway?ch=recap', scale: 1 })
+    for (const text of ['MY 2026 ON DOGLEG', '@alex_fairway', '42', 'rounds', '720 holes · 3,612 strokes',
+      'HANDICAP', '13.1', 'down 3.1 since Jan', 'REACTIONS', '212',
       'Play along in 2027', 'www.dogleg.io/j/alex_fairway/r']) {
       expect(drawnText).toContain(text)
     }
@@ -407,8 +557,12 @@ describe('the share image', () => {
     expect(drawnText.join(' ')).not.toMatch(/\?ch=|\/join\//)
     // Other golfers' names, the best round's course and where they play most stay in the app
     expect(drawnText.join(' ')).not.toMatch(/mike|sam|Balboa|Torrey|Most played/)
-    // no averages
-    expect(drawnText.join(' ')).not.toMatch(/AVERAGE/)
+    // no averages; and nothing a private round's day or course moves: no
+    // Dogleg Score, badges, weeks in a row, and without the year's rounds no
+    // best round (v1's is the lowest counting 18, and whether a private
+    // round counts moves with its course), no birdies (v1 counts no card of
+    // 9 pars) and no course count (v1's counts private rounds' courses)
+    expect(drawnText.join(' ')).not.toMatch(/AVERAGE|DOGLEG SCORE|out of 10|BADGES|earned|WEEK|weeks in a row|vs par|course|BEST ROUND|BIRDIES|eagle/)
   })
 
   test('a handicap that went up is shown, plainly', async () => {
@@ -422,18 +576,37 @@ describe('the share image', () => {
     expect(drawnText.join(' ')).not.toMatch(/\b(up|worse|bad|lost)\b/i)
   })
 
-  test('to par only at +9 or better', async () => {
-    const recap = normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, total_score: 84, vs_par: 12 } })
-    await drawRecapImage({ recap, username: 'alex_fairway', inviteUrl: null, scale: 1 })
+  test('the best round from the year\'s rounds: its to-par only when it isn\'t private, and only at +9 or better', async () => {
+    const at = (film) => shareSafeRecap(normalizeRecap(FULL), { film })
+    // a public best round: its own to-par
+    expect(recapShareTiles(at(filmWithBest()))[0]).toEqual({ label: 'BEST ROUND', value: '79', sub: '+7 vs par' })
+    expect(recapShareTiles(at(filmWithBest(79, { par: 70 })))[0].sub).toBe('+9 vs par')
+    const worse = at(filmWithBest(84))
+    expect(recapShareTiles(worse)[0]).toEqual({ label: 'BEST ROUND', value: '84', sub: null })
+    await drawRecapImage({ share: worse, username: 'alex_fairway', inviteUrl: null, scale: 1 })
     expect(drawnText).toContain('84')
     expect(drawnText.join(' ')).not.toMatch(/vs par/)
-    expect(recapShareTiles(recap)[0]).toEqual({ label: 'BEST ROUND', value: '84', sub: null })
-    const nine = recapShareTiles(normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, vs_par: 9 } }))
-    expect(nine[0].sub).toBe('+9 vs par')
-    // standing in for the film's poster when the film's best round is
-    // private: the score only, as the shared film shows it
-    expect(recapShareTiles(normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, vs_par: 9 } }), { vsPar: false })[0])
-      .toEqual({ label: 'BEST ROUND', value: String(FULL.best_round.total_score), sub: null })
+    // the courses with public rounds, from the year's rounds
+    expect(drawnText).toContain('720 holes · 3,612 strokes · 9 courses')
+    // a private best round: the score only (whatever v1 says)
+    expect(recapShareTiles(at(filmWithBest(79, { priv: true })))[0]).toEqual({ label: 'BEST ROUND', value: '79', sub: null })
+    // a private round that ties it: the public round still (a tie always
+    // goes to the latest public round, wherever the private one falls)
+    const tied = filmWithBest()
+    tied.rounds.push({ id: 'p', private: true, holes: 18, score: 79, par: 70, counts: true, clubKey: 'k9' })
+    expect(recapShareTiles(at(tied))[0]).toEqual({ label: 'BEST ROUND', value: '79', sub: '+7 vs par' })
+    tied.rounds.unshift(tied.rounds.pop())
+    expect(recapShareTiles(at(tied))[0]).toEqual({ label: 'BEST ROUND', value: '79', sub: '+7 vs par' })
+    // a lower private round that doesn't count for records is still the
+    // best (whether it counts moves with its course): its score only
+    const low = filmWithBest()
+    low.rounds.push({ id: 'q', private: true, holes: 18, score: 75, par: 72, counts: false, clubKey: 'k9' })
+    expect(recapShareTiles(at(low))[0]).toEqual({ label: 'BEST ROUND', value: '75', sub: null })
+    // without the year's rounds (v1 alone, the lite film, a year of more
+    // than 150 rounds): no best round at all
+    expect(recapShareTiles(normalizeRecap(FULL)).map((t) => t.label)).not.toContain('BEST ROUND')
+    expect(recapShareTiles(at({ ...filmWithBest(), lite: true })).map((t) => t.label)).not.toContain('BEST ROUND')
+    expect(recapShareTiles(at({ ...filmWithBest(), truncated: true })).map((t) => t.label)).not.toContain('BEST ROUND')
   })
 
   test("a course played only in private rounds isn't named", async () => {
@@ -443,12 +616,162 @@ describe('the share image', () => {
     expect(drawnText).toContain('www.dogleg.io')
   })
 
-  test('six tiles at most, the most brag-worthy first, and never an average', () => {
-    expect(recapShareTiles(normalizeRecap(FULL)).map((t) => t.label)).toEqual(
-      ['BEST ROUND', 'HANDICAP', 'BIRDIES', 'BEST DOGLEG SCORE', 'REACTIONS', 'BADGES'])
-    const few = normalizeRecap({ ...FULL, reactions_received: 0, achievements_count: 0, best_dogleg_round: null })
-    expect(recapShareTiles(few).map((t) => t.label)).toEqual(['BEST ROUND', 'HANDICAP', 'BIRDIES', 'WEEK STREAK'])
+  test('four tiles at most, the most brag-worthy first: never an average, a Dogleg Score, badges or weeks in a row', () => {
+    const labels = (raw, film = filmWithBest()) => recapShareTiles(shareSafeRecap(normalizeRecap(raw), { film })).map((t) => t.label)
+    expect(labels(FULL)).toEqual(['BEST ROUND', 'HANDICAP', 'BIRDIES', 'REACTIONS'])
+    expect(labels({ ...FULL, reactions_received: 0, best_dogleg_round: null })).toEqual(['BEST ROUND', 'HANDICAP', 'BIRDIES'])
+    // without the year's rounds: no best round or birdies
+    expect(labels(FULL, null)).toEqual(['HANDICAP', 'REACTIONS'])
   })
+
+  // The birdies come from the film's own counts (get_year_wrap reads a
+  // nine-hole course's card twice), never v1's, which leave out every card
+  // of 9 pars, so a private round's course moved them (review of the
+  // share-safe rule, round 0); and a year without a birdie has no big "0"
+  // (round 1: an eagle or a hole in one alone gets its own tile)
+  test('the birdies: the film\'s counts, never v1\'s, and no BIRDIES 0 tile', () => {
+    const UNDER = ['BIRDIE', 'BIRDIES', 'EAGLE', 'EAGLES', 'HOLE IN ONE', 'HOLES IN ONE']
+    const tile = (raw, film) => recapShareTiles(shareSafeRecap(normalizeRecap(raw), { film })).find((t) => UNDER.includes(t.label)) || null
+    const counts = (birdies, eagles, aces) => filmWithBest(79, { counts: { birdies, eagles, aces, pars: 7 } })
+    // v1's numbers never count
+    expect(tile({ ...FULL, birdies: 2, eagles: 0 }, filmWithBest())).toEqual({ label: 'BIRDIES', value: '23', sub: '+ 1 eagle' })
+    // a hole in one is always named, never called an eagle (review of the
+    // rule, round 2: an eagle and a hole in one read "+ 2 eagles")
+    expect(tile(FULL, counts(3, 1, 1))).toEqual({ label: 'BIRDIES', value: '3', sub: '+ 1 eagle, 1 hole in one' })
+    expect(tile(FULL, counts(2, 1, 2)).sub).toBe('+ 1 eagle, 2 holes in one')
+    expect(tile(FULL, counts(2, 3, 1)).sub).toBe('+ 3 eagles, 1 hole in one')
+    expect(tile(FULL, counts(3, 0, 1)).sub).toBe('+ 1 hole in one')
+    expect(tile(FULL, counts(3, 0, 2)).sub).toBe('+ 2 holes in one')
+    expect(tile(FULL, counts(3, 2, 0)).sub).toBe('+ 2 eagles')
+    expect(tile(FULL, counts(3, 0, 0)).sub).toBeNull()
+    // one birdie is a BIRDIE, as the end card and poster say "1 BIRDIE"
+    // (review of the rule, round 4: the pictures said "BIRDIES 1")
+    expect(tile(FULL, counts(1, 0, 0))).toEqual({ label: 'BIRDIE', value: '1', sub: null })
+    expect(tile(FULL, counts(1, 1, 0))).toEqual({ label: 'BIRDIE', value: '1', sub: '+ 1 eagle' })
+    expect(tile(FULL, counts(2, 0, 0)).label).toBe('BIRDIES')
+    // none: no tile (a year of pars only)
+    expect(tile(FULL, counts(0, 0, 0))).toBeNull()
+    // no birdie: the tile names what there was, never "BIRDIES 0"
+    expect(tile(FULL, counts(0, 1, 0))).toEqual({ label: 'EAGLE', value: '1', sub: null })
+    expect(tile(FULL, counts(0, 3, 0))).toEqual({ label: 'EAGLES', value: '3', sub: null })
+    expect(tile(FULL, counts(0, 0, 1))).toEqual({ label: 'HOLE IN ONE', value: '1', sub: null })
+    expect(tile(FULL, counts(0, 0, 2))).toEqual({ label: 'HOLES IN ONE', value: '2', sub: null })
+    expect(tile(FULL, counts(0, 1, 1))).toEqual({ label: 'EAGLES', value: '2', sub: 'incl. 1 hole in one' })
+    expect(tile(FULL, null)).toBeNull()
+  })
+
+  // The weeks in a row, the badges and every Dogleg Score move with a
+  // private round's day or course (get_year_recap counts every round of the
+  // year; review rounds 2 and 6, and the founder's share-safe rule): the
+  // picture is the same whatever they are, on every path
+  test('the same picture whatever the weeks in a row, the badges and the Dogleg Scores', async () => {
+    const draw = async (extra, opts = {}) => {
+      drawnText.length = 0
+      const recap = normalizeRecap({ ...FULL, ...extra })
+      await drawRecapImage({ share: shareSafeRecap(recap, opts), username: 'alex_fairway', inviteUrl: null, scale: 1 })
+      return drawnText.join('|')
+    }
+    const MOVES = [
+      { longest_streak_weeks: 4 }, { longest_streak_weeks: 2 }, { achievements_count: 10 }, { achievements_count: 0, achievements: [] },
+      { best_dogleg_round: { ...FULL.best_dogleg_round, dogleg_score: 8.4, is_private: true } }, { best_dogleg_round: null },
+      { avg_dogleg_score: 2.1 }, { best_round: { ...FULL.best_round, dogleg_score: 3.3, played_at: '2026-07-29', course_name: 'Other' } },
+      { first_round_on: '2026-01-02', last_round_on: '2026-12-30' }, { courses: 12 },
+      // v1's best round and hole counts (a private round's course moves them)
+      { best_round: { ...FULL.best_round, total_score: 77, vs_par: 7, is_private: true } }, { best_round: null },
+      { birdies: 21, eagles: 0, aces: 0, pars: 120, holes_with_scores: 450 },
+    ]
+    for (const opts of [{}, { film: filmWithBest() }]) {
+      const base = await draw({}, opts)
+      for (const extra of MOVES) {
+        expect([extra, await draw(extra, opts)]).toEqual([extra, base])
+      }
+    }
+    // ...and with "Your handicap" off (FilmView's tile false)
+    const off = await draw({}, { handicap: false })
+    expect(off).not.toMatch(/HANDICAP/)
+    expect(await draw({ longest_streak_weeks: 9, achievements_count: 3 }, { handicap: false })).toBe(off)
+  })
+
+  // On a phone that can't play the film (YearRecap), the simpler version's
+  // picture has the year's rounds when get_year_wrap answered
+  test('the simpler version\'s picture: with the year\'s rounds, the best round, its to-par, the birdies and the courses with public rounds', () => {
+    const raw = JSON.parse(JSON.stringify(PERSONAS.typical.raw))
+    const recap = normalizeRecap(raw, 2026)
+    const { normalizeWrap } = jest.requireActual('../recap/normalizeWrap')
+    const withRounds = simplerPicture(recap, normalizeWrap(raw.wrap), 'alex_fairway')
+    expect(withRounds.courses).toBe(4)
+    expect(withRounds.best).toEqual({ score: recap.best_round.total_score, vsPar: recap.best_round.vs_par, label: 'BEST ROUND' })
+    expect([withRounds.birdies, withRounds.eagles]).toEqual([recap.birdies, recap.eagles + recap.aces])
+    const v1Alone = simplerPicture(recap, null, 'alex_fairway')
+    expect(v1Alone.courses).toBeNull()
+    expect(v1Alone.best).toBeNull()
+    expect([v1Alone.birdies, v1Alone.eagles]).toEqual([0, 0])
+  })
+})
+
+// Review round 5: many pictures have an odd number of tiles; the last one
+// sat alone on the left of its row, then (round 5) alone in the middle of
+// it. Since the share-safe rule (no WEEK STREAK, BADGES or BEST DOGLEG
+// SCORE) a picture has 0 to 4 tiles: an odd last one spans its whole row,
+// as on the film's end card. Review of the rule, round 0: one row was 112
+// u tall at the top of the band, over 186 u of bare green, and in a tile
+// the number sat at the top and its line at the bottom; now one row is 170
+// u, two rows fill the band, the block sits in the band's middle, and
+// inside a tile the label, number and line are one block in its middle
+test('the picture\'s tiles: two to a row, an odd last one across the row, in the middle of the band', async () => {
+  const boxes = (n) => pictureTiles(n).map((b) => [b.x, b.w])
+  expect(boxes(1)).toEqual([[20, 320]])
+  expect(boxes(2)).toEqual([[20, 154], [186, 154]])
+  expect(boxes(3)).toEqual([[20, 154], [186, 154], [20, 320]])
+  expect(boxes(4)).toEqual([[20, 154], [186, 154], [20, 154], [186, 154]])
+  expect(boxes(5)[4]).toEqual([20, 320])
+  expect(boxes(6).map((b) => b[1])).toEqual([154, 154, 154, 154, 154, 154])
+  // one row: tall, with a big number, in the middle of the band (262-542)
+  expect(pictureTiles(2).map((b) => [b.y, b.h, b.valuePx])).toEqual([[317, 170, 56], [317, 170, 56]])
+  expect(pictureTiles(4).map((b) => [b.y, b.h, b.valuePx])).toEqual([[262, 135, 48], [262, 135, 48], [407, 135, 48], [407, 135, 48]])
+  for (const n of [1, 2, 3, 4, 5, 6]) {
+    const t = pictureTiles(n)
+    const last = t[t.length - 1]
+    // never past the link's pill (at 560), never on each other, as much
+    // room above the block as below it
+    expect(last.y + last.h).toBeLessThanOrEqual(548)
+    expect(Math.abs((t[0].y - 262) - (542 - last.y - last.h))).toBeLessThanOrEqual(1)
+    t.forEach((a, i) => t.slice(i + 1).forEach((b) => {
+      const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
+      expect(apart).toBe(true)
+    }))
+  }
+  const at = []
+  HTMLCanvasElement.prototype.getContext.mockImplementation(() => new Proxy({}, {
+    get(target, prop) {
+      if (prop === 'fillText') return (text, x, y) => at.push([String(text), x, y])
+      if (prop === 'measureText') return (text) => ({ width: String(text).length * 8 })
+      if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} })
+      if (prop in target) return target[prop]
+      return () => {}
+    },
+  }))
+  const x = (label) => at.find(([t]) => t === label)[1]
+  const y = (label) => at.find(([t]) => t === label)[2]
+  const three = normalizeRecap({ ...FULL, reactions_received: 0 })
+  await drawRecapImage({ share: shareSafeRecap(three, { film: filmWithBest() }), username: 'alex_fairway', inviteUrl: null, scale: 1 })
+  expect(['BEST ROUND', 'HANDICAP', 'BIRDIES'].map(x)).toEqual([32, 198, 32])
+  // a row's labels and numbers line up, a tile's block sits in its middle
+  // (BEST ROUND and HANDICAP: 135 u tall from 262, a block of 18 + 38 + 10
+  // + 11 = 77 u, so the label at 262 + 29)
+  expect(['BEST ROUND', 'HANDICAP'].map(y)).toEqual([291, 291])
+  expect(['79', '13.1'].map(y)).toEqual([309, 309])
+  expect(y('+7 vs par')).toBe(357)
+  at.length = 0
+  await drawRecapImage({ share: shareSafeRecap(normalizeRecap(FULL), { film: filmWithBest() }), username: 'alex_fairway', inviteUrl: null, scale: 1 })
+  expect(['BEST ROUND', 'HANDICAP', 'BIRDIES', 'REACTIONS'].map(x)).toEqual([32, 198, 32, 198])
+  // no tiles at all (one 12-hole round, no reactions, no handicap): the
+  // big number moves down into the band
+  at.length = 0
+  const bare = normalizeRecap({ ...FULL, rounds: 1, holes: 12, strokes: 61, reactions_received: 0, handicap: { start: null, end: null, change: null } })
+  await drawRecapImage({ share: shareSafeRecap(bare), username: 'alex_fairway', inviteUrl: null, scale: 1 })
+  expect(y('1')).toBe(274)
+  expect(y('12 holes · 61 strokes')).toBe(378)
 })
 
 describe('other answers', () => {
@@ -628,11 +951,27 @@ describe('buildStoryCards', () => {
     expect(cards[2]).toMatchObject({ big: '20.6', unit: 'handicap index, from 20.0 in January', lines: [] })
   })
 
+  test('reactions and comments: the comments finish the unit (`more`), the lines start with the fan', () => {
+    const social = buildStoryCards(normalizeRecap(FULL)).find((c) => c.key === 'social')
+    expect(social).toMatchObject({ big: '212', unit: 'reactions on your rounds', more: 'and 48 comments, from 17 golfers' })
+    expect(social.lines[0]).toBe('Biggest fan: @mike (34 reactions)')
+    expect(social.lines.join(' ')).not.toMatch(/comments, from/)
+  })
+
   test('the best round\'s chips: its own Dogleg Score only, to par only at +9 or better', () => {
     const same = buildStoryCards(normalizeRecap({ ...FULL, best_dogleg_round: { ...FULL.best_dogleg_round, id: 'r-best' } }))
     expect(same.find((c) => c.key === 'best').chips).toEqual(['+7 vs par', '🐶 9.4/10 best Dogleg Score'])
     const high = buildStoryCards(normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, vs_par: 10 } }))
     expect(high.find((c) => c.key === 'best').chips).toEqual([])
+  })
+
+  // A year of one round: "Your round", as the film says "My round" and the
+  // pictures MY ROUND (review of the share-safe rule, round 4: the card
+  // said "Your best round" next to a picture saying MY ROUND)
+  test('a year of one round: "Your round", never "Your best round"', () => {
+    const one = buildStoryCards(normalizeRecap({ ...FULL, rounds: 1, rounds_by_month: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0] }))
+    expect(one.find((c) => c.key === 'best')).toMatchObject({ eyebrow: 'Your round', big: '79' })
+    expect(buildStoryCards(normalizeRecap({ ...FULL, rounds: 2 })).find((c) => c.key === 'best').eyebrow).toBe('Your best round')
   })
 
   test('a first handicap, a plus handicap, and badges without hole-by-hole scores', () => {
@@ -665,7 +1004,7 @@ describe('buildStoryCards', () => {
       biggest_fan: { id: 'u-bob', username: 'bob', reactions: 0, comments: 4 },
     }))
     const social = cards.find((c) => c.key === 'social')
-    expect(social).toMatchObject({ big: '4', unit: 'comments on your rounds' })
+    expect(social).toMatchObject({ big: '4', unit: 'comments on your rounds', more: null })
     expect(social.lines).toContain('Biggest fan: @bob (4 comments)')
     expect(social.lines.join(' ')).not.toMatch(/0 reactions/)
   })

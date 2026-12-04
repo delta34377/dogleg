@@ -264,7 +264,7 @@ describe('in the recap season, signed out, on /j/<username>/r', () => {
     // The film's look above the heading (the link preview's picture), its
     // box held before it loads (verify round 2)
     const art = screen.getByTestId('recap-landing-art')
-    expect(art).toHaveAttribute('src', '/og-recap.png')
+    expect(art).toHaveAttribute('src', '/og-recap-v2.png')
     expect(art).toHaveAttribute('width', '1200')
     expect(art).toHaveAttribute('height', '630')
     expect(art.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

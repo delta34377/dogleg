@@ -4,6 +4,9 @@ import { useAuth } from '../context/AuthContext'
 import InviteButton from './InviteButton'
 import { recapYearFor, parseRecapYear } from '../services/recapService'
 import { getYearWrap } from '../recap/wrapService'
+import { buildFilmData } from '../recap/derive'
+import { localDateString } from '../recap/format'
+import { shareSafeRecap } from '../recap/shareSafe'
 import { filmSupport } from '../recap/film/support'
 import { lockBodyScroll } from '../utils/scrollLock'
 import { trackEvent } from '../utils/track'
@@ -37,14 +40,14 @@ export { buildStoryCards, recapShareTiles, drawRecapImage } from './recap/StoryF
 function Spinner({ label }) {
   return (
     <div className="text-center" role="status">
-      <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-[#F3EEDF]" aria-hidden="true" />
-      <p className="mt-4 text-[#F3EEDF]/80">{label}</p>
+      <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-green-600" aria-hidden="true" />
+      <p className="mt-4 text-gray-600">{label}</p>
     </div>
   )
 }
 
 // The frame for everything that isn't the film or the story: the film's
-// colours, the brand and a Close button
+// look (white, Dogleg green, gray text), the brand and a Close button
 function RecapFrame({ year, onClose, children }) {
   const frameRef = useRef(null)
   useEffect(() => {
@@ -66,15 +69,15 @@ function RecapFrame({ year, onClose, children }) {
       ref={frameRef}
       tabIndex={-1}
       aria-label={`Your ${year} on Dogleg`}
-      className="fixed inset-0 z-[70] flex flex-col bg-[#10291C] text-[#F3EEDF] outline-none"
+      className="fixed inset-0 z-[70] flex flex-col bg-white text-gray-900 outline-none"
     >
       <div className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold text-[#F3EEDF]/80">dogleg.io</span>
+          <span className="text-sm font-bold text-green-700">dogleg.io</span>
           <button
             type="button"
             onClick={onClose}
-            className="-mr-2 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-2xl leading-none text-[#F3EEDF]/80 hover:text-[#F3EEDF]"
+            className="-mr-2 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-2xl leading-none text-gray-700 hover:text-gray-900"
             aria-label="Close"
           >
             ×
@@ -86,6 +89,24 @@ function RecapFrame({ year, onClose, children }) {
       </div>
     </section>
   )
+}
+
+// The simpler version's picture, on a phone that can't play the film: only
+// what shareSafeRecap allows (recap/shareSafe.js: nothing a private round's
+// day or course could change, the handicap excepted). With the year's
+// rounds (get_year_wrap) it shows the best round (its to-par when it isn't
+// private), the birdies and eagles, and the courses with public rounds;
+// without them (the lite reply, or the film data can't be built), none of
+// those: v1's best round, hole counts and course count each move with a
+// private round's course
+export function simplerPicture(recap, wrap, username) {
+  let film = null
+  try {
+    film = wrap ? buildFilmData({ recap, wrap, username, today: localDateString(new Date()) }) : null
+  } catch {
+    film = null
+  }
+  return shareSafeRecap(recap, { film })
 }
 
 // How long the film waits for the golfer's profile (their @username and
@@ -107,6 +128,11 @@ function YearRecap() {
 
   const username = profile?.username || null
   const recap = load.recap
+  // (only on a phone that can't play the film)
+  const picture = useMemo(
+    () => (!canPlayFilm && load.status === 'ready' && recap ? simplerPicture(recap, load.wrap, username) : null),
+    [canPlayFilm, load.status, load.wrap, recap, username],
+  )
 
   // The film is built once, with the username it has then: on a cold load
   // straight onto /recap the profile can come after the year's data, so
@@ -158,7 +184,7 @@ function YearRecap() {
   if (load.status === 'ready' && recap?.rounds > 0 && !waitingForProfile) {
     return canPlayFilm
       ? <FilmView key={username || 'no-username'} recap={recap} wrap={load.wrap} year={year} username={username} onClose={close} playOnceRef={filmPlayedRef} />
-      : <StoryFallback recap={recap} year={year} username={username} onClose={close} />
+      : <StoryFallback recap={recap} year={year} username={username} onClose={close} share={picture} />
   }
 
   let body
@@ -168,8 +194,8 @@ function YearRecap() {
     body = (
       <div className="w-full max-w-sm mx-auto text-center animate-fade-up">
         <h2 className="text-2xl font-bold">Your year in review is almost ready</h2>
-        <p className="mt-3 text-[#F3EEDF]/80">We're still adding it up. Check back in a day or two.</p>
-        <button type="button" onClick={close} className="mt-8 w-full py-3 rounded-xl bg-[#F3EEDF] text-[#12301F] font-semibold">
+        <p className="mt-3 text-gray-600">We're still adding it up. Check back in a day or two.</p>
+        <button type="button" onClick={close} className="mt-8 w-full py-3 rounded-xl bg-green-700 text-white font-semibold hover:bg-green-800">
           Back to the feed
         </button>
       </div>
@@ -178,8 +204,8 @@ function YearRecap() {
     body = (
       <div className="w-full max-w-sm mx-auto text-center animate-fade-up" role="alert">
         <h2 className="text-2xl font-bold">Couldn't load your year</h2>
-        <p className="mt-3 text-[#F3EEDF]/80">Check your connection and try again.</p>
-        <button type="button" onClick={() => setAttempt((n) => n + 1)} className="mt-8 w-full py-3 rounded-xl bg-[#F3EEDF] text-[#12301F] font-semibold">
+        <p className="mt-3 text-gray-600">Check your connection and try again.</p>
+        <button type="button" onClick={() => setAttempt((n) => n + 1)} className="mt-8 w-full py-3 rounded-xl bg-green-700 text-white font-semibold hover:bg-green-800">
           Retry
         </button>
       </div>
@@ -187,21 +213,21 @@ function YearRecap() {
   } else {
     body = (
       <div className="w-full max-w-sm mx-auto text-center animate-fade-up">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#F3EEDF]/70">Your {year} on Dogleg</p>
+        <p className="text-xs font-semibold uppercase tracking-widest text-green-700">Your {year} on Dogleg</p>
         <h2 className="mt-3 text-3xl font-bold">No rounds in {year}{recap?.complete ? '' : ' yet'}</h2>
         {/* While the year is still going, a round posted now counts towards
             this year's film, not next year's */}
-        <p className="mt-3 text-lg text-[#F3EEDF]/80">
+        <p className="mt-3 text-lg text-gray-600">
           {recap?.complete ? `Post a round and your ${year + 1} story starts now.` : 'Post a round and it shows up here.'}
         </p>
-        <Link to="/add" className="mt-8 block w-full py-3 rounded-xl bg-[#F3EEDF] text-[#12301F] font-semibold">
+        <Link to="/add" className="mt-8 block w-full py-3 rounded-xl bg-green-700 text-white font-semibold hover:bg-green-800">
           Post a round
         </Link>
         {/* Rounds already played this year go in through the add-rounds
             form, which leads back here (final pass round 2: a golfer who
             reached this from the film's path had no way back to it) */}
         {!recap?.complete && (
-          <Link to="/recent-rounds?from=recap" className="mt-3 block w-full py-3 rounded-xl border border-[#F3EEDF]/50 text-[#F3EEDF] font-semibold">
+          <Link to="/recent-rounds?from=recap" className="mt-3 block w-full py-3 rounded-xl border border-gray-300 text-gray-900 font-semibold hover:bg-gray-50">
             {`Add rounds you played in ${year}`}
           </Link>
         )}

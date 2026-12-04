@@ -65,6 +65,22 @@ export function wrapText(ctx, text, maxW, maxLines, { px, family, weight = 400 }
   return { lines, fits }
 }
 
+// One line when it fits maxW, else the two lines whose longer line is the
+// shortest (a greedy wrap of "First time under 80" left "80" alone on the
+// second line). `fits` is false when no break gives two lines that fit
+export function wrapBalanced(ctx, text, maxW, { px, family, weight = 400 }) {
+  const s = String(text ?? '').trim()
+  if (measure(ctx, s, px, family, weight) <= maxW) return { lines: [s], fits: true }
+  const words = s.split(/\s+/).filter(Boolean)
+  let best = null
+  for (let i = 1; i < words.length; i++) {
+    const lines = [words.slice(0, i).join(' '), words.slice(i).join(' ')]
+    const w = Math.max(...lines.map((l) => measure(ctx, l, px, family, weight)))
+    if (w <= maxW && (!best || w < best.w)) best = { lines, w }
+  }
+  return best ? { lines: best.lines, fits: true } : { lines: [s], fits: false }
+}
+
 export const hasLetterSpacing = (ctx) => {
   try {
     return 'letterSpacing' in ctx

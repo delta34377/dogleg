@@ -8,9 +8,9 @@
 //
 // The year film's link, /j/<username>/r (code r = the recap), gets its own
 // preview during the recap season, 1 December to 15 January (New York
-// time): "@alex_fairway's 2026 in golf", the static og-recap.png and the
-// landing page's "Make yours" line. Every other link, and /j/.../r outside
-// the season, gets exactly the invite preview.
+// time): "@alex_fairway's 2026 in golf", the static picture RECAP_IMAGE and
+// the landing page's "Make yours" line. Every other link, and /j/.../r
+// outside the season, gets exactly the invite preview.
 //
 // Nothing here touches the database: the preview only repeats the username
 // from the link, after checking it is a real username's shape and escaping
@@ -28,6 +28,12 @@ const INVITE_DESCRIPTION = "The Strava for golf: an automatic handicap, a 0-10 D
 // (src/components/InvitePage.js); keep the two in step.
 const RECAP_DESCRIPTION = 'Make yours: add a few rounds you remember and get your own film and a handicap estimate.'
 const RECAP_LINK_TEXT = 'Make your own film on Dogleg'
+// The film's artwork (public/, 1200 x 630, no names, numbers or year). Chat
+// apps keep a picture by its address, so a redrawn picture gets a new name;
+// the earlier one (og-recap.png, the first look) stays in public/ for
+// previews made before it. The landing page shows the same file
+// (src/components/InvitePage.js).
+const RECAP_IMAGE = 'og-recap-v2.png'
 // The short code of the year film's link (SHORT_CHANNEL_CODES in
 // src/utils/invite.js: r = recap)
 const RECAP_CODE = 'r'
@@ -158,7 +164,7 @@ function buildInvitePreviewHtml({ host, username, code, now = new Date() } = {})
       title: `@${username}'s ${recapYear} in golf`,
       description: RECAP_DESCRIPTION,
       url: `https://${siteHost}/j/${encodeURIComponent(username)}/${RECAP_CODE}`,
-      image: `https://${siteHost}/og-recap.png`,
+      image: `https://${siteHost}/${RECAP_IMAGE}`,
       linkText: RECAP_LINK_TEXT,
     })
   }

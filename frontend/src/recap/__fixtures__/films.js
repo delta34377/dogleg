@@ -69,9 +69,12 @@ export function privateVariant(id, mutate) {
   return buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today })
 }
 
-// Read a share frame's bars back into strokes: B2 and the season print draw
-// a hole-by-hole round as one bar per hole, `strokes * p - min(0.35p, 0.6)`
-// wide. Returns the decoded stroke run as 'a,b,c,...' (what a viewer could
+// Read a frame's narrow bars back into strokes. B2 used to draw a
+// hole-by-hole round as one bar per hole (`strokes * p - min(0.35p, 0.6)`
+// wide), and the end card had a season print; neither does now (B2 draws
+// one block per round, its total), but the privacy test still reads back
+// every narrow bar on B2's still and the poster, in case one returns.
+// Returns the decoded stroke run as 'a,b,c,...' (what a viewer could
 // measure off a video frame or the poster).
 export function decodeBars(widths) {
   const ws = widths.filter((w) => w > 0.3)

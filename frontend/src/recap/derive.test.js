@@ -1,12 +1,12 @@
 import {
-  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, publicTwin, shareTagFor, tagFor, toParFor,
+  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, mayCount, pickHero, pickShareHero, tagFor, toParFor,
 } from './derive'
 import { holeOfYearLine } from './copy'
+import { haversineMiles } from './mapTour'
 import { normalizeWrap } from './normalizeWrap'
 import { normalizeRecap } from '../services/recapService'
 import { loadPersona } from './__fixtures__/personas'
 import { filmOf } from './__fixtures__/films'
-import { shotRows } from './plan'
 
 const P72 = [4, 4, 3, 5, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4]
 
@@ -127,66 +127,140 @@ describe('B3: the hero round', () => {
   })
 })
 
-// Final pass round 3: the shared film's tag for a public best round, and
-// the public round that stands in for a tied private one
-describe('shareTagFor and publicTwin', () => {
-  const hero = fr({ id: 'h', on: '2026-06-14', month: 6, score: 76, badges: ['broke_80', 'personal_best', 'course_pr'] })
-  const pub = (id, month) => fr({ id, on: `2026-0${month}-01`, month, score: 90 })
+// The shared best round (pickShareHero; final pass rounds 3 and 4, and the
+// review of the share-safe rule, rounds 0 to 2): picked from the year's
+// rounds without any round's records flag, a tie always to the latest
+// public round, else to the lowest private score, never by day. (The
+// shared film's tag is only what its score says: shareSafe.js,
+// shareSafe.invariance.test.js.)
+describe('pickShareHero', () => {
   const priv = (id, month, score, over = {}) => fr({ id, on: `2026-0${month}-20`, month, score, private: true, ...over })
-
-  test('the rounds before it are counted in the share order: a private round in its month never counts', () => {
-    const rounds = [pub('a', 3), pub('b', 4), pub('c', 5), priv('p', 6, 105), hero]
-    // (the app film counts it: 1 round before the year + 4)
-    expect(tagFor(hero, 1 + rounds.indexOf(hero))).toBe('First time under 80')
-    // 3 public rounds before it, the private one is after it in the share order
-    expect(shareTagFor(hero, rounds, 1)).toBe('Broke 80')
-    expect(shareTagFor(hero, rounds, 2)).toBe('First time under 80')
-  })
-
-  test('no milestone a private 18 in its month could have taken; no course best after any private 18 up to its month', () => {
-    const before = [pub('a', 3), pub('b', 4), pub('c', 5), pub('d', 5), pub('e', 5)]
-    // a private 78 in June: it took "First time under 80" when it came first
-    expect(shareTagFor(hero, [...before, priv('p', 6, 78), hero])).toBe('Broke 80')
-    // a private 85 in June can't have: the milestone stays, but not "Course best"
-    expect(shareTagFor({ ...hero, badges: ['course_pr'] }, [...before, priv('p', 6, 85), hero].map((r) => (r.id === 'h' ? { ...r, badges: ['course_pr'] } : r)))).toBe('Broke 80')
-    const h84 = fr({ id: 'h', on: '2026-06-14', month: 6, score: 84, badges: ['course_pr'] })
-    expect(shareTagFor(h84, [...before, h84])).toBe('Course best')
-    expect(shareTagFor(h84, [priv('p', 3, 95), ...before, h84])).toBeNull()
-    // a private round in a later month changes nothing; nor does a private nine
-    expect(shareTagFor(h84, [...before, h84, priv('p', 7, 95)])).toBe('Course best')
-    expect(shareTagFor(h84, [priv('p', 3, 45, { holes: 9, counts: false }), ...before, h84])).toBe('Course best')
-    // a private hero: only what its score says
-    expect(shareTagFor({ ...hero, private: true }, [...before, { ...hero, private: true }])).toBe('Broke 80')
-  })
+  const id = (rounds) => pickShareHero(rounds).hero.id
 
   test('a tied private best round gives way to the latest public round with the same holes and score', () => {
     const p = priv('p', 6, 79)
     const rounds = [fr({ id: 'q1', month: 3, on: '2026-03-01', score: 79 }), fr({ id: 'q2', month: 6, on: '2026-06-07', score: 79 }), fr({ id: 'q3', month: 6, on: '2026-06-08', score: 80 }), p]
-    expect(publicTwin(p, rounds).id).toBe('q2')
-    expect(publicTwin(rounds[1], rounds)).toBeNull()
-    expect(publicTwin(p, rounds.filter((r) => r.score !== 79 || r.private))).toBeNull()
-    expect(publicTwin(p, [fr({ id: 'u', score: 79, counts: false }), p])).toBeNull()
-    // through the film: the share film's best round is the public one, the app's the private one
+    expect(pickShareHero(rounds)).toEqual({ hero: rounds[1], eyebrow: 'Best round', standing: true })
+    // wherever the private round falls, and whatever round v1 named
+    expect(id([p, ...rounds.slice(0, 3)])).toBe('q2')
+    expect(id(rounds.filter((r) => r.score !== 79 || r.private))).toBe('p')
+    // two private rounds tie: one of them (shared with its score alone)
+    expect(pickShareHero([fr({ id: 'z', score: 85 }), priv('p1', 2, 80), priv('p2', 3, 80)]).hero.private).toBe(true)
+    // through the film: the app's best round is v1's (the private one), the
+    // share's the public one
     const film = filmFrom([
       raw('pub', '2026-06-07', 79, { counts: true, rated: true }),
       raw('prv', '2026-06-21', 79, { counts: true, rated: true, private: true }),
     ], { recap: { best_round: { id: 'prv', total_score: 79, played_at: '2026-06-21', is_private: true } } })
     expect(film.best.hero.id).toBe('prv')
-    expect(film.best.shareTwin.hero.id).toBe('pub')
+    expect(id(film.rounds)).toBe('pub')
+  })
+
+  // Whether an 18 counts for records needs a plausible differential: a
+  // private round's moves with its course's rating and slope (real engine:
+  // the same private 148 counted at one course and not at another, and
+  // v1's best round was the private 148 or the public 152; a private 59:
+  // the public 66 or it), and a public hole-by-hole round's with the
+  // golfer's index on its day, which counts private rounds (real engine,
+  // round 2: a public 126 on a par-54 course counted with a private 150 on
+  // May 3, and not with it on May 28 or at another course)
+  test('no round\'s records flag is read, public or private', () => {
+    const year = (countsPriv) => [fr({ id: 'a', on: '2026-03-01', month: 3, score: 152 }), fr({ id: 'b', on: '2026-04-05', month: 4, score: 155 }),
+      priv('p', 5, 148, { counts: countsPriv })]
+    expect(id(year(true))).toBe(id(year(false)))
+    expect(id(year(false))).toBe('p')
+    // a public 18: the same pick whether it counts or not
+    const pub = (counts) => [fr({ id: 'u', on: '2026-05-15', month: 5, score: 126, par: 54, counts }), priv('p', 5, 150, { counts: true }),
+      fr({ id: 'v', on: '2026-06-20', month: 6, score: 155 })]
+    expect([id(pub(true)), id(pub(false))]).toEqual(['u', 'u'])
+    const rest = (rounds) => { const { hero, ...o } = pickShareHero(rounds); return o }
+    expect(rest(pub(false))).toEqual(rest(pub(true)))
+    expect(rest(pub(true))).toEqual({ eyebrow: 'Best round', standing: true })
+    // every 18's flag flipped, one at a time and all together: the same pick
+    const mixed = [fr({ id: 'a', on: '2026-03-08', month: 3, score: 85, par: 70 }), fr({ id: 'b', on: '2026-05-08', month: 5, score: 82, par: 54 }),
+      priv('p', 6, 83), fr({ id: 'c', on: '2026-07-08', month: 7, score: 61 }), priv('q', 8, 44)]
+    const want = pickShareHero(mixed)
+    expect(want.hero.id).toBe('b')
+    for (let mask = 0; mask < 32; mask++) {
+      const flipped = mixed.map((r, k) => ({ ...r, counts: ((mask >> k) & 1) === 1 }))
+      expect([mask, pickShareHero(flipped)]).toEqual([mask, { ...want, hero: flipped.find((r) => r.id === 'b') }])
+    }
+    // a public 18 that could never count (a nine typed in as an 18) stands
+    // only when no 18 does, as a private one
+    expect(id([fr({ id: 'u', score: 40, counts: false }), fr({ id: 'c', score: 88 })])).toBe('c')
+    expect(id([fr({ id: 'u', score: 40, counts: true }), fr({ id: 'c', score: 88 })])).toBe('c')
+    expect(id([fr({ id: 'u', score: 40 }), fr({ id: 'v', score: 44 })])).toBe('u')
+    expect(pickShareHero([fr({ id: 'u', score: 40 })]).standing).toBe(false)
+    // a public 18 the engine doesn't count but could on some course stands
+    expect(id([fr({ id: 'u', score: 70, counts: false }), fr({ id: 'c', score: 88 })])).toBe('u')
+    expect(pickShareHero([fr({ id: 'u', score: 70, counts: false })]).standing).toBe(true)
   })
 
   // Final pass round 4: a nines-only year ties nines on score against par
-  // (pickHero), so the twin is found on that key too
+  // (pickHero), so the shared pick ties on that key too
   test('a tied private best nine gives way to the latest public nine with the same score against par', () => {
-    const nine = (id, month, score, par, over = {}) => fr({ id, on: `2026-0${month}-09`, month, holes: 9, score, par, ...over })
+    const nine = (rid, month, score, par, over = {}) => fr({ id: rid, on: `2026-0${month}-09`, month, holes: 9, score, par, ...over })
     const p = nine('p', 5, 40, 35, { private: true, on: '2026-05-20' })
     const rounds = [nine('a', 4, 46, 35), nine('b', 5, 41, 36), p, nine('c', 6, 47, 35)]
     expect(pickHero(rounds).hero.id).toBe('p')
-    expect(publicTwin(p, rounds).id).toBe('b')
-    // without a par on every nine, pickHero ties on the score alone
+    expect(pickShareHero(rounds)).toEqual({ hero: rounds[1], eyebrow: 'Best nine', standing: false })
+    // without a par on every nine, the score alone
     const noPar = rounds.map((r) => (r.id === 'a' ? { ...r, par: null } : r))
-    expect(publicTwin(p, noPar)).toBeNull()
-    expect(publicTwin(p, [...noPar.slice(0, 1), nine('d', 5, 40, 36), p]).id).toBe('d')
+    expect(id(noPar)).toBe('p')
+    expect(id([...noPar.slice(0, 1), nine('d', 5, 40, 36), p])).toBe('d')
+    expect(pickShareHero([p]).eyebrow).toBe('My round')
+  })
+
+  // Review of the rule, round 1 (real engine): two private nines tied on
+  // to-par with different pars (a 41 on a par-35 nine, a 42 on a par-36
+  // one, both +6). The tie went to the later of them, so the shared score
+  // told their days' order. Now: the lower score, then the lower id
+  test('two private nines tied on to-par: the lower score, never the later day', () => {
+    const nine = (rid, on, score, par, over = {}) => fr({ id: rid, on, month: Number(on.slice(5, 7)), holes: 9, score, par, ...over })
+    const pub = [nine('a', '2026-03-04', 49, 36), nine('b', '2026-04-12', 48, 36), nine('c', '2026-08-02', 50, 36)]
+    const p42 = nine('p42', '2026-06-15', 42, 36, { private: true })
+    for (const on of ['2026-06-05', '2026-06-25']) {
+      const p41 = nine('p41', on, 41, 35, { private: true })
+      const rounds = [...pub, p41, p42].sort((x, y) => (x.on < y.on ? -1 : 1))
+      expect(pickShareHero(rounds).hero.id).toBe('p41')
+    }
+    // the same score on both (the same par): the lower id, whatever the days
+    const twin = (on) => nine('p0', on, 42, 36, { private: true })
+    expect(id([twin('2026-06-01'), p42])).toBe('p0')
+    expect(id([p42, twin('2026-06-28')])).toBe('p0')
+    // a public nine in the tie still takes it
+    expect(id([...pub, nine('p41', '2026-06-05', 41, 35, { private: true }), p42, nine('d', '2026-07-01', 42, 36)])).toBe('d')
+  })
+
+  // Review of the rule, round 1: a private 18 stands only when its own
+  // score and par say it could count on some course (the engine's 45 to
+  // 160 strokes, and a differential of -10 or more against its par at the
+  // neutral slope): a nine typed in as an 18 never becomes the shared best
+  // round over the golfer's own best (v1's, the lowest 18 that counts)
+  // while another 18 stands (since round 2 the same for a public 18)
+  test('a private 18 that could never count does not stand', () => {
+    const pub = [fr({ id: 'a', on: '2026-03-08', month: 3, score: 85 }), fr({ id: 'b', on: '2026-05-08', month: 5, score: 88 })]
+    for (const score of [18, 40, 44, 50, 61]) {
+      const p = priv('p', 8, score, { counts: false })
+      expect([score, mayCount(p), id([...pub, p])]).toEqual([score, false, 'a'])
+    }
+    for (const score of [62, 79, 148, 160]) {
+      const p = priv('p', 8, score, { counts: false })
+      expect([score, mayCount(p)]).toEqual([score, true])
+    }
+    expect(id([...pub, priv('p', 8, 62, { counts: false })])).toBe('p')
+    expect(mayCount(priv('p', 8, 161))).toBe(false)
+    // against its own par: a par-60 executive 18 of 52 could count, a par
+    // of 27 to 40 (a nine-hole course's) is doubled, no par reads as 72
+    expect(mayCount(priv('p', 8, 52, { par: 60 }))).toBe(true)
+    expect(mayCount(priv('p', 8, 59, { par: 35 }))).toBe(false)
+    expect(mayCount(priv('p', 8, 60, { par: 35 }))).toBe(true)
+    expect(mayCount(priv('p', 8, 61, { par: null }))).toBe(false)
+    // its records flag is still never read, nor whether it is private
+    expect(mayCount(priv('p', 8, 79, { counts: true }))).toBe(mayCount(priv('p', 8, 79, { counts: false })))
+    expect(mayCount(priv('p', 8, 61))).toBe(mayCount(fr({ id: 'p', score: 61, counts: true })))
+    // with nothing else to stand, the lowest 18 (as the app film picks it)
+    expect(pickShareHero([priv('p', 8, 40)])).toEqual({ hero: priv('p', 8, 40), eyebrow: 'My round', standing: false })
   })
 })
 
@@ -272,7 +346,8 @@ describe('clubs, short names and states', () => {
     expect(rich.clubs[0].clubKey).toBe('club-kierland')
   })
 
-  test('clubShort is the same string in B2, B4 and B5 data', () => {
+  // (B2 names no course any more: its towers are months)
+  test('clubShort is the same string in B4 and B5 data', () => {
     const film = filmOf('typical')
     const papagoRound = film.rounds.find((r) => r.clubKey === 'club-papago')
     const papagoClub = film.clubs.find((c) => c.clubKey === 'club-papago')
@@ -280,9 +355,6 @@ describe('clubs, short names and states', () => {
     expect(papagoRound.clubShort).toBe('Papago')
     expect(papagoClub.short).toBe('Papago')
     expect(hole.clubShort).toBe('Papago')
-    const film2 = filmOf('backfill')
-    const rows = shotRows(film2, 'app')
-    expect(rows.rows[0].label).toBe(film2.clubs[0].short)
   })
 
   test('skylines from tee yards, else pars', () => {
@@ -452,6 +524,26 @@ describe('map (A5-A7)', () => {
     expect(filmOf('typical').datesReliable).toBe(true)
   })
 
+  // Founder feedback round 1: the evenly sampled stops were the same club
+  // three times in a row (three stops, no line), and hops between two clubs
+  // 1.3 miles apart drew lines too short to see
+  test('stops: a trip to each group of courses, never the same place twice in a row, clubs a mile apart are one place', () => {
+    const stops = filmOf('roadTrip').map.stops
+    expect(stops.map((s) => `${s.on} ${s.clubKey}`)).toEqual([
+      '2026-02-07 club-cypress', '2026-02-12 club-gulfpines', '2026-04-18 club-harbor', '2026-09-05 club-lantern',
+      '2026-10-03 club-bluebonnet', '2026-11-07 club-orangegrove',
+    ])
+    // a year at two clubs 1.2 miles apart and one 15 miles away: the close pair never makes a stop after the other
+    const clubs = [club('a', 42.25, -71.0, { rounds: 6 }), club('b', 42.265, -71.012, { rounds: 5 }), club('c', 42.47, -71.06)]
+    const rounds = ['a', 'b', 'a', 'b', 'c', 'a', 'b', 'a', 'b', 'a'].map((k, i) => fr({ id: `x${i}`, clubKey: k, on: `2026-0${1 + Math.floor(i / 2)}-${i % 2 ? '20' : '06'}` }))
+    const near = deriveMap(rounds, clubs).stops.map((s) => s.clubKey)
+    expect(near).toEqual(['a', 'c', 'a'])
+    // a metro of clubs 3.5 miles apart in a row is never one place (no chain)
+    const metro = Array.from({ length: 12 }, (_, i) => club(`m${i}`, 33 + i * 0.05, -112))
+    const visits = metro.map((c, i) => fr({ id: `m${i}`, clubKey: c.clubKey, on: `2026-${String(1 + i).padStart(2, '0')}-10` }))
+    expect(new Set(deriveMap(visits, metro).stops.map((s) => s.clubKey)).size).toBe(6)
+  })
+
   test('farthest from the most played club (10 miles or more), within 25 miles (4+ pins, k >= 2)', () => {
     const typical = filmOf('typical').map
     expect(typical.mostPlayedKey).toBe('club-papago')
@@ -460,6 +552,26 @@ describe('map (A5-A7)', () => {
     const near = deriveMap([], [club('a', 33.45, -111.95, { rounds: 3 }), club('b', 33.46, -111.96)])
     expect(near.farthest).toBeNull()
     expect(near.within25).toBeNull()
+  })
+
+  // Review round 7: the shared film's end line named a club on the most
+  // played club's spot (one spot on the whole map, sharing its name), a few
+  // miles farther off than it, so the line named a pin with no name of its
+  // own. Those clubs count as the most played club; across 40 seeded
+  // seasons too (map.labels.test.js)
+  test('the shared end line never names a club on the most played club\'s spot but that club', () => {
+    const home = club('aaa-home', 40.08, -75.31, { publicRounds: 9, rounds: 9 })
+    const next = club('aab-next', 40.1, -75.2, { publicRounds: 2, rounds: 2 })
+    const far = club('zzz-far', 33.45, -111.95, { publicRounds: 1, rounds: 1 })
+    const share = deriveMap([], [home, next, far], { audience: 'share' })
+    expect(share.scope).toBe('national')
+    expect(haversineMiles(next, far)).toBeGreaterThan(haversineMiles(home, far))
+    expect(share.farthest).toEqual(expect.objectContaining({ apart: true, fromKey: 'aaa-home', clubKey: 'zzz-far', miles: Math.round(haversineMiles(home, far)) }))
+    // (off its spot the farthest pair stands: a club 270 miles from home)
+    const off = club('aab-off', 42.36, -71.06, { publicRounds: 2, rounds: 2 })
+    expect(deriveMap([], [home, off, far], { audience: 'share' }).farthest).toEqual(expect.objectContaining({ fromKey: 'aab-off', clubKey: 'zzz-far' }))
+    // (the app film's line is measured from the most played club anyway)
+    expect(deriveMap([], [home, next, far]).farthest).toEqual(expect.objectContaining({ fromKey: 'aaa-home', clubKey: 'zzz-far' }))
   })
 
   test('the app map shows private-only clubs and says so', () => {

@@ -10,7 +10,7 @@
 // included, and a course's hole lengths taken from its newest round, from
 // whatever tees. The share film used to take its tile order, map pin order,
 // skylines and yards line from that, its B2 rows, ROUND n, B4 cells and
-// season print from the rounds' date order, its hole of the year from a
+// the end card's (since removed) season print from the rounds' date order, its hole of the year from a
 // private hole's stroke index, its best-ball card from a private round's
 // score, and a private best round's milestone tag from its place in the
 // year: each pair below told the shared films apart.
@@ -398,8 +398,8 @@ const PAIRS = [
     (specs) => specs.map((s, i) => (i === 3 ? { ...s, on: `${YEAR}-05-20` } : s)),
     { tenure: FIRST_SEASON, handicap: {}, series: [] },
   ],
-  // A private round entered hole by hole or as a total (the cover's "My
-  // season, hole by hole" counted it)
+  // A private round entered hole by hole or as a total (the cover's old
+  // "My season, hole by hole" counted it; B2's old per-hole bars drew it)
   [
     'whether a private round has a card',
     [
@@ -442,8 +442,17 @@ const PAIRS = [
   ],
 ]
 
+// Pairs the golfer's own film no longer draws either, though their data
+// differs: the courses list stopped drawing each club's holes (founder
+// feedback round 2: bars of rounds), so a private round's tees at one of
+// several clubs reach no frame of either film; and with B2 as towers of
+// rounds and one cover line for every season, whether a private round has
+// a card reaches no frame either. The pairs stay, so a beat that draws
+// them again is checked; their data must still differ
+const APP_DATA_ONLY = new Set(['the tees of a private round', 'whether a private round has a card'])
+
 describe('the shared film never depends on where or when a private round was played', () => {
-  test.each(PAIRS.map(([name, specs, move, opts], k) => [name, specs, move, opts, k]))('%s', async (_, specs, move, opts = {}, k) => {
+  test.each(PAIRS.map(([name, specs, move, opts], k) => [name, specs, move, opts, k]))('%s', async (name, specs, move, opts = {}, k) => {
     const pid = `4000000${k}`
     // (a series built from each year's own rounds, as get_year_wrap does)
     const own = (sp) => {
@@ -453,9 +462,9 @@ describe('the shared film never depends on where or when a private round was pla
     }
     const a = year(pid, specs, own(specs))
     const b = year(pid, move(specs), own(move(specs)))
-    // (each pair really differs in the golfer's own film)
-    expect(JSON.stringify(planFilm(forAudience(a, 'app'), { audience: 'app' })))
-      .not.toBe(JSON.stringify(planFilm(forAudience(b, 'app'), { audience: 'app' })))
+    // (each pair really differs in the golfer's own film, or in its data)
+    const mine = (x) => (APP_DATA_ONLY.has(name) ? forAudience(x, 'app') : planFilm(forAudience(x, 'app'), { audience: 'app' }))
+    expect(JSON.stringify(mine(a))).not.toBe(JSON.stringify(mine(b)))
     expect(await differences(a, b)).toEqual([])
   }, 120000)
 })
@@ -497,6 +506,29 @@ describe('what the shared film takes from public rounds', () => {
     expect(courses.data.line).toBe('18 holes · 6,902 yards')
   })
 
+  // Review of the share-safe rule, round 1: with the course list cut
+  // (public courses plus private rounds over get_year_wrap's 40), a club's
+  // skyline has no course row; a nine-hole course's nine (its 18 slots of
+  // lengths: the nine read twice) drew "18 holes" and twice its yards
+  test("a nine-hole course's skyline without its course row", () => {
+    COURSES.winterpark18 = { ...COURSES.papago, club: 'winterpark', course_key: 'course-winterpark-18', course: 'Winter Park 18' }
+    const specs = [
+      { c: 'winterpark', on: `${YEAR}-02-07`, score: 40, holes: 9 },
+      { c: 'winterpark', on: `${YEAR}-03-14`, score: 42, holes: 9 },
+      { c: 'winterpark', on: `${YEAR}-05-09`, score: 41, holes: 9 },
+      { c: 'winterpark18', on: `${YEAR}-04-04`, score: 90 },
+    ]
+    const priv = Array.from({ length: 39 }, (_, i) => ({ c: 'papago', on: `${YEAR}-${String(1 + (i % 11)).padStart(2, '0')}-${String(2 + (i % 20)).padStart(2, '0')}`, score: 95, private: true }))
+    const line = (film) => planFilm(forAudience(film, 'share'), { audience: 'share' }).beats.find((x) => x.id === 'courses').data.line
+    const cut = year('40000095', [...specs, ...priv])
+    // (one club with public rounds, two public courses: 1 + 39 clubs, 2 + 39 courses)
+    expect(forAudience(cut, 'share').clubs).toHaveLength(1)
+    expect(line(cut)).toBe('9 holes · 2,791 yards')
+    // the same as with its course row (38 private rounds)
+    expect(line(year('40000094', [...specs, ...priv.slice(1)]))).toBe('9 holes · 2,791 yards')
+    delete COURSES.winterpark18
+  })
+
   // Final pass round 5
   test("the best-ball card's pars are the latest public round's, and a skyline never the course row's pars", () => {
     const P5 = [5, ...COURSES.papago.pars.slice(1)]
@@ -528,13 +560,15 @@ describe('what the shared film takes from public rounds', () => {
     // the golfer's own film keeps it; the shared one has no tag at all
     expect(film.best.tag).toBe('Personal best')
     expect(forAudience(film, 'share').best.tag).toBeNull()
-    // a private 18 in an earlier month came first whatever its day: kept
+    // a private 18 in an earlier month: since the share-safe rule a shared
+    // tag is only ever what the score says (no badge), so none here either
     const may = year('40000095', [
       ...nines,
       { c: 'papago', on: `${YEAR}-06-14`, score: 101, badges: ['personal_best'] },
       { c: 'papago', on: `${YEAR}-05-07`, score: 106, private: true },
     ], { tenure: FIRST_SEASON })
-    expect(forAudience(may, 'share').best.tag).toBe('Personal best')
+    expect(may.best.tag).toBe('Personal best')
+    expect(forAudience(may, 'share').best.tag).toBeNull()
   })
 
   test("a private best round's tag is only what its score says", () => {

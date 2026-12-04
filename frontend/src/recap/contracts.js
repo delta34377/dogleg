@@ -21,6 +21,12 @@ export const FRAME = Object.freeze({ W: 360, H: 640 })
 /** The cross-fade between two beats, in seconds. */
 export const XF = 0.35
 
+/**
+ * B3's wipe (its green card rises), in seconds: the beat before it stays at
+ * alpha 1 until the wipe completes at B3's localT WIPE (film/timeline.js).
+ */
+export const WIPE = 0.5
+
 /** Every beat's motion is complete by `dur - SETTLE_MARGIN`. */
 export const SETTLE_MARGIN = 0.4
 
@@ -31,31 +37,50 @@ export const FPS = 30
 export const MIN_TEXT_U = 13
 
 /**
- * Length caps in seconds. Both are 55 s: the map and the best-ball card are in
- * the shared film too, and the longest possible plan is 50.0 s.
+ * Length caps in seconds. Both are 60 s, every story's limit: the map and the
+ * best-ball card are in the shared film too, and the longest possible plan is
+ * 59.5 s (founder feedback round 1: the best-ball card and the birdies hold
+ * longer, and the map's camera visits each group of nearby courses; it was
+ * 55 s with a longest plan of 50.0 s).
  */
-export const CAPS = Object.freeze({ share: 55, app: 55 })
+export const CAPS = Object.freeze({ share: 60, app: 60 })
 
 /** The order beats always appear in (a plan uses a subset, never reordered). */
 export const BEAT_ORDER = Object.freeze([
   'cover', 'shots', 'best', 'bestball', 'birdies', 'courses', 'map', 'handicap', 'end',
 ])
 
-/** Durations in seconds, by beat id and variant. `handicap` is keyed by chart / short. */
+/**
+ * Durations in seconds, by beat id and variant. `handicap` is keyed by chart / short.
+ * Three are worked out per film by plan.js and these are their bounds:
+ * `birdies.few` / `birdies.grid` are the longest (birdieTiming: up to 13
+ * cells land 0.34 s apart, under 3 a second; with 14 or more, every one after
+ * the sixth lands at one faster pace, the last by about 5.4 s (0.325 s apart
+ * at 14 cells, 0.19 s at 20, over 5 a second); the finished grid holds 3 s),
+ * and `map` is the
+ * shortest (mapTour.js: the camera's visits; at most MAP_MAX_DUR).
+ */
 export const BEAT_DURATIONS = Object.freeze({
   cover: Object.freeze({ default: 2.8 }),
   shots: Object.freeze({ months: 6.5, rounds: 6.5, lite: 6.5 }),
   best: Object.freeze({ card: 7.5, nocard: 5.0 }),
-  bestball: Object.freeze({ card: 5.0 }),
-  birdies: Object.freeze({ one: 5.5, few: 6.0, grid: 6.5, pars: 5.0, lite: 4.0 }),
+  // 8.0 s: the card is fully printed by 4.0 s and holds 3.6 s before the
+  // cross-fade (founder feedback round 1: "goes too quickly" at 5.0 s)
+  bestball: Object.freeze({ card: 8.0 }),
+  // Each finished layout holds at least 3 s before the cross-fade (founder
+  // feedback round 1: 5.5 / 6.0 / 6.5 / 5.0 / 4.0 s "goes too quickly")
+  birdies: Object.freeze({ one: 7.2, few: 6.9, grid: 9.5, pars: 7.2, lite: 6.0 }),
   courses: Object.freeze({ tiles: 6.0, one: 5.0, lite: 3.0 }),
-  // 8.0 s: the end line ("Farthest apart: ...") fades in by 6.0 s and stays
-  // fully in for 1.65 s before the next beat's cross-fade (final pass round 1;
-  // it was 0.65 s at 7.0 s)
+  // At least 8.0 s: the end line ("Farthest apart: ...") stays fully in for
+  // 1.65 s before the next beat's cross-fade (final pass round 1); a replay
+  // with camera moves runs longer (mapTour.js)
   map: Object.freeze({ regional: 8.0, national: 8.0 }),
   handicap: Object.freeze({ chart: 5.5, short: 4.0 }),
   end: Object.freeze({ default: 5.0 }),
 })
+
+/** The map's longest duration (seconds): with it, the longest plan is 59.5 s. */
+export const MAP_MAX_DUR = 11.5
 
 /** Over a cap (never with real data), the planner drops beats in this order. */
 export const DROP_ORDER = Object.freeze(['bestball', 'map', 'handicap', 'courses', 'birdies'])
@@ -190,13 +215,13 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @typedef {Object} FilmRound
  * @property {string} id
  * @property {string|null} on            'YYYY-MM-DD' (null for a private round in share)
- * @property {number} month              1..12 (kept in share, for month rows)
+ * @property {number} month              1..12 (kept in share, for B2's month towers)
  * @property {string|null} courseKey
  * @property {string} clubKey
  * @property {string|null} courseName
  * @property {string|null} clubName
  * @property {string|null} displayName   getDisplayName({ course_name, club_name }) for B3 / best-ball
- * @property {string|null} clubShort     shortName(club ?? courseName): THE short name of B2, B4, B5, map
+ * @property {string|null} clubShort     shortName(club ?? courseName): THE short name of B4, B5, map
  * @property {number|null} holes
  * @property {number} score
  * @property {number|null} f9
@@ -223,13 +248,11 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {string|null} toPar         '+8' | 'E' | '-2', only from a real par and <= T (9 / 5 for nines)
  * @property {('full'|'circles'|'none')} notation
  * @property {string|null} tag           'First time under 90' | 'Personal best' | 'Broke 90' | 'Course best'
- * @property {string|null} shareTag      the shared film's tag (derive.js shareTagFor): a public hero's, counted in
- *                                       the share order and without a badge a private round's day or course could
- *                                       give or take; a private hero's is what its score says (audience.js uses it)
- * @property {BestInfo|null} shareTwin   a private hero tied by a public round (same holes, score, records flag):
- *                                       the latest such round's BestInfo, shown in the shared film instead
+ *                                       (in share only what the score says, 'Broke 90': shareSafe.js;
+ *                                       the shared best round is picked again, derive.js pickShareHero)
  * @property {string|null} dogChip       'Dogleg Score 7.4' (+ ' · Heater' / ' · Career Day'), hero's own dog >= 6.5
  * @property {boolean} outIn             both nines known (no-card OUT/IN line)
+ * @property {boolean} [standing]        share only: picked from the 18s that stand (derive.js pickShareHero)
  */
 
 /**
@@ -319,7 +342,9 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {{clubKey: string, short: (string|null), lat: number, lng: number, rounds: number, privateOnly: boolean}[]} pins
  *   lower-48 + DC clubs with coordinates (in share: clubs with >= 1 public round)
  * @property {{roundId: string, clubKey: string, on: string, short: (string|null)}[]} stops
- *   club changes in date order, same-club runs collapsed, <= 6 sampled evenly (MAX_STOPS); [] when !datesReliable
+ *   club changes in date order, runs at one place collapsed, <= 6 (MAX_STOPS): every trip to another group of
+ *   courses while there are at most 6, else 6 trips sampled evenly over the season; never the same place twice
+ *   in a row (mapTour.js pickStops); [] when !datesReliable
  * @property {boolean} captions          draw '{Mon D} · {short}' replay captions (names shown)
  * @property {boolean} labels            draw pin labels (names shown)
  * @property {string|null} mostPlayedKey (app only; null in share: equal pins)
@@ -345,18 +370,24 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {BestBall|null} bestBall
  * @property {HolesInfo} holes
  * @property {FilmClub[]} clubs          most played first (in share: tiles exclude privateOnly)
- * @property {number} clubsTotal         clubs, not courses (lite: v1 courses)
+ * @property {number} clubsTotal         clubs, not courses (lite: v1 courses; in share: the clubs with public
+ *                                       rounds, 0 in a lite share: shareSafe.js)
  * @property {{count: number, onlyCode: (string|null), onlyName: (string|null), abroad: number}} states
  * @property {HandicapInfo} handicap
  * @property {MapInfo|null} map
  * @property {boolean} datesReliable     false when >= 25% of rounds have sameDay >= 3
+ * @property {FilmData} [liteTwin]       truncated only (over 150 rounds): the lite film from the v1 keys, which the
+ *                                       shared film is made from (shareSafe.js shareSafeFilm)
  */
 
 // ---- 5. forAudience(film, 'app' | 'share', toggles) -> FilmData ----------
 //
 // recap/audience.js. 'app' returns the film unchanged. 'share' is the privacy
-// boundary: drawing never sees what it must not draw. Also exports
-// listShareToggles(film) -> ShareToggles (which switches the end screen lists).
+// boundary: drawing never sees what it must not draw. It starts from
+// shareSafeFilm(film) (recap/shareSafe.js, the share-safe rule: nothing a
+// private round's day within its month, or its course, could change; the
+// handicap excepted). Also exports listShareToggles(film) -> ShareToggles
+// (which switches the end screen lists).
 
 /**
  * @typedef {Object} ShareToggles
@@ -454,7 +485,8 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
 
 // prepareFilm(plan, { fonts, logo, layers }) -> Promise<FilmPrep>
 // validatePlan(plan, prep) -> BeatId[]          (prep.failed + beats whose draw throws)
-// drawFilm(ctx, t, prep, scale, onBeatError?) -> void   (sets the transform itself)
+// drawFilm(ctx, t, prep, scale, onBeatError?, view?) -> void   (sets the transform itself;
+//   view { top, bottom } in u: the band the player's bars leave, FULL_VIEW elsewhere)
 // timeline: beatsAt(plan, t) -> BeatAt[], stillTime(beat) -> t, entryTime(plan, i) -> t, indexAt(plan, t) -> i
 // renderPoster(sharePlan, prep) -> Promise<Blob>   (PNG 1080x1920; NotSharePlan for an app plan)
 

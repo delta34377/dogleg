@@ -1391,9 +1391,14 @@ and in Safari**:
 4. Send it to yourself in **Messages** and in **WhatsApp**.
 5. Post it as an **Instagram Story** from Instagram (Save, then post from
    Instagram).
-6. Check that the big year on the first frame is the **thin, high-contrast
-   serif** (not a heavy Georgia-looking face) in the film, the video and
-   the poster.
+6. Check that the big year on the first frame and the big numbers are in
+   the film's own display face, in the film, the video and the poster.
+   Since the "Daylight" release (on `claude/sleepy-carson-xx3ek6`, not live
+   on 2026-12-03) that is the **heavy, rounded Outfit face**, the same as
+   "A year of golf, drawn." in the link preview picture
+   (`og-recap-v2.png`), not the phone's own bold system font. Before it
+   (the first release, live since 2026-12-03) it is the **thin,
+   high-contrast serif** (not a heavy Georgia-looking face).
 7. Lock the phone while it says "Getting your video ready" and unlock it:
    it starts again by itself.
 

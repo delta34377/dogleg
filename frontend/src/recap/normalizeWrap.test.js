@@ -1,3 +1,5 @@
+import fs from 'fs'
+import path from 'path'
 import { normalizeWrap, toSlots, WRAP_CAPS } from './normalizeWrap'
 import { PERSONAS } from './__fixtures__/personas'
 
@@ -86,6 +88,18 @@ describe('normalizeWrap', () => {
     ]
     const w = normalizeWrap(wrap({ clubs }))
     expect(w.clubs.map((c) => [c.club_key, c.lat, c.lng])).toEqual([['a', 33.4, -111.9], ['b', null, null], ['c', null, null], ['d', null, null]])
+  })
+
+  // The caps are get_year_wrap's own (database/year_wrap.sql), and the
+  // share-safe rule's club and course checks read this same constant
+  // (shareSafe.js): a list cut shorter or longer than the SQL's would let
+  // "the list holds every public club" go false with every other test
+  // passing (review of the share-safe rule, round 1)
+  test('caps: the same as get_year_wrap\'s', () => {
+    const sql = fs.readFileSync(path.join(__dirname, '../../../database/year_wrap.sql'), 'utf8')
+    const cap = (name) => Number((sql.match(new RegExp(`${name}\\s+constant\\s+int\\s*:=\\s*(\\d+)`)) || [])[1])
+    expect({ rounds: cap('max_rounds'), courses: cap('max_courses'), clubs: cap('max_clubs'), series: cap('max_points') })
+      .toEqual({ ...WRAP_CAPS })
   })
 
   test('caps: rounds keep the newest 150, courses 40, clubs 40, series 60 with its first and last', () => {

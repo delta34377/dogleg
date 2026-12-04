@@ -1,5 +1,5 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { buildFilmData, tiesBest } from '../../recap/derive'
+import { buildFilmData } from '../../recap/derive'
 import { forAudience, listShareToggles, shareHandicap } from '../../recap/audience'
 import { planFilm, notInVideo as notInVideoOf } from '../../recap/plan'
 import { formatIndex, localDateString, monthShort } from '../../recap/format'
@@ -17,6 +17,7 @@ import { reportError } from '../../utils/monitoring'
 import { trackEvent } from '../../utils/track'
 import FilmPlayer from './FilmPlayer'
 import EndScreen from './EndScreen'
+import { shareSafeRecap } from '../../recap/shareSafe'
 import StoryFallback, { drawRecapImage, canvasToBlob } from './StoryFallback'
 
 // The year film's conductor (SPEC 5.2-5.8, build plan 3.8 and 3.9).
@@ -97,7 +98,9 @@ export function fallbackHandicapTile(handicap, on) {
   else if (h.kind === 'up' && h.start != null) sub = `from ${formatIndex(h.start)}`
   // (a first index: "first one" under the year's end index read as the
   // first one being that number; final pass round 5)
-  else if (h.kind === 'first') sub = Number.isInteger(h.firstRounds) ? `built from ${h.firstRounds} rounds` : null
+  // (no 1 January index: the index is new this year, as the simpler
+  // version's picture says; review of the share-safe rule, round 0)
+  else if (h.kind === 'first') sub = Number.isInteger(h.firstRounds) ? `built from ${h.firstRounds} rounds` : 'new this year'
   return { label: 'HANDICAP', value: formatIndex(h.end), sub }
 }
 
@@ -109,25 +112,16 @@ export function shareHandicapTile(film, on) {
   return fallbackHandicapTile(film?.handicap ? shareHandicap(film.handicap, film.year, true) : null, on)
 }
 
-// ...and leaves out the best round's to-par when that round is private:
-// the film's hero, or v1's best round (in a year of more than 150 rounds an
-// early private best round isn't among the film's rounds, so the film's hero
-// is a public one while v1's picture prints the private one; final pass
-// round 1). Privacy 3.6: only its score.
-// Also when a private round ties the film's public hero (derive.js
-// tiesBest, the key publicTwin uses): v1 gives a tie to the later round, so
-// the to-par showed only when the private one came first, and the picture
-// told the order of the two (final pass round 5). Either order now prints
-// the score alone.
-export function fallbackVsPar(film, recap) {
-  const hero = film?.best?.hero
-  if (hero?.private === true || recap?.best_round?.is_private === true) return false
-  const rounds = Array.isArray(film?.rounds) ? film.rounds : []
-  if (hero && rounds.length) {
-    const ties = tiesBest(hero, rounds)
-    if (rounds.some((r) => r.private === true && r.id !== hero.id && ties(r))) return false
-  }
-  return true
+// The picture that stands in for the film's (the poster's fallback, the v1
+// story's picture after any engine failure): shareSafeRecap
+// (recap/shareSafe.js), so it shows nothing a private round's day or course
+// could change (no WEEK STREAK, BADGES or BEST DOGLEG SCORE tile; the best
+// round, its to-par only when it isn't private, the birdies and the courses
+// with public rounds only from the film's rounds, never without them or in
+// a year of more than 150 rounds), follows "Your handicap" and says what
+// the film says about it
+export function standInShare(film, recap, handicapOn = true) {
+  return shareSafeRecap(recap, { film, handicap: film ? shareHandicapTile(film, handicapOn) : undefined })
 }
 
 const prefersReducedMotion = () => {
@@ -165,23 +159,23 @@ function Preparing({ year, onClose }) {
   return (
     <section
       aria-label={`Your ${year} on Dogleg`}
-      className="fixed inset-0 z-[70] flex flex-col bg-[#10291C] text-[#F3EEDF]"
+      className="fixed inset-0 z-[70] flex flex-col bg-white text-gray-900"
     >
       <div className="px-4 pt-[max(0.75rem,env(safe-area-inset-top))] flex items-center justify-between">
-        <span className="text-sm font-semibold text-[#F3EEDF]/80">dogleg.io</span>
+        <span className="text-sm font-bold text-green-700">dogleg.io</span>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="-mr-2 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-2xl leading-none text-[#F3EEDF]/80"
+          className="-mr-2 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-2xl leading-none text-gray-700"
         >
           ×
         </button>
       </div>
       <div className="flex-1 flex items-center justify-center" role="status">
         <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-[#F3EEDF]" aria-hidden="true" />
-          <p className="mt-4 text-[#F3EEDF]/80">Adding up your year…</p>
+          <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-green-600" aria-hidden="true" />
+          <p className="mt-4 text-gray-600">Adding up your year…</p>
         </div>
       </div>
     </section>
@@ -521,13 +515,11 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
         trackEvent('recap_film_error', { year, stage: 'poster' })
         try {
           const canvas = await drawRecapImage({
-            recap,
+            // only what shareSafeRecap allows (recap/shareSafe.js)
+            share: standInShare(filmRef.current, recap, togglesRef.current.handicap !== false),
             username,
             inviteUrl: buildShortInviteUrl(username, 'recap'),
             scale: 3,
-            handicap: shareHandicapTile(filmRef.current, togglesRef.current.handicap !== false),
-            // a private best round shows only its score in the shared film
-            vsPar: fallbackVsPar(filmRef.current, recap),
           })
           blob = await canvasToBlob(canvas)
           canvas.width = 0
@@ -573,6 +565,8 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     ;(async () => {
       try {
         filmRef.current = buildFilmData({ recap, wrap, username, today: localDateString(new Date()) })
+        // From here on, a failure's v1 picture says what the film says
+        rememberStoryShare()
         setListed(listShareToggles(filmRef.current))
         setSharePlanned(makePlan('share'))
       } catch (error) {
@@ -616,16 +610,16 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     }
   }, [phase, refreshShare])
 
-  // What the v1 story's share picture must follow if the engine fails from
-  // here on: the switches (and a private best round's to-par), as the
-  // poster's fallback does (final pass round 1: after a switch, a failure
-  // showed the v1 story's picture with the HANDICAP tile back)
+  // What the v1 story's share picture shows if the engine fails from here
+  // on: the poster fallback's numbers (standInShare: share-safe, the
+  // switches, the film's reading of the handicap). Set once the film's data
+  // is built, and again at the end screen and after each switch (final pass
+  // round 1: after a switch, a failure showed the v1 story's picture with
+  // the HANDICAP tile back; review round 4: set only from the end screen
+  // on, a failure before it drew v1's own picture)
   const rememberStoryShare = useCallback(() => {
     if (!storyShareRef) return
-    storyShareRef.current = {
-      handicap: shareHandicapTile(filmRef.current, togglesRef.current.handicap !== false),
-      vsPar: fallbackVsPar(filmRef.current, recap),
-    }
+    storyShareRef.current = standInShare(filmRef.current, recap, togglesRef.current.handicap !== false)
   }, [storyShareRef, recap])
 
   // The end screen opens and closes
@@ -838,9 +832,16 @@ export default function FilmView(props) {
   const { recap, year, username, onClose } = props
   const [fallback, setFallback] = useState(false)
   const onFallback = useCallback(() => setFallback(true), [])
-  // Set once the end screen has opened (FilmViewInner): the v1 story's share
-  // picture then follows the switches
+  // The v1 story here always stands in for the film's picture, so its
+  // picture is share-safe from the start (shareSafeRecap): before the
+  // film's data is built, v1's rounds, holes, strokes, handicap and
+  // reactions only (no best round, birdies or course count: each of v1's
+  // moves with a private round's course). FilmViewInner fills in the rest
+  // (the switches, the film's own reading of the handicap, the best round
+  // and its to-par, the birdies, the courses with public rounds) once it
+  // has that data
   const storyShareRef = useRef(null)
+  if (storyShareRef.current === null) storyShareRef.current = standInShare(null, recap)
   const story = <StoryFallback recap={recap} year={year} username={username} onClose={onClose} shareOptionsRef={storyShareRef} />
   if (fallback) return story
   return (

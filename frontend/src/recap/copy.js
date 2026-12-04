@@ -53,9 +53,11 @@ export const roundLabel = (n) => `ROUND ${n}`
 
 // ---- B1 Cover -----------------------------------------------------------------
 
-export function coverSubtitle({ firstSeason, hbhShare, lite }) {
+// (A hole-by-hole year used to say "My season, hole by hole": a one-word
+// change from another golf app's opening line, so every year that isn't a
+// first season now says the same plain line)
+export function coverSubtitle({ firstSeason, lite }) {
   if (!lite && firstSeason) return 'My first season on Dogleg'
-  if (!lite && hbhShare >= 0.5) return 'My season, hole by hole'
   return 'My season in golf'
 }
 
@@ -66,7 +68,13 @@ export const captionCover = (year, subtitle, username) => (username
 // ---- B2 Every shot ------------------------------------------------------------
 
 export const SHOTS_UNIT = 'shots'
-export const shotsFooter = (rounds, holes) => `${plural(rounds, 'round')} · ${plural(holes, 'hole')}`
+// (a count on its way up says "1 shot", never "1 shots")
+export const SHOT_UNIT = 'shot'
+// Under the towers: '11 rounds in 9 months', or for a one-month year
+// '4 rounds in March'
+export const shotsFooter = (rounds, months, monthName = null) => (monthName
+  ? `${plural(rounds, 'round')} in ${monthName}`
+  : `${plural(rounds, 'round')} in ${plural(months, 'month')}`)
 export const monthRowLabel = (m) => (monthShort(m) || '').toUpperCase()
 export const captionShots = (shots, rounds, holes) => `${formatCount(shots)} shots: ${plural(rounds, 'round')}, ${plural(holes, 'hole')}.`
 
@@ -169,6 +177,7 @@ export const holeCapsLabel = (hole, clubShort) => (clubShort ? `HOLE ${hole} · 
 export const parYardsLine = (par, yards) => `Par ${par}${Number.isFinite(yards) ? ` · ${yards} yards` : ''}`
 export const moreCell = (n) => `+${n} more`
 export const PARS_UNIT = 'pars'
+export const PAR_UNIT = 'par'
 export const mostParsLine = (k) => `Most in a round: ${k}`
 
 export function captionBirdies({ n, unit, line }) {
@@ -288,5 +297,13 @@ export const CELL = Object.freeze({
   DOGLEG_SCORE: 'DOGLEG SCORE',
 })
 export const downArrow = (delta) => `↓${delta.toFixed(1)}`
+
+// A counted cell's label while its number reads 1 on the way up ("1 HOLE",
+// never "1 HOLES"); null for a label that has no singular (BIRDIES &
+// EAGLES names two kinds, so that number fades in whole)
+const CELL_ONE = Object.freeze({
+  HOLES: 'HOLE', BIRDIES: 'BIRDIE', EAGLES: 'EAGLE', 'HOLES IN ONE': 'HOLE IN ONE', PARS: 'PAR', COURSES: 'COURSE', SHOTS: 'SHOT', ROUNDS: 'ROUND',
+})
+export const cellLabelOne = (label) => CELL_ONE[label] || null
 
 export const captionEnd = (year, link) => `That's my ${year}. Make your own year in golf at ${link || SITE}.`

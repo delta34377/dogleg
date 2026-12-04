@@ -256,13 +256,15 @@ function planBestBall(film) {
 
 // ---- B4 Birdies / Pars ----------------------------------------------------------------
 
-// The birdie cells' clock (founder feedback round 1: 14 cells landed in
-// 2.4 s, the count ran with them, and the finished grid held 1.8 s). The
-// first six land 0.34 s apart (under 3 a second); a longer grid goes on at
-// that pace while every cell can still start by 4.9 s, then faster (20
-// cells: 0.19 s apart after the sixth). The hole-of-the-year line is fully
-// in 0.7 s after the last cell, and the finished grid holds at least 3 s
-// before the cross-fade: the beat is 6.5 s (2 cells) to 9.5 s (14 or more).
+// The birdie cells' clock (founder feedback round 1: a whole grid landed
+// in 2.4 s, the count ran with it, and the finished grid held 1.8 s). Up
+// to 13 cells land 0.34 s apart (under 3 a second; the 13th by 5.2 s);
+// with 14 or more, the first six keep that pace and every one after the
+// sixth lands at one faster pace, so the last starts by 4.9 s and has
+// landed by 5.4 s (0.325 s apart at 14 cells, 0.19 s at 20). The
+// hole-of-the-year line is fully in 0.7 s after the last cell, and the
+// finished grid holds at least 3 s before the cross-fade: the beat is
+// 6.5 s (2 cells) to 9.5 s (14 or more).
 export const BIRDIE_PACE = Object.freeze({ first: 0.6, step: 0.34, slow: 6, span: 4.3, hold: 3.0, minDur: 6.5 })
 
 export function birdieTiming(cells) {

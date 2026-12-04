@@ -138,7 +138,8 @@ describe('the cells and the 1- and 2-round rules', () => {
 
   // Verify round 3: with 14-20 cells the hole-of-the-year line was fully in
   // for only 0.3-0.4 s before the grid faded. Founder feedback round 1: the
-  // cells still landed 6 a second (14 in 2.4 s) and the grid held 1.8 s
+  // cells still landed 6 a second (a whole grid in 2.4 s) and the grid held
+  // 1.8 s
   test('the birdie cells land at most about 3 a second at first, and the finished grid holds 3 s', () => {
     for (let cells = 2; cells <= 20; cells++) {
       const t = birdieTiming(cells)

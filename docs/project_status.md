@@ -99,7 +99,7 @@ Last updated: 2026-12-04
   colours; same URLs, no flow, conversion or tracking change). On
   2026-12-04 the founder decided one share-safe rule for everything that
   can be shared from the film (built on the same branch, with the fixes
-  from its first five reviews, rounds 0 to 4:
+  from its first six reviews, rounds 0 to 5:
   [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04)).
   Still open, the founder's call: the Privacy 3.6 wording that matches it
   (proposed there; the policy text is not edited until approved).
@@ -115,7 +115,7 @@ share-safe rule of 2026-12-04
 ([below](#the-share-safe-rule-founder-decision-2026-12-04)), the
 seventh review's map fixes on top of it, and the fixes from the rule's
 reviews: round 0 (`047f79a`), round 1 (`da8273e`), round 2 (`4722b38`),
-round 3 (`ec86bbb`) and round 4, the commit after `ec86bbb`), on top of the live
+round 3 (`ec86bbb`), round 4 (`6e68bc7`) and round 5, the commit after `6e68bc7`), on top of the live
 film (PR #26: `origin/master`, `fe3bf07`; the local `master` branch is an
 old copy at PR #11, so compare with `origin/master`). **Not live yet: it waits for the founder's "merge it".**
 There is no SQL to paste (`year_wrap.sql` is unchanged) and the video
@@ -625,7 +625,7 @@ it. Founder renders stay outside the repo. Reviewed: round 0 of the
 share-safe rule's review checked `3956cdf`, which includes these fixes
 (its visual reviewer rendered the map at 10 fps from that build, app and
 shared, at all four phone sizes); round 1 checked `047f79a`, round 2
-`da8273e`, round 3 `4722b38` and round 4 `ec86bbb`.
+`da8273e`, round 3 `4722b38`, round 4 `ec86bbb` and round 5 `6e68bc7`.
 
 ### The share-safe rule (founder decision, 2026-12-04)
 
@@ -1191,7 +1191,10 @@ polish, a stray number and wording:
   the shared card had a bare green strip at its foot (about 69 px at
   390x844) and 22 u over its heading. The block from the heading to the
   scorecard's foot is now centred in the green card when there is no
-  chip: 43 u of green over and under it (about 47 px at 390x844). The
+  chip: 43 u of green over and under an 18-hole scorecard (about 47 px
+  at 390x844; a nine's one-block card, a shared best nine with all its
+  hole scores, about 76 u; corrected in round 5: this gave 43 u for every
+  card). The
   green card itself never moves or changes size, and the golfer's own
   film, with its chip, is unchanged (`best.js` `bestLayout`, from the
   beat's own data: its chip and its card's blocks, which the invariance
@@ -1208,9 +1211,14 @@ polish, a stray number and wording:
   landscape at 500 px tall or less a card is now two columns, the emoji,
   heading, big number and unit (a little smaller) on the left and the
   lines, chips and note on the right; a card with nothing under its
-  number keeps one column. Every card is wholly in its box at 844x390,
-  667x375, 740x360 and 932x430; at 568x320 the crew card of a busy year
-  still scrolls (64 px). Portrait is unchanged.
+  number keeps one column. Every story card is wholly in its box at
+  844x390, 667x375, 740x360 and 932x430; at 568x320 three cards still
+  scrolled: the crew card (64 px in a busy year, 32 px in `v1Only`'s),
+  the handicap card of a falling index (its unit on two lines, 28 px) and
+  the last card (74 px: its invite line and Invite friends), and at
+  740x360 the last card's Invite friends needed a 34 px scroll (corrected
+  in round 5, which fixed all of them: this said only the busy crew card
+  scrolled). Portrait is unchanged.
 - "Watch again" on the last card started below the box on a phone on its
   side (and at 375x553 and 375x667 it needed a scroll); it is now in the
   bottom bar between Back and Done, outside the box that scrolls, as the
@@ -1222,7 +1230,10 @@ polish, a stray number and wording:
   docs' "no text under 13 CSS px" now says it holds upright, and it is a
   Known limit.
 - Two code comments carried numbers from the founder's own year (a shot
-  total and a birdie count); they now use a test season's numbers.
+  total and a birdie count); they now use a test season's numbers
+  (corrected in round 5: the same birdie count was still in two comments
+  and a test's name, `plan.js`'s `BIRDIE_PACE` note, `plan.test.js` and
+  `beats.test.js`'s count-up test; round 5 took those out).
 - Wording: round 3's six mutations "each passed the round 2 test" (here,
   in the PR and in `ec86bbb`'s message, which is pushed and stays as it
   is): five did, and the sixth (the stand-in's HANDICAP tile ignoring the
@@ -1262,12 +1273,91 @@ scorecard; the app film unchanged; smallest film text 14.08, 13.54 and
 13.00 px); every tap-through card of `typical`, `thinHbh`, `v1Only` and
 `allPrivate` (simpler version and stand-in story) at 568x320, 667x375,
 740x360, 844x390 and 932x430 and upright at 375x553 and 390x844 (in
-landscape every card in its box but the busy crew card at 568x320);
+landscape every story card in its box from 667x375 up; corrected in
+round 5: at 568x320 the crew, falling-handicap and last cards scrolled,
+and at 740x360 the last card's Invite friends needed a 34 px scroll);
 the last card at eight sizes (Share in view and a tap shares, "Watch
 again" in the bar, and a tap on it goes back to the first card, at
 844x390, 568x320, 375x553, 375x667 and 390x844); the one-birdie pictures
 as the simpler version, the stand-in and the poster's fallback. No page
-errors. Founder renders stay outside the repo. Not reviewed yet.
+errors. Founder renders stay outside the repo. Reviewed (round 5, below).
+
+**Fixes from the rule's sixth review (round 5, 2026-12-04).** It
+checked `6e68bc7` (round 4's fixes). No new leak and no broken film;
+small-screen layout of the tap-through cards (the simpler version and
+the stand-in story, which only the golfer sees), a stray number and
+wording:
+- Every tap-through card is now wholly in its box (the screen less 128
+  px of bars), with nothing to scroll, at 11 upright sizes from 320x568
+  to 414x896 and 6 on its side from 568x320 to 932x430. Before, at
+  568x320 the handicap card of a falling index had its unit on two lines
+  and "January" cut through by the box's edge (28 px over), the crew card
+  ran 32 to 64 px over and the last card 74 px (its invite line and
+  Invite friends below the box); at 740x360 the last card's Invite
+  friends was cut in half (34 px over) and its preview ran past the box;
+  upright, Invite friends was cut in half at 375x667 (39 px over; on the
+  live app it is in view there, with the card centred and its top and
+  "Watch again" cut instead) and below the box at 360x640 (66 px), and
+  at 375x553 the invite and the busy crew card's last line were below it.
+  Now (`StoryCard` and the last card in `StoryFallback.js`; arbitrary
+  media variants, the phone-on-its-side sizes in two exclusive ranges):
+  on its side 359 px tall or less the head is a step smaller (emoji
+  text-2xl, the big number's and unit's spaces 4 px, the unit text-base)
+  and the lines small text, and the last card leaves out "That's a wrap";
+  on its side the last card's preview is 112 px wide at 360 to 500 px
+  and 96 px below that (it was 128); on its side at any height "Bring
+  your golf buddies into 2027." sits beside its Invite friends button; on
+  any screen 700 px tall or less the stage has 8 px over and under its
+  card (was 16); upright
+  at 601 to 700 px the last card's preview is 128 px wide (was 160) with
+  less space over Share and the invite line; at 600 px or less the emoji
+  (text-4xl) and the big number (text-6xl) are a step smaller, the lines
+  closer, and the last card's preview 96 px wide (was 128) without
+  "That's a wrap". Upright screens taller than 700 px are unchanged
+  (390x844 and 414x896 pixel for pixel).
+- The crew card on a phone on its side opened its right-hand column with
+  a lowercase fragment, "and 6 comments, from 3 golfers", which finishes
+  the unit "reactions on your rounds" in the left one. It is now the
+  card's `more`, drawn under the unit with the big number in every
+  layout (upright it sits where it did).
+- The founder's birdie count was still in `plan.js`'s `BIRDIE_PACE`
+  note, `plan.test.js`'s pace test and `beats.test.js`'s count-up test
+  and its name (round 4 said those numbers were gone). They now say "a
+  whole grid" and `rich`'s 14 cells (12 birdies, an eagle and a hole in
+  one).
+- Wording: `ai_context.md`'s B4 said a grid goes on at 0.34 s past the
+  sixth badge, then faster (a grid of 7 to 13 never speeds up, and one of
+  14 or more is faster from the seventh; `plan.js`'s note and
+  `contracts.js` said the same), and the PR's first item still said "up
+  to 14"; the shared best round's 43 u of green (here, in
+  `ai_context.md` and in `6e68bc7`'s message, which is pushed and stays
+  as it is) holds for an 18-hole scorecard, and a nine's one-block card
+  gets about 76 u; round 4's "every card is wholly in its box" on its
+  side (above) and `ai_context.md`'s "so nothing starts below the box".
+
+**Checks** (round 5 fixes, 2026-12-04): Jest 157 suites, 2,929 tests
+passed, 1 todo (the invariance test's 66 unchanged and passing; five new
+or changed tap-through card tests fail on `6e68bc7`'s `StoryFallback.js`);
+ESLint 0 errors (the 2 known AuthContext warnings); API tests 76 of 76;
+production build OK (main bundle 253.46 kB gzip, unchanged; CSS 11.52
+kB, 0.23 kB more, the new size classes; the `/recap` chunk 67.74 kB gzip,
+0.48 kB more, 204,878 B raw). No shared output's code changed (the
+picture, the share text and the film are drawn by code this round
+doesn't touch; `plan.js` and `contracts.js` changed in comments only).
+From that build: every tap-through card, simpler version, of `rich`,
+`allPrivate`, `v1Only`, `typical`, `roadTrip`, `thinHbh` and the
+founder's year at 320x568, 360x640, 375x553, 375x667, 390x844, 568x320,
+667x375, 740x360, 844x390 and 932x430, and of `typical`, `allPrivate`,
+`v1Only` and `rich` in the stand-in story at eight of those sizes, with
+CSS animations off: every card wholly in its box (and at 375x548,
+390x664, 360x740, 414x736, 375x812 and 896x414 for `rich`, `typical`,
+`thinTotal` and the founder's year, on an earlier build with the same JS
+and CSS files); on the last card Share, Invite friends
+and "Watch again" each tapped where they are drawn, with no scroll, at
+nine sizes (the picture and the invite link shared, the first card
+back); 390x844 and 414x896 the same pixel for pixel as `6e68bc7`'s
+build. No page errors. Founder renders stay outside the repo. Not
+reviewed yet.
 
 **Privacy 3.6: proposed wording (not edited until the founder approves
 it).** The policy should name everything that is shown. Since the rule

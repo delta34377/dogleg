@@ -53,10 +53,11 @@ export const BEAT_ORDER = Object.freeze([
 /**
  * Durations in seconds, by beat id and variant. `handicap` is keyed by chart / short.
  * Three are worked out per film by plan.js and these are their bounds:
- * `birdies.few` / `birdies.grid` are the longest (birdieTiming: the cells land
- * about 3 a second up to 14 of them (0.34 s apart; 0.325 s with 14); a bigger
- * grid lands faster, the last by about 5.4 s (20 cells: 0.19 s apart, over 5
- * a second); the finished grid holds 3 s), and `map` is the
+ * `birdies.few` / `birdies.grid` are the longest (birdieTiming: up to 13
+ * cells land 0.34 s apart, under 3 a second; with 14 or more, every one after
+ * the sixth lands at one faster pace, the last by about 5.4 s (0.325 s apart
+ * at 14 cells, 0.19 s at 20, over 5 a second); the finished grid holds 3 s),
+ * and `map` is the
  * shortest (mapTour.js: the camera's visits; at most MAP_MAX_DUR).
  */
 export const BEAT_DURATIONS = Object.freeze({

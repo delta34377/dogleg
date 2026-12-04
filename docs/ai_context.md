@@ -1468,14 +1468,16 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   size; what the round has decides where it sits in it (`bestLayout`,
   from the beat's own data only): with the Dogleg Score chip (the app)
   the chip sits at the card's foot; without it, the block from the
-  eyebrow's top to the scorecard's foot (a shared best round with a
-  card: 43 u of green over and under it) or to its last line (no card)
-  is centred in the green card.
+  eyebrow's top to the scorecard's foot (a shared best round with an
+  18-hole card: 43 u of green over and under it; a nine's one-block card:
+  about 76 u) or to its last line (no card) is centred in the green
+  card.
 - The best-ball card, 8.0 s: the same scorecard on white, printed hole by
   hole by about 4.0 s, then held.
 - B4 birdies, 6.5 to 9.5 s (lite 6.0 s): badges land one at a time (0.34 s
-  apart for the first six; a longer grid goes on at that pace, then
-  faster, so the last has landed by about 5.4 s) while the count goes up
+  apart for up to 13 badges; with 14 or more, the ones after the sixth
+  land faster, all at one pace, 0.325 s at 14 and 0.19 s at 20, so the
+  last has landed by about 5.4 s) while the count goes up
   by one; the hole of the year is the solid green badge
   with the orange dot; the finished grid holds at least 3.0 s
   (`BIRDIE_PACE`). With no birdies, the pars.
@@ -1619,18 +1621,37 @@ DOGLEG SCORE; at most four tiles, two to a row, an odd last one across
 the row, one row 170 u tall and the block in the middle of the band, the
 label, number and line of a tile one block in its middle
 (`pictureTiles`, `tileBlock`); the tap-through cards' box never centres
-a card (the card's own `my-auto` does), so a tall last card scrolls from
-its top at 375x553; on a screen 600 px tall or less its preview is 128
-px wide, and on a phone on its side (landscape, 500 px tall or less: an
-arbitrary `[@media(orientation:landscape)_and_(max-height:500px)]:`
-variant, not a `screens` entry, which would break the app's `min-[...]`
-and `max-[...]` variants) the card is two columns, the preview left and
-the words and buttons right, so Share is in view without a scroll (the
-installed app asks for portrait in `manifest.json`, but a browser tab
-turns); every other tap-through card on its side is two columns too
-(`StoryCard`: the emoji, heading, big number and unit, a little smaller,
-on the left; the lines, chips and note on the right, so nothing starts
-below the box; a card with nothing under its number keeps one column);
+a card (the card's own `my-auto` does), so a card taller than its box
+scrolls from its top; every card is sized to be wholly in its box (the
+screen less 128 px of bars) for the test seasons the harness renders, at
+11 upright sizes from 320x568 to 414x896 and 6 on its side from 568x320
+to 932x430 (round 5 of the share-safe rule's review; before, a falling
+handicap's two-line unit, the crew card and the last card's Invite
+friends ran past it at 568x320, 740x360, 375x667 and 360x640), with
+arbitrary media variants,
+not a `screens` entry (which would break the app's `min-[...]` and
+`max-[...]` variants): on a phone on its side (landscape, 500 px tall
+or less, `[@media(orientation:landscape)_and_(max-height:500px)]:`;
+the installed app asks for portrait in `manifest.json`, but a browser
+tab turns) a card is two columns (`StoryCard`: the emoji, heading, big
+number, unit and `more`, a little smaller, on the left; the lines, chips
+and note on the right; a card with nothing under its number keeps one
+column; the last card: the preview left, the words and buttons right,
+"Bring your golf buddies" beside Invite friends), with its sizes from
+`..._and_(min-height:360px)_and_(max-height:500px)]` and a step smaller
+from `..._and_(max-height:359px)]` (568x320: no "That's a wrap"), which
+never overlap; on a screen 700 px tall or less the stage has 8 px over
+and under its card (16 above that), and upright the last card's preview
+is 128 px wide (`[@media(min-height:601px)_and_(max-height:700px)]`)
+with smaller spaces; 600 px tall or less, the emoji and big number a
+step smaller, the spaces between lines too, and the last card's preview
+96 px wide, without "That's a wrap". Tailwind puts arbitrary
+variants in the order of their names, so where a short-screen class and
+a phone-on-its-side one set the same thing the second wins; two
+phone-on-its-side sizes set a thing only from their own exclusive
+variants. The crew card's "and N comments, from N golfers" is the
+card's `more`, drawn under its unit, never the first of its lines (on
+its side it opened the right-hand column, above the phrase it ends);
 "Watch again" sits in the bottom bar next to Done, outside the box that
 scrolls, so it is in view at every size; to par only from a real par at +9 or
 better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;

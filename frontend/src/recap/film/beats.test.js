@@ -903,9 +903,10 @@ describe('the pars grid fills its band', () => {
   })
 })
 
-// A year with 14 birdies. The count shows 1 when the first circle
-// lands, 2 with the second ... 14 with the last (it read 10, 10, 10, 11 ... 14)
-test('a grid of 14 birdies counts one per circle that lands', async () => {
+// rich: 14 cells (12 birdies, an eagle and a hole in one). The count
+// shows 1 when the first circle lands, 2 with the second ... 14 with the
+// last (count-ups started at 10 before founder feedback round 1)
+test('a grid of 14 cells counts one per circle that lands', async () => {
   const plan = planOf('rich')
   const beat = plan.beats.find((b) => b.id === 'birdies')
   const prep = await prepOf(plan)

@@ -93,7 +93,8 @@ const partnerLabel = (partner) => (partner?.username ? `@${partner.username}` : 
 // ---- The story ----------------------------------------------------------
 
 // The cards before the share card, from a normalizeRecap() result. Each is
-// { key, emoji, eyebrow, big, unit, lines, chips, footnote }. A card with
+// { key, emoji, eyebrow, big, unit, more, lines, chips, footnote } (`more`:
+// a line that finishes the unit's phrase, drawn with it). A card with
 // nothing to say is left out, and the copy never makes a bad year sound
 // bad: a handicap that went up is stated plainly, with no line under it.
 export function buildStoryCards(recap) {
@@ -261,10 +262,16 @@ export function buildStoryCards(recap) {
       used = 'invited'
     }
 
+    // "22 reactions on your rounds / and 6 comments, from 3 golfers": the
+    // unit's own second half (`more`), drawn under the unit with the big
+    // number, never as the first of the lines (on a phone on its side the
+    // lines are a column of their own, and the right one opened with
+    // "and 6 comments ...", above the phrase it ends; review of the
+    // share-safe rule, round 5)
+    const more = used === 'reactions' && recap.comments_received > 0
+      ? `and ${plural(recap.comments_received, 'comment')}, from ${plural(recap.fans, 'golfer')}`
+      : null
     const lines = []
-    if (used === 'reactions' && recap.comments_received > 0) {
-      lines.push(`and ${plural(recap.comments_received, 'comment')}, from ${plural(recap.fans, 'golfer')}`)
-    }
     if (recap.biggest_fan) {
       // Fans include golfers who only commented, so a year without any
       // reactions names the top commenter: count what they actually did
@@ -286,6 +293,7 @@ export function buildStoryCards(recap) {
       eyebrow: 'Your golf crew',
       big: formatCount(big),
       unit,
+      more,
       lines,
       footnote: cheered === 0 ? 'Your friends post rounds too. A reaction is one tap.' : null,
     })
@@ -604,16 +612,37 @@ function canShareExactly(payload) {
 
 // ---- The page -------------------------------------------------------------
 
-// A phone on its side, 500 px tall or less (the installed app asks for
-// portrait, but a browser tab turns): the card is two columns, the emoji,
-// heading, big number and its unit on the left, the lines, chips and note
-// on the right, a little smaller, so the whole card is in the box. At
-// 844x390 every card was taller than its 262 px box and each started its
-// lines below it, out of sight until a scroll, while a tap moves on
-// (review of the share-safe rule, round 4). An arbitrary media variant, as
-// on the last card: a `screens` entry would break the app's min-[...] and
-// max-[...] variants. A card with nothing under its number keeps one
-// column.
+// Every card fits the box between the bars, at every phone size (the box
+// is the screen less 128 px of bars; a tap moves on, so a line below the
+// box went unseen, and a button cut by its edge looked broken). Tailwind
+// only sees whole class names, so each size's classes are spelled out
+// with arbitrary media variants (a `screens` entry would break the app's
+// min-[...] and max-[...] variants):
+//   - [@media(orientation:landscape)_and_(max-height:500px)]: a phone on
+//     its side (the installed app asks for portrait, but a browser tab
+//     turns): two columns (review of the share-safe rule, rounds 3 and 4);
+//   - ..._and_(min-height:360px)_and_(max-height:500px)] and
+//     ..._and_(max-height:359px)]: its sizes, the second a step smaller
+//     (568x320: review of the rule, round 5); the two never overlap;
+//   - [@media(max-height:700px)] and [@media(max-height:600px)] (and the
+//     exclusive [@media(min-height:601px)_and_(max-height:700px)]): short
+//     screens, upright (375x667, 360x640, 375x553; round 5).
+// Where a short-screen class and a phone-on-its-side class set the same
+// thing, the second wins: Tailwind puts arbitrary variants in the order of
+// their names ("[@media(max-..." and "[@media(min-..." before
+// "[@media(orientation...").
+//
+// A story card on a phone on its side: the emoji, heading, big number and
+// its unit (and `more`) on the left, the lines, chips and note on the
+// right, a little smaller (at 844x390 every card was taller than its 262
+// px box and each started its lines below it, while a tap moves on: round
+// 4), and at 359 px tall or less a step smaller again, its lines in small
+// text (at 568x320 a falling index's unit took two lines and ran past the
+// box, and so did the crew card's lines: round 5). A card with nothing
+// under its number keeps one column. Upright on a screen 600 px tall or
+// less, the emoji and big number a step smaller and the lines closer (the
+// crew card of a busy year ran 39 px past the box at 375x553).
+const cx = (...parts) => parts.join(' ')
 function StoryCard({ card }) {
   const lines = card.lines || []
   const chips = card.chips || []
@@ -623,15 +652,47 @@ function StoryCard({ card }) {
   return (
     <div
       className={rest
-        ? 'w-full max-w-sm mx-auto my-auto text-center animate-fade-up [@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:500px)]:items-center [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8'
+        ? cx('w-full max-w-sm mx-auto my-auto text-center animate-fade-up',
+          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:500px)]:items-center [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')
         : 'w-full max-w-sm mx-auto my-auto text-center animate-fade-up'}
       data-testid="recap-card"
     >
       <div data-testid="recap-card-head">
-        <div className="text-5xl mb-4 [@media(orientation:landscape)_and_(max-height:500px)]:text-3xl [@media(orientation:landscape)_and_(max-height:500px)]:mb-1" aria-hidden="true">{card.emoji}</div>
+        <div
+          className={cx('text-5xl mb-4 [@media(max-height:600px)]:text-4xl [@media(max-height:600px)]:mb-2',
+            '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:text-3xl [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mb-1',
+            '[@media(orientation:landscape)_and_(max-height:359px)]:text-2xl [@media(orientation:landscape)_and_(max-height:359px)]:mb-0')}
+          aria-hidden="true"
+        >
+          {card.emoji}
+        </div>
         <p className="text-xs font-semibold uppercase tracking-widest text-green-200">{card.eyebrow}</p>
-        <p className="mt-3 text-7xl sm:text-8xl font-extrabold leading-none tabular-nums break-words [@media(orientation:landscape)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:text-6xl" data-testid="recap-card-big">{card.big}</p>
-        {card.unit && <p className="mt-3 text-xl font-semibold [@media(orientation:landscape)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:text-lg">{card.unit}</p>}
+        <p
+          className={cx('mt-3 text-7xl sm:text-8xl font-extrabold leading-none tabular-nums break-words [@media(max-height:600px)]:text-6xl',
+            '[@media(orientation:landscape)_and_(max-height:500px)]:text-6xl',
+            '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-2',
+            '[@media(orientation:landscape)_and_(max-height:359px)]:mt-1')}
+          data-testid="recap-card-big"
+        >
+          {card.big}
+        </p>
+        {card.unit && (
+          <p
+            className={cx('mt-3 text-xl font-semibold [@media(max-height:600px)]:mt-2',
+              '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:text-lg',
+              '[@media(orientation:landscape)_and_(max-height:359px)]:mt-1 [@media(orientation:landscape)_and_(max-height:359px)]:text-base')}
+          >
+            {card.unit}
+          </p>
+        )}
+        {card.more && (
+          <p
+            className="mt-3 text-base text-green-50 [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-1"
+            data-testid="recap-card-more"
+          >
+            {card.more}
+          </p>
+        )}
       </div>
       {rest && (
         <div data-testid="recap-card-rest">
@@ -640,8 +701,8 @@ function StoryCard({ card }) {
               key={line}
               data-testid="recap-card-part"
               className={i === 0 && first === 'lines'
-                ? 'mt-3 text-base text-green-50 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
-                : 'mt-3 text-base text-green-50 [@media(orientation:landscape)_and_(max-height:500px)]:mt-2'}
+                ? 'mt-3 text-base text-green-50 [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:359px)]:text-sm'
+                : 'mt-3 text-base text-green-50 [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(max-height:359px)]:mt-1 [@media(orientation:landscape)_and_(max-height:359px)]:text-sm'}
             >
               {line}
             </p>
@@ -650,8 +711,8 @@ function StoryCard({ card }) {
             <ul
               data-testid="recap-card-part"
               className={first === 'chips'
-                ? 'mt-5 flex flex-wrap justify-center gap-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
-                : 'mt-5 flex flex-wrap justify-center gap-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-3'}
+                ? 'mt-5 flex flex-wrap justify-center gap-2 [@media(max-height:600px)]:mt-4 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
+                : 'mt-5 flex flex-wrap justify-center gap-2 [@media(max-height:600px)]:mt-4 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-3 [@media(orientation:landscape)_and_(max-height:359px)]:mt-2'}
             >
               {chips.map((chip) => (
                 <li key={chip} className="px-3 py-1.5 rounded-full bg-white/15 text-sm font-medium">{chip}</li>
@@ -662,8 +723,8 @@ function StoryCard({ card }) {
             <p
               data-testid="recap-card-part"
               className={first === 'footnote'
-                ? 'mt-6 text-sm text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
-                : 'mt-6 text-sm text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:mt-3'}
+                ? 'mt-6 text-sm text-green-200 [@media(max-height:600px)]:mt-4 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
+                : 'mt-6 text-sm text-green-200 [@media(max-height:600px)]:mt-4 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-3 [@media(orientation:landscape)_and_(max-height:359px)]:mt-2'}
             >
               {card.footnote}
             </p>
@@ -830,20 +891,46 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
   let body
   if (onShareCard) {
     body = (
-      // (a phone on its side, 500 px tall or less: the preview on the
-      // left, the words and buttons on the right, so Share is in view
-      // without a scroll; at 844x390 it started below the box. Review of
-      // the share-safe rule, round 3)
+      // Every part of it in the box at every phone size (see StoryCard's
+      // note on the variants):
+      //  - a phone on its side, 500 px tall or less: the preview on the
+      //    left, the words and buttons on the right, so Share is in view
+      //    without a scroll (at 844x390 it started below the box; review
+      //    of the share-safe rule, round 3), and "Bring your golf buddies"
+      //    beside its Invite friends button, the preview a step smaller,
+      //    and 359 px tall or less (568x320) without "That's a wrap" (at
+      //    740x360 Invite friends was cut by the box's edge, and the
+      //    preview ran past it; at 568x320 the invite was below it);
+      //  - upright, 700 px tall or less: a smaller preview and less space
+      //    (Invite friends was cut in half at 375x667 and below the box at
+      //    360x640), and 600 px or less a smaller one still, without
+      //    "That's a wrap" (Share fits at 375x553 since round 2, Invite
+      //    friends now too). Review of the rule, round 5.
       <div
-        className="w-full max-w-sm mx-auto my-auto text-center animate-fade-up [@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-[auto_minmax(0,1fr)] [@media(orientation:landscape)_and_(max-height:500px)]:grid-rows-[repeat(6,auto)_1fr] [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8"
+        className={cx('w-full max-w-sm mx-auto my-auto text-center animate-fade-up',
+          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-[auto_minmax(0,1fr)] [@media(orientation:landscape)_and_(max-height:500px)]:grid-rows-[repeat(5,auto)_1fr] [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')}
         data-testid="recap-card"
       >
-        <p className="text-xs font-semibold uppercase tracking-widest text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2">That's a wrap</p>
-        <h2 className="mt-2 text-2xl font-bold [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2">Share your {storyYear}</h2>
-        {/* (on a short screen, 600 px or less, a smaller preview, so
-            Share fits above the bottom bar at 375x553: review of the rule,
-            round 2) */}
-        <div className="mt-4 mx-auto w-40 sm:w-48 [@media(max-height:600px)]:w-32 aspect-[9/16] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/25 bg-green-900/50 flex items-center justify-center [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-span-7 [@media(orientation:landscape)_and_(max-height:500px)]:self-start" data-testid="recap-preview">
+        <p
+          className={cx('text-xs font-semibold uppercase tracking-widest text-green-200 [@media(max-height:600px)]:hidden',
+            '[@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:block')}
+          data-testid="recap-wrap-eyebrow"
+        >
+          That's a wrap
+        </p>
+        <h2
+          className={cx('mt-2 text-2xl font-bold [@media(max-height:600px)]:mt-0',
+            '[@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-2')}
+        >
+          Share your {storyYear}
+        </h2>
+        <div
+          className={cx('mt-4 mx-auto w-40 sm:w-48 [@media(min-height:601px)_and_(max-height:700px)]:w-32 [@media(max-height:600px)]:w-24 [@media(max-height:600px)]:mt-3',
+            'aspect-[9/16] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/25 bg-green-900/50 flex items-center justify-center',
+            '[@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-span-6 [@media(orientation:landscape)_and_(max-height:500px)]:self-start',
+            '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:w-28')}
+          data-testid="recap-preview"
+        >
           {image.preview ? (
             <img src={image.preview} alt={`Your ${storyYear} on Dogleg, ready to share`} className="w-full h-full object-cover" />
           ) : image.status === 'error' ? (
@@ -857,21 +944,33 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
           onClick={shareImage}
           disabled={!image.blob}
           aria-disabled={sharing ? 'true' : undefined}
-          className="mt-5 w-full py-3 rounded-xl bg-white text-green-800 font-semibold hover:bg-green-50 disabled:opacity-60 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-4"
+          className={cx('mt-5 w-full py-3 rounded-xl bg-white text-green-800 font-semibold hover:bg-green-50 disabled:opacity-60 [@media(min-height:601px)_and_(max-height:700px)]:mt-4 [@media(max-height:600px)]:mt-3',
+            '[@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-3 [@media(orientation:landscape)_and_(max-height:359px)]:mt-2')}
         >
           {sharing ? 'Sharing…' : 'Share'}
         </button>
-        <p className="mt-2 text-xs text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2" aria-live="polite">
+        <p
+          className="mt-2 text-xs text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(max-height:359px)]:mt-1"
+          aria-live="polite"
+        >
           {shareNote || 'Post it to your story or send it to the group chat.'}
         </p>
-        <p className="mt-6 text-sm text-green-50 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-4">Bring your golf buddies into {storyYear + 1}.</p>
-        <InviteButton
-          variant="secondary"
-          className="mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2"
-          label="Invite friends"
-          channel="recap"
-          onShared={(method) => trackEvent('recap_invite', { year: storyYear, method })}
-        />
+        <div
+          className={cx('[@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(max-height:500px)]:flex [@media(orientation:landscape)_and_(max-height:500px)]:items-center [@media(orientation:landscape)_and_(max-height:500px)]:gap-4 [@media(orientation:landscape)_and_(max-height:500px)]:text-left',
+            '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-3 [@media(orientation:landscape)_and_(max-height:359px)]:mt-2')}
+          data-testid="recap-invite"
+        >
+          <p className="mt-6 text-sm text-green-50 [@media(min-height:601px)_and_(max-height:700px)]:mt-4 [@media(max-height:600px)]:mt-3 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:500px)]:flex-1 [@media(orientation:landscape)_and_(max-height:500px)]:min-w-0">
+            Bring your golf buddies into {storyYear + 1}.
+          </p>
+          <InviteButton
+            variant="secondary"
+            className="mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:500px)]:w-48 [@media(orientation:landscape)_and_(max-height:500px)]:shrink-0"
+            label="Invite friends"
+            channel="recap"
+            onShared={(method) => trackEvent('recap_invite', { year: storyYear, method })}
+          />
+        </div>
       </div>
     )
   } else {
@@ -915,9 +1014,10 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
           box: a card taller than the box then starts at its top and
           scrolls, where centring pushed its heading above the top edge,
           out of reach (the last card at 375x553; review of the share-safe
-          rule, round 1) */}
+          rule, round 1). On a screen 700 px tall or less, 8 px over and
+          under it rather than 16 (round 5). */}
       <div
-        className={`flex-1 min-h-0 overflow-y-auto flex flex-col px-6 py-4 ${onShareCard ? '' : 'cursor-pointer select-none'}`}
+        className={`flex-1 min-h-0 overflow-y-auto flex flex-col px-6 py-4 [@media(max-height:700px)]:py-2 ${onShareCard ? '' : 'cursor-pointer select-none'}`}
         onClick={onShareCard ? undefined : handleTap}
         data-testid="recap-stage"
       >

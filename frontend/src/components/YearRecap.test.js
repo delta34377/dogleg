@@ -244,6 +244,25 @@ describe('the story', () => {
     expect(land(screen.getByTestId('recap-card'))).toContain('grid')
     expect(land(screen.getByTestId('recap-preview'))).toContain('col-start-1')
     expect(land(screen.getByRole('button', { name: 'Share' }))).toContain('col-start-2')
+    // "Bring your golf buddies" beside its Invite friends button, and the
+    // card's sizes by the screen's height, so all of it is in the box: at
+    // 740x360 Invite friends was cut by the box's edge, at 375x667 cut in
+    // half, at 360x640 below the box (review of the rule, round 5; the
+    // harness renders every size)
+    const invite = screen.getByTestId('recap-invite')
+    expect(land(invite)).toEqual(expect.arrayContaining(['col-start-2', 'flex', 'items-center']))
+    expect(invite).toContainElement(screen.getByText('Bring your golf buddies into 2027.'))
+    expect(invite).toContainElement(screen.getByRole('button', { name: 'Invite friends' }))
+    const sized = (el, variant) => el.className.split(/\s+/)
+      .filter((c) => c.startsWith(`${variant}:`)).map((c) => c.slice(variant.length + 1))
+    const preview = screen.getByTestId('recap-preview')
+    expect(sized(preview, '[@media(min-height:601px)_and_(max-height:700px)]')).toContain('w-32')
+    expect(sized(preview, '[@media(max-height:600px)]')).toContain('w-24')
+    expect(sized(preview, '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]')).toContain('w-28')
+    // (600 px tall or less, and on its side 359 px or less, no "That's a wrap")
+    expect(sized(screen.getByTestId('recap-wrap-eyebrow'), '[@media(max-height:600px)]')).toContain('hidden')
+    expect(sized(screen.getByTestId('recap-wrap-eyebrow'), '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]')).toContain('block')
+    expect(sized(screen.getByTestId('recap-stage'), '[@media(max-height:700px)]')).toContain('py-2')
     // Watch again sits in the bar next to Done, outside the box that
     // scrolls (at the card's foot it started below the box on a phone on
     // its side and at 375x553 and 375x667; review of the rule, round 4)
@@ -262,23 +281,39 @@ describe('the story', () => {
   // its box (262 px at 844x390) and started its lines below it, while a
   // tap moves on. Its words under the big number go in a second column,
   // and the head is a little smaller (review of the share-safe rule, round
-  // 4; the harness renders it). A card with nothing under its number keeps
+  // 4; the harness renders it), a step smaller again at 359 px tall or
+  // less (at 568x320 a falling handicap's two-line unit and the crew card
+  // ran past the box: round 5). A card with nothing under its number keeps
   // one column.
   test('a phone on its side: each card is two columns, the lines next to the big number', async () => {
     supabase.rpc.mockResolvedValue({ data: FULL, error: null })
     renderRecap()
     await screen.findByText('rounds posted')
-    const land = (el) => el.className.split(/\s+/)
-      .filter((c) => c.startsWith('[@media(orientation:landscape)_and_(max-height:500px)]:')).map((c) => c.split(']:')[1])
+    const SIDE = '[@media(orientation:landscape)_and_(max-height:500px)]'
+    const SIDE_L = '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]'
+    const SIDE_S = '[@media(orientation:landscape)_and_(max-height:359px)]'
+    const sized = (el, variant) => el.className.split(/\s+/)
+      .filter((c) => c.startsWith(`${variant}:`)).map((c) => c.slice(variant.length + 1))
+    const land = (el) => sized(el, SIDE)
     for (let i = 0; i < 6; i++) {
       const card = screen.getByTestId('recap-card')
       expect(land(card)).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'max-w-2xl']))
       expect(within(card).getByTestId('recap-card-head')).toContainElement(within(card).getByTestId('recap-card-big'))
-      expect(land(within(card).getByTestId('recap-card-big'))).toEqual(expect.arrayContaining(['text-6xl', 'mt-2']))
+      const big = within(card).getByTestId('recap-card-big')
+      expect(land(big)).toContain('text-6xl')
+      expect(sized(big, SIDE_L)).toContain('mt-2')
+      expect(sized(big, SIDE_S)).toContain('mt-1')
+      // (the two sizes never both apply, and the plain one sets no space
+      // that either changes: the smaller would lose to it, as Tailwind puts
+      // arbitrary variants in the order of their names)
+      expect(land(big).filter((c) => /^mt-/.test(c))).toEqual([])
       // the right column's first line has no space over it
       const [firstPart, ...others] = within(within(card).getByTestId('recap-card-rest')).getAllByTestId('recap-card-part')
       expect(land(firstPart)).toContain('mt-0')
-      others.forEach((el) => expect(land(el)).not.toContain('mt-0'))
+      others.forEach((el) => {
+        expect(land(el)).not.toContain('mt-0')
+        expect(sized(el, SIDE_S).some((c) => /^mt-/.test(c))).toBe(true)
+      })
       next()
     }
     // the handicap went up with no line under it: one column
@@ -290,6 +325,26 @@ describe('the story', () => {
     expect(screen.getByText('handicap index, from 12.1 in January')).toBeInTheDocument()
     expect(land(screen.getByTestId('recap-card'))).not.toContain('grid')
     expect(screen.queryByTestId('recap-card-rest')).not.toBeInTheDocument()
+  })
+
+  // Review of the share-safe rule, round 5: "and 48 comments, from 17
+  // golfers" finishes the unit's phrase. As the first of the lines it
+  // opened the right-hand column on a phone on its side, above the phrase
+  // it ends; it sits under the unit, with the big number, in every layout
+  test('the crew card: "and N comments" stays with its unit, never the first of the lines', async () => {
+    supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    for (let i = 0; i < 5; i++) next()
+    const head = screen.getByTestId('recap-card-head')
+    expect(within(head).getByText('reactions on your rounds')).toBeInTheDocument()
+    expect(within(head).getByTestId('recap-card-more')).toHaveTextContent('and 48 comments, from 17 golfers')
+    // right after the unit, with the big number
+    expect(within(head).getAllByText(/\S/).map((el) => el.textContent))
+      .toEqual(['🙌', 'Your golf crew', '212', 'reactions on your rounds', 'and 48 comments, from 17 golfers'])
+    const [firstPart] = within(screen.getByTestId('recap-card-rest')).getAllByTestId('recap-card-part')
+    expect(firstPart).toHaveTextContent('Biggest fan: @mike (34 reactions)')
+    expect(screen.getByTestId('recap-card-rest')).not.toHaveTextContent(/comments, from/)
   })
 
   // Review of the share-safe rule, round 1: the box no longer centres its
@@ -896,6 +951,13 @@ describe('buildStoryCards', () => {
     expect(cards[2]).toMatchObject({ big: '20.6', unit: 'handicap index, from 20.0 in January', lines: [] })
   })
 
+  test('reactions and comments: the comments finish the unit (`more`), the lines start with the fan', () => {
+    const social = buildStoryCards(normalizeRecap(FULL)).find((c) => c.key === 'social')
+    expect(social).toMatchObject({ big: '212', unit: 'reactions on your rounds', more: 'and 48 comments, from 17 golfers' })
+    expect(social.lines[0]).toBe('Biggest fan: @mike (34 reactions)')
+    expect(social.lines.join(' ')).not.toMatch(/comments, from/)
+  })
+
   test('the best round\'s chips: its own Dogleg Score only, to par only at +9 or better', () => {
     const same = buildStoryCards(normalizeRecap({ ...FULL, best_dogleg_round: { ...FULL.best_dogleg_round, id: 'r-best' } }))
     expect(same.find((c) => c.key === 'best').chips).toEqual(['+7 vs par', '🐶 9.4/10 best Dogleg Score'])
@@ -942,7 +1004,7 @@ describe('buildStoryCards', () => {
       biggest_fan: { id: 'u-bob', username: 'bob', reactions: 0, comments: 4 },
     }))
     const social = cards.find((c) => c.key === 'social')
-    expect(social).toMatchObject({ big: '4', unit: 'comments on your rounds' })
+    expect(social).toMatchObject({ big: '4', unit: 'comments on your rounds', more: null })
     expect(social.lines).toContain('Biggest fan: @bob (4 comments)')
     expect(social.lines.join(' ')).not.toMatch(/0 reactions/)
   })

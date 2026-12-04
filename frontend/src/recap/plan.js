@@ -592,6 +592,10 @@ function planMap(film) {
     ? farthestText(m.farthest)
     : m.within25 ? within25Line(m.within25.k, m.within25.ofShort) : null
   const endParts = m.farthest ? farthestParts(m.farthest) : null
+  // The clubs the end line names: the map names them first after the most
+  // played, where they have room (beats/map.js)
+  const endKeys = m.farthest ? [m.farthest.fromKey, m.farthest.clubKey].filter(Boolean)
+    : m.within25 ? [m.pins[0].clubKey] : []
   const facts = [`map:${m.pins.length}`, ...m.pins.map((p) => `pin:${p.clubKey}`)]
   if (m.captions) m.stops.forEach((s) => facts.push(`stop:${s.roundId}`))
   if (m.farthest) facts.push(`farthest:${m.farthest.clubKey}`)
@@ -623,6 +627,7 @@ function planMap(film) {
       tour,
       endLine,
       endParts,
+      endKeys,
       watermark: watermark(film),
     },
   }

@@ -18,7 +18,7 @@ import { drawFilm } from './drawFilm'
 import { createLayerCache } from './layers'
 import { COLORS } from './theme'
 import { BEATS } from './beats'
-import { INTRO_HOLD, LABELS_IN, LABEL_GAP, PIN_AIR, ROW_AIR, arcPoints, crossings, labelFadeIn, labelsAt, levelWith, ownLines, placeLabels, popAt, regionLabel, viewKey } from './beats/map'
+import { INTRO_HOLD, LABELS_IN, LABEL_BOUNDS, LABEL_GAP, PIN_AIR, ROW_AIR, arcPoints, crossings, labelFadeIn, labelPlaces, labelsAt, levelWith, ownLines, placeLabels, popAt, regionLabel, viewKey } from './beats/map'
 
 let mock
 beforeAll(() => { mock = installCanvasMock() })
@@ -439,14 +439,23 @@ test('on the whole map a label is never on another club\'s row beside its pin, n
   expect(levelWith([300, 410], [100, 402, 263, 415])).toBe(true)
   expect(levelWith([263 + ROW_AIR + 1, 410], [100, 402, 263, 415])).toBe(false)
   expect(levelWith([290, 422], [100, 402, 263, 415])).toBe(false)
-  // with no place clear of the others, the whole map leaves a label out; a
-  // close-up's card still names the club
+  // with no place next to its own pin (each fits only on the other's row,
+  // or as near the other pin), a name is left out, on the whole map and on
+  // a close-up's card alike (review round 5: the card used to take any
+  // place that touched nothing, beside the other club's pin)
   const tight = [{ clubKey: 'a', label: 'Synthetic A', xy: [180, 340] }, { clubKey: 'b', label: 'Synthetic B', xy: [205, 340] }]
   const walls = [296, 318, 324, 330, 336, 341, 346, 352, 358, 364, 372].map((y) => flat(60, 300, y))
   const strictly = placeLabels(tight, () => 140, walls, [60, 300, 300, 380], { strict: true })
   const loosely = placeLabels(tight, () => 140, walls, [60, 300, 300, 380])
   expect(strictly.size).toBe(0)
-  expect(loosely.size).toBe(2)
+  expect(loosely.size).toBe(0)
+  // ...while a card still takes a place nearer another name than LABEL_GAP
+  // (never touching it) rather than leave a club unnamed
+  const pair = [{ clubKey: 'a', label: 'Synthetic A', xy: [100, 340] }, { clubKey: 'b', label: 'Synthetic B', xy: [100, 362] }]
+  const card = placeLabels(pair, () => 60, [], [60, 320, 300, 380])
+  expect(card.size).toBe(2)
+  expect(boxGap(labelBox(card.get('a')), labelBox(card.get('b')))).toBeLessThan(LABEL_GAP)
+  expect(placeLabels(pair, () => 60, [], [60, 320, 300, 380], { strict: true }).size).toBe(1)
 })
 
 test('a planned film\'s whole map: no label on another club\'s row beside its pin, nor over a line to or from its pin', async () => {
@@ -519,11 +528,17 @@ test('on the whole map a label never sits over a line to or from its own pin', (
 // pin's row) were hard rules, so a home club ringed by trips lost its name
 // in about a quarter of synthetic seasons while the smaller clubs around it
 // kept theirs, and with no replay (a backfilled season) nothing named it at
-// all. PIN_AIR is a preference again, and the first pin (the most played,
-// the anchor of "Farthest from ...") takes the place that breaks the fewest
-// rules when none keeps them all
+// all. PIN_AIR is a preference again. Review round 5 (the lead's rules): the
+// first pin (the most played, the anchor of "Farthest from ...") takes a
+// place over a line of its own (on a tag) when every place next to its pin
+// lies over one; it never takes a place on another club's row or nearer
+// another pin (rule 1 comes first: there it is left out, and the end line
+// or a caption names it)
 
-test('the most played club keeps its name when only another pin\'s row has room for it', () => {
+// A straight line between two points, as many points as the map's arcs
+const line = (a, b) => Array.from({ length: 41 }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / 40, a[1] + ((b[1] - a[1]) * i) / 40])
+
+test('the most played club keeps its name over a line of its own, never beside another club\'s pin', () => {
   const H = { clubKey: 'h', label: 'Synthetic Harbor', xy: [180, 340], big: true }
   const R = { clubKey: 'r', label: 'Synthetic Ridge', xy: [323, 344], big: false }
   const L = { clubKey: 'l', label: 'Synthetic River', xy: [37, 336], big: false }
@@ -531,10 +546,21 @@ test('the most played club keeps its name when only another pin\'s row has room 
   const bounds = [60, 320, 300, 360]
   const w = () => 100
   expect(placeLabels([H, R, L], w, [], bounds, { strict: true }).has('h')).toBe(false)
-  const kept = placeLabels([H, R, L], w, [], bounds, { strict: true, keepFirst: true }).get('h')
-  expect(kept).toEqual(expect.objectContaining({ align: 'left', crossed: false }))
+  expect(placeLabels([H, R, L], w, [], bounds, { strict: true, keepFirst: true }).has('h')).toBe(false)
+  // trips from H in eight directions: every place next to H lies over one
+  const far = [[330, 340], [30, 340], [180, 190], [180, 490], [320, 200], [40, 200], [320, 480], [40, 480]]
+  const trips = far.map((q) => line(H.xy, q))
+  const F = { clubKey: 'f', label: 'Synthetic Far', xy: [60, 470], big: false }
+  expect(placeLabels([H, F], () => 60, trips, LABEL_BOUNDS, { strict: true }).has('h')).toBe(false)
+  const kept = placeLabels([H, F], () => 60, trips, LABEL_BOUNDS, { strict: true, keepFirst: true }).get('h')
+  expect(kept).toEqual(expect.objectContaining({ crossed: true }))
+  const ownCrossed = (l) => crossings(l.box, ownLines(H.xy, trips))
+  // (the place the fewest of its lines cross)
+  const least = Math.min(...labelPlaces(H.xy, 60, true).filter((c) => c.box[0] >= 24 && c.box[2] <= 336).map((c) => crossings(c.box, ownLines(H.xy, trips))))
+  expect(least).toBeGreaterThan(0)
+  expect(ownCrossed(kept)).toBe(least)
   // only the first pin: a club after it is still left out
-  expect(placeLabels([R, H, L], w, [], bounds, { strict: true, keepFirst: true }).has('h')).toBe(false)
+  expect(placeLabels([F, H], () => 60, trips, LABEL_BOUNDS, { strict: true, keepFirst: true }).has('h')).toBe(false)
   // PIN_AIR is a preference, for every club: with only the places above and
   // below a pin, each 15 u from another pin (on neither's row, nearer its
   // own), the label still goes above

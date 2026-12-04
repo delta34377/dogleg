@@ -1456,13 +1456,21 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   1.6 s with the club names fully in for all but 0.15 s of it (less only
   when a very busy replay is squeezed: about 1.0 s with six one-club stops
   in a row), and names the state (or two) in a free corner. Names
-  (`placeLabels`): on the whole map a name never sits on another club's
-  row (`ROW_AIR`), within 10 u of another name, nearer another pin than
-  its own, or over a line to or from its own pin; it keeps 16 u from
-  other pins (`PIN_AIR`) where it can; with no such place it is left out
-  of that view, except the first pin's (the most played), which takes the
-  place that breaks the fewest of those rules. A name an arc still
-  crosses sits on a white tag; a close-up names every club it can. It
+  (`placeLabels`, five rules in this order, every view, every caption;
+  `map.labels.test.js` checks them as properties): 1. only next to its
+  own pin: nearer it than any other pin (pins within 10 u, `SAME_SPOT`,
+  share one name) and on no other club's row (`ROW_AIR`), else left out;
+  2. the most played club (the first pin) is placed first on the whole
+  map, and where every place next to its pin lies over a line of its own
+  it takes one of those (fewest crossings, on a tag); 3. while a replay
+  caption is on, its club's spot wears that club's name, placed round the
+  names that stay, or none (`focusLabels`; no other name moves); 4. no
+  other name over a line to or from its own pin; 5. the end line's clubs
+  (`endKeys`) placed right after the most played. Then: never touching
+  another name, a pin's ring or the map's edge; on the land map 10 u from
+  other names (`LABEL_GAP`; a close-up's card may go nearer rather than
+  leave a club out); 16 u from other pins where it can (`PIN_AIR`); a
+  name an arc still crosses sits on a white tag. It
   ends on the whole map with one
   line about distance, fully in for 1.65 s (the shared film's is
   "Farthest apart: A and B, N miles"). Over
@@ -1535,8 +1543,8 @@ tile (`recapShareTiles` `streak: false`: `get_year_recap`'s streak counts
 private rounds, so it moved with a private round's week); the v1 story's
 picture after any engine failure inside `FilmView` (before or after the
 end screen) follows the same rules and the switches (`shareOptionsRef`,
-filled once the film's data is built; with no data yet, still no streak
-and no private best round's to-par); only a phone that can't play the
+filled once the film's data is built; with no data yet, no streak and no
+to-par at all, since a tie with a private round can't be checked); only a phone that can't play the
 film (`YearRecap`) gets v1's own picture; to par only from a real par at +9 or
 better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
@@ -1739,9 +1747,10 @@ registration in `src/serviceWorkerRegistration.js`):
 - It stores this build's `index.html` and `/static` files (Cache Storage
   `workbox-precache-v2-…`): the app's own code, no personal data. Measured
   on the Daylight build (2026-12-03, `claude/sleepy-carson-xx3ek6`): 37
-  files, about 2.3 MB on the phone, about 710 KB to download (32 files,
-  1.8 MB and 535 KB before the year-in-review film). The film's share of
-  that: the `/recap` chunk (188 KB, 63 KB gz), Mediabunny (228 KB, 59 KB
+  files, about 2.3 MB on the phone, about 715 kB to download with default
+  gzip (32 files, 1.8 MB and 535 kB before the year-in-review film; the
+  live build, before Daylight: 36 files, 687 kB). The film's share of
+  that: the `/recap` chunk (193 kB, 64.9 kB gz), Mediabunny (228 kB, 59 kB
   gz), the US map (36 KB, 11 KB gz), the Outfit ExtraBold font (14 KB) and
   the dog (`art/dogleg-dog.png`, 25 KB). Many more entries than the build's
   `asset-manifest.json` lists can be normal after a failed install (the

@@ -455,14 +455,17 @@ export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, ha
   fitText(`${formatCount(recap.holes)} holes · ${formatCount(recap.strokes)} strokes · ${plural(recap.courses, 'course')}`,
     20, 228, 320, 14, 500)
 
-  // Stat tiles, two to a row
+  // Stat tiles, two to a row; an odd last one in the middle of its row
+  // (review round 5: with the WEEK STREAK tile left out, five tiles left
+  // BADGES alone on the left of the third row)
   const tiles = recapShareTiles(recap, { handicap, vsPar, streak })
   const tileW = 154
   const tileH = 78
   const gap = 12
   const tilesTop = 262
   tiles.forEach((tile, i) => {
-    const x = 20 + (i % 2) * (tileW + gap)
+    const lone = i === tiles.length - 1 && i % 2 === 0
+    const x = lone ? 20 + (tileW + gap) / 2 : 20 + (i % 2) * (tileW + gap)
     const y = tilesTop + Math.floor(i / 2) * (tileH + 10)
     ctx.fillStyle = 'rgba(255,255,255,0.12)'
     roundRect(x, y, tileW, tileH, 14)

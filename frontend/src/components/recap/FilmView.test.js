@@ -262,6 +262,51 @@ describe('when the engine fails, the v1 story', () => {
   })
 })
 
+// Review round 5: with the film's data failing (buildFilmData throws), the
+// tie check above never ran, and v1's best round is the later of a tie: the
+// picture printed the to-par when a tied private round came before the
+// public best and left it out when it came after, so it told the private
+// round's place in the season. With no film data it never has the to-par
+test('buildFilmData throwing: a private round that ties the public best gives the same picture, before or after it', async () => {
+  withRadialGradient()
+  const season = (on) => {
+    const p = buildPersona('7e57a1e6', [
+      { c: 'papago', on: '2026-05-04', score: 88, hbh: true },
+      { c: 'papago', on: '2026-06-20', score: 79, hbh: true },
+      { c: 'kenmac', on, score: 79, hbh: true, private: true },
+    ], { tenure: { joined_on: '2024-04-01', rounds_before_year: 12 }, handicap: { start: 18, end: 16.5 } })
+    const raw = JSON.parse(JSON.stringify(p.raw))
+    return { recap: normalizeRecap(raw, 2026), wrap: normalizeWrap(raw.wrap), username: p.username }
+  }
+  const picture = async (s) => {
+    buildFilmData.mockImplementation(() => { throw new Error('odd data') })
+    const from = canvasMock.contexts.length
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <FilmView recap={s.recap} wrap={s.wrap} year={2026} username={s.username} onClose={jest.fn()} />
+      </MemoryRouter>,
+    )
+    expect(await findStory()).toBeInTheDocument()
+    const cards = () => canvasMock.contexts.slice(from).filter((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && e[1] === 'MY 2026 ON DOGLEG'))
+    // (the full-size picture, the one shared)
+    await waitFor(() => expect(cards().some((ctx) => ctx.__log.some((e) => e[0] === 'toBlob'))).toBe(true))
+    const full = cards().find((ctx) => ctx.__log.some((e) => e[0] === 'toBlob'))
+    const log = JSON.stringify(full.__log)
+    unmount()
+    return log
+  }
+  const before = season('2026-06-05')
+  const after = season('2026-06-28')
+  // (v1 gives the tie to the later round: the public one, then the private one)
+  expect([before.recap.best_round.is_private, after.recap.best_round.is_private]).toEqual([false, true])
+  expect(fallbackVsPar(null, before.recap)).toBe(false)
+  const a = await picture(before)
+  const b = await picture(after)
+  expect(a).toMatch(/BEST ROUND/)
+  expect(a).not.toMatch(/vs par/)
+  expect(b).toBe(a)
+}, 30000)
+
 describe('a part that fails validation is left out', () => {
   test('the app film drops it and plays on', async () => {
     validatePlan.mockImplementation((plan, prep) => {
@@ -407,6 +452,11 @@ describe('the poster', () => {
     expect(fallbackVsPar(film, { ...recap, best_round: { ...recap.best_round, is_private: true } })).toBe(false)
     expect(fallbackVsPar({ ...film, best: { ...film.best, hero: { ...film.best.hero, private: true } } }, recap)).toBe(false)
     expect(fallbackVsPar(null, null)).toBe(true)
+    // with no film data a tie can't be seen: no to-par whenever there is a best round
+    expect(fallbackVsPar(null, recap)).toBe(false)
+    expect(fallbackVsPar({ ...film, best: null }, recap)).toBe(false)
+    expect(fallbackVsPar({ ...film, rounds: [] }, recap)).toBe(false)
+    expect(fallbackVsPar(null, { ...recap, best_round: null })).toBe(true)
   })
 
   // Final pass round 5: a private round that ties the film's public best

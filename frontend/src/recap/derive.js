@@ -699,7 +699,7 @@ export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app
     }
     if (far && far.miles >= 10) {
       const [a, b] = [far.a, far.b].sort((x, y) => (x.short < y.short ? -1 : x.short > y.short ? 1 : 0))
-      farthest = { apart: true, fromShort: a.short, toShort: b.short, miles: Math.round(far.miles), clubKey: b.clubKey }
+      farthest = { apart: true, fromShort: a.short, toShort: b.short, miles: Math.round(far.miles), fromKey: a.clubKey, clubKey: b.clubKey }
     }
   } else if (names && anchor.short) {
     let far = null
@@ -708,7 +708,7 @@ export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app
       if (p.short && (!far || miles > far.miles)) far = { clubKey: p.clubKey, toShort: p.short, miles }
     }
     if (far && far.miles >= 10) {
-      farthest = { fromShort: anchor.short, toShort: far.toShort, miles: Math.round(far.miles), clubKey: far.clubKey }
+      farthest = { fromShort: anchor.short, toShort: far.toShort, miles: Math.round(far.miles), fromKey: anchor.clubKey, clubKey: far.clubKey }
     }
     if (pins.length >= 4) {
       const k = pins.slice(1).filter((p) => haversineMiles(anchor, p) <= 25).length

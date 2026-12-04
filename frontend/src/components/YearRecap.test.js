@@ -473,6 +473,29 @@ describe('the share image', () => {
   })
 })
 
+// Review round 5: standing in for the film's picture (no WEEK STREAK tile)
+// many years have an odd number of tiles; the last one sat alone on the
+// left of its row, an empty slot beside it. It sits in the middle now
+test('the picture\'s tiles: two to a row, an odd last one in the middle', async () => {
+  const at = []
+  HTMLCanvasElement.prototype.getContext.mockImplementation(() => new Proxy({}, {
+    get(target, prop) {
+      if (prop === 'fillText') return (text, x, y) => at.push([String(text), x, y])
+      if (prop === 'measureText') return (text) => ({ width: String(text).length * 8 })
+      if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} })
+      if (prop in target) return target[prop]
+      return () => {}
+    },
+  }))
+  const x = (label) => at.find(([t]) => t === label)[1]
+  const three = normalizeRecap({ ...FULL, reactions_received: 0, achievements_count: 0, best_dogleg_round: null })
+  await drawRecapImage({ recap: three, username: 'alex_fairway', inviteUrl: null, scale: 1, streak: false })
+  expect(['BEST ROUND', 'HANDICAP', 'BIRDIES'].map(x)).toEqual([32, 198, 115])
+  at.length = 0
+  await drawRecapImage({ recap: three, username: 'alex_fairway', inviteUrl: null, scale: 1 })
+  expect(['BEST ROUND', 'HANDICAP', 'BIRDIES', 'WEEK STREAK'].map(x)).toEqual([32, 198, 32, 198])
+})
+
 describe('other answers', () => {
   test('no rounds that year: one card that points at Add Round', async () => {
     supabase.rpc.mockResolvedValue({ data: EMPTY, error: null })

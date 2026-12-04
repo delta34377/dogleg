@@ -30,8 +30,8 @@ export { MAP_BOX }
 // Labels stay in the map box; on the card (a close-up, or a map drawn as
 // close as a metro area) they keep 8 u inside its edge, which they used to
 // run up to
-const LABEL_BOUNDS = [24, 180, 336, 500]
-const CARD_LABEL_BOUNDS = [32, 188, 328, 492]
+export const LABEL_BOUNDS = [24, 180, 336, 500]
+export const CARD_LABEL_BOUNDS = [32, 188, 328, 492]
 const MAX_LABELS = 8
 const CARD_R = 18
 // The replay's arcs (founder feedback round 2: the settled arcs, faded to a
@@ -61,41 +61,40 @@ const crossesLine = (box, pts) => pts.some((q, i) => {
 // How many arcs run through a label's box
 export const crossings = (box, lines) => lines.filter((pts) => crossesLine(box, pts)).length
 
-// lines: the arcs drawn in the view (screen u). A label goes beside, above
-// or below its pin where no arc runs through it; else at a diagonal place
-// no arc runs through; else where the fewest arcs do (a straight place
-// first). A label an arc still crosses is drawn on a small white tag
-// (`crossed`), so the line runs under it, not through its letters (the
-// halo alone left the arc in dashes through the text). Of the places
-// that fit, one a line to or from its own pin runs through comes last:
-// there the line ends under the name (review round 4: on the whole map the
-// year's last trip ran into its club's name, on a tag, and only a 3 u stub
-// reached the pin); on the whole map it is never taken (`strict`).
-// Places that keep LABEL_GAP from the labels already placed and PIN_AIR
-// from every other pin come first; only when a label has none does it take
-// one that merely doesn't touch them. (Verify round 1, Daylight: in a
-// close-up of two clubs a few miles apart the second label sat 6 u under
-// the first, with the other club's pin 11 u above it and its own below
-// left, so the two names read as one block and neither pin had a clear
-// name; a label is now nearer its own pin than any other).
-// A roomy place is also never level with another club's pin within ROW_AIR
-// of it: a name on a pin's row, beside it, reads as that pin's name (verify
-// round 2: on the whole map a club's name sat diagonally under its own pin,
-// on the row of a group of pins 27 u to its right, with the next club's
-// name 2 u under it).
-// `strict` (the land map, not a close-up's card): a label only ever takes
-// a place that is on no other club's row, keeps LABEL_GAP from the labels
-// placed, is nearer its own pin than any other, and that no line to or from
-// its own pin runs through; PIN_AIR is kept where it can be. A label with
-// no such place is left out of that view (if its club is one of the
-// replay's stops, that stop's caption names it). `keepFirst` (a view's own
-// labels, not those around a caption's club): the first pin, the most
-// played (the map's anchor, "Farthest from ..."), is never left out while
-// any place doesn't touch the others: it takes the one that breaks the
-// fewest of those rules, in that order (review round 4: the strict rules
-// left the most played club unnamed in up to a quarter of synthetic
-// seasons, the smaller clubs around it named). In a close-up a label still takes a place
-// that merely doesn't touch the others, so every club there has a name
+// The names on the map (`placeLabels`). After four review rounds of
+// patched edge cases (review round 5, the lead's rules), these hold in
+// every view, for every name, in this order:
+// 1. A name is only ever drawn next to its own pin: nearer its own pin than
+//    any other pin, and never level with another club's pin (on its rows,
+//    within ROW_AIR across: a name on a pin's row, beside it, reads as that
+//    pin's name; verify round 2). With no such place the name is left out
+//    (the replay's caption or the end line names the club).
+// 2. The most played club (the first pin, `keepFirst`: the app film's
+//    ringed pin, the anchor of "Farthest from ...") is named on the whole
+//    map: it is placed first, so another name gives way to it, and where
+//    every place next to its pin lies over a line of its own it takes the
+//    one fewest of them cross, on a tag. Only where no place is next to its
+//    own pin (rule 1) is it left out.
+// 3. While a replay caption is on, the names on its club's spot (pins
+//    within 10 u, which share one name) are the caption's club's or none
+//    (`focusLabels` in prepare, never a re-placed view: the other names
+//    stay as they are).
+// 4. No other name covers a line to or from its own pin (review round 4:
+//    the year's last trip ran into its club's name, on a tag, and only a
+//    3 u stub reached the pin).
+// 5. The end line's clubs come right after the most played (prepare
+//    orders the whole map's pins so), named where 1 to 4 allow.
+// Within those: a name never touches another name, a pin's ring (r 9) or
+// the map's edge; on the land map (`strict`) it keeps LABEL_GAP from the
+// names placed, while a close-up's card takes a place nearer than that
+// rather than leave a club unnamed (verify round 1: two names 6 u apart
+// read as one block). PIN_AIR from other pins is a preference. Then a
+// place beside, above or below the pin that no arc crosses, else a
+// diagonal one, else the one the fewest arcs cross (a straight place
+// first), on a small white tag (`crossed`) so the arc runs under the name,
+// not through its letters.
+// `fixed`: names already on the map ({ box }), kept clear of, as a focus
+// set's are; a pin without a label is never named but counts as a pin
 export const LABEL_GAP = 10
 export const PIN_AIR = 16
 export const ROW_AIR = 40
@@ -106,15 +105,30 @@ export const levelWith = (xy, b) => xy[1] + 5 > b[1] && xy[1] - 5 < b[3] && Math
 // (the lines that start or end at a pin, or at a pin on the same spot)
 export const ownLines = (xy, lines) => lines.filter((pts) => pts.length > 1
   && [pts[0], pts[pts.length - 1]].some((q) => Math.hypot(q[0] - xy[0], q[1] - xy[1]) < 10))
-// Lexicographic: the first key that differs
-const byKeys = (key) => (a, b) => {
-  const ka = key(a)
-  const kb = key(b)
-  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i]
-  return 0
+// Pins closer than this on screen are one spot: they share one name
+export const SAME_SPOT = 10
+// The places a name of width w can take round a pin at [x, y] (the app's
+// most played pin, `big`, is ringed wider), its text's anchor and its box
+export function labelPlaces([x, y], w, big = false) {
+  const o = big ? 13 : 12
+  const d = o - 3
+  return [
+    { x: x + o, y: y + 4.5, align: 'left', box: [x + o, y - 6, x + o + w, y + 7] },
+    { x: x - o, y: y + 4.5, align: 'right', box: [x - o - w, y - 6, x - o, y + 7] },
+    { x, y: y - 14, align: 'center', box: [x - w / 2, y - 25, x + w / 2, y - 12] },
+    { x, y: y + 24, align: 'center', box: [x - w / 2, y + 13, x + w / 2, y + 26] },
+    { x: x + d, y: y - d - 2, align: 'left', box: [x + d, y - d - 13, x + d + w, y - d] },
+    { x: x + d, y: y + d + 11, align: 'left', box: [x + d, y + d, x + d + w, y + d + 13] },
+    { x: x - d, y: y - d - 2, align: 'right', box: [x - d - w, y - d - 13, x - d, y - d] },
+    { x: x - d, y: y + d + 11, align: 'right', box: [x - d - w, y + d, x - d, y + d + 13] },
+  ]
 }
-export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS, { strict = false, keepFirst = false } = {}) {
-  const placed = []
+// Rule 1 for a box: nearer the pin at xy than any pin of `pins` off its
+// spot, and level with none of them
+const nextToOwnPin = (xy, box, pins) => pins.every((q) => Math.hypot(q.xy[0] - xy[0], q.xy[1] - xy[1]) < SAME_SPOT
+  || (pinToBox(q.xy, box) > pinToBox(xy, box) && !levelWith(q.xy, box)))
+export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS, { strict = false, keepFirst = false, fixed = [] } = {}) {
+  const placed = fixed.map((l) => l.box)
   // Every pin may wear a ring (r 7.5 while the replay stops there, r 9 round
   // the app's most-played pin): labels keep clear of it
   const taken = pins.map((p) => [p.xy[0] - 9, p.xy[1] - 9, p.xy[0] + 9, p.xy[1] + 9])
@@ -124,64 +138,42 @@ export function placeLabels(pins, measureFn, lines = [], bounds = LABEL_BOUNDS, 
   for (const pin of pins) {
     if (!pin.label || placed.length >= MAX_LABELS) continue
     // Pins on (nearly) the same spot at this scale share the first one's label
-    if (labelled.some((q) => Math.hypot(q.xy[0] - pin.xy[0], q.xy[1] - pin.xy[1]) < 10)) continue
+    if (labelled.some((q) => Math.hypot(q.xy[0] - pin.xy[0], q.xy[1] - pin.xy[1]) < SAME_SPOT)) continue
     const w = measureFn(pin.label)
-    const [x, y] = pin.xy
-    const o = pin.big ? 13 : 12
-    const d = o - 3
-    const candidates = [
-      { x: x + o, y: y + 4.5, align: 'left', box: [x + o, y - 6, x + o + w, y + 7] },
-      { x: x - o, y: y + 4.5, align: 'right', box: [x - o - w, y - 6, x - o, y + 7] },
-      { x, y: y - 14, align: 'center', box: [x - w / 2, y - 25, x + w / 2, y - 12] },
-      { x, y: y + 24, align: 'center', box: [x - w / 2, y + 13, x + w / 2, y + 26] },
-      { x: x + d, y: y - d - 2, align: 'left', box: [x + d, y - d - 13, x + d + w, y - d] },
-      { x: x + d, y: y + d + 11, align: 'left', box: [x + d, y + d, x + d + w, y + d + 13] },
-      { x: x - d, y: y - d - 2, align: 'right', box: [x - d - w, y - d - 13, x - d, y - d] },
-      { x: x - d, y: y + d + 11, align: 'right', box: [x - d - w, y + d, x - d, y + d + 13] },
-    ]
+    const candidates = labelPlaces(pin.xy, w, pin.big)
     const touches = (c) => !inside(c.box, bounds)
       || placed.some((b) => overlaps(b, c.box))
       || taken.some((b, i) => pins[i] !== pin && overlaps(b, c.box))
-    // (a pin on the same spot, which shares this label, doesn't count)
-    const others = pins.filter((q) => Math.hypot(q.xy[0] - x, q.xy[1] - y) >= 10)
     const own = ownLines(pin.xy, lines)
     const unstacked = (c) => !placed.some((b) => overlaps(near(b, LABEL_GAP), c.box))
-    const pinAir = (c) => !others.some((q) => pinToBox(q.xy, c.box) < PIN_AIR)
-    const level = (c) => others.some((q) => levelWith(q.xy, c.box))
-    const nearest = (c) => others.every((q) => pinToBox(q.xy, c.box) > pinToBox(pin.xy, c.box))
+    const pinAir = (c) => !pins.some((q) => Math.hypot(q.xy[0] - pin.xy[0], q.xy[1] - pin.xy[1]) >= SAME_SPOT && pinToBox(q.xy, c.box) < PIN_AIR)
     const ownCrossings = (c) => crossings(c.box, own)
-    const allowed = candidates.filter((c) => !touches(c))
-    let fits
-    if (!strict) {
-      // (in a close-up: roomy, else apart from the rest, else not touching)
-      const roomy = allowed.filter((c) => unstacked(c) && pinAir(c) && !level(c))
-      const apart = allowed.filter((c) => unstacked(c) && pinAir(c))
-      fits = roomy.length ? roomy : apart.length ? apart : allowed
-    } else {
-      const sound = allowed.filter((c) => unstacked(c) && !level(c) && nearest(c) && !ownCrossings(c))
-      const roomy = sound.filter(pinAir)
-      fits = roomy.length ? roomy : sound
-      if (!fits.length && pin === lead && allowed.length) {
-        const rulesBroken = (c) => [level(c) ? 1 : 0, ownCrossings(c), nearest(c) ? 0 : 1, pinAir(c) ? 0 : 1]
-        const fewest = [...allowed].sort(byKeys(rulesBroken))[0]
-        fits = allowed.filter((c) => byKeys(rulesBroken)(c, fewest) === 0)
-      }
+    // Rule 1, and a place clear of the other names, rings and the edge
+    const nextTo = candidates.filter((c) => !touches(c) && nextToOwnPin(pin.xy, c.box, pins))
+    // Rule 4
+    const sound = nextTo.filter((c) => !ownCrossings(c))
+    const apart = sound.filter(unstacked)
+    const roomy = apart.filter(pinAir)
+    let fits = roomy.length ? roomy : apart.length || strict ? apart : sound
+    if (!fits.length && pin === lead) {
+      // Rule 2: the most played club over a line of its own rather than unnamed
+      const kept = strict ? nextTo.filter(unstacked) : nextTo
+      const least = Math.min(...kept.map(ownCrossings))
+      fits = kept.filter((c) => ownCrossings(c) === least)
     }
     let ok = null
     let crossed = 0
     if (fits.length) {
-      const scored = fits.map((c) => ({ c, own: ownCrossings(c), n: crossings(c.box, lines), straight: candidates.indexOf(c) < 4 }))
-      const least = Math.min(...scored.map((s) => s.own))
-      const pool = scored.filter((s) => s.own === least)
-      const best = pool.find((s) => s.straight && !s.n) || pool.find((s) => !s.n)
-        || pool.reduce((a, b) => (b.n < a.n || (b.n === a.n && b.straight && !a.straight) ? b : a))
+      const scored = fits.map((c) => ({ c, n: crossings(c.box, lines), straight: candidates.indexOf(c) < 4 }))
+      const best = scored.find((s) => s.straight && !s.n) || scored.find((s) => !s.n)
+        || scored.reduce((a, b) => (b.n < a.n || (b.n === a.n && b.straight && !a.straight) ? b : a))
       ok = best.c
       crossed = best.n
     }
     if (ok) {
       placed.push(ok.box)
       labelled.push(pin)
-      out_.set(pin.clubKey, { text: pin.label, x: ok.x, y: ok.y, align: ok.align, crossed: crossed > 0, w })
+      out_.set(pin.clubKey, { text: pin.label, x: ok.x, y: ok.y, align: ok.align, crossed: crossed > 0, w, box: ok.box })
     }
   }
   return out_
@@ -448,9 +440,11 @@ const mapBeat = {
       }
     }
     const f = env.fonts.sans
-    // Each view's labels, placed clear of each other and of the pins there.
-    // In a close-up the stops shown in it go first (two clubs a mile apart
-    // share one label: the one the caption names, not the one played more)
+    // Each view's labels, placed clear of each other and of the pins there
+    // (placeLabels' rules). The whole map: the most played club first (rule
+    // 2), then the clubs the end line names (rule 5), then the rest, most
+    // played first. A close-up: the stops shown in it first, so two clubs a
+    // mile apart share the name of the one the replay stops at
     const shownIn = tour.views.map(() => [])
     d.stops.forEach((st, i) => {
       const a = tour.arcs[Math.max(0, i - 1)]
@@ -466,33 +460,48 @@ const mapBeat = {
       tour.arcs.forEach((a, i) => { if (a.view === k) last = i })
       return k === 0 ? arcs : arcs.slice(0, last + 1)
     }
-    // `focus`: the club a replay caption names goes first of all, so the
-    // label two clubs a mile apart share is the caption's, in every view
-    // (the whole map too: it used to keep the club played more, so the
-    // ring sat on a pin labelled with another club than the caption's)
-    const labelsFor = (k, focus = null) => {
+    const endKeys = Array.isArray(d.endKeys) ? d.endKeys : []
+    const rank = (k, pin, i) => {
+      if (k > 0) return shownIn[k].includes(pin.clubKey) ? shownIn[k].indexOf(pin.clubKey) : Infinity
+      if (i === 0) return -1
+      return endKeys.includes(pin.clubKey) ? endKeys.indexOf(pin.clubKey) : Infinity
+    }
+    // The pins in view k, in the order their names are placed, on screen
+    const pinsIn = (k) => pins.map((pin, i) => ({ pin, i, r: rank(k, pin, i) }))
+      .sort((a, b) => (a.r - b.r) || a.i - b.i)
+      .map(({ pin }) => ({ ...pin, xy: toScreen(pin.base, tour.views[k]) }))
+      .filter((pin) => inMapBox(pin.xy))
+    const placeIn = (k, shown, { fixed = [], keepFirst = false } = {}) => {
       const v = tour.views[k]
-      const first = (pin) => (pin.clubKey === focus ? -1 : shownIn[k].includes(pin.clubKey) ? shownIn[k].indexOf(pin.clubKey) : Infinity)
-      const ordered = pins.map((pin, i) => ({ pin, i })).sort((a, b) => (first(a.pin) - first(b.pin)) || a.i - b.i).map((x) => x.pin)
-      const shown = ordered.map((pin) => ({ ...pin, xy: toScreen(pin.base, v) })).filter((pin) => inMapBox(pin.xy))
       const lines = arcsIn(k).map((pts) => pts.map((q) => toScreen(q, v)))
       const onCard = bordersAlpha(v, baseZoom) < 0.5
-      const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f, LINE_WEIGHT), lines, onCard ? CARD_LABEL_BOUNDS : LABEL_BOUNDS, { strict: !onCard, keepFirst: focus === null })
+      const placed = placeLabels(shown, (s) => measure(env.measure, s, 13, f, LINE_WEIGHT), lines, onCard ? CARD_LABEL_BOUNDS : LABEL_BOUNDS, { strict: !onCard, keepFirst, fixed })
       const byKeyHere = new Map(shown.map((pin) => [pin.clubKey, pin]))
       return [...placed.entries()].map(([key, l]) => ({ ...l, clubKey: key, dx: l.x - byKeyHere.get(key).xy[0], dy: l.y - byKeyHere.get(key).xy[1] }))
     }
-    const labels = tour.views.map((_, k) => labelsFor(k))
-    // While a captioned stop is on, its club's label (only where that
-    // changes what the view shows: the club is in view, without its own)
+    const labels = tour.views.map((_, k) => placeIn(k, pinsIn(k), { keepFirst: k === 0 }))
+    // Rule 3: while a captioned stop is on, the names on its club's spot
+    // (pins within SAME_SPOT, which share one name) give way to the
+    // caption's club's, placed by the same rules round the names that stay;
+    // with no such place the spot has no name (its ring and the caption
+    // name it). Every other name stays where it is (review round 5: a view
+    // placed again round the caption's club dropped the most played club's
+    // name for that stop, and the strict rules could leave the caption's
+    // club unnamed so the ring wore its neighbour's name). Only where that
+    // changes what the view shows
     const focusLabels = new Map()
     d.stops.forEach((st) => {
       if (!st.caption) return
       tour.views.forEach((v, k) => {
         const id = `${k}:${st.clubKey}`
         if (focusLabels.has(id) || labels[k].some((l) => l.clubKey === st.clubKey)) return
-        if (!inMapBox(toScreen(byKey.get(st.clubKey).base, v))) return
-        const set = labelsFor(k, st.clubKey)
-        if (set.some((l) => l.clubKey === st.clubKey)) focusLabels.set(id, set)
+        const shown = pinsIn(k)
+        const me = shown.find((pin) => pin.clubKey === st.clubKey)
+        if (!me) return
+        const spot = new Set(shown.filter((pin) => Math.hypot(pin.xy[0] - me.xy[0], pin.xy[1] - me.xy[1]) < SAME_SPOT).map((pin) => pin.clubKey))
+        const stay = labels[k].filter((l) => !spot.has(l.clubKey))
+        const mine = placeIn(k, shown.map((pin) => (pin === me ? pin : { ...pin, label: null })), { fixed: stay })
+        if (mine.length || stay.length < labels[k].length) focusLabels.set(id, [...stay, ...mine])
       })
     })
     // Each view's corner label, where the land has faded (a close-up)
@@ -595,7 +604,8 @@ const mapBeat = {
         }
       })
       // Labels of the view the camera rests on (or is leaving); while a
-      // captioned stop is on, the caption's club wears the label it shares
+      // captioned stop is on, its spot wears the caption's club's name or
+      // none (its focus set, rule 3)
       const ls = labelsAt(tour, t, cam)
       if (ls.set !== null && ls.alpha > 0) {
         const focus = active >= 0 && p.captions && p.captions[active] ? p.stops[active].clubKey : null

@@ -70,7 +70,7 @@ test('typical', async () => {
   expect(s.courses).toEqual(['4 courses', 'In Arizona', 'Papago', '4 rounds', 'Encanto', '3 rounds', 'Grayhawk', '2 rounds', 'Ken McDonald', '2 rounds', ...WM])
   // (a map as close as a metro area is a plain card from the start: its
   // corner says where it is)
-  expect(s.map).toEqual(['4 courses', 'Papago', 'Encanto', 'Grayhawk', 'Ken McDonald', 'ARIZONA', 'Nov 15 · Papago', 'Farthest from Papago: Grayhawk, 16 miles', ...WM])
+  expect(s.map).toEqual(['4 courses', 'Papago', 'Grayhawk', 'Encanto', 'Ken McDonald', 'ARIZONA', 'Nov 15 · Papago', 'Farthest from Papago: Grayhawk, 16 miles', ...WM])
   expect(s.handicap).toEqual(['14.0', 'handicap index', 'MAY', 'NOV', '16.1', '14.0', 'Down 2.1 since May', ...WM])
   expect(s.end).toEqual(['dogleg.io', '2026', '@alex_fairway', 'So far in 2026', '80', 'BEST ROUND', '198', 'HOLES', '2', 'BIRDIES', '4', 'COURSES',
     '14.0', '↓2.1', 'HANDICAP', '968', 'SHOTS', 'Make your own year in golf', 'www.dogleg.io/j/alex_fairway/r'])

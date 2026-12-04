@@ -119,15 +119,17 @@ export function shareHandicapTile(film, on) {
 // the to-par showed only when the private one came first, and the picture
 // told the order of the two (final pass round 5). Either order now prints
 // the score alone.
+// With no film data (buildFilmData threw, or the film has no best round or
+// no rounds), a tie can't be seen: never the to-par then (review round 5:
+// with the film's data failing, v1's picture printed the to-par when the
+// tied private round came first and left it out when it came later)
 export function fallbackVsPar(film, recap) {
   const hero = film?.best?.hero
   if (hero?.private === true || recap?.best_round?.is_private === true) return false
   const rounds = Array.isArray(film?.rounds) ? film.rounds : []
-  if (hero && rounds.length) {
-    const ties = tiesBest(hero, rounds)
-    if (rounds.some((r) => r.private === true && r.id !== hero.id && ties(r))) return false
-  }
-  return true
+  if (!hero || !rounds.length) return !recap?.best_round
+  const ties = tiesBest(hero, rounds)
+  return !rounds.some((r) => r.private === true && r.id !== hero.id && ties(r))
 }
 
 const prefersReducedMotion = () => {
@@ -850,9 +852,11 @@ export default function FilmView(props) {
   const onFallback = useCallback(() => setFallback(true), [])
   // The v1 story here always stands in for the film's picture: no WEEK
   // STREAK tile (it counts private rounds, so it can tell a private round's
-  // week), nor a private best round's to-par, even when the engine fails
-  // before the film's data is built. FilmViewInner fills in the rest (the
-  // switches, the film's own reading of the handicap) once it has that data
+  // week), and, before the film's data is built, no to-par at all (a
+  // private round that ties the best can't be seen yet; fallbackVsPar).
+  // FilmViewInner fills in the rest (the switches, the film's own reading
+  // of the handicap, the to-par where no private round ties it) once it
+  // has that data
   const storyShareRef = useRef(null)
   if (storyShareRef.current === null) storyShareRef.current = { streak: false, vsPar: fallbackVsPar(null, recap) }
   const story = <StoryFallback recap={recap} year={year} username={username} onClose={onClose} shareOptionsRef={storyShareRef} />

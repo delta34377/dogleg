@@ -106,8 +106,9 @@ Last updated: 2026-12-03
 ## Year film: founder feedback round 1 and the Daylight look (built 2026-12-03, not live yet)
 
 Built on 2026-12-03 on `claude/sleepy-carson-xx3ek6` (code as of the
-fourth review's fixes, the commit after `4089451`), on top of the live
-film (PR #26). **Not live yet: it waits for the founder's "merge it".**
+fifth review's fixes, two commits after `4089451`), on top of the live
+film (PR #26: `origin/master`, `fe3bf07`; the local `master` branch is an
+old copy at PR #11, so compare with `origin/master`). **Not live yet: it waits for the founder's "merge it".**
 There is no SQL to paste (`year_wrap.sql` is unchanged) and the video
 kill switch works as before. The film's code map
 and rules: [ai_context.md](ai_context.md#year-in-review-the-film); its
@@ -144,8 +145,8 @@ the restyled `/j/{username}/r` landing card, the new preview picture's file
 name (`og-recap-v2.png`; `og-recap.png` kept), and the Feed banner and
 "Watch my 2026 film" button colours (signed-in screens only). No URL,
 route, redirect, gclid, gtag, conversion, `trackSignUpIfNew` or sign-up
-change, and no new tracking. Nothing in the fourth review's fixes touches
-those, so no second message is needed.
+change, and no new tracking. Nothing in the fourth or fifth review's
+fixes touches those, so no second message is needed.
 
 **Still open for the founder (their call, any time):** Privacy 3.6's third
 paragraph lists "weeks in a row" on the stand-in picture, which no longer
@@ -158,8 +159,10 @@ it.
 
 
 **What changed.** From the founder's notes on their own film: the
-best-ball card holds 8.0 s; birdies land one at a time (under 3 a
-second) and the finished grid holds at least 3 s (the part is 6.5 to
+best-ball card holds 8.0 s; birdies land one at a time, 0.34 s apart
+(about 3 a second) for up to 14 badges (a bigger grid speeds up so the
+last has landed by about 5.4 s: 20 badges land 0.19 s apart) and the
+finished grid holds at least 3 s (the part is 6.5 to
 9.5 s; 6.0 s in a lite film); every count runs 1, 2, 3 ... with the
 singular at 1 (count-ups no longer start at 10); the map's camera zooms in on groups of nearby courses
 (`mapTour.js`; the map is 8.0 to 11.5 s) and its replay never stops at the
@@ -191,7 +194,7 @@ Fixes from the Daylight review (same branch):
   Elsewhere (the courses list, the best round's course line, the map's
   captions and end line) a very long name is still shortened with "…".
 - The map: the label two nearby clubs share is the replay caption's club
-  while it is on; a close-up names its state in a free corner; a label an
+  while it is on (since the fifth review: that club's name or none); a close-up names its state in a free corner; a label an
   arc still crosses sits on a white tag; its border layers are cached by
   the view they paint (the app and share films shared one cache keyed by
   the view's index, so a share frame could show the app film's borders).
@@ -294,7 +297,11 @@ docs commit `4089451`, which no review had seen):
   the fewest rules. In about 3,000 synthetic seasons (a home metro and 1
   to 5 trips, with or without one far trip) the strict rules had left it
   unnamed in 2% to 14% of them (the review's own run: 25%); now in
-  0.1% to 3%, as at `14ad65f`, only where no place is free at all. The
+  0.1% to 3%, as at `14ad65f`, only where no place is free at all. (The
+  fifth review found this held for the map's own names only: while a
+  replay caption was on, the view was placed again round the caption's
+  club and could drop it, and "the fewest rules" could put it on another
+  club's row. Replaced by the five rules below.) The
   whole map names 2% to 4% fewer clubs than at `0b05414` there (names that
   sat over their own line); their own film names 3 clubs on it where it
   named 4.
@@ -309,27 +316,82 @@ docs commit `4089451`, which no review had seen):
   shortening, the 1-round film, the caption that names a club left off
   the whole map, and the ads heads-up (sent).
 
-**Final checks** (2026-12-03, on the code of the fourth review's fixes):
-- Jest: 155 suites, 2,829 tests passed, 1 todo. The same with the clock
-  moved to 2027-02-10 (a setup file kept outside the repo).
+Fixes from the fifth review (same branch; it checked `46f6f21`, which no
+review had seen):
+- The stand-in picture when the film's data can't be built at all
+  (`buildFilmData` throws): it printed the best round's to-par when a
+  tied private round came before the public best and left it out when it
+  came after (v1 gives a tie to the later round), so it told where the
+  private round fell in the season. With no film data the tie can't be
+  checked, so that picture never has the to-par now (`fallbackVsPar`).
+  Every other failure path already printed the score alone for a tie.
+- The map's names keep five rules, in this order, in every view and
+  under every caption (`placeLabels`, the lead's rules after four rounds
+  of patched edge cases):
+  1. a name is only next to its own pin: nearer it than any other pin
+     (pins within 10 u are one spot and share one name), on no other
+     club's row; with no such place it is left out (the caption or the
+     end line names the club);
+  2. the most played club is named on the whole map: it is placed first,
+     so other names give way to it, and only where every place next to
+     its pin lies over a line of its own does it take one of those (on a
+     tag); it is never on another club's row any more;
+  3. while a replay caption is on, its club's spot wears that club's name
+     or none, and every other name stays where it was (a view placed
+     again round the caption's club had dropped the most played club's
+     name for that stop, and the ring had worn its neighbour's name:
+     "Kierland" while the caption said Papago in a test season);
+  4. no other name lies over a line to or from its own pin, in a close-up
+     too;
+  5. the end line's clubs are placed right after the most played, so they
+     are named wherever 1 to 4 allow.
+  Effect, over the 23 test seasons with 12 shuffled copies each and their
+  own film (327 maps): the whole map names as many clubs as before (3.2 a
+  film); rings wearing another club's name 11 to 0; the most played name
+  dropped under a caption 3 to 0; close-ups name a little less (3.48 to
+  3.24 names a view: names over their own line, or beside another pin,
+  are left out). On the founder's own film the whole map is unchanged;
+  in one close-up a club's name is left out (its only room was over its
+  incoming trip's line, which now reaches the pin; its caption names it
+  while its stop is on).
+- The stand-in picture's tiles: an odd last tile sits in the middle of
+  its row (with no WEEK STREAK tile, five tiles left BADGES alone on the
+  left).
+- Docs: the birdies' pace (about 3 a second up to 14 badges, faster
+  above), the download sizes (one set of numbers), the review rounds'
+  phone sizes.
+- Tests: `map.labels.test.js` checks the five rules as properties over
+  1,200 synthetic layouts, the personas with a map, a season shaped like
+  a real golfer's, a three-club season and 40 seeded seasons, app and
+  share, every view and caption, and as drawn; the derive-failure tie
+  pair; the centred tile.
+
+**Final checks** (2026-12-04, on the code of the fifth review's fixes):
+- Jest: 156 suites, 2,837 tests passed, 1 todo. (The fourth review's
+  code also passed with the clock moved to 2027-02-10, a setup file kept
+  outside the repo; not run again for the fifth.)
 - ESLint: 0 errors, the 2 known AuthContext warnings. Production build OK.
   API tests (`node --test`): 76 of 76.
 - Against a build of the live code: main bundle 66 B gzip smaller, CSS
-  284 B gzip smaller, the `/recap` chunk 64.7 KB gzip (was 55.9 KB; 64.4
-  KB before the fourth review's fixes). The
-  service worker precaches 37 files, about 714 KB to download (was 36
-  files and 687 KB): Outfit (14 KB) and the dog (25 KB) in place of
-  Instrument Serif (21 KB).
+  284 B gzip smaller, the `/recap` chunk 64.9 kB gzip (was 55.9 kB; 64.7
+  kB before the fifth review's fixes). The service worker precaches 37
+  files, about 715 kB to download with default gzip (was 36 files and
+  687 kB): Outfit (14 kB) and the dog (25 kB) in place of Instrument
+  Serif (21 kB).
 - The MP4 in headless Chromium through the app's own encoder, for the
-  40-round persona `rich` (made at `0b05414`; the fourth review's fixes
-  change no part's length): H.264 High, 1080 x 1920, 30 fps, 56.0 s (the
-  plan), moov before mdat, no audio, 7.0 MB, about 11 s to make; with no
-  WebCodecs the button shares the 1080 x 1920 poster instead.
+  40-round persona `rich` (made at `0b05414`; the fourth and fifth
+  reviews' fixes change no part's length): H.264 High, 1080 x 1920, 30
+  fps, 56.0 s (the plan), moov before mdat, no audio, 7.0 MB, about 11 s
+  to make; with no WebCodecs the button shares the 1080 x 1920 poster
+  instead.
 - The founder's own film was rendered the same way for their preview
   (files kept outside the repo, never committed); its map was rendered
-  again after the fourth review's fixes (app and share, 390 x 844 and
-  375 x 553): the last trip's line reaches its pin, and the opening map's
-  three names hold about 0.4 s before the camera moves.
+  again after the fourth and the fifth review's fixes (app and share,
+  390 x 844 and 375 x 553): the last trip's line reaches its pin, the
+  opening map's three names hold about 0.4 s before the camera moves,
+  the whole map's names are as after the fourth review, and one club in
+  one close-up has no name now (its incoming line reaches its pin; its
+  caption names it while its stop is on).
 
 ## Loop 2 and the share picture (2026-12-02, live since 2026-12-03)
 
@@ -1253,23 +1315,31 @@ The known limits below cover both.
   hour.
 - `tenure.joined_on` is the UTC sign-up date, so "My first season" can be
   off by a day around New Year.
-- On the whole map a club's name is left out where its only room is
-  over a line to or from its own pin (so that line reaches the pin), or
-  on another club's row. That can be the club the end line names: in the
-  40-round test season the end line reads "Farthest from (home): (club),
-  1,835 miles" and that club's pin, at the end of two lines, has no name
-  on the map (before the fourth review its name sat on a tag over both
-  lines' ends). The most played club is the exception and always keeps a
-  name where any place is free. The caption names a club while its stop
-  is on, and the last stop's caption stays up to the end of the map.
+- A club's name is left out of a view where its only room is over a line
+  to or from its own pin (so that line reaches the pin), beside another
+  club's pin, or on another club's row (the map's five name rules, fifth
+  review). That can be a club the end line names, or both: in the
+  40-round test season the app's end line reads "Farthest from (home):
+  (club), 1,835 miles" and that club's pin, at the end of two lines, has
+  no name (a named pin sits 13 u from it), and the shared film's reads
+  "Farthest apart: (club) and (club), 2,207 miles" with neither named on
+  the map (before the fourth review both sat on tags over their lines'
+  ends). The most played club is named on the whole map except where no
+  place next to its pin exists, and while a caption names a club on its
+  spot (that spot then wears the caption's club's name, or none: in the
+  test season its name gives way for about 0.65 s at one stop). In a
+  close-up, too, a club can go unnamed (on the founder's film, one club
+  of three in one close-up). The caption names a club while its stop is
+  on, and the last stop's caption stays up to the end of the map.
 - A regional map shows at least 0.25° around the courses (the spec said
   0.6°), so a one-metro year fills the frame; the camera's close-ups of a
   group of nearby courses go in to 0.1° either way (about 7 miles;
   `mapTour.js` `ZOOM_MIN_HALF_SPAN`).
-- The service worker precaches about 175 kB gzip more than loop 2 alone
-  (the Mediabunny encoder chunk, about 59 kB, the `/recap` chunk, about 63
+- The service worker precaches about 180 kB gzip more than loop 2 alone
+  (the Mediabunny encoder chunk, about 59 kB, the `/recap` chunk, about 65
   kB, a shim, the Outfit font (14 kB) and the dog (25 kB); 37 entries,
-  about 711 kB in all, measured on the Daylight build). Left
+  about 715 kB in all with default gzip, measured on the Daylight build
+  of the fifth review's fixes; the live build: 36 entries, 687 kB). Left
   as is: leaving the encoder out of the precache would save most of it,
   and the export already falls back to the poster.
 - Inside Instagram's and Facebook's in-app browsers, "Continue with

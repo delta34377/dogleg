@@ -1,0 +1,403 @@
+// The map's names (review round 5). Four review rounds patched label edge
+// cases one at a time; these are the rules every name now keeps, checked as
+// properties: over many synthetic geometries (placeLabels alone), and over
+// planned films (the fixture personas with a map, a season shaped like a
+// real golfer's: a home metro with two clubs a mile apart and a winter trip
+// to three clubs near each other, a three-club season, and seeded synthetic
+// seasons), app and share, every view and every replay caption:
+// 1. A name is only ever next to its own pin: nearer it than any other pin
+//    (pins within 10 u are one spot), on no other club's row (ROW_AIR).
+// 2. The most played club (the first pin) is named on the whole map
+//    whenever a place next to its pin exists (over a line of its own, on a
+//    tag, only when every such place lies over one).
+// 3. While a caption is on, its club's spot wears that club's name or none;
+//    every other name stays where it was.
+// 4. No other name lies over a line to or from its own pin.
+// 5. The end line's clubs are placed right after the most played.
+// Every club and name here is made up.
+
+import { buildPersona, CLUBS, COURSES, YEAR } from '../__fixtures__/personas'
+import { DEFAULT_TOGGLES } from '../contracts'
+import { TEST_FONTS, filmOf } from '../__fixtures__/films'
+import { createRecordingCtx, installCanvasMock, texts } from '../__fixtures__/recordingCtx'
+import { normalizeRecap } from '../../services/recapService'
+import { normalizeWrap } from '../normalizeWrap'
+import { buildFilmData } from '../derive'
+import { forAudience } from '../audience'
+import { planFilm } from '../plan'
+import { cameraAt, toScreen } from '../mapTour'
+import { prepareFilm } from './prepare'
+import { measure } from './text'
+import { BEATS } from './beats'
+import {
+  CARD_LABEL_BOUNDS, LABEL_BOUNDS, LABEL_GAP, MAP_BOX, ROW_AIR, arcPoints, bordersAlpha, crossings, labelPlaces, labelsAt, ownLines, placeLabels,
+} from './beats/map'
+
+let mock
+beforeAll(() => { mock = installCanvasMock() })
+afterAll(() => mock.restore())
+
+// ---- The rules, written out again here (not imported) ------------------------
+
+const SPOT = 10
+const RING = 9
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
+const toBox = (xy, b) => Math.hypot(Math.max(b[0] - xy[0], 0, xy[0] - b[2]), Math.max(b[1] - xy[1], 0, xy[1] - b[3]))
+const overlaps = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+const padBox = (b, g) => [b[0] - g, b[1] - g, b[2] + g, b[3] + g]
+const within = (b, bounds) => b[0] >= bounds[0] && b[2] <= bounds[2] && b[1] >= bounds[1] && b[3] <= bounds[3]
+// (a pin's dot, r 5, on the box's rows and within ROW_AIR of it across)
+const onRow = (xy, b) => xy[1] + 5 > b[1] && xy[1] - 5 < b[3] && Math.max(b[0] - xy[0], 0, xy[0] - b[2]) < ROW_AIR
+const ringOf = (xy) => [xy[0] - RING, xy[1] - RING, xy[0] + RING, xy[1] + RING]
+// Rule 1
+const nextToOwn = (own, box, pins) => pins.every((q) => dist(q.xy, own.xy) < SPOT
+  || (toBox(q.xy, box) > toBox(own.xy, box) && !onRow(q.xy, box)))
+// A place a name could take: on the map, clear of the other pins' rings and
+// of the names already there, next to its own pin
+const open = (own, c, pins, bounds, boxes) => within(c.box, bounds)
+  && !pins.some((q) => q !== own && overlaps(ringOf(q.xy), c.box))
+  && !boxes.some((b) => overlaps(b, c.box))
+  && nextToOwn(own, c.box, pins)
+
+// Every rule a set of names keeps in one view. pins: { clubKey, label, xy,
+// big }; names: placeLabels' entries or a prepared view's ({ clubKey, box })
+function checkNames(where, pins, names, lines, bounds, { strict, lead = null, w = null }) {
+  const byKey = new Map(pins.map((p) => [p.clubKey, p]))
+  const bad = []
+  names.forEach((l, i) => {
+    const own = byKey.get(l.clubKey)
+    const b = l.box
+    if (!within(b, bounds)) bad.push(`${l.clubKey}: off the map`)
+    if (pins.some((q) => q !== own && overlaps(ringOf(q.xy), b))) bad.push(`${l.clubKey}: on a pin's ring`)
+    if (!nextToOwn(own, b, pins)) bad.push(`${l.clubKey}: not next to its own pin (rule 1)`)
+    names.slice(i + 1).forEach((m) => {
+      if (overlaps(b, m.box)) bad.push(`${l.clubKey}/${m.clubKey}: names overlap`)
+      else if (strict && overlaps(padBox(b, LABEL_GAP), m.box)) bad.push(`${l.clubKey}/${m.clubKey}: names nearer than LABEL_GAP`)
+      if (dist(own.xy, byKey.get(m.clubKey).xy) < SPOT) bad.push(`${l.clubKey}/${m.clubKey}: two names on one spot`)
+    })
+    const mine = ownLines(own.xy, lines)
+    if (crossings(b, mine) > 0) {
+      // Rule 4; the most played only where every place next to it lies over a line of its own
+      const free = lead === l.clubKey && labelPlaces(own.xy, l.w, own.big).some((c) => open(own, c, pins, bounds, []) && crossings(c.box, mine) === 0)
+      if (lead !== l.clubKey || free) bad.push(`${l.clubKey}: over a line of its own (rule 4)`)
+    }
+  })
+  // Rule 2: named whenever a place next to its pin exists
+  if (lead && w) {
+    const own = byKey.get(lead)
+    const can = labelPlaces(own.xy, w, own.big).some((c) => open(own, c, pins, bounds, []))
+    if (can && !names.some((l) => l.clubKey === lead)) bad.push(`${lead}: the most played club unnamed with room (rule 2)`)
+  }
+  return bad.map((x) => `${where}: ${x}`)
+}
+
+// ---- placeLabels over synthetic geometries -------------------------------------
+
+function rng(seed) {
+  let s = seed >>> 0
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 4294967296
+  }
+}
+
+// Pins in one to three clusters (some on one spot, some a few u apart,
+// some far), a replay's arcs between them, names 40 to 140 u wide
+function geometry(r, bounds) {
+  const [x0, y0, x1, y1] = bounds
+  const centres = Array.from({ length: 1 + Math.floor(r() * 3) }, () => [x0 + 20 + r() * (x1 - x0 - 40), y0 + 20 + r() * (y1 - y0 - 40)])
+  const n = 2 + Math.floor(r() * 9)
+  const pins = Array.from({ length: n }, (_, i) => {
+    const c = centres[Math.floor(r() * centres.length)]
+    const spread = [2, 14, 40, 120][Math.floor(r() * 4)]
+    const xy = [Math.min(x1 - 2, Math.max(x0 + 2, c[0] + (r() - 0.5) * 2 * spread)), Math.min(y1 - 2, Math.max(y0 + 2, c[1] + (r() - 0.5) * 2 * spread))]
+    return { clubKey: `k${i}`, label: `Synthetic ${i}`, xy, big: i === 0 && r() < 0.5, w: 40 + Math.floor(r() * 100) }
+  })
+  const seq = []
+  const stops = 2 + Math.floor(r() * 7)
+  for (let i = 0; i < stops; i++) {
+    let k = Math.floor(r() * n)
+    if (seq.length && k === seq[seq.length - 1]) k = (k + 1) % n
+    seq.push(k)
+  }
+  const lines = seq.slice(1).map((k, i) => arcPoints(pins[seq[i]].xy, pins[k].xy, i % 2 ? -1 : 1))
+  return { pins, lines }
+}
+
+test('placeLabels keeps rules 1, 2 and 4 in 1,200 synthetic geometries, on the land map and on a close-up\'s card', () => {
+  const r = rng(52026)
+  const bad = []
+  let named = 0
+  let leadOverOwnLine = 0
+  for (let trial = 0; trial < 600; trial++) {
+    for (const [strict, bounds] of [[true, LABEL_BOUNDS], [false, CARD_LABEL_BOUNDS]]) {
+      const { pins, lines } = geometry(r, bounds)
+      const w = (s) => pins.find((p) => p.label === s).w
+      const keepFirst = strict
+      const placed = placeLabels(pins, w, lines, bounds, { strict, keepFirst })
+      const names = [...placed.entries()].map(([clubKey, l]) => ({ ...l, clubKey }))
+      named += names.length
+      bad.push(...checkNames(`trial ${trial} ${strict ? 'land' : 'card'}`, pins, names, lines, bounds, { strict, lead: keepFirst ? 'k0' : null, w: pins[0].w }))
+      const lead = names.find((l) => l.clubKey === 'k0')
+      if (keepFirst && lead && crossings(lead.box, ownLines(pins[0].xy, lines))) leadOverOwnLine += 1
+    }
+  }
+  expect(bad).toEqual([])
+  // (the geometries are not all degenerate: most pins get a name)
+  expect(named).toBeGreaterThan(2000)
+  expect(leadOverOwnLine).toBeLessThan(60)
+})
+
+// `fixed`: the names already there are kept clear of and never moved
+test('placeLabels with fixed names places only the labelled pin, clear of them', () => {
+  const pins = [
+    { clubKey: 'a', label: null, xy: [150, 300] },
+    { clubKey: 'b', label: 'Synthetic Bee', xy: [151, 302] },
+    { clubKey: 'c', label: null, xy: [250, 400] },
+  ]
+  const fixed = [{ clubKey: 'c', box: [262, 394, 330, 407] }]
+  const placed = placeLabels(pins, () => 70, [], LABEL_BOUNDS, { strict: true, fixed })
+  expect([...placed.keys()]).toEqual(['b'])
+  expect(overlaps(padBox(placed.get('b').box, LABEL_GAP), fixed[0].box)).toBe(false)
+})
+
+// ---- Planned films ----------------------------------------------------------------
+
+const VETERAN = { joined_on: '2025-06-01', rounds_before_year: 12 }
+const HANDICAP = { handicap: { start: 18.0, end: 16.5 }, series: [{ on: `${YEAR}-04-05`, index: 17.4 }, { on: `${YEAR}-07-12`, index: 16.5 }] }
+function seasonFilm(pid, specs) {
+  const p = buildPersona(pid, specs, { tenure: VETERAN, ...HANDICAP })
+  const raw = JSON.parse(JSON.stringify(p.raw))
+  return buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today })
+}
+function club(id, name, lat, lng, state) {
+  CLUBS[id] = { club_key: `club-${id}`, name, lat, lng, state, country: 'USA' }
+  COURSES[id] = { club: id, course_key: `course-${id}`, course: name, num_holes: 18, pars: COURSES.papago.pars, si: COURSES.papago.si, tee_yards: COURSES.papago.tee_yards }
+}
+const day = (m, d) => `${YEAR}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+const S = (c, m, d, extra = {}) => ({ c, on: day(m, d), score: 88, ...extra })
+
+const inMapBox = ([x, y]) => x >= MAP_BOX[0][0] && x <= MAP_BOX[1][0] && y >= MAP_BOX[0][1] && y <= MAP_BOX[1][1]
+const mctx = createRecordingCtx()
+const widthOf = (s) => measure(mctx, s, 13, TEST_FONTS.sans, 600)
+
+// One prepared map: its pins and arcs on screen in view k
+function viewOf(p, k) {
+  const v = p.tour.views[k]
+  const pins = p.pins.map((pin) => ({ ...pin, xy: toScreen(pin.base, v) })).filter((pin) => inMapBox(pin.xy))
+  let last = -1
+  p.tour.arcs.forEach((a, i) => { if (a.view === k) last = i })
+  const arcs = k === 0 ? p.arcs : p.arcs.slice(0, last + 1)
+  const lines = arcs.map((pts) => pts.map((q) => toScreen(q, v)))
+  const strict = bordersAlpha(v, p.baseZoom || 1) >= 0.5
+  return { pins, lines, strict, bounds: strict ? LABEL_BOUNDS : CARD_LABEL_BOUNDS }
+}
+
+// Every rule over one planned film's map; returns what breaks
+function auditMap(name, beat, p) {
+  const bad = []
+  const lead = p.pins[0]
+  p.tour.views.forEach((_, k) => {
+    const { pins, lines, strict, bounds } = viewOf(p, k)
+    const leadHere = k === 0 && lead.label ? lead.clubKey : null
+    bad.push(...checkNames(`${name} view ${k}`, pins, p.labels[k], lines, bounds, { strict, lead: leadHere, w: leadHere ? widthOf(lead.label) : null }))
+  })
+  // Rule 5: an end-line club left off the whole map has no place there
+  // round the names placed before it (the most played, the other end club)
+  const v0 = viewOf(p, 0)
+  const names0 = p.labels[0]
+  const before = [lead.clubKey]
+  for (const key of beat.data.endKeys || []) {
+    if (key === lead.clubKey) continue
+    const pin = v0.pins.find((q) => q.clubKey === key)
+    if (pin && pin.label && !names0.some((l) => l.clubKey === key)) {
+      const fixed = names0.filter((l) => before.includes(l.clubKey))
+      // (a club on the spot of one named before it shares that name)
+      const shares = fixed.some((l) => dist(v0.pins.find((q) => q.clubKey === l.clubKey).xy, pin.xy) < SPOT)
+      const alone = v0.pins.map((q) => (q.clubKey === key ? q : { ...q, label: null }))
+      const could = placeLabels(alone, widthOf, v0.lines, v0.bounds, { strict: v0.strict, fixed })
+      if (could.size && !shares) bad.push(`${name}: end-line club ${key} unnamed though it had room (rule 5)`)
+    }
+    before.push(key)
+  }
+  // Rule 3, and 2 and 4 while each caption is on, in every view its club is in
+  p.stops.forEach((st, i) => {
+    if (!p.captions || !p.captions[i]) return
+    p.tour.views.forEach((_, k) => {
+      const { pins, lines, strict, bounds } = viewOf(p, k)
+      const me = pins.find((q) => q.clubKey === st.clubKey)
+      if (!me) return
+      const set = p.focusLabels.get(`${k}:${st.clubKey}`) || p.labels[k]
+      const where = `${name} stop ${i} view ${k}`
+      bad.push(...checkNames(where, pins, set, lines, bounds, { strict, lead: k === 0 ? lead.clubKey : null }))
+      const at = (l) => pins.find((q) => q.clubKey === l.clubKey).xy
+      set.filter((l) => l.clubKey !== st.clubKey && dist(at(l), me.xy) < SPOT).forEach((l) => bad.push(`${where}: the caption's spot wears ${l.clubKey} (rule 3)`))
+      const off = (s) => JSON.stringify(s.filter((l) => dist(at(l), me.xy) >= SPOT).map((l) => [l.clubKey, l.x, l.y]))
+      if (off(set) !== off(p.labels[k])) bad.push(`${where}: names off the caption's spot moved`)
+      if (k === 0 && p.labels[0].some((l) => l.clubKey === lead.clubKey) && dist(pins.find((q) => q.clubKey === lead.clubKey).xy, me.xy) >= SPOT
+        && !set.some((l) => l.clubKey === lead.clubKey)) bad.push(`${where}: the most played club's name dropped (rule 2)`)
+    })
+  })
+  return bad
+}
+
+async function mapsOf(film) {
+  const out = []
+  for (const audience of ['app', 'share']) {
+    const plan = planFilm(audience === 'app' ? forAudience(film, 'app') : forAudience(film, 'share', DEFAULT_TOGGLES), { audience })
+    const beat = plan.beats.find((b) => b.id === 'map')
+    if (!beat) continue
+    const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
+    out.push({ audience, plan, beat, prep, p: prep.byBeat.map })
+  }
+  return out
+}
+
+// A season shaped like a real golfer's (all made up): a home metro of five
+// clubs, two of them about a mile apart; a winter trip to three clubs a few
+// miles apart on one coast and one inland; one club far west of home
+club('fs_home', 'Synthetic Brookside Golf Club', 40.08, -75.31, 'PA')
+club('fs_twin', 'Synthetic Mill Run Golf Club', 40.071, -75.296, 'PA')
+club('fs_hill', 'Synthetic Hillcrest Golf Club', 40.22, -75.27, 'PA')
+club('fs_west', 'Synthetic Westover Links', 39.96, -75.62, 'PA')
+club('fs_shore', 'Synthetic Shore Links', 39.83, -75.4, 'PA')
+club('fs_heron', 'Synthetic Heron Bay', 27.62, -80.39, 'FL')
+club('fs_inlet', 'Synthetic Inlet Golf Club', 27.65, -80.36, 'FL')
+club('fs_dunes', 'Synthetic Dunes Golf Club', 27.33, -80.37, 'FL')
+club('fs_orchard', 'Synthetic Orchard Hills', 29.19, -82.14, 'FL')
+club('fs_prairie', 'Synthetic Prairie Club', 32.75, -97.33, 'TX')
+const realShape = () => seasonFilm('77200001', [
+  S('fs_home', 1, 10), S('fs_inlet', 2, 14), S('fs_heron', 2, 16), S('fs_dunes', 2, 18, { private: true }), S('fs_heron', 2, 20),
+  S('fs_twin', 3, 28), S('fs_orchard', 4, 4), S('fs_home', 4, 18), S('fs_twin', 5, 2), S('fs_home', 5, 9),
+  S('fs_hill', 5, 23), S('fs_home', 6, 6), S('fs_twin', 6, 20), S('fs_home', 7, 4), S('fs_west', 7, 18),
+  S('fs_home', 8, 1), S('fs_twin', 8, 15), S('fs_prairie', 9, 12), S('fs_home', 9, 26), S('fs_shore', 10, 10),
+  S('fs_twin', 10, 24), S('fs_home', 11, 7), S('fs_home', 11, 21), S('fs_twin', 11, 28),
+])
+
+// Three clubs, the most played in the middle (review round 5: a caption's
+// club placed first took the only room the most played club's name had)
+club('tc_home', 'Synthetic Club Home', 39.346, -105.126, 'CO')
+club('tc_east', 'Synthetic Club East', 39.972, -75.136, 'PA')
+club('tc_west', 'Synthetic Club West', 47.6, -122.305, 'WA')
+const threeClubs = () => seasonFilm('77200002', [
+  ...Array.from({ length: 30 }, (_, i) => S('tc_home', 1 + Math.floor(i / 3), 1 + (i % 3) * 9)),
+  S('tc_east', 3, 15), S('tc_west', 5, 15), S('tc_east', 7, 15), S('tc_west', 9, 15), S('tc_east', 11, 15), S('tc_home', 12, 1),
+])
+
+// Seeded synthetic seasons: a home metro and one to four trips
+const CENTRES = [[47.6, -122.3], [33.4, -111.9], [40.0, -75.2], [27.9, -82.4], [39.7, -105.0], [36.1, -115.1], [41.9, -87.7], [32.8, -96.8], [29.9, -90.1], [44.9, -93.3]]
+const WORDS = ['Harbor', 'Ridge', 'River', 'Mesa', 'Prairie', 'Lakeside', 'Pines', 'Canyon', 'Meadow', 'Bluff', 'Creek', 'Summit', 'Hollow', 'Grove']
+function synthetic(seed) {
+  const r = rng(seed)
+  const home = CENTRES[Math.floor(r() * CENTRES.length)]
+  const groups = [home, ...Array.from({ length: 1 + Math.floor(r() * 4) }, () => CENTRES[Math.floor(r() * CENTRES.length)])]
+  const ids = []
+  groups.forEach((g, gi) => {
+    const n = gi === 0 ? 1 + Math.floor(r() * 5) : 1 + Math.floor(r() * 3)
+    for (let i = 0; i < n; i++) {
+      const id = `sy${seed}_${gi}_${i}`
+      const spread = [0.02, 0.1, 0.3, 0.6][Math.floor(r() * 4)]
+      const words = 1 + Math.floor(r() * 3)
+      const name = `${Array.from({ length: words }, () => WORDS[Math.floor(r() * WORDS.length)]).join(' ')} Golf Club`
+      club(id, name, g[0] + (r() - 0.5) * spread, g[1] + (r() - 0.5) * spread, 'CO')
+      ids.push({ id, gi })
+    }
+  })
+  const specs = []
+  const rounds = 8 + Math.floor(r() * 30)
+  for (let i = 0; i < rounds; i++) {
+    const pick = r() < 0.5 ? ids[0] : ids[Math.floor(r() * ids.length)]
+    specs.push(S(pick.id, 1 + Math.floor(r() * 11), 1 + Math.floor(r() * 28), r() < 0.15 ? { private: true } : {}))
+  }
+  specs.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0))
+  return seasonFilm(String(77300000 + seed), specs)
+}
+
+const PERSONAS_WITH_MAPS = ['typical', 'twoClubs', 'rich', 'richPrivate', 'bestBall', 'mapMixed', 'allPrivate', 'big', 'roadTrip']
+
+test('every name in every view and under every caption keeps the rules: the personas, a real-shaped season, three clubs', async () => {
+  const bad = []
+  let maps = 0
+  const films = [...PERSONAS_WITH_MAPS.map((id) => [id, filmOf(id)]), ['real-shaped', realShape()], ['three clubs', threeClubs()]]
+  for (const [id, film] of films) {
+    for (const { audience, beat, p } of await mapsOf(film)) {
+      maps += 1
+      bad.push(...auditMap(`${id} ${audience}`, beat, p))
+      // (these seasons all name their most played club on the whole map)
+      if (p.pins[0].label && !p.labels[0].some((l) => l.clubKey === p.pins[0].clubKey)) bad.push(`${id} ${audience}: the most played club unnamed on the whole map`)
+    }
+  }
+  expect(bad).toEqual([])
+  expect(maps).toBeGreaterThanOrEqual(19)
+}, 60000)
+
+test('...and in 40 seeded synthetic seasons', async () => {
+  const bad = []
+  let maps = 0
+  for (let seed = 1; seed <= 40; seed++) {
+    for (const { audience, beat, p } of await mapsOf(synthetic(seed))) {
+      maps += 1
+      bad.push(...auditMap(`season ${seed} ${audience}`, beat, p))
+    }
+  }
+  expect(bad).toEqual([])
+  expect(maps).toBeGreaterThan(40)
+}, 120000)
+
+// ---- As drawn ------------------------------------------------------------------------
+
+// The names drawn at t, and where the camera rests
+function drawnAt(beat, prep, t) {
+  const ctx = createRecordingCtx()
+  BEATS.map.draw(ctx, t, beat, prep)
+  const p = prep.byBeat.map
+  const cam = cameraAt(p.tour, t)
+  return { texts: texts(ctx), cam, ls: labelsAt(p.tour, t, cam) }
+}
+
+// Review round 5 (focus sets): with three clubs and the most played in the
+// middle, its name went missing at every stop at one club (that club's
+// name, placed first, took its only room) and from the last stop to the end
+// of the map, under "Farthest from (it): ..."
+test('three clubs: the most played club\'s name is drawn whenever the camera rests on the whole map', async () => {
+  for (const { audience, beat, prep, p } of await mapsOf(threeClubs())) {
+    const name = p.pins[0].label
+    expect(name).toBe('Synthetic Club Home')
+    let checked = 0
+    const missing = []
+    for (let t = 0; t < beat.dur; t += 0.05) {
+      const { texts: drawn, cam, ls } = drawnAt(beat, prep, t)
+      if (cam.at !== 0 || ls.set !== 0 || ls.alpha < 1 || t < p.tour.intro) continue
+      checked += 1
+      if (!drawn.includes(name)) missing.push(+t.toFixed(2))
+    }
+    expect([audience, missing]).toEqual([audience, []])
+    expect(checked).toBeGreaterThan(40)
+    // through the end line
+    const end = drawnAt(beat, prep, p.tour.endAt + 0.5)
+    expect(end.texts).toEqual(expect.arrayContaining([name, expect.stringMatching(/^Farthest/)]))
+  }
+})
+
+// Review round 5: richPrivate's app film, stop 3 ("Jul 25 · Papago") on the
+// whole map. Papago's pin sits on the most played club's spot (1.2 u off);
+// the ring wore the most played club's name ("Kierland", on a tag) while the
+// caption said Papago. The spot now wears Papago's name or none
+test('richPrivate: while a caption is on, the ring never wears another club\'s name', async () => {
+  const [{ beat, prep, p }] = (await mapsOf(filmOf('richPrivate'))).filter((m) => m.audience === 'app')
+  const i = p.stops.findIndex((st, j) => j > 0 && st.clubKey === 'club-papago')
+  expect(i).toBe(3)
+  expect(p.captions[i].text).toBe('Jul 25 · Papago')
+  const from = p.tour.stopAt[i]
+  const to = p.tour.stopAt[i + 1] ?? beat.dur
+  let checked = 0
+  for (let t = from + 0.2; t < to; t += 0.05) {
+    const { texts: drawn, cam, ls } = drawnAt(beat, prep, t)
+    if (cam.at !== 0 || ls.set !== 0) continue
+    checked += 1
+    expect([+t.toFixed(2), drawn.includes('Kierland')]).toEqual([+t.toFixed(2), false])
+    // (the other names stay)
+    expect(drawn).toContain('Bobby Jones')
+  }
+  expect(checked).toBeGreaterThan(5)
+})

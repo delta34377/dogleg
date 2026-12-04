@@ -184,6 +184,21 @@ while Privacy Policy 3.6 and the inventory say "or who with"; the
 founder's end-screen render shows the old line), and a code comment's
 example date is a made-up one.
 
+**Round 8's wording leftovers (fixed with the port, wording only; nothing
+drawn or shared changes).** The inventory said the handicap is shared only
+with "Your handicap" on, but the simpler version's picture and a stand-in
+made before the film's data have no switch and show it (as Privacy Policy
+3.6 says); its rows now say where the switch applies. The best round's
+dot can open a line whenever one word of the place fills the card's line
+(from about 29 letters on its side at 568 wide, 32 upright at 320, 40 at
+390), not only for a 40-letter word (`ai_context.md`, `StoryFallback.js`
+`placeAndDay`, round 8's section). Round 8's step counts treated 500 px
+upright as a size class: 125,172 steps within a class and 2,440 across
+one (not 124,440 and 3,172); the conclusions hold. A card's lines stay put
+as the window grows taller, not wider, and 500 px on its side is a size
+class too. `cardFit.js`, `StoryFallback.js` and `ai_context.md` no longer
+say every card fits with no scroll: below `FIT_FLOOR` a card scrolls.
+
 **The SQL, and the order of the release.** The photos page needs each
 round's photo from `get_year_wrap`, so `database/year_wrap.sql` changes:
 each round in `wrap.rounds` gets `photo` (its `photo_url`, or null). Paste
@@ -1636,8 +1651,8 @@ sees), the field inventory and wording:
   as always, at the box's width (`max-w-sm` and `max-w-2xl` again, no
   `--fit`), and drawn smaller by the room over its height, in
   thousandths. Between the size classes (600 and 700 px tall upright, 360
-  on its side, where a card is laid out again for the new size, as on
-  live) its lines never change with the height, and a window that grows
+  and 500 on its side, where a card is laid out again for the new size,
+  as on live) its lines never change with the height, and a window that grows
   draws the same card a little bigger, never smaller and never in a jump
   (corrected in round 8: said without that condition). `cardFit.js` is
   simpler for it: one measure of the card as it is, no search, nothing
@@ -1734,8 +1749,9 @@ busiest variant's Highlights at 560x280 to 304 and 568x280 to 292 (with
 the cue in its row), never a sideways scroll, and the scale drawn always
 the one the page's layout asks for; 9,310 of the 124,684 drawn smaller,
 as in round 6 (the views where the card as it is is taller than the
-room), and 658 of the 4,636. Over each of the 124,440 steps of 4 px in height that
-cross no size class, no card re-wraps a line or a row of chips, none is
+room), and 658 of the 4,636. Over each of the 125,172 steps of 4 px in height that
+cross no size class (corrected after round 8: 124,440 counted 500 px
+upright as a size class; it is one only on its side), no card re-wraps a line or a row of chips, none is
 drawn smaller or at a smaller scale as the window grows, and none grows
 by more than 4.3 px (round 6: 273 steps re-wrapped or jumped). The
 review's three examples, walked in one live page: Highlights at 375x452
@@ -1778,8 +1794,12 @@ and wording:
   day in a span that never wraps (`dayLine` in `StoryFallback.js`;
   `placeAndDay` and the card's lines as text are as before), so such a
   line breaks in the word or just before the day. Real course names
-  rarely have such a word. A word as wide as the card (40 letters at 390
-  wide) can still leave the dot at the start of a line, as before.
+  rarely have such a word. A word that fills the card's line can still
+  leave the dot at the start of a line, as before: 40 letters at 390
+  wide, but from 29 letters on its side at 568 and 32 upright at 320 (corrected
+  after round 8: a later sweep of words of 14 to 44 letters at 268 sizes
+  found it in 192 views of words up to 40 letters, all as on round 7's
+  build; the date never split).
 - `docs/share_safe_inventory.md` marked every course row's `course_key`
   and `club_key` SAFE with no condition. `get_year_wrap` lists every
   course, those played only in private rounds too, and for those the keys
@@ -1797,9 +1817,9 @@ and wording:
   and club played only in private rounds, in its rounds and rows.
 - Wording: the PR description said a 4 px taller window never re-wraps a
   line or shrinks a card, without the docs' condition: at the size
-  classes (600 and 700 px tall upright, 360 on its side) a card is laid
-  out again for the new size, as on live, and 352 of the sweep's 3,172
-  such steps re-wrap a line or a row of chips (244 at 356 to 360 on its
+  classes (600 and 700 px tall upright, 360 and 500 on its side) a card is laid
+  out again for the new size, as on live, and 352 of the sweep's 2,440
+  such steps (3,172 before the count was corrected after round 8) re-wrap a line or a row of chips (244 at 356 to 360 on its
   side, 108 at 600 to 604) and 244 draw it at a smaller scale (the last
   card from 1 to 0.963 at 600 to 604 and to 0.995 at 700 to 704, at every
   upright width, the founder's year too). Round 7's section here and
@@ -1837,8 +1857,8 @@ sides as on round 7's build. The only differences are on the best
 round's card, where the harness reads the day as a text run of its own
 (one more run of one line, 19,080 views) and takes the top of the day's
 span for its line's (1,216 of them). Of the 4 px steps in height, the
-124,440 within a size class re-wrap nothing, draw no card smaller and
-grow none by more than 4.3 px; of the 3,172 across one, 352 re-wrap and
+125,172 within a size class re-wrap nothing, draw no card smaller and
+grow none by more than 4.3 px; of the 2,440 across one, 352 re-wrap and
 244 draw the card smaller, as in round 7. The date line, with a made-up
 club name of "Golfclub" and one word of 14 to 40 letters, and with the
 season's own, at 268 sizes (six widths upright from 440 to 940 px tall,
@@ -1846,7 +1866,9 @@ seven on its side from 280 to 430): on round 7's build the date split
 in 318 of the 2,680 views (words of 24 letters or more), on this build
 in none; words up to 22 letters and the season's own name are laid out
 line for line as before, and a 40-letter word leaves the dot at the
-start of a line at 390 and 667 wide (34 views), as on round 7's build.
+start of a line at 390 and 667 wide (34 views), as on round 7's build
+(shorter words do too where one fills the card's line: from 29 letters
+on its side at 568 and 32 upright at 320; corrected after round 8).
 Every card of the nine seasons at 390x844, 414x896, 360x740, 320x720 and
 375x701 in both stories (610 shots): 600 the same pixel for pixel as
 round 7's build; the founder's best round card (10) differs in the

@@ -3,22 +3,25 @@
 // out as always, at the box's width; when it is taller than the room in
 // the box, the whole card is drawn smaller, from its top centre, by the
 // room over its height (in thousandths, rounded down), so it fills the
-// room's height to a fraction of a pixel. Nothing is cut by the box's edge
-// and nothing needs a scroll (a tap moves on, so a line below the box went
-// unseen, and a button cut by its edge looked broken). The size classes in
-// StoryFallback (a phone on its side, short screens) still lay the card
-// out first; this is what makes it fit at every size between and beyond
-// them, whatever the year holds (review of the share-safe rule, round 6:
-// browser tabs are 50 to 110 px shorter than the phone's screen, and a busy
-// Highlights card ran 36 px past its box at 568x320).
+// room's height to a fraction of a pixel. Down to FIT_FLOOR (below), nothing
+// is cut by the box's edge and nothing needs a scroll (a tap moves on, so a
+// line below the box went unseen, and a button cut by its edge looked
+// broken). The size classes in StoryFallback (a phone on its side, short
+// screens) still lay the card out first; this is what makes it fit at the
+// sizes between and beyond them, unless it would need to be drawn smaller
+// than FIT_FLOOR: then it scrolls (the busiest test year's Highlights on
+// its side at 560x280 to 304 and 568x280 to 292; review of the share-safe
+// rule, round 6: browser tabs are 50 to 110 px shorter than the phone's
+// screen, and a busy Highlights card ran 36 px past its box at 568x320).
 //
 // The card's lines wrap at the box's width only, never at a width that
-// follows the scale, so a window that grows by a few pixels draws the same
-// lines a little bigger. Round 6 first laid the card out box / scale wide
-// (smaller words, as wide as the box): a line that missed fitting by less
-// than a pixel then un-wrapped at 0.999, and a 4 px taller window switched
-// layouts and drew the card 20 to 42 px taller, with more wrapped lines
-// (review of the share-safe rule, round 7).
+// follows the scale, so a window that grows a few pixels taller draws the
+// same lines a little bigger (a wider or narrower one, or one that crosses
+// a size class, lays them out again). Round 6 first laid the card out box /
+// scale wide (smaller words, as wide as the box): a line that missed
+// fitting by less than a pixel then un-wrapped at 0.999, and a 4 px taller
+// window switched layouts and drew the card 20 to 42 px taller, with more
+// wrapped lines (review of the share-safe rule, round 7).
 //
 // Below FIT_FLOOR the words would be too small to read: the card scrolls,
 // and the story shows a "Scroll for more" cue under the box. A card is

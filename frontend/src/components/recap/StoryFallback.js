@@ -67,8 +67,10 @@ function shortDate(value) {
 }
 
 // "Balboa Park · Jul 4": where and when, with non-breaking spaces in the
-// day and around the dot, so a line never breaks inside the day or opens
-// with the dot (a narrow card wrapped "... Golf Resort · Nov" over "22",
+// day and around the dot, so a line never breaks inside the day, and opens
+// with the dot only when one word of the place fills the card's line (from
+// about 29 letters on its side at 568 wide, 32 upright at 320, 40 at 390;
+// a narrow card wrapped "... Golf Resort · Nov" over "22",
 // and on its side opened a line with "· Apr 12"; review of the share-safe
 // rule, round 6). The card draws the day in a span that never wraps
 // (`dayLine`): the place's last word, the dot and the day are one run, and
@@ -645,13 +647,15 @@ function canShareExactly(payload) {
 
 // Every card fits the box between the bars (the screen less 128 px of
 // bars; a tap moves on, so a line below the box went unseen, and a button
-// cut by its edge looked broken). Two steps: the size classes below lay a
-// card out for the kind of screen, and then the story measures the card
-// against the room in its box and, when it is still taller, draws the
-// whole card smaller until it fits (cardFit.js, on the card's wrapper; a
-// card that fits is drawn as it always was). Breakpoints alone left cards
-// past the box at sizes between the ones checked (browser tabs, a busy
-// year's Highlights; review of the share-safe rule, round 6). Tailwind
+// cut by its edge looked broken), unless it would be drawn smaller than
+// cardFit.js's FIT_FLOOR: then it scrolls, with a cue. Two steps: the
+// size classes below lay a card out for the kind of screen, and then the
+// story measures the card against the room in its box and, when it is
+// still taller, draws the whole card smaller until it fits (cardFit.js, on
+// the card's wrapper; a card that fits is drawn as it always was).
+// Breakpoints alone left cards past the box at sizes between the ones
+// checked (browser tabs, a busy year's Highlights; review of the
+// share-safe rule, round 6). Tailwind
 // only sees whole class names, so each size's classes are spelled out
 // with arbitrary media variants (a `screens` entry would break the app's
 // min-[...] and max-[...] variants):

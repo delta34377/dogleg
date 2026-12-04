@@ -1658,8 +1658,9 @@ the row, one row 170 u tall and the block in the middle of the band, the
 label, number and line of a tile one block in its middle
 (`pictureTiles`, `tileBlock`); the tap-through cards' box never centres
 a card (the card's wrapper's own `my-auto` does), so a card taller than its box
-would scroll from its top; every card fits its box (the screen less 128
-px of bars) in two steps. First the size classes lay it out for the kind
+would scroll from its top; a card fits its box (the screen less 128
+px of bars) in two steps, down to a floor below which it scrolls
+(`FIT_FLOOR`, below). First the size classes lay it out for the kind
 of screen (round 5 of the share-safe rule's review; before, a falling
 handicap's two-line unit, the crew card and the last card's Invite
 friends ran past it at 568x320, 740x360, 375x667 and 360x640), with
@@ -1694,9 +1695,10 @@ a taller one is laid out as always, at the box's width (`max-w-sm`, on
 its side `max-w-2xl`), and drawn smaller by the room over its height, in
 thousandths, rounded down, from its top centre, its margins giving back
 the height it no longer shows. Between the size classes (600 and 700 px
-tall upright, 360 on its side, where the card is laid out again for the
-new size) its lines never re-wrap as the height changes, so a window
-that grows draws the same card a little bigger
+tall upright, 360 and 500 on its side, where the card is laid out again
+for the new size) its lines never re-wrap as the height changes, so a
+window that grows taller draws the same card a little bigger (a wider or
+narrower one lays its lines out again at the new width, as on live)
 (round 6 laid it out box / scale wide through a `--fit` variable, and a
 4 px taller window could re-wrap a line and draw the card 20 to 42 px
 taller; round 7). Below `FIT_FLOOR` (0.6) the card scrolls, drawn
@@ -1722,8 +1724,9 @@ and on its side, in both stories: before, browser tabs, which are 50 to 110 px s
 phone's screen, cut the last card's Invite friends at 375x601 to 614,
 the crew card at 360x512 and 640x290, and a busy Highlights card ran 36
 px past its box at 568x320. The best round's place and day are joined with
-non-breaking spaces, so a line opens with the dot only when one word is
-as wide as the card (about 40 letters), and the card draws the day in a span
+non-breaking spaces, so a line opens with the dot only when one word of
+the place fills the card's line (from about 29 letters on its side at 568
+wide, 32 upright at 320, 40 at 390), and the card draws the day in a span
 that never wraps (`dayLine`): a place word too long for the card wraps
 anywhere but in "Jul 4" (round 7's `[overflow-wrap:anywhere]` split the
 date of a word of 24 letters or more, "Apr 1" over "2"; round 8). The crew card's "and N comments, from N golfers" is the

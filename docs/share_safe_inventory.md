@@ -21,8 +21,9 @@ par, holes and hole scores fixed) cannot change. Holding its hole scores
 fixed holds its par on every hole too, but the course may change: which
 course and club, how many holes the course has (a nine played twice or an
 18), its rating, slope, stroke indexes and hole lengths. The handicap
-index is the one exception: it has its own "Your handicap" switch and is
-named in Privacy Policy 3.6.
+index is the one exception: it has its own "Your handicap" switch on the
+film's end screen (a picture made without that switch shows it: see
+HANDICAP below), and is named in Privacy Policy 3.6.
 
 Shared outputs: the share film (its video, its poster and "Preview what
 friends see", with "Show as text"), the lite film's share and poster,
@@ -38,7 +39,13 @@ Classes used below:
 - **SAFE**: cannot move with a private round's day or course. May be shared.
 - **UNSAFE**: can move. Never shared as it is; where the film needs the
   idea, shareSafe.js derives a safe version (named in the row).
-- **HANDICAP**: the exception. Shared only with "Your handicap" on.
+- **HANDICAP**: the exception. Shared only with "Your handicap" on where
+  that switch applies: the share film and its poster, the lite film's
+  share, and a stand-in picture made with the film's data (the switch is
+  on until the golfer turns it off). The simpler version's picture and a
+  stand-in made before the film's data was built have no switch and show
+  it whenever there is an index (as Privacy Policy 3.6 says: the picture
+  "leaves out your handicap if you switched your handicap off").
 - **OTHERS**: about other golfers (names, avatars, what they did). Never
   shared, whatever the rule says.
 
@@ -123,7 +130,7 @@ most four tiles from it.
 | "· N courses" | `pictureCourses`: clubs with public rounds, from the year's rounds | SAFE | only when the year's rounds are known; never v1 `courses` (UNSAFE) |
 | BEST ROUND / MY ROUND tile: score | `pictureBest`: `pickShareHero` over the year's rounds, only an 18 that stands (`standing`) | SAFE | only when the year's rounds are known; never v1 `best_round` |
 | that tile's "+N vs par" | the hero's own score and par | SAFE for a public hero | only when the hero isn't private (a tie goes to the latest public round, which keeps its to-par), at +9 or better on an 18, +5 on a nine |
-| HANDICAP tile | the film's reading (`shareHandicapTile`) for a stand-in with the film's data; else v1 `handicap` | HANDICAP | with the switch (a stand-in after "Your handicap" was switched off has none) |
+| HANDICAP tile | the film's reading (`shareHandicapTile`) for a stand-in with the film's data; else v1 `handicap` | HANDICAP | a stand-in with the film's data: with the switch (none after "Your handicap" was switched off). A stand-in made before the film's data (`standInShare(null, recap)`) and the simpler version's picture (`simplerPicture`: `shareSafeRecap(recap, { film })`, no switch) show v1's tile whenever there is an index |
 | BIRDIES / BIRDIE tile, "+ N eagles, N holes in one"; EAGLE(S) or HOLE(S) IN ONE with no birdie | `pictureHoles`: the film's own counts (`holes.counts`: birdies; eagles with holes in one; aces) | SAFE | only when the year's rounds are known; never v1 `birdies`, `eagles`, `aces` |
 | REACTIONS tile | v1 `reactions_received` | SAFE (a private round's day within its month and its course don't change who reacted) | as is |
 | BEST DOGLEG SCORE, BADGES, WEEK STREAK tiles | v1 `best_dogleg_round`, `achievements_count`, `longest_streak_weeks` | UNSAFE | never (gone since the rule) |
@@ -220,7 +227,8 @@ custom course's key is its club and course name.)
      (differentials), anything filtered by "18 pars" or "a nine-hole
      course", or anything per course (a course best, a "most played")
      change?
-3. Neither: SAFE. A handicap number: HANDICAP, behind the switch only.
+3. Neither: SAFE. A handicap number: HANDICAP, behind the switch where it
+   applies (the pictures without one: the HANDICAP tile row of C and D).
    Otherwise UNSAFE: leave it out, or derive a safe version from the
    year's rounds in shareSafe.js (public rounds only, a fixed order, the
    film's own counts), never from a v1 field marked UNSAFE above.

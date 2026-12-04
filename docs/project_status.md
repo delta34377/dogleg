@@ -199,6 +199,33 @@ as the window grows taller, not wider, and 500 px on its side is a size
 class too. `cardFit.js`, `StoryFallback.js` and `ai_context.md` no longer
 say every card fits with no scroll: below `FIT_FLOOR` a card scrolls.
 
+**Review of the port (2026-12-04).** Four small points, all fixed on the
+branch:
+
+- **Photo addresses.** `photoUrlOf` (`normalizeWrap.js`) refused `..` in a
+  photo's address but let `%2e%2e` through, which a browser reads as `..`:
+  a golfer could have pointed their own round's photo out of the
+  round-photos bucket, to another address on the project's server (fetched
+  with no sign-in, and only in their own film). The path now takes no
+  %-escapes (the app's own addresses never have any, and none of the live
+  ones do), and the address the browser will fetch must still be inside
+  the bucket. `photos.test.js` tries the escaped forms.
+- **Privacy Policy 3.6.** A photo is drawn as it is, so it can show a name
+  or a day written on it (a photo of a scorecard). The sentence "They never
+  include other golfers' names, ... or tee times; the only days shown are
+  ..." now starts "Apart from what your photos themselves show", so it is
+  about everything the film itself writes. The photo sentence ("A photo
+  can show where you played, or who with, even with course names left
+  out") and the Photos switch's line are unchanged.
+- **Photos freed when the page closes.** The page starts loading the
+  photos before the film opens (and while it waits for a late profile),
+  but only the film freed them. Closing the page before any film was
+  shown left up to about 7 MB of shrunk photos until a reload. YearRecap
+  now frees them when it closes too (`YearRecap.test.js` checks it).
+- **Inventory.** The picture's BEST ROUND tile's "+N vs par" row said
+  "+5 on a nine", but that tile is only ever an 18 and shows its to-par
+  at +9 or better; the row says so again.
+
 **The SQL, and the order of the release.** The photos page needs each
 round's photo from `get_year_wrap`, so `database/year_wrap.sql` changes:
 each round in `wrap.rounds` gets `photo` (its `photo_url`, or null). Paste

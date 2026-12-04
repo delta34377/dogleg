@@ -13,6 +13,7 @@ import { trackEvent } from '../utils/track'
 import StoryFallback from './recap/StoryFallback'
 import FilmView, { warmFilmPhotos } from './recap/FilmView'
 import { planFilm } from '../recap/plan'
+import { releasePhotos } from '../recap/film/photoLoader'
 
 // "Your 2026 film" (/recap): the golfer's year as a short silent film,
 // drawn on a canvas, that ends on a poster they can share as a video or a
@@ -189,6 +190,12 @@ function YearRecap() {
 
   // The page sits over the app: the page under it must not scroll
   useEffect(() => lockBodyScroll(), [])
+
+  // Leaving the page frees the photos it started loading (warmYearPhotos),
+  // also when no film was ever shown: closed while it waited for the
+  // profile, or a year whose film never opened. FilmView frees them when
+  // the film closes too; a second free does nothing
+  useEffect(() => () => releasePhotos(), [])
 
   const close = useCallback(() => {
     // Back to wherever they came from (the Feed banner), or the Feed when

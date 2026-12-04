@@ -472,6 +472,12 @@ test('a round\'s photo is kept only when it is one of the project\'s own round p
   for (const bad of [
     'https://evil.example.com/round-photos/x.jpg',
     `${base}../avatars/x.jpg`,
+    // ".." written as %-escapes, which a browser reads as ".." too
+    `${base}%2e%2e/avatars/x.jpg`,
+    `${base}.%2e/x.jpg`,
+    `${base}%2E%2E/%2E%2E/%2E%2E/%2E%2E/%2E%2E/rest/v1/rounds`,
+    `${base}u/%2e%2e/%2e%2e/avatars/x.jpg`,
+    `${base}u%2f..%2f..%2favatars/x.jpg`,
     `${base}u//x.jpg`,
     `${base}`,
     `${base}u/x y.jpg`,

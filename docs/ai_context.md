@@ -1572,7 +1572,14 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   part: the longest film has room for all nine (`plan.js` `fitPhotos`;
   under a smaller cap it would take fewer photos, then leave the page
   out). Photos load in `prepare` (`film/photoLoader.js`: two at a time,
-  at most 4 s each and 5 s in all; fewer than 3 loaded, no page).
+  at most 4 s each and 5 s in all; fewer than 3 loaded, no page). The
+  page starts them as soon as the year's data is there (YearRecap
+  `warmYearPhotos`), and frees them when the film closes (FilmView) or
+  the page closes (YearRecap), whether or not a film was shown
+  (`releasePhotos`). Only the project's own round photos are ever
+  fetched (`normalizeWrap.js` `photoUrlOf`: an address in the
+  round-photos bucket, with no `..` and no %-escapes in its path, that
+  still points inside the bucket once the browser reads it).
 - B7 end card, 5.0 s, and the poster (its last frame at x3): a green
   header card with the year, the handle, "So far in {year}" while the
   year is still going, the dog and "dogleg.io"; up to six numbers as

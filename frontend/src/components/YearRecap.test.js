@@ -10,6 +10,8 @@ import { reportError } from '../utils/monitoring'
 import { filmSupport } from '../recap/film/support'
 import { PERSONAS } from '../recap/__fixtures__/personas'
 import { installCanvasMock } from '../recap/__fixtures__/recordingCtx'
+import { rawWithPhotos } from '../recap/__fixtures__/photos'
+import { loadPhoto, releasePhotos } from '../recap/film/photoLoader'
 
 // /recap, with get_year_wrap / get_year_recap faked. jsdom can't play the
 // canvas film (no Path2D or FontFace), so most of these run the v1 story
@@ -1084,6 +1086,47 @@ describe('the film', () => {
       expect(screen.getByTestId('film-canvas')).toBeInTheDocument()
     } finally {
       jest.useRealTimers()
+    }
+  })
+
+  // The page starts loading the photos part's photos as soon as the year's
+  // data is there, before the film (and a late profile). Closing it before
+  // any film was shown must still let them go (YearRecap's own cleanup;
+  // FilmView's only runs once a film was shown)
+  test('closing the page while it waits for the profile frees the photos it started loading', async () => {
+    const started = []
+    global.Image = class {
+      constructor() { this.naturalWidth = 4000; this.naturalHeight = 3000 }
+      set src(value) {
+        this._src = value
+        if (!value) return
+        started.push(value)
+        setTimeout(() => this.onload && this.onload(), 0)
+      }
+      get src() { return this._src }
+      decode() { return Promise.resolve() }
+    }
+    try {
+      mockAuth = { user: { id: 'me' }, profile: null, profileLoading: true }
+      supabase.rpc.mockResolvedValue({ data: rawWithPhotos('typical'), error: null })
+      const { unmount } = renderRecap()
+      await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_view', expect.objectContaining({ film: true })))
+      await waitFor(() => expect(started.length).toBeGreaterThan(0))
+      const first = started[0]
+      expect(first).toMatch(/\/storage\/v1\/object\/public\/round-photos\//)
+      // the page's own copy (no second download), shrunk and kept
+      const photo = await loadPhoto(first)
+      expect(photo.canvas.width).toBeGreaterThan(0)
+      expect(started.filter((src) => src === first)).toHaveLength(1)
+      // still waiting for the profile: no film was ever shown
+      expect(screen.queryByTestId('film-canvas')).not.toBeInTheDocument()
+      unmount()
+      expect(photo.canvas.width).toBe(0)
+      // and a later film downloads it again
+      await loadPhoto(first)
+      expect(started.filter((src) => src === first)).toHaveLength(2)
+    } finally {
+      releasePhotos()
     }
   })
 

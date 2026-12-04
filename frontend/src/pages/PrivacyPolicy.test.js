@@ -190,7 +190,7 @@ it('covers the year film, its video and poster, and the /j/(username)/r preview 
   // the map is in the share too (founder decision), with its dates
   expect(text).toMatch(/the states those courses are in, and how many are abroad; a map of them/)
   expect(text).toMatch(/a map of them, with the dates of the rounds it replays/)
-  expect(text).toMatch(/the only days shown are your best round's and the dates on the map/)
+  expect(text).toMatch(/the only days they show are your best round's and the dates on the map\./)
   // the handicap in every direction (founder decision)
   expect(text).toMatch(/your handicap index and how it changed during the year/)
   expect(text).not.toMatch(/only if it went down/)
@@ -202,7 +202,9 @@ it('covers the year film, its video and poster, and the /j/(username)/r preview 
   // private rounds
   expect(text).toMatch(/From a private round, they show only its numbers and its month/)
   expect(text).toMatch(/never its course, the day you played it, its scorecard, its photo or its place on the map/)
-  expect(text).toMatch(/They never include other golfers' names, the photos of your private rounds, or your weekdays, times of day or tee times/)
+  // (what the film itself writes: a photo is drawn as it is, and can show
+  // anything, a name or a day included)
+  expect(text).toMatch(/Apart from what your photos themselves show, they never include other golfers' names, the photos of your private rounds, or your weekdays, times of day or tee times, and the only days they show are your best round's and the dates on the map\./)
   expect(text).not.toMatch(/your photos, or your weekdays/)
   // the photos page: in the video only, rounds that aren't private only, up
   // to 9, with their months and the best round's score and date; a photo

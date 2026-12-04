@@ -57,14 +57,23 @@ export function photoBase() {
 // A round's photo URL, only when it is one of the project's own round
 // photos: the film draws it on a canvas that becomes the shared video, and
 // loads it with no credentials, so nothing else (another site, a data: or
-// blob: URL, a path out of the bucket) is ever fetched. Else null
+// blob: URL, a path out of the bucket) is ever fetched. Else null.
+// The app's own are {user id}/{stem}.{ext} (services/roundsService.js), so
+// the path takes no %-escapes: a browser reads %2e%2e as "..", which would
+// lead out of the bucket. And the address the browser will fetch (new URL)
+// must still be inside the bucket
 export function photoUrlOf(v) {
   const s = toText(v)
   const base = photoBase()
   if (!s || !base || s.length > 1024 || !s.startsWith(base)) return null
   const rest = s.slice(base.length)
-  if (!/^[A-Za-z0-9._~%-][A-Za-z0-9._~%/-]*(\?[A-Za-z0-9._~%=&-]*)?$/.test(rest)) return null
+  if (!/^[A-Za-z0-9._~-][A-Za-z0-9._~/-]*(\?[A-Za-z0-9._~%=&-]*)?$/.test(rest)) return null
   if (rest.split('?')[0].split('/').some((part) => part === '' || part === '.' || part === '..')) return null
+  try {
+    if (!new URL(s).href.startsWith(new URL(base).href)) return null
+  } catch {
+    return null
+  }
   return s
 }
 

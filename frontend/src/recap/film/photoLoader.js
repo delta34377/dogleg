@@ -27,7 +27,8 @@
 // gives it (the time left in that limit, less what the rest of preparing
 // needs: slow fonts plus slow photos must never send the golfer to the v1
 // story; review of the photos part, round 1). FilmView frees them all when
-// the film closes (releasePhotos).
+// the film closes, and YearRecap when the page closes, even if no film was
+// shown (releasePhotos).
 
 export const PHOTO_TIMEOUT_MS = 4000
 export const PHOTOS_BUDGET_MS = 5000
@@ -203,9 +204,9 @@ export async function loadPhotos(items, { budgetMs = PHOTOS_BUDGET_MS, timeoutMs
   return (items || []).map((it) => (it && got.get(it.url)) || null)
 }
 
-// Free every photo (FilmView, when the film closes): their canvases are
-// emptied, a load waiting its turn never starts and one running is dropped
-// when it finishes
+// Free every photo (FilmView, when the film closes; YearRecap, when the
+// page closes): their canvases are emptied, a load waiting its turn never
+// starts and one running is dropped when it finishes
 export function releasePhotos() {
   generation += 1
   cache.forEach((entry) => {

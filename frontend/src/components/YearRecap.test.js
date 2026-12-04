@@ -195,7 +195,8 @@ describe('the story', () => {
     next()
     expect(screen.getByText('Your best round')).toBeInTheDocument()
     expect(screen.getByText('79')).toBeInTheDocument()
-    expect(screen.getByText('Balboa Park Golf Course · Jul 4')).toBeInTheDocument()
+    // (its day is in a span of its own: round 8)
+    expect(screen.getAllByTestId('recap-card-part').map((el) => el.textContent.replace(/\s+/g, ' '))).toContain('Balboa Park Golf Course · Jul 4')
     expect(screen.getByText('+7 vs par')).toBeInTheDocument()
     // the Dogleg Score chip only for the best round's own (this one is another round's), and no average
     expect(screen.queryByText(/best Dogleg Score/)).not.toBeInTheDocument()
@@ -1185,6 +1186,50 @@ describe('buildStoryCards', () => {
     // the best day (no best round) too
     const dog = buildStoryCards(normalizeRecap({ ...FULL, best_round: null }))
     expect(dog.find((c) => c.key === 'best').lines).toEqual([`Torrey Pines Golf Course${NB}·${NB}Aug${NB}2`])
+  })
+
+  // Review of the share-safe rule, round 8: round 7's
+  // [overflow-wrap:anywhere] broke a place word too long for the card
+  // anywhere in "<last word> · Apr 12", the date too ("Apr 1" over "2" for
+  // a 26-letter word at 320 wide). The card draws the day in a span that
+  // never wraps; the line reads as before.
+  test('the best round\'s card draws its day in a span that never wraps', async () => {
+    const NB = '\u00a0'
+    const LONG = 'Golfclub Mittelrheinischerbademsxxx'
+    supabase.rpc.mockResolvedValue({ data: { ...FULL, best_round: { ...FULL.best_round, course_name: null, club_name: LONG } }, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    next()
+    next()
+    expect(screen.getByText('Your best round')).toBeInTheDocument()
+    const day = screen.getByTestId('recap-card-day')
+    expect(day.tagName).toBe('SPAN')
+    expect(day.className.split(/\s+/)).toContain('whitespace-nowrap')
+    expect(day.textContent).toBe(`Jul${NB}4`)
+    // the line: the place, the dot and then the day, wrapping anywhere in
+    // the place's long word
+    const line = screen.getAllByTestId('recap-card-part').find((el) => el.textContent === `${LONG}${NB}·${NB}Jul${NB}4`)
+    expect(within(line).getByTestId('recap-card-day')).toBe(day)
+    expect(line.className.split(/\s+/)).toContain('[overflow-wrap:anywhere]')
+    // no other card has one
+    let more = 0
+    while (screen.queryByRole('button', { name: 'Next ›' }) && more < 12) {
+      next()
+      more += 1
+      expect(screen.queryByTestId('recap-card-day')).not.toBeInTheDocument()
+    }
+    expect(more).toBeGreaterThan(2)
+  })
+
+  test('a best round with no place: its day alone, as a plain line', async () => {
+    supabase.rpc.mockResolvedValue({ data: { ...FULL, best_round: { ...FULL.best_round, course_name: null, club_name: null } }, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    next()
+    next()
+    expect(screen.getByText('Your best round')).toBeInTheDocument()
+    expect(screen.queryByTestId('recap-card-day')).not.toBeInTheDocument()
+    expect(screen.getAllByTestId('recap-card-part').map((el) => el.textContent.replace(/\s+/g, ' '))).toContain('Jul 4')
   })
 
   test('no rounds: no story cards', () => {

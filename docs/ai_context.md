@@ -1259,8 +1259,8 @@ the founder's **share-safe rule** of 2026-12-04 (below, and
 were merged as PR #27 (`7b8eff8`, with the approved Privacy 3.6 wording,
 `2bebcc4`) and are live since 2026-12-04 (status:
 [project_status.md](project_status.md#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-live-since-2026-12-04)).
-The fixes from the rule's seventh and eighth reviews (rounds 6 and 7:
-the tap-through cards only the golfer sees, the field inventory,
+The fixes from the rule's seventh, eighth and ninth reviews (rounds 6
+to 8: the tap-through cards only the golfer sees, the field inventory,
 wording) are on `claude/sleepy-carson-xx3ek6` for a follow-up PR, not
 live yet. This section describes the code on that branch.
 `/recap` plays the
@@ -1660,8 +1660,10 @@ margins never change), so a card that fitted before is drawn as before;
 a taller one is laid out as always, at the box's width (`max-w-sm`, on
 its side `max-w-2xl`), and drawn smaller by the room over its height, in
 thousandths, rounded down, from its top centre, its margins giving back
-the height it no longer shows. Its lines never re-wrap as the height
-changes, so a window that grows draws the same card a little bigger
+the height it no longer shows. Between the size classes (600 and 700 px
+tall upright, 360 on its side, where the card is laid out again for the
+new size) its lines never re-wrap as the height changes, so a window
+that grows draws the same card a little bigger
 (round 6 laid it out box / scale wide through a `--fit` variable, and a
 4 px taller window could re-wrap a line and draw the card 20 to 42 px
 taller; round 7). Below `FIT_FLOOR` (0.6) the card scrolls, drawn
@@ -1687,7 +1689,11 @@ and on its side, in both stories: before, browser tabs, which are 50 to 110 px s
 phone's screen, cut the last card's Invite friends at 375x601 to 614,
 the crew card at 360x512 and 640x290, and a busy Highlights card ran 36
 px past its box at 568x320. The best round's place and day are joined with
-non-breaking spaces ("Jul 4" and the dot never split). The crew card's "and N comments, from N golfers" is the
+non-breaking spaces, so a line opens with the dot only when one word is
+as wide as the card (about 40 letters), and the card draws the day in a span
+that never wraps (`dayLine`): a place word too long for the card wraps
+anywhere but in "Jul 4" (round 7's `[overflow-wrap:anywhere]` split the
+date of a word of 24 letters or more, "Apr 1" over "2"; round 8). The crew card's "and N comments, from N golfers" is the
 card's `more`, drawn under its unit, never the first of its lines (on
 its side it opened the right-hand column, above the phrase it ends);
 "Watch again" sits in the bottom bar next to Done, outside the box that

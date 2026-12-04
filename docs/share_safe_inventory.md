@@ -8,7 +8,7 @@ it is drawn (last section). Kept in step with
 `frontend/src/recap/shareSafe.js` (the boundary), `audience.js`,
 `plan.js`, `components/recap/StoryFallback.js` and the SQL
 (`database/social_growth.sql` `get_year_recap`, `database/year_wrap.sql`
-`get_year_wrap`). Current as of the rule's review round 7 (2026-12-04).
+`get_year_wrap`). Current as of the rule's review round 8 (2026-12-04).
 
 ## The rule
 
@@ -146,7 +146,11 @@ Every key the two functions return, whether a shared output reads it
 (sections A to E) or not. (Round 7: this section was titled "What no
 shared output reads", and `get_year_wrap`'s table had no row for a
 round's `nine_course`, `id`, `code` or keys, or for the course rows'
-names, keys and `private_only`.)
+names, keys and `private_only`. Round 8: it had no row for a round's
+`private` flag, named a `tees` key the function does not return, and
+marked every course row's `course_key` and `club_key` SAFE, while for a
+course played only in private rounds they are that private course: a
+custom course's key is its club and course name.)
 
 `get_year_recap` (v1 keys; `get_year_wrap` returns them unchanged):
 
@@ -178,8 +182,9 @@ names, keys and `private_only`.)
 | `rounds_total`, `truncated` | SAFE | a count |
 | a round's `id` | SAFE (a key, never drawn) | a private round's id fixes its place in `shareOrder` (by id, never by day) and names its club key in the share (`private:{id}`) |
 | a round's `code` (its link's short code) | not read | `buildFilmData` drops it |
+| a round's `private` | SAFE (the round's own setting: moving its day or changing its course never changes it) | never drawn as such; it decides what `shareRound` takes away (next rows), the share order (`shareOrder`: a month's public rounds by date, then its private rounds by id), the counts and clubs from public rounds only (`publicCounts`, `shareClubs`, `shareDatesReliable`), which rounds a club's skyline and the best-ball card may use, and that a private cell is numbered by its slot (`shareHoles`) |
 | a round's month, holes, score, par, `f9`, `b9`, 18 hole scores and pars | SAFE | held fixed by the rule |
-| a public round's date, course, club, `course_key`, `club_key`, tees and yards | SAFE | public |
+| a public round's date, course, club, `course_key`, `club_key` and `yards` (from its tees) | SAFE | public |
 | a private round's date, course, club, `course_key`, `club_key`, yards and card | private details | audience.js `shareRound` takes away its date, course and club (names and keys), card (`scores`, `pars`, `f9`, `b9`) and yards. It keeps its month, holes, score and par, and the flags below; each is read only as its own row says |
 | a round's `nine_course` | SAFE for a public round; UNSAFE for a private one (its course decides it: a nine played twice or an 18 with the same pars) | read only to number and rate the cells (derive.js `deriveHoles`: the hole number, and no stroke index on a nine), and from public rounds only for a club's skyline and the best-ball card; a private cell is numbered by its slot (1 to 18) and has no stroke index (audience.js `shareHoles`) |
 | a round's `counts` (records flag) | UNSAFE | never read for a shared output (`pickShareHero` reads `mayCount` instead) |
@@ -187,7 +192,7 @@ names, keys and `private_only`.)
 | a round's `dog`, `better`, `badges`, `same_day` | UNSAFE | nulled or recomputed from public rounds for the share |
 | `courses`: order, `rounds`, `best`, `last_on`, `pars`, `tee_yards`, `private_only`; `courses_total` | UNSAFE | ranked and picked counting private rounds; used only when the list is surely whole, a skyline only from public rounds |
 | `courses`: `si`, `num_holes`, `public_rounds` of a course with public rounds | SAFE | the course's own (for a course played only in private rounds they are private details; a private cell never shows a stroke index) |
-| `courses`: `course_key`, `club_key` | SAFE (keys, never drawn) | |
+| `courses`: `course_key`, `club_key` | SAFE for a course with public rounds (keys, never drawn); private details for a course played only in private rounds (a custom course's key is `name:` and its club and course names, and its club key `course:` and that key) | the course map's keys: a round's row is found by its own `course_key` (a private cell then loses what the row gives it, `shareHoles`; the share film's skyline and best-ball card look up public rounds' keys only), and the app film's skyline takes a club's first row by `club_key`; the list itself never leaves the app film (`delete out.courses`) |
 | `courses`: `course`, `club` (names) | SAFE for a course with public rounds (taken from its newest public round); private details otherwise | not read by the film: its names come from the rounds and `clubs` |
 | `clubs`: order, `rounds`, `first_on`, `last_on`, `private_only`; `clubs_total` | UNSAFE | counting private rounds |
 | `clubs`: `club_key`, name, coordinates, state, country, `public_rounds` (clubs with public rounds) | SAFE | |

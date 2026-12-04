@@ -103,8 +103,8 @@ Last updated: 2026-12-04
   can be shared from the film (built on the same branch, with the fixes
   from its first six reviews, rounds 0 to 5, all in PR #27:
   [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04)).
-  The fixes from its seventh and eighth reviews (rounds 6 and 7: the
-  tap-through cards only the golfer sees, the field inventory and
+  The fixes from its seventh, eighth and ninth reviews (rounds 6 to 8:
+  the tap-through cards only the golfer sees, the field inventory and
   wording; nothing that can be shared changes) are on
   `claude/sleepy-carson-xx3ek6` for a follow-up PR, **not live yet**.
 - **Older notes:** the sections below describe each release as it was
@@ -123,8 +123,8 @@ round 3 (`ec86bbb`), round 4 (`6e68bc7`) and round 5 (`39d87d8`)), on
 top of the film of PR #26 (`fe3bf07`). **Merged as PR #27 (`7b8eff8`, with the
 approved Privacy 3.6 wording, `2bebcc4`) and live since 2026-12-04**
 (the local `master` branch is an old copy at PR #11, so compare with
-`origin/master`). The fixes from the rule's seventh and eighth reviews
-(rounds 6 and 7, below) came after the merge: they are on
+`origin/master`). The fixes from the rule's seventh, eighth and ninth
+reviews (rounds 6 to 8, below) came after the merge: they are on
 `claude/sleepy-carson-xx3ek6` for a follow-up PR, not live yet.
 There is no SQL to paste (`year_wrap.sql` is unchanged) and the video
 kill switch works as before. The film's code map
@@ -1384,8 +1384,8 @@ Reviewed (round 6, below).
 
 **Fixes from the rule's seventh review (round 6, 2026-12-04).** Made
 after PR #27 was merged, so not in it: on `claude/sleepy-carson-xx3ek6`
-(`454b52a`, on top of `7b8eff8`) for a follow-up PR, with round 7's
-fixes (below). It checked `39d87d8` (round 5's fixes). No new leak and
+(`454b52a`, on top of `7b8eff8`) for a follow-up PR, with rounds 7
+and 8's fixes (below). It checked `39d87d8` (round 5's fixes). No new leak and
 no broken film; the
 tap-through cards' fit, a stale comment, the field inventory and wording:
 - The tap-through cards (the simpler version and the stand-in story,
@@ -1511,8 +1511,9 @@ below).
 
 **Fixes from the rule's eighth review (round 7, 2026-12-04).** Also
 after the merge, on `claude/sleepy-carson-xx3ek6` for the same follow-up
-PR. It checked `454b52a` (round 6's fixes on top of the merged PR #27;
-the same film and card code as round 6's first commit, `019ec92`). No
+PR. It checked `454b52a` (round 6's fixes, rebased onto the merged PR
+#27; the film and card code are the same as when they were made on top
+of `39d87d8`). No
 new leak and no broken film; the tap-through cards (which only the golfer
 sees), the field inventory and wording:
 - Round 6 laid a card that was too tall out box / scale wide, so a line
@@ -1525,18 +1526,23 @@ sees), the field inventory and wording:
   window; 273 such steps in the review's sweep). The card is now laid out
   as always, at the box's width (`max-w-sm` and `max-w-2xl` again, no
   `--fit`), and drawn smaller by the room over its height, in
-  thousandths. Its lines never change with the height, and a window that
-  grows draws the same card a little bigger, never smaller and never in a
-  jump. `cardFit.js` is simpler for it: one measure of the card as it is,
-  no search, nothing set on the page to measure it. The cost: a scaled
+  thousandths. Between the size classes (600 and 700 px tall upright, 360
+  on its side, where a card is laid out again for the new size, as on
+  live) its lines never change with the height, and a window that grows
+  draws the same card a little bigger, never smaller and never in a jump
+  (corrected in round 8: said without that condition). `cardFit.js` is
+  simpler for it: one measure of the card as it is, no search, nothing
+  set on the page to measure it. The cost: a scaled
   card is drawn narrower than the box, and a card whose lines un-wrapped
   when laid out wider is drawn a little smaller than in round 6
-  (the test seasons and the founder's year keep their smallest scale,
-  0.769 upright (the last card at 320x440) and 0.796 on its side
-  (568x280), but `rich`'s crew card is drawn at 0.708 at 560x280 (0.796
-  in round 6), and at 390x464 at 0.842 (0.901); the review's busier
-  Highlights goes down to 0.718 upright and 0.618 on its side, its
-  smallest words about 7.4 px (0.769 and 0.755 in round 6); and the
+  (the founder's year keeps its smallest scale, 0.769 upright (the last
+  card at 320x440) and 0.796 on its side (568x280), and so do the test
+  seasons, except their crew card: 0.708 at 560x280 in five of the six,
+  its smallest words 8.5 px (0.809 in round 6), and 0.842 at 390x464
+  (0.901); corrected in round 8: said only `rich`'s, and 0.796 in round
+  6; the review's busier Highlights goes down to 0.718 upright and
+  0.618 on its side, its smallest words about 7.4 px (0.769 and 0.755
+  in round 6); and the
   harness's busiest variant goes down to 0.691 upright (0.724) and on its
   side its Highlights card now scrolls at 560x280 to 304 and 568x280 to
   292, by 36 to 60 px, drawn at 0.585 (it fitted at 0.653 to 0.664). If
@@ -1645,7 +1651,101 @@ date line) and the same 18 and 6. Looked at: the three examples, the
 long names upright and on its side, the cue at 568x212 and 568x232, the
 invite box at 568x280, the last card at 375x701 on the three builds and
 the busy Highlights at 568x280 on round 6's build and this one. No page
-errors. Founder renders stay outside the repo. Not reviewed yet.
+errors. Founder renders stay outside the repo. Reviewed (round 8,
+below).
+
+**Fixes from the rule's ninth review (round 8, 2026-12-04).** Also
+after the merge, on `claude/sleepy-carson-xx3ek6` for the same follow-up
+PR. It checked `bc8b06c` (round 7's fixes). No leak and no broken film;
+the best round's card (which only the golfer sees), the field inventory
+and wording:
+- The best round's card: round 6 joined the place's last word, the dot
+  and the day with non-breaking spaces, and round 7 let the card's lines
+  wrap anywhere in a long word. When a place word was long enough that
+  the run was wider than the card, it was broken anywhere in it, in the
+  date too: with a made-up club name of one word of 24 letters or more,
+  "... · Apr 1" over "2" (26 letters, 320 wide, every height) or "... ·
+  Apr" over "12" (24 letters, 568x360 to 428). The card now draws the
+  day in a span that never wraps (`dayLine` in `StoryFallback.js`;
+  `placeAndDay` and the card's lines as text are as before), so such a
+  line breaks in the word or just before the day. Real course names
+  rarely have such a word. A word as wide as the card (40 letters at 390
+  wide) can still leave the dot at the start of a line, as before.
+- `docs/share_safe_inventory.md` marked every course row's `course_key`
+  and `club_key` SAFE with no condition. `get_year_wrap` lists every
+  course, those played only in private rounds too, and for those the keys
+  are that private course (a custom course's key is `name:` and its club
+  and course names). They are now SAFE only for a course with public
+  rounds, like the course row's names and stroke indexes, and the row
+  says how the film reads them (the course map's keys, looked up by a
+  round's own key and never drawn; the list never leaves the app film).
+  No shared output
+  showed them or depended on them. Its section F, which says it lists
+  every key the two functions return, also had no row for a round's
+  `private` flag (now SAFE: the round's own setting) and named a `tees`
+  key the function does not return (a public round's `yards`, from its
+  tees). The invariance test now also renames the keys of every course
+  and club played only in private rounds, in its rounds and rows.
+- Wording: the PR description said a 4 px taller window never re-wraps a
+  line or shrinks a card, without the docs' condition: at the size
+  classes (600 and 700 px tall upright, 360 on its side) a card is laid
+  out again for the new size, as on live, and 352 of the sweep's 3,172
+  such steps re-wrap a line or a row of chips (244 at 356 to 360 on its
+  side, 108 at 600 to 604) and 244 draw it at a smaller scale (the last
+  card from 1 to 0.963 at 600 to 604 and to 0.995 at 700 to 704, at every
+  upright width, the founder's year too). Round 7's section here and
+  `ai_context.md` said its lines never change with the height, also
+  without the condition; and the PR's headline said the cards "always
+  fit" (the busiest variant scrolls). Round 7's section and the known
+  limits gave the crew card's 0.708 at 560x280 as `rich`'s alone, with
+  0.796 in round 6: it is the crew card of five of the six test seasons
+  and both busier variants (`v1Only`'s is 0.809), and round 6 drew it at
+  0.809. The PR said the invariance test changes "the courses' names"
+  (only those of a course played only in private rounds). Round 7's
+  section cited round 6's first commit by a hash that was never pushed,
+  so no reader of the repo can find it (round 6 was rebased onto the
+  merge as `454b52a`, which it now names).
+
+**Checks** (round 8 fixes, 2026-12-04): Jest 158 suites, 2,949 tests
+passed, 1 todo (two new tap-through card tests: the best round's day in
+a span that never wraps, which fails on round 7's and live's
+`StoryFallback.js`, and a best round with no place; the invariance
+test's 66 pass, its new fuzz renaming 630 keys over its 94 fuzzed
+years; with a share film that orders a month's private rounds by their
+keys 9 of the 66 fail, 8 without the new fuzz, and one that numbers a
+private cell by its course's hole still fails 23); ESLint 0 errors (the
+2 known AuthContext warnings); API tests 76 of 76; production build OK
+(from a clean copy: main bundle 252.08 kB gzip and CSS 11.58 kB, as in
+round 7, the CSS file the same byte for byte; the `/recap` chunk
+68.91 kB, 0.15 kB over round 7 and 1.18 kB over live). No shared output
+changes: the 725 shared outputs of the 24 test seasons and the founder's
+year are byte for byte the same as at `39d87d8`, and so are, from the
+production builds, the 36 pictures as the share sheet gets them, with
+their text and file names. The sweep (round 7's harness, unchanged,
+outside the repo) on this build: the same 129,320 card views, each with
+the same scale, room, natural and drawn height, cuts, scroll, cue and
+sides as on round 7's build. The only differences are on the best
+round's card, where the harness reads the day as a text run of its own
+(one more run of one line, 19,080 views) and takes the top of the day's
+span for its line's (1,216 of them). Of the 4 px steps in height, the
+124,440 within a size class re-wrap nothing, draw no card smaller and
+grow none by more than 4.3 px; of the 3,172 across one, 352 re-wrap and
+244 draw the card smaller, as in round 7. The date line, with a made-up
+club name of "Golfclub" and one word of 14 to 40 letters, and with the
+season's own, at 268 sizes (six widths upright from 440 to 940 px tall,
+seven on its side from 280 to 430): on round 7's build the date split
+in 318 of the 2,680 views (words of 24 letters or more), on this build
+in none; words up to 22 letters and the season's own name are laid out
+line for line as before, and a 40-letter word leaves the dot at the
+start of a line at 390 and 667 wide (34 views), as on round 7's build.
+Every card of the nine seasons at 390x844, 414x896, 360x740, 320x720 and
+375x701 in both stories (610 shots): 600 the same pixel for pixel as
+round 7's build; the founder's best round card (10) differs in the
+day's first letter, drawn a fraction of a pixel apart where its span
+starts (81 device pixels of one letter). Looked at: the long words at
+320x540 and 568x360 on both builds, the 40-letter word at 390x440 and
+the founder's best round card. No page errors. Founder renders stay
+outside the repo. Not reviewed yet.
 
 **Privacy 3.6: the wording (approved by the founder with "merge it",
 applied in `2bebcc4` and live since 2026-12-04).** The policy should name
@@ -2678,7 +2778,8 @@ The known limits below cover both.
   is drawn smaller to fit (rounds 6 and 7), laid out as always, so a
   scaled card is narrower than the box. In the sweep the test seasons and
   the founder's year go down to 0.77 of their size upright (320x440) and
-  0.80 on its side (568x280; `rich`'s crew card 0.71 at 560x280), their
+  0.80 on its side (568x280; the test seasons' crew card, the same in
+  five of the six, 0.71 at 560x280), their
   smallest words about 8.5 to 9 px; a busier Highlights card (an eagle,
   four birdies in a round, 120 pars, three badges) to 0.72 upright and
   0.62 on its side (560 to 640x280; about 7.4 px); and the harness's

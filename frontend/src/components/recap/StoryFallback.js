@@ -70,11 +70,30 @@ function shortDate(value) {
 // day and around the dot, so a line never breaks inside the day or opens
 // with the dot (a narrow card wrapped "... Golf Resort · Nov" over "22",
 // and on its side opened a line with "· Apr 12"; review of the share-safe
-// rule, round 6)
+// rule, round 6). The card draws the day in a span that never wraps
+// (`dayLine`): the place's last word, the dot and the day are one run, and
+// when a long word makes that run wider than the card, the card's
+// [overflow-wrap:anywhere] (round 7) breaks it anywhere but in the day (a
+// 26-letter word split it "Apr 1" over "2"; round 8).
 const NBSP = '\u00a0'
+const DAY_JOIN = `${NBSP}·${NBSP}`
 function placeAndDay(round) {
   const day = shortDate(round?.played_at)
-  return [placeName(round), day && day.replace(/\s+/g, NBSP)].filter(Boolean).join(`${NBSP}·${NBSP}`)
+  return [placeName(round), day && day.replace(/\s+/g, NBSP)].filter(Boolean).join(DAY_JOIN)
+}
+
+// The best card's line as drawn: a day after the dot ("Jul 4", as
+// placeAndDay writes it) in a span that never wraps; any other line as it is
+const DAY_TAIL = new RegExp(`${DAY_JOIN}([A-Z][a-z]{2}${NBSP}\\d{1,2})$`)
+function dayLine(line) {
+  const m = DAY_TAIL.exec(line)
+  if (!m) return line
+  return (
+    <>
+      {line.slice(0, m.index + DAY_JOIN.length)}
+      <span className="whitespace-nowrap" data-testid="recap-card-day">{m[1]}</span>
+    </>
+  )
 }
 
 // 8 -> "+8", -2 -> "-2", 0 -> "E" (even par)
@@ -722,7 +741,7 @@ function StoryCard({ card }) {
                 ? 'mt-3 text-base text-green-50 [overflow-wrap:anywhere] [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:359px)]:text-sm'
                 : 'mt-3 text-base text-green-50 [overflow-wrap:anywhere] [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(max-height:359px)]:mt-1 [@media(orientation:landscape)_and_(max-height:359px)]:text-sm'}
             >
-              {line}
+              {card.key === 'best' ? dayLine(line) : line}
             </p>
           ))}
           {chips.length > 0 && (

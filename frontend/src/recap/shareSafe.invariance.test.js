@@ -42,9 +42,10 @@
 //   counting 18); get_year_wrap's club and course order, their round
 //   counts (private ones counted), first and last days, a course's pars
 //   and hole lengths (from its newest round, private or not), and the club
-//   and course totals; and (round 7) every private round's nine_course,
+//   and course totals; (round 7) every private round's nine_course,
 //   every round's short code, every course row's private_only and the
-//   names of a course played only in private rounds;
+//   names of a course played only in private rounds; and (round 8) the
+//   keys of a course or club played only in private rounds;
 // and every shared output must be byte for byte the same
 // (__fixtures__/sharedOutputs.js): the share plan of all 8 switch sets, the
 // poster and the end card as drawn, the picture that stands in for the
@@ -352,6 +353,26 @@ function fuzzed(raw, seed) {
       private_only: rn() < 0.5,
       ...(c.public_rounds > 0 ? {} : { course: `Somewhere ${int(rn, 99)}`, club: rn() < 0.3 ? null : 'Somewhere Golf Club' }),
     }))
+    // Round 8: the keys of a course or club played only in private rounds,
+    // which are that private course or club (a custom course's key is its
+    // club and course name), as another course's or club's: renamed in
+    // every round, course row and club row that has them (from their own
+    // draw)
+    const rk = rng(seed ^ 0x6b3d)
+    const keys = new Map()
+    x.wrap.courses.forEach((c, i) => {
+      if (!(c.public_rounds > 0) && c.course_key && !keys.has(c.course_key)) keys.set(c.course_key, `name:somewhere ${int(rk, 1000)}-${i}|${int(rk, 99)}`)
+    })
+    x.wrap.clubs.forEach((c, i) => {
+      if (!(c.public_rounds > 0) && c.club_key && !keys.has(c.club_key)) keys.set(c.club_key, `course:name:elsewhere ${int(rk, 1000)}-${i}`)
+    })
+    const rekey = (k) => (keys.has(k) ? keys.get(k) : k)
+    for (const t of x.wrap.rounds) {
+      t.course_key = rekey(t.course_key)
+      t.club_key = rekey(t.club_key)
+    }
+    x.wrap.courses = x.wrap.courses.map((c) => ({ ...c, course_key: rekey(c.course_key), club_key: rekey(c.club_key) }))
+    x.wrap.clubs = x.wrap.clubs.map((c) => ({ ...c, club_key: rekey(c.club_key) }))
   }
   return x
 }

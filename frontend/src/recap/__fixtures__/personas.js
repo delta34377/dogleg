@@ -159,7 +159,9 @@ function buildRound(pid, i, spec) {
   let yards = null
   let f9 = null
   let b9 = null
-  const nineCourse = course.num_holes === 9 && holes === 18
+  // As get_year_wrap: a round at a nine-hole course (the course row's
+  // num_holes) reads its card twice, whatever the round's own holes
+  const nineCourse = course.num_holes === 9
   if (hbh) {
     const slots = holes === 18 ? null : (spec.back ? [9, 10, 11, 12, 13, 14, 15, 16, 17] : [0, 1, 2, 3, 4, 5, 6, 7, 8])
     scores = makeCard(course.pars, spec.score, { specials: spec.specials || {}, slots })
@@ -317,7 +319,12 @@ function buildV1(rounds, { handicap, extra = {} }) {
   const holeCounts = { birdies: 0, eagles: 0, aces: 0, pars: 0, holes_with_scores: 0 }
   let mostBirdies = null
   for (const r of rounds) {
-    if (!r.scores) continue
+    // As get_year_recap's hole_rows: only cards of 18 scores and 18 pars.
+    // A nine-hole course's card is its 9 pars (ScoreEntry saves the
+    // course's own), so no round there counts here, though get_year_wrap
+    // reads that card twice (so a private round's course moved v1's
+    // birdies; review of the share-safe rule, round 0)
+    if (!r.scores || COURSES[r._courseId].num_holes === 9) continue
     let b = 0
     r.scores.forEach((s, k) => {
       if (s === null) return

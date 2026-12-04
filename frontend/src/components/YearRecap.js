@@ -94,9 +94,11 @@ function RecapFrame({ year, onClose, children }) {
 // The simpler version's picture, on a phone that can't play the film: only
 // what shareSafeRecap allows (recap/shareSafe.js: nothing a private round's
 // day or course could change, the handicap excepted). With the year's
-// rounds (get_year_wrap) it can tell whether a private round ties the best
-// round, so print its to-par, and count the courses with public rounds;
-// without them (the lite reply, or the film data can't be built), neither
+// rounds (get_year_wrap) it shows the best round (its to-par when it isn't
+// private), the birdies and eagles, and the courses with public rounds;
+// without them (the lite reply, or the film data can't be built), none of
+// those: v1's best round, hole counts and course count each move with a
+// private round's course
 export function simplerPicture(recap, wrap, username) {
   let film = null
   try {

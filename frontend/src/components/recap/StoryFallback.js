@@ -30,12 +30,13 @@ import { shareSafeRecap } from '../../recap/shareSafe'
 //   - the share image: only the numbers shareSafeRecap allows (recap/
 //     shareSafe.js, the founder's share-safe rule of 2026-12-04: nothing a
 //     private round's day within its month or its course could change, the
-//     handicap excepted): rounds, holes, strokes, the courses with public
-//     rounds (when the year's rounds are known), the best round's score
-//     (its to-par only where no private round can tie it, at +9 or
-//     better), the HANDICAP tile in every direction, neutrally, birdies and
-//     eagles, reactions; never a Dogleg Score, badges, weeks in a row, an
-//     average or a "Most played" line;
+//     handicap excepted): rounds, holes, strokes, reactions, the HANDICAP
+//     tile in every direction, neutrally, and, when the year's rounds are
+//     known, the courses with public rounds, the best round's score (its
+//     to-par only when it isn't private, at +9 or better) and the birdies
+//     and eagles (from the year's cards, never v1's counts); never a
+//     Dogleg Score, badges, weeks in a row, an average or a "Most played"
+//     line;
 //   - the share sends the image and the golfer's short link, nothing else
 //     (no title: some Android apps paste it in as the message's first line);
 //     "Invite friends" here sends the link alone too;
@@ -310,9 +311,10 @@ const safeOf = (share) => (share && share.shareSafe === true ? share : shareSafe
 // round's score (its to-par only where shareSafeRecap allows it, at +9 or
 // better), the handicap (FilmView's tile from the film's reading, false
 // when "Your handicap" is off, else v1's own reading), birdies (and
-// eagles) when the year has hole-by-hole rounds, and reactions. No
+// eagles) when there is at least one (never a big "0"), and reactions. No
 // averages. (The WEEK STREAK, BEST DOGLEG SCORE and BADGES tiles are gone:
-// each moves with a private round's day or course.)
+// each moves with a private round's day or course. The best round and the
+// birdies come only from the year's rounds: shareSafeRecap.)
 export function recapShareTiles(share) {
   const s = safeOf(share)
   const tiles = []
@@ -334,7 +336,7 @@ export function recapShareTiles(share) {
     else sub = 'steady all year'
     tiles.push({ label: 'HANDICAP', value: formatIndex(end), sub })
   }
-  if (s.holesWithScores > 0) {
+  if (s.birdies + s.eagles > 0) {
     tiles.push({ label: 'BIRDIES', value: formatCount(s.birdies), sub: s.eagles > 0 ? `+ ${plural(s.eagles, 'eagle')}` : null })
   }
   if (s.reactions > 0) tiles.push({ label: 'REACTIONS', value: formatCount(s.reactions), sub: 'from friends' })
@@ -342,26 +344,44 @@ export function recapShareTiles(share) {
 }
 
 // Where the picture's tiles go: two to a row, an odd last one across the
-// whole row (as the film's end card), the rows sharing the room between
-// the line under the big number and the invite link, so fewer numbers get
-// taller tiles and the grid never leaves a lone half tile (with the WEEK
-// STREAK, BEST DOGLEG SCORE and BADGES tiles gone, three tiles left one
-// alone). Up to 112 u tall; a tall tile has a bigger number.
-export const PICTURE_TILES = Object.freeze({ x: 20, top: 262, bottom: 542, w: 154, gapX: 12, gapY: 10, maxH: 112 })
+// whole row (as the film's end card). The rows share the band between the
+// line under the big number and the invite link: one row of tiles 170 u
+// tall, two rows of 135, more rows shorter, and the block sits in the
+// middle of the band, so a picture of one or two numbers is not a row at
+// the top over an empty green band (review of the share-safe rule, round
+// 0: a single row of 112 u left 186 u of bare green above the link). A
+// taller tile has a bigger number. With no tiles at all the band is empty
+// and drawRecapImage moves the big number down into it.
+export const PICTURE_TILES = Object.freeze({ x: 20, top: 262, bottom: 542, w: 154, gapX: 12, gapY: 10, maxH: 170 })
 export function pictureTiles(n) {
   const { x, top, bottom, w, gapX, gapY, maxH } = PICTURE_TILES
   const rows = Math.max(1, Math.ceil(n / 2))
   const h = Math.min(maxH, Math.floor((bottom - top - (rows - 1) * gapY) / rows))
+  const block = rows * h + (rows - 1) * gapY
+  const y0 = top + Math.floor((bottom - top - block) / 2)
   return Array.from({ length: n }, (_, i) => {
     const wide = i === n - 1 && i % 2 === 0
     return {
       x: wide ? x : x + (i % 2) * (w + gapX),
-      y: top + Math.floor(i / 2) * (h + gapY),
+      y: y0 + Math.floor(i / 2) * (h + gapY),
       w: wide ? 2 * w + gapX : w,
       h,
-      valuePx: h >= 100 ? 40 : 30,
+      valuePx: h >= 150 ? 56 : h >= 120 ? 48 : h >= 100 ? 40 : 30,
     }
   })
+}
+
+// Inside a tile: the label, the number and the line under it as one block
+// in the tile's middle (as the film's end card), the same block height for
+// every tile of a row (the labels and numbers line up across it), so a
+// tile with no line under its number isn't a number at the top of an
+// empty tile (review of the share-safe rule, round 0). Offsets from the
+// block's top, for textBaseline 'top': the label (10 px caps), the number
+// (its digits fill about 0.8 of its size), the line (11 px)
+export function tileBlock(valuePx, withSub) {
+  const value = 18
+  const sub = value + Math.round(valuePx * 0.8) + 10
+  return { label: 0, value, sub, height: withSub ? sub + 11 : value + Math.round(valuePx * 0.8) }
 }
 
 // The logo, or null if it can't load (never waits more than a few seconds)
@@ -473,35 +493,46 @@ export async function drawRecapImage({ share, recap, username, inviteUrl, scale 
   ctx.fillStyle = '#ffffff'
   if (username) fitText(`@${username}`, 20, 92, 320, 24, 'bold')
 
+  // Stat tiles (pictureTiles: two to a row, an odd last one across the
+  // row, in the middle of the band)
+  const tiles = recapShareTiles(safe)
+  // With no tiles (no best round, handicap, birdies or reactions to
+  // show), the big number and its line move down to the middle of the
+  // room between the title and the link, so the picture is not a number
+  // at the top over two-thirds of empty green
+  const dy = tiles.length ? 0 : 150
+
   // The big number
   const roundsText = formatCount(safe.rounds)
   ctx.font = font(800, 96)
-  ctx.fillText(roundsText, 16, 124)
+  ctx.fillText(roundsText, 16, 124 + dy)
   const heroWidth = ctx.measureText(roundsText).width
   ctx.font = font(600, 22)
-  ctx.fillText(safe.rounds === 1 ? 'round' : 'rounds', 16 + heroWidth + 10, 190)
+  ctx.fillText(safe.rounds === 1 ? 'round' : 'rounds', 16 + heroWidth + 10, 190 + dy)
   ctx.fillStyle = 'rgba(255,255,255,0.85)'
   // (the courses: those with public rounds, only when the year's rounds
   // are known; shareSafeRecap)
   const line = [`${formatCount(safe.holes)} holes`, `${formatCount(safe.strokes)} strokes`]
   if (safe.courses > 0) line.push(plural(safe.courses, 'course'))
-  fitText(line.join(' · '), 20, 228, 320, 14, 500)
+  fitText(line.join(' · '), 20, 228 + dy, 320, 14, 500)
 
-  // Stat tiles (pictureTiles: two to a row, an odd last one across the row)
-  const tiles = recapShareTiles(safe)
   const boxes = pictureTiles(tiles.length)
+  // (a row's tiles share one block height: with a line under any number)
+  const rowSub = (i) => tiles.slice(i - (i % 2), i - (i % 2) + 2).some((t) => !!t.sub)
   tiles.forEach((tile, i) => {
     const { x, y, w, h, valuePx } = boxes[i]
+    const b = tileBlock(valuePx, rowSub(i))
+    const top = y + Math.round((h - b.height) / 2)
     ctx.fillStyle = 'rgba(255,255,255,0.12)'
     roundRect(x, y, w, h, 14)
     ctx.fill()
     ctx.fillStyle = '#bbf7d0'
-    fitText(tile.label, x + 12, y + 12, w - 24, 10, 700)
+    fitText(tile.label, x + 12, top + b.label, w - 24, 10, 700)
     ctx.fillStyle = '#ffffff'
-    fitText(tile.value, x + 12, y + 27, w - 24, valuePx, 800)
+    fitText(tile.value, x + 12, top + b.value, w - 24, valuePx, 800)
     if (tile.sub) {
       ctx.fillStyle = 'rgba(255,255,255,0.8)'
-      fitText(tile.sub, x + 12, y + h - 20, w - 24, 11, 500)
+      fitText(tile.sub, x + 12, top + b.sub, w - 24, 11, 500)
     }
   })
 

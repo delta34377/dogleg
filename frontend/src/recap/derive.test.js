@@ -1,5 +1,5 @@
 import {
-  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, publicTwin, tagFor, toParFor,
+  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, pickShareHero, tagFor, toParFor,
 } from './derive'
 import { holeOfYearLine } from './copy'
 import { haversineMiles } from './mapTour'
@@ -127,40 +127,64 @@ describe('B3: the hero round', () => {
   })
 })
 
-// Final pass round 3: the public round that stands in for a tied private
-// best round. (The shared film's tag is only what its score says since the
-// share-safe rule: shareSafe.js, shareSafe.invariance.test.js.)
-describe('publicTwin', () => {
+// The shared best round (pickShareHero; final pass rounds 3 and 4, and the
+// review of the share-safe rule, round 0): picked from the year's rounds
+// without a private round's records flag, a tie always to the latest
+// public round. (The shared film's tag is only what its score says:
+// shareSafe.js, shareSafe.invariance.test.js.)
+describe('pickShareHero', () => {
   const priv = (id, month, score, over = {}) => fr({ id, on: `2026-0${month}-20`, month, score, private: true, ...over })
+  const id = (rounds) => pickShareHero(rounds).hero.id
 
   test('a tied private best round gives way to the latest public round with the same holes and score', () => {
     const p = priv('p', 6, 79)
     const rounds = [fr({ id: 'q1', month: 3, on: '2026-03-01', score: 79 }), fr({ id: 'q2', month: 6, on: '2026-06-07', score: 79 }), fr({ id: 'q3', month: 6, on: '2026-06-08', score: 80 }), p]
-    expect(publicTwin(p, rounds).id).toBe('q2')
-    expect(publicTwin(rounds[1], rounds)).toBeNull()
-    expect(publicTwin(p, rounds.filter((r) => r.score !== 79 || r.private))).toBeNull()
-    expect(publicTwin(p, [fr({ id: 'u', score: 79, counts: false }), p])).toBeNull()
-    // through the film: the share film's best round is the public one, the app's the private one
+    expect(pickShareHero(rounds)).toEqual({ hero: rounds[1], eyebrow: 'Best round', standing: true })
+    // wherever the private round falls, and whatever round v1 named
+    expect(id([p, ...rounds.slice(0, 3)])).toBe('q2')
+    expect(id(rounds.filter((r) => r.score !== 79 || r.private))).toBe('p')
+    // two private rounds tie: one of them (shared with its score alone)
+    expect(pickShareHero([fr({ id: 'z', score: 85 }), priv('p1', 2, 80), priv('p2', 3, 80)]).hero.private).toBe(true)
+    // through the film: the app's best round is v1's (the private one), the
+    // share's the public one
     const film = filmFrom([
       raw('pub', '2026-06-07', 79, { counts: true, rated: true }),
       raw('prv', '2026-06-21', 79, { counts: true, rated: true, private: true }),
     ], { recap: { best_round: { id: 'prv', total_score: 79, played_at: '2026-06-21', is_private: true } } })
     expect(film.best.hero.id).toBe('prv')
-    expect(film.best.shareTwin.hero.id).toBe('pub')
+    expect(id(film.rounds)).toBe('pub')
+  })
+
+  // Whether an 18 counts for records needs a plausible differential, from
+  // its course's rating and slope: on the real engine the same private 148
+  // counted at one course and not at another, and v1's best round was the
+  // private 148 or the public 152 (and a private 59: the public 66 or it)
+  test('a private round\'s records flag is never read; a public round\'s is', () => {
+    const year = (countsPriv) => [fr({ id: 'a', on: '2026-03-01', month: 3, score: 152 }), fr({ id: 'b', on: '2026-04-05', month: 4, score: 155 }),
+      priv('p', 5, 148, { counts: countsPriv })]
+    expect(id(year(true))).toBe(id(year(false)))
+    expect(id(year(false))).toBe('p')
+    // a public 18 that doesn't count stands only when no 18 does
+    expect(id([fr({ id: 'u', score: 70, counts: false }), fr({ id: 'c', score: 88 })])).toBe('c')
+    expect(id([fr({ id: 'u', score: 70, counts: false }), fr({ id: 'v', score: 74, counts: false })])).toBe('u')
+    expect(pickShareHero([fr({ id: 'u', score: 70, counts: false })]).standing).toBe(false)
+    // a private 18 stands even with no public one counting
+    expect(id([fr({ id: 'u', score: 70, counts: false }), priv('p', 5, 90, { counts: false })])).toBe('p')
   })
 
   // Final pass round 4: a nines-only year ties nines on score against par
-  // (pickHero), so the twin is found on that key too
+  // (pickHero), so the shared pick ties on that key too
   test('a tied private best nine gives way to the latest public nine with the same score against par', () => {
-    const nine = (id, month, score, par, over = {}) => fr({ id, on: `2026-0${month}-09`, month, holes: 9, score, par, ...over })
+    const nine = (rid, month, score, par, over = {}) => fr({ id: rid, on: `2026-0${month}-09`, month, holes: 9, score, par, ...over })
     const p = nine('p', 5, 40, 35, { private: true, on: '2026-05-20' })
     const rounds = [nine('a', 4, 46, 35), nine('b', 5, 41, 36), p, nine('c', 6, 47, 35)]
     expect(pickHero(rounds).hero.id).toBe('p')
-    expect(publicTwin(p, rounds).id).toBe('b')
-    // without a par on every nine, pickHero ties on the score alone
+    expect(pickShareHero(rounds)).toEqual({ hero: rounds[1], eyebrow: 'Best nine', standing: false })
+    // without a par on every nine, the score alone
     const noPar = rounds.map((r) => (r.id === 'a' ? { ...r, par: null } : r))
-    expect(publicTwin(p, noPar)).toBeNull()
-    expect(publicTwin(p, [...noPar.slice(0, 1), nine('d', 5, 40, 36), p]).id).toBe('d')
+    expect(id(noPar)).toBe('p')
+    expect(id([...noPar.slice(0, 1), nine('d', 5, 40, 36), p])).toBe('d')
+    expect(pickShareHero([p]).eyebrow).toBe('My round')
   })
 })
 

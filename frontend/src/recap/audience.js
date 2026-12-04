@@ -16,20 +16,22 @@
 //   key, and no hole-by-hole card (scores, pars, yards, out/in); they
 //   still count in the totals, and their month stays for B2's month
 //   towers (one block per round, its total); their B4 cells keep only the
-//   hole number (as every cell does
-//   with course names off; the holes were found from the app film);
+//   hole number (as every cell does with course names off; the holes were
+//   found from the app film), and that number is the hole of the round
+//   (its slot: 1 to 18), never a nine-hole course's own number;
 // - the rounds go in their own order (shareOrder): month by month, a
 //   month's public rounds in date order, then its private rounds by id, so
 //   nothing drawn in round order (B2's blocks, ROUND n, the pars
 //   rows, the B4 cells) tells where a private round's day
 //   falls among the public rounds' days; the B4 cells and pars rows are
 //   worked out again in that order;
-// - the best round (shareSafe.js safeBest): a private hero keeps only its
-//   score and the tag that score gives ("Broke 90"); no to-par, card,
-//   course or date; when a public round ties it, the shared hero is the
-//   latest such public round instead (publicTwin); every shared hero's tag
-//   is only what its score says (never a badge's "First time under 80",
-//   "Personal best" or "Course best") and it has no Dogleg Score chip;
+// - the best round (shareSafe.js safeBest, picked again by derive.js
+//   pickShareHero: never a private round's records flag, a tie always to
+//   the latest public round): a private hero keeps only its score and the
+//   tag that score gives ("Broke 90"); no to-par, card, course or date;
+//   every shared hero's tag is only what its score says (never a badge's
+//   "First time under 80", "Personal best" or "Course best") and it has no
+//   Dogleg Score chip;
 // - the hole of the year is picked again from the cells as shared (a
 //   private cell has no stroke index or length to win with);
 // - clubs: only clubs with public rounds (shareSafe.js drops private-only
@@ -120,9 +122,9 @@ export function shareOrder(rounds) {
     .map(({ r }) => r)
 }
 
-// The best round as shareSafeFilm left it (safeBest: a tied private hero
-// already swapped for its public twin, no chip, the score's own tag), with
-// its round as the share film has it
+// The best round as shareSafeFilm left it (safeBest: picked again, a tie
+// to the latest public round, no chip, the score's own tag), with its
+// round as the share film has it
 function shareBest(best, roundsById, names) {
   if (!best) return null
   const hero = best.hero.private
@@ -133,7 +135,12 @@ function shareBest(best, roundsById, names) {
 
 function shareHoles(holes, names) {
   const strip = (h) => {
-    if (h.private) return { ...h, month: null, clubShort: null, si: null, yards: null }
+    // A private cell: its number is the hole of the round it was (its
+    // slot), never the course's own hole number. On a nine-hole course
+    // played twice the 14th hole played is "hole 5", so the number told a
+    // nine-hole course from an 18 with the same pars (review of the share-
+    // safe rule, round 0)
+    if (h.private) return { ...h, hole: h.slot, month: null, clubShort: null, si: null, yards: null }
     // Names off: every cell shows its hole number only (SPEC 2.5)
     return names ? { ...h } : { ...h, clubShort: null, month: null }
   }

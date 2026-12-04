@@ -241,13 +241,13 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {string|null} toPar         '+8' | 'E' | '-2', only from a real par and <= T (9 / 5 for nines)
  * @property {('full'|'circles'|'none')} notation
  * @property {string|null} tag           'First time under 90' | 'Personal best' | 'Broke 90' | 'Course best'
- *                                       (in share only what the score says, 'Broke 90': shareSafe.js)
- * @property {BestInfo|null} shareTwin   a private hero tied by a public round (same holes, score, records flag):
- *                                       the latest such round's BestInfo, shown in the shared film instead
+ *                                       (in share only what the score says, 'Broke 90': shareSafe.js;
+ *                                       the shared best round is picked again, derive.js pickShareHero)
  * @property {string|null} dogChip       'Dogleg Score 7.4' (+ ' · Heater' / ' · Career Day'), hero's own dog >= 6.5
  * @property {boolean} outIn             both nines known (no-card OUT/IN line)
- * @property {('best_round'|'best_dogleg_round')} [source]  lite only: the v1 key the hero came from (only
- *                                       best_round's score is ever shared; shareSafe.js)
+ * @property {('best_round'|'best_dogleg_round')} [source]  lite only: the v1 key the hero came from (the
+ *                                       lite film's share has no best round at all; shareSafe.js)
+ * @property {boolean} [standing]        share only: picked from the 18s that stand (derive.js pickShareHero)
  */
 
 /**

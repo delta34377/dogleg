@@ -561,6 +561,25 @@ describe('private beats and notInVideo', () => {
     expect(edited((cells) => { cells.pop() })).toBe(true)
   })
 
+  // Review of the share-safe rule, round 0: the lite film's share (and a
+  // year of more than 150 rounds, which shares it) has no best round part
+  // at all (v1's best round is the lowest counting 18, and whether a
+  // private round counts moves with its course); the golfer's film says
+  // so on its own best round part. Its date counts too: a public best
+  // round keeps it in every share
+  test('a best round the video leaves out, or shows without its date', () => {
+    for (const id of ['v1Only', 'v1Up', 'big']) {
+      expect([id, ids(planOf(id)).includes('best'), ids(planOf(id, 'share')).includes('best'), notInVideo(planOf(id), planOf(id, 'share')).has('best')])
+        .toEqual([id, true, false, true])
+    }
+    const s = JSON.parse(JSON.stringify(planOf('typical', 'share')))
+    expect(notInVideo(planOf('typical'), s).has('best')).toBe(false)
+    s.beats.find((b) => b.id === 'best').data.date = null
+    expect(notInVideo(planOf('typical'), s).has('best')).toBe(true)
+    // (the course a switch takes off is no chip)
+    expect(notInVideo(planOf('typical'), planOf('typical', 'share', OFF('courseNames'))).has('best')).toBe(false)
+  })
+
   test('allPrivate: every beat that shows a private detail', () => {
     const app = planOf('allPrivate')
     const set = notInVideo(app, planOf('allPrivate', 'share'))

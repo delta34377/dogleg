@@ -178,44 +178,45 @@ function bestOf(hero, eyebrow, rounds, roundsBefore) {
   }
 }
 
-// Which rounds tie a best round on the key pickHero picked it by (an 18:
-// the same score and records flag; a nine: the same score against par when
-// every nine has a par, else the same score; anything else: the same
-// score), as a test
-export function tiesBest(hero, rounds) {
-  if (hero.holes === 18) return (r) => r.holes === 18 && r.score === hero.score && r.counts === hero.counts
-  if (hero.holes === 9) {
-    const allPar = rounds.every((r) => r.holes !== 9 || isInt(r.par))
-    return allPar
-      ? (r) => r.holes === 9 && r.score - r.par === hero.score - hero.par
-      : (r) => r.holes === 9 && r.score === hero.score
+// The best round every shared output may show (shareSafe.js, the share-
+// safe rule): pickHero's rule (the lowest 18, else the best nine against
+// par, else the lowest round), except that a private round's records flag
+// is never read and a tie always goes to a public round. Whether an 18
+// "counts" needs a plausible differential, worked out from its course's
+// rating and slope (stats_layer.sql), so a private round's course could
+// decide whether it was v1's best_round: on the real engine the same
+// private 148 counted at one course and not at another, and friends saw
+// either the private 148 or the public 152 (review of the rule, round 0).
+// So every private 18 stands here, and a public 18 when it counts. Of the
+// rounds tied on the key, the latest public one; else a private one, which
+// is shared with its score alone (so which private round it is never
+// shows). -> { hero, eyebrow, standing } | null (standing: picked from
+// those 18s; a picture's BEST ROUND is only such a round, as v1's)
+export function pickShareHero(rounds) {
+  if (!Array.isArray(rounds) || !rounds.length) return null
+  const lowest = (list, key, eyebrow) => {
+    const low = Math.min(...list.map(key))
+    const tied = list.filter((r) => key(r) === low)
+    const pub = tied.filter((r) => !r.private)
+    const from = pub.length ? pub : tied
+    return { hero: from[from.length - 1], eyebrow: rounds.length === 1 ? EYEBROW_MINE : eyebrow, standing: false }
   }
-  return (r) => r.score === hero.score
-}
-
-// A public round that ties a private best round on the key it was picked
-// by (tiesBest), the latest one. v1 and pickHero take the latest of tied
-// rounds, so whether the shared film showed a public best round (with its
-// date) or an undated private one told whether the private round came
-// later; the shared film shows this one instead (final pass round 3; round
-// 4: a private 40 on a par 35 ties a public 41 on a par 36)
-export function publicTwin(hero, rounds) {
-  if (!hero || !hero.private) return null
-  const ties = tiesBest(hero, rounds)
-  let twin = null
-  for (const r of rounds) {
-    if (!r.private && ties(r)) twin = r
+  const eighteens = rounds.filter((r) => r.holes === 18)
+  const standing = eighteens.filter((r) => r.private || r.counts)
+  if (standing.length) return { ...lowest(standing, (r) => r.score, EYEBROW_BEST), standing: true }
+  if (eighteens.length) return lowest(eighteens, (r) => r.score, EYEBROW_BEST)
+  const nines = rounds.filter((r) => r.holes === 9)
+  if (nines.length) {
+    const allPar = nines.every((r) => isInt(r.par))
+    return lowest(nines, (r) => (allPar ? r.score - r.par : r.score), EYEBROW_NINE)
   }
-  return twin
+  return lowest(rounds, (r) => r.score, EYEBROW_MINE)
 }
 
 function bestFromV2(rounds, recap, tenure) {
   const picked = pickHero(rounds, recap?.best_round?.id ?? null)
   if (!picked) return null
-  const before = tenure?.rounds_before_year || 0
-  const best = bestOf(picked.hero, picked.eyebrow, rounds, before)
-  const twin = publicTwin(picked.hero, rounds)
-  return { ...best, shareTwin: twin ? bestOf(twin, picked.eyebrow, rounds, before) : null }
+  return bestOf(picked.hero, picked.eyebrow, rounds, tenure?.rounds_before_year || 0)
 }
 
 // A v1 best round (lite film) as a FilmRound
@@ -271,7 +272,7 @@ function bestFromV1(recap) {
     source = 'best_dogleg_round'
   }
   if (!hero) return null
-  return { hero, eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null, shareTwin: null, dogChip: null, outIn: false, source }
+  return { hero, eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null, dogChip: null, outIn: false, source }
 }
 
 // ---- Best-ball card (A8) -------------------------------------------------------

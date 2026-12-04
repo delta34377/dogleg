@@ -923,12 +923,15 @@ const handicapSays = (b) => JSON.stringify([
 // courses with public rounds
 const endSays = (b) => JSON.stringify((b.data.cells || []).map((c) => [c.label, c.value, c.extra ?? null]))
 
-// What the best round says: its eyebrow, score, to-par and milestone tag.
-// The shared one's tag is only what its score says (shareSafe.js: never a
-// badge's "First time under 80", "Personal best" or "Course best"), so the
-// golfer is told when the video says another one; the Dogleg Score chip the
-// video simply leaves out doesn't count
-const bestSays = (b) => JSON.stringify([b.data.eyebrow, b.data.score, b.data.toPar, b.data.tag])
+// What the best round says: its eyebrow, score, to-par, milestone tag and
+// date. The shared one's tag is only what its score says (shareSafe.js:
+// never a badge's "First time under 80", "Personal best" or "Course best"),
+// so the golfer is told when the video says another one; a public best
+// round keeps its date in every share, so a shared best round without the
+// app's date (another round, or one shared with its score alone) is told
+// too. The Dogleg Score chip the video simply leaves out doesn't count,
+// nor does the course a switch takes off
+const bestSays = (b) => JSON.stringify([b.data.eyebrow, b.data.score, b.data.toPar, b.data.tag, b.data.date])
 
 // App beats the golfer won't see in the video, or will see differently:
 // app-only, a private detail, not in the share plan at all, or a handicap

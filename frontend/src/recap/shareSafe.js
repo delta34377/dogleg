@@ -3,7 +3,11 @@
 // its month) or COURSE (swapped for another course, holding the round's own
 // score, par, holes and hole scores fixed) cannot change. The one exception
 // is the handicap index, which has its own "Your handicap" switch (and is
-// named in the Privacy Policy, 3.6).
+// named in the Privacy Policy, 3.6). Holding its hole scores fixed holds
+// its par on every hole too (another course "with the same par and score on
+// every hole"): which course, how many holes the course has (a nine played
+// twice or an 18), its rating, slope, stroke indexes and hole lengths may
+// all change.
 //
 // Shared outputs: the share film (its video, its poster and "Preview what
 // friends see"), the lite film's share and poster, every picture that
@@ -43,17 +47,35 @@
 //   with public rounds, and the states line is theirs; with no year's
 //   rounds to count them from (the lite film, a year of more than 150
 //   rounds) no count at all;
-// - which round is the best when a private round ties it (the later one
-//   wins), so the stand-in's to-par only when no private round ties it,
-//   checked over the whole year's rounds;
+// - whether a round "counts for records" (an 18 with a plausible
+//   differential, from its course's rating and slope): v1's best_round is
+//   the lowest counting 18, so a private round's course could decide
+//   which round it is. The shared best round is picked again from the
+//   year's rounds without that flag for private rounds, a tie going to
+//   the latest public round (derive.js pickShareHero); without the year's
+//   rounds (the lite film, a year of more than 150 rounds, a picture
+//   before the film's data is built) nothing shared shows a best round;
+// - v1's hole counts (birdies, eagles, holes in one, pars, holes with
+//   scores): get_year_recap counts only cards of 18 pars, so a hole-by-hole
+//   round at a nine-hole course (its 9 pars) is left out, and a private
+//   round's course moved them. get_year_wrap reads a nine-hole course's
+//   card twice, so the film's own counts (derive.js deriveHoles) are the
+//   same whatever the course: the pictures take theirs, and without the
+//   year's rounds nothing shared counts birdies, eagles or pars;
+// - a private birdie's hole number on a nine-hole course played twice
+//   (the 14th hole played is "hole 5" there): shared, a private round's
+//   cell is numbered by the hole of the round it was (audience.js);
 // - get_year_wrap's own caps: the newest 150 rounds (a private round's day
 //   moves a round across the cut) and the 40 most played clubs and courses
 //   (ranked counting private rounds): a year over 150 rounds shares the
 //   lite film made from its v1 numbers, and the club and course lists are
 //   used only when they surely hold every club or course with a public
 //   round (public ones plus private rounds, at most 40).
+// The handicap's own numbers (the index, how it changed, its chart, and
+// how many rounds a first index is built from) all count private rounds'
+// differentials: they are the exception.
 
-import { deriveStates, scoreTag, tiesBest } from './derive'
+import { deriveStates, hasFullCard, pickShareHero, scoreTag, toParFor } from './derive'
 
 // get_year_wrap's caps (database/year_wrap.sql max_rounds, max_clubs,
 // max_courses)
@@ -64,55 +86,86 @@ export const WRAP_CAPS = Object.freeze({ rounds: 150, clubs: 40, courses: 40 })
 export const PRIVATE_BEST_ID = 'private-best'
 
 const NO_STATES = Object.freeze({ count: 0, onlyCode: null, onlyName: null, abroad: 0 })
+const noHoles = () => ({
+  underPar: [], counts: { birdies: 0, eagles: 0, aces: 0, pars: 0 }, heroIndex: null, parsRows: [], mostParsInRound: null,
+})
 
-// The best round as it may be shared: a private one tied by a public round
-// is that public round (derive.js publicTwin, the latest such); a private
-// one keeps only its score and the tag its score gives; no Dogleg Score;
-// no tag from a badge
-function safeBest(best) {
-  if (!best || !best.hero) return null
-  const src = best.hero.private === true && best.shareTwin ? best.shareTwin : best
-  const priv = src.hero.private === true
-  const hero = { ...src.hero, dog: null, better: null, badges: [] }
+// The year's rounds, when the film has all of them (not the lite film, not
+// a year of more than 150 rounds): null otherwise
+function yearRounds(film) {
+  if (!film || film.lite || film.truncated === true || !Array.isArray(film.rounds) || !film.rounds.length) return null
+  return film.rounds
+}
+
+// The best round as it may be shared (derive.js pickShareHero: never a
+// private round's records flag, a tie to the latest public round): a
+// private one keeps only its score and the tag its score gives; no Dogleg
+// Score; no tag from a badge
+function safeBest(rounds) {
+  const picked = pickShareHero(rounds)
+  if (!picked) return null
+  const h = picked.hero
+  const priv = h.private === true
+  const hero = { ...h, dog: null, better: null, badges: [] }
+  const toPar = priv ? null : toParFor(h)
   return {
     hero: priv ? { ...hero, id: PRIVATE_BEST_ID } : hero,
-    eyebrow: src.eyebrow,
-    hasCard: !priv && src.hasCard === true,
-    toPar: priv ? null : src.toPar,
-    notation: priv ? 'none' : src.notation,
-    tag: scoreTag(src.hero),
+    eyebrow: picked.eyebrow,
+    hasCard: !priv && hasFullCard(h),
+    toPar,
+    notation: priv || !h.pars ? 'none' : toPar !== null ? 'full' : 'circles',
+    tag: scoreTag(h),
     dogChip: null,
-    outIn: !priv && src.outIn === true,
-    shareTwin: null,
+    outIn: !priv && Number.isInteger(h.f9) && Number.isInteger(h.b9),
+    standing: picked.standing === true,
   }
 }
 
-// The lite film's share (no rounds, v1 numbers only): the best round's
-// score alone (v1's best_round: the lowest counting 18, whichever round it
-// is), never a round from best_dogleg_round; no course count (v1's counts
-// private rounds' courses) and so no courses part
+// The lite film's share (no rounds, v1 numbers only): no best round (v1's
+// best_round is the lowest counting 18, and whether a private round counts
+// moves with its course), no birdies, eagles or pars (v1 counts no
+// nine-hole course's card), no course count (v1's counts private rounds'
+// courses) and so no courses part. What is left: the rounds by month, the
+// totals of rounds, holes and shots, and the handicap
 function safeLite(film) {
-  const b = film.best
-  const fromBestRound = !!(b && b.hero && b.source === 'best_round' && Number.isInteger(b.hero.score))
-  const hero = fromBestRound ? {
-    id: 'best', on: null, month: 1, courseKey: null, clubKey: null, courseName: null, clubName: null,
-    displayName: null, clubShort: null, holes: 18, score: b.hero.score, f9: null, b9: null, par: null,
-    scores: null, pars: null, yards: null, nineCourse: false, private: false, counts: true, rated: false,
-    dog: null, better: null, badges: [], sameDay: 1,
-  } : null
   return {
     ...film,
     firstSeason: false,
-    best: hero ? {
-      hero, eyebrow: b.eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null,
-      dogChip: null, outIn: false, shareTwin: null, source: 'best_round',
-    } : null,
+    best: null,
+    holes: noHoles(),
     clubs: [],
     clubsTotal: 0,
     states: { ...NO_STATES },
     map: null,
     shareSafe: true,
   }
+}
+
+// A year of more than 150 rounds without its lite twin (buildFilmData always
+// makes one; this is the boundary's own guard): nothing from get_year_wrap's
+// newest 150 rounds, which move with a private round's day, only the
+// totals (v1's for such a year) and no handicap reading
+function bareLite(film) {
+  return safeLite({
+    year: film.year,
+    username: film.username,
+    today: film.today,
+    complete: film.complete,
+    lite: true,
+    truncated: false,
+    rounds: [],
+    monthRounds: Array(12).fill(0),
+    totals: { ...film.totals },
+    hbhShare: 0,
+    bestBall: null,
+    handicap: {
+      kind: null, chart: false, series: [], start: null, end: null, delta: null, sinceMonth: null,
+      low: null, lowOn: null, showLow: false, firstRounds: null, builtFrom: null,
+    },
+    datesReliable: false,
+    audience: 'app',
+    toggles: null,
+  })
 }
 
 // What the year's rounds say about the lists get_year_wrap caps, from the
@@ -132,9 +185,7 @@ export function shareSafeFilm(film) {
   // More than 150 rounds: which rounds get_year_wrap returns moves with a
   // private round's day, so the share is the lite film of v1's numbers
   // (derive.js liteTwin), with its own v1 reading of the handicap
-  if (film.truncated) {
-    return film.liteTwin ? safeLite(film.liteTwin) : safeLite({ ...film, lite: true, rounds: [], best: null })
-  }
+  if (film.truncated) return film.liteTwin ? safeLite(film.liteTwin) : bareLite(film)
   const rounds = film.rounds.map((r) => ({ ...r, dog: null, better: null, badges: [] }))
   const n = publicCounts(film.rounds)
   // The club and course lists are get_year_wrap's 40 most played, ranked
@@ -147,7 +198,7 @@ export function shareSafeFilm(film) {
   return {
     ...film,
     rounds,
-    best: safeBest(film.best),
+    best: safeBest(film.rounds),
     clubs,
     // clubs with public rounds (a private round can't add one or take one
     // away); the courses part, the map and the end card count these
@@ -163,41 +214,57 @@ export function shareSafeFilm(film) {
 
 const count = (v) => (Number.isInteger(v) && v > 0 ? v : 0)
 
-// Whether a picture may print the best round's to-par: only for a public
-// best round that no private round ties (derive.js tiesBest), checked over
-// the whole year's rounds; never without them (no film data: buildFilmData
-// threw, or the lite film; nor a truncated year), since v1 gives a tie to
-// the later round and a private round tied with it can't be seen then
-export function pictureVsPar(film, recap) {
-  const best = recap?.best_round
-  if (!best || best.is_private === true) return false
-  const hero = film?.best?.hero
-  const rounds = Array.isArray(film?.rounds) ? film.rounds : []
-  if (!hero || hero.private === true || film?.lite || film?.truncated === true || !rounds.length) return false
-  const ties = tiesBest(hero, rounds)
-  return !rounds.some((r) => r.private === true && r.id !== hero.id && ties(r))
+// The best round a picture may show: the shared best round
+// (pickShareHero) when it is an 18 that stands (a public one that counts,
+// or a private one), as v1's best round always was an 18; its to-par only
+// when it isn't private (from its own par, as the shared film's). Never
+// without the year's rounds (no film data: buildFilmData threw, or the lite
+// film; nor a year of more than 150 rounds): v1's best_round is the lowest
+// counting 18, and whether a private round counts moves with its course
+export function pictureBest(film) {
+  const rounds = yearRounds(film)
+  const b = rounds ? safeBest(rounds) : null
+  if (!b || !b.standing) return null
+  const h = b.hero
+  const vsPar = h.private !== true && Number.isInteger(h.par) && Number.isInteger(h.score) ? h.score - h.par : null
+  return Object.freeze({ score: h.score, vsPar })
+}
+
+// Whether a picture prints the best round's to-par (pictureBest)
+export function pictureVsPar(film) {
+  return pictureBest(film)?.vsPar != null
 }
 
 // How many courses a picture may say: the clubs with public rounds, from
 // the year's own rounds (not the lite film, not a truncated year)
 export function pictureCourses(film) {
-  if (!film || film.lite || film.truncated === true || !Array.isArray(film.rounds)) return null
-  return publicCounts(film.rounds).clubs
+  const rounds = yearRounds(film)
+  return rounds ? publicCounts(rounds).clubs : null
+}
+
+// The birdies and eagles a picture may count: the film's own counts
+// (deriveHoles, from get_year_wrap's cards, a nine-hole course's read
+// twice), the same whatever a private round's course; eagles with the
+// holes in one, as v1 counted them. None without the year's rounds (v1's
+// counts leave out every card of 9 pars)
+export function pictureHoles(film) {
+  const c = yearRounds(film) ? film.holes?.counts : null
+  return { birdies: count(c?.birdies), eagles: count(c?.eagles) + count(c?.aces) }
 }
 
 // shareSafeRecap(recap, { film, handicap }) -> the only numbers a picture
 // that stands in for the film's, or the simpler version's own picture, may
-// draw: the year, rounds, holes, strokes, the courses with public rounds
-// (when the year's rounds are known), the best round's score (its to-par
-// only when pictureVsPar), the handicap (the exception; `handicap`: a
-// ready tile from the film's reading, false when "Your handicap" is off,
-// undefined for v1's own reading), birdies and eagles, and reactions.
-// Never a Dogleg Score, badges, weeks in a row, a date, a course's name or
-// another golfer.
+// draw: the year, rounds, holes, strokes, reactions, and, when the year's
+// rounds are known, the courses with public rounds, the best round's score
+// (pictureBest: its to-par only when it isn't private) and the birdies and
+// eagles (pictureHoles); the handicap (the exception; `handicap`: a ready
+// tile from the film's reading, false when "Your handicap" is off,
+// undefined for v1's own reading). Never a Dogleg Score, badges, weeks in a
+// row, a date, a course's name or another golfer.
 export function shareSafeRecap(recap, { film = null, handicap } = {}) {
   const r = recap || {}
   const h = r.handicap || {}
-  const bestScore = Number(r.best_round?.total_score)
+  const holes = pictureHoles(film)
   return Object.freeze({
     shareSafe: true,
     year: r.year,
@@ -205,19 +272,15 @@ export function shareSafeRecap(recap, { film = null, handicap } = {}) {
     holes: count(r.holes),
     strokes: count(r.strokes),
     courses: pictureCourses(film),
-    best: Number.isFinite(bestScore) ? Object.freeze({
-      score: Math.round(bestScore),
-      vsPar: pictureVsPar(film, r) && Number.isFinite(Number(r.best_round.vs_par)) ? Number(r.best_round.vs_par) : null,
-    }) : null,
+    best: pictureBest(film),
     handicap: Object.freeze({
       start: Number.isFinite(h.start) ? h.start : null,
       end: Number.isFinite(h.end) ? h.end : null,
       change: Number.isFinite(h.change) ? h.change : null,
     }),
     handicapTile: handicap === undefined ? undefined : handicap,
-    birdies: count(r.birdies),
-    eagles: count(r.eagles),
-    holesWithScores: count(r.holes_with_scores),
+    birdies: holes.birdies,
+    eagles: holes.eagles,
     reactions: count(r.reactions_received),
   })
 }

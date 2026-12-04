@@ -98,7 +98,8 @@ Last updated: 2026-12-04
   landing card, the new preview picture, the Feed banner and button
   colours; same URLs, no flow, conversion or tracking change). On
   2026-12-04 the founder decided one share-safe rule for everything that
-  can be shared from the film (built on the same branch:
+  can be shared from the film (built on the same branch, with the fixes
+  from its first review:
   [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04)).
   Still open, the founder's call: the Privacy 3.6 wording that matches it
   (proposed there; the policy text is not edited until approved).
@@ -151,8 +152,9 @@ the restyled `/j/{username}/r` landing card, the new preview picture's file
 name (`og-recap-v2.png`; `og-recap.png` kept), and the Feed banner and
 "Watch my 2026 film" button colours (signed-in screens only). No URL,
 route, redirect, gclid, gtag, conversion, `trackSignUpIfNew` or sign-up
-change, and no new tracking. Nothing in the fourth, fifth or sixth
-review's fixes touches those, so no second message is needed. Two details
+change, and no new tracking. Nothing since (the fourth to seventh
+reviews' fixes, the share-safe rule and its review's fixes) touches
+those, so no second message is needed. Two details
 the message put more briefly than the change (seventh review; recorded
 here, not resent): the Feed banner did not only change colour, it also
 gained a small picture of the dog left of its words (same words, same
@@ -165,8 +167,13 @@ restyle, and nothing ads measure changes.
 wording for the share-safe rule (2026-12-04). Since that rule, the video,
 the poster and every picture show less than 3.6's second and third
 paragraphs list (no Dogleg Score, badges or weeks in a row anywhere
-shared; the courses counted are those with public rounds); the policy says
-more than they show, never less. The proposed paragraphs are in
+shared; the courses counted are those with public rounds; without the
+year's rounds no best round or birdies on a picture); the policy says
+more than they show, never less. One thing can now appear where it didn't
+(allowed by the live 3.6, which lists "the states"): for a golfer with a
+course played only in private rounds, the shared film's states line
+("across 3 states", "in Arizona") now names the public courses' states;
+before, it was left out for them. The proposed paragraphs are in
 [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04);
 the policy text is not edited until the founder approves them.
 
@@ -221,8 +228,10 @@ Fixes from the Daylight review (same branch):
 - Privacy 3.6 is unchanged: nothing new is shown (the corner state is a
   public course's own state, one of "the states" 3.6 lists; in the shared
   film only clubs with public rounds have a pin, so it is never a
-  private-only club's state; with such a club the courses part names no
-  state, and the corner is then the only state the shared film names),
+  private-only club's state; with such a club the courses part named no
+  state then, and the corner was the only state the shared film named;
+  since the share-safe rule the states line names the public clubs'
+  states),
   and B2 no longer carries any hole score.
 
 Fixes from the second Daylight review (same branch):
@@ -593,7 +602,8 @@ names, and anything public about a golfer's year (the `/j/{username}/r`
 landing and its link preview, which read no year data at all). The film
 the golfer watches in the app is not restricted and is unchanged, except
 that its best round part now says "Different in your video" when the
-video's milestone tag is another one (below).
+video's milestone tag or date is another one, and "Not in your video"
+when the video has no best round (the lite film's share; below).
 
 **What friends see now** (each moved with a private round's day or
 course: checked against the real `get_year_recap` / `get_year_wrap` on a
@@ -603,9 +613,12 @@ private round only):
   DOGLEG SCORE end cell, no BEST DOGLEG SCORE tile on any picture. (A
   round's Dogleg Score is measured against the rounds before it, private
   ones included: a public May 4 round read 7.0 with a private round on
-  May 3 and 7.2 with it on May 28.) On the founder's own film the only
-  shared change is that their best round's chip leaves the video and the
-  poster.
+  May 3 and 7.2 with it on May 28.) On the founder's own film this
+  changes one thing in the video: their best round's Dogleg Score chip is
+  gone (their poster is unchanged: its DOGLEG SCORE cell only ever came
+  with fewer than 2 other cells). The stand-in picture, used only if the
+  film fails, loses its BEST DOGLEG SCORE and BADGES tiles, and its course
+  count becomes the same number as the film's end card.
 - No badges: no BADGES tile, and a best round's milestone tag is only what
   its score says ("Broke 90"), never a badge's "First time under 80",
   "Personal best" or "Course best" (badges are worked out from every
@@ -623,14 +636,15 @@ private round only):
   film altogether (its tile, its count, and the gate that left out the
   states line). The pictures say "N courses" only when they have the
   year's rounds to count them from; the lite film has no courses part.
-- The best round: as before, a private one shows only its score and a
-  tied private one gives way to the latest public round of the tie; the
-  pictures print its to-par only for a public best round that no private
-  round ties, checked over the whole year's rounds (a tie made v1 name
-  the public +16 or the private +18 by their days), never without them;
-  the lite film (v1 keys only) shares its best round's score alone, never
-  its course or date, and never a round from `best_dogleg_round` (with no
-  counting 18 its shared film has no best round part or cell).
+- The best round: a private one shows only its score, and a tie always
+  goes to the latest public round of the tie. Since the rule's review
+  (round 0, below) the shared best round is picked again from the year's
+  rounds without a private round's records flag (`derive.js`
+  `pickShareHero`), and the pictures show that round (its to-par when it
+  isn't private), never v1's `best_round`; without the year's rounds (the
+  lite film, a year of more than 150 rounds, a picture before the film's
+  data is built) nothing shared shows a best round, and never one from
+  `best_dogleg_round`.
 - A year of more than 150 rounds shares the lite film made from its v1
   numbers (which 150 rounds `get_year_wrap` returns moves with a private
   round's day); the club and course lists (`get_year_wrap`'s 40 most
@@ -642,13 +656,90 @@ private round only):
 - The pictures (stand-in and simpler version alike) now have at most four
   tiles: BEST ROUND, HANDICAP, BIRDIES, REACTIONS (reactions don't move: a
   private round moved within its month stays in the year). Two to a row,
-  an odd last one across the whole row (as on the end card), the rows
-  filling the room down to the link.
+  an odd last one across the whole row (as on the end card), in the
+  middle of the band above the link. BEST ROUND and BIRDIES only with the
+  year's rounds (round 0, below).
 - Unchanged and allowed by the rule: totals of rounds, holes and shots, the
   month towers, birdies by hole number (a private hole of the year says
-  Birdie, Eagle or Hole in one), the public best round's course, date,
-  card and to-par, the best-ball card, the public clubs, the map, the
-  handicap (the exception), the link, the share text and file names.
+  Birdie, Eagle or Hole in one; since round 0 a private round's birdie is
+  numbered by the hole of the round it was, below), the public best
+  round's course, date, card and to-par, the best-ball card, the public
+  clubs, the map, the handicap (the exception), the link, the share text
+  and file names.
+
+**Fixes from the rule's first review (round 0, 2026-12-04).** Real-engine
+probes (local test Postgres, synthetic golfers only, rolled back and
+dropped) found three ways a private round's course still moved something
+shared, and the fixes keep the rule whole rather than narrowing it:
+- A private birdie's hole number. `get_year_wrap` marks a round at a
+  nine-hole course (`nine_course`, from the course row) and the film
+  numbers its 14th hole played "hole 5". The same private 87 at an
+  18-hole course whose back nine repeats its front nine, or at that
+  nine-hole course, gave the share film "HOLE 14" or "HOLE 5" (and two
+  birdies "3, 12" or "3, 3"). Shared, a private round's birdie is now
+  numbered by the hole of the round it was (its slot, 1 to 18), whatever
+  the course (`audience.js` `shareHoles`); the golfer's own film keeps the
+  course's number.
+- v1's hole counts. `get_year_recap` counts birdies, eagles, pars and holes
+  with scores only on cards of 18 pars, and a round at a nine-hole course
+  keeps the course's 9 pars, so the same private round counted 1 birdie at
+  the 18-hole course and 0 at the nine-hole one (another pair: 4 or 2).
+  The pictures' BIRDIES tile came and went, and the lite film's birdies
+  part and BIRDIES / PARS cell with it. The pictures now take the film's
+  own counts (`get_year_wrap` reads a nine's card twice), eagles with
+  holes in one as v1 counted them; without the year's rounds there is no
+  BIRDIES tile, and the lite film's share has no birdies or pars part or
+  cell. A year without a birdie or eagle has no BIRDIES tile (it read "0").
+- Whether a private round counts for records. v1's `best_round` is the
+  lowest counting 18, and an 18 counts only with a plausible differential
+  from its course's rating and slope. A private 148 counted at one course
+  (v1's best: the private 148) and not at another (the public 152 on
+  March 1, with its course and date); a private 59 the same against a
+  public 66. Every shared output showed which. The shared best round is
+  now picked from the year's rounds: every private 18 stands, a public 18
+  when it counts, a tie to the latest public round (`pickShareHero`).
+  Without the year's rounds there is no shared best round: the lite
+  film's share (and so a year of more than 150 rounds) has no best round
+  part or BEST ROUND cell, and a picture made before the film's data has
+  no BEST ROUND tile.
+- On the founder's own year these fixes change no part of the film, the
+  poster or the video (all 8 share plans, posters and end cards byte for
+  byte the same as before them); the pictures show the same numbers in
+  the new layout, and the early stand-in (before the film's data is
+  built) loses its BEST ROUND and BIRDIES tiles.
+- The lite film's share now keeps only the rounds by month, the totals of
+  rounds, holes and shots, and the handicap; the golfer's lite film marks
+  its best round and birdies parts "Not in your video". A best round part
+  whose video shows another date now says "Different in your video" too.
+- A year of more than 150 rounds without its lite twin (which
+  `buildFilmData` always makes) shares nothing from `get_year_wrap`'s
+  newest 150 rounds (`shareSafe.js` `bareLite`; it kept their month counts
+  and hole counts).
+- The pictures' layout: one row of tiles is 170 u tall (two rows 135 u),
+  the block sits in the middle of the band above the link (one row used
+  to end at 374 u over 186 u of bare green), the label, number and line
+  sit as one block in each tile's middle, and a picture with no tile at
+  all has its big number moved down into the band. The stand-in's
+  HANDICAP tile for an index that is new this year says "new this year",
+  as the simpler version's does.
+- The invariance test now moves private rounds between an 18-hole course
+  and a nine-hole course with the same pars, flips their records flag,
+  has a private round in every season (four seeds had none), builds v1's
+  hole counts as `get_year_recap` does, gives the 46 Texas clubs their own
+  stroke indexes, and has five more real-engine pairs (the nine-hole
+  course, the records flag, two public ties of the best round, a private
+  round from other tees, the 40-course list) and the truncated film
+  without its lite twin. Ten mutations that bring back a leak each fail
+  it (the course's hole number, v1's hole counts, v1's best round,
+  the private records flag, the lite film's v1 counts or best score, the
+  truncated fallback, the 40-course check, the course row's skyline, a
+  tie given to a private round); the 40-course check is caught by its
+  pair, not by the seeded seasons. The real engine's own answers for five
+  such pairs (four for the records flag, from two probes, and one for the
+  nine-hole course), with the handicap and the other values the rule lets
+  move set the same and the round ids matched, now give byte-for-byte the
+  same shared outputs, the lite film's included; at `3956cdf` all five
+  differ.
 
 **How.** One boundary, `frontend/src/recap/shareSafe.js`:
 `shareSafeFilm(film)` is the first thing `forAudience(film, 'share')`
@@ -663,10 +754,12 @@ the simpler version. No SQL changes.
 synthetic seasons (public and private rounds, nines and 18s, a private
 best, a private round tying the public best, every round private, one
 round, one month, nines only, a first season, no 1 January index, more
-than 150 rounds, more than 40 clubs, and the lite film), each built the
-way the SQL builds it (`buildPersona`); for each, the private rounds moved
-to another day of their month and another course with the same pars, and
-every value the rule says moves fuzzed (every round's Dogleg Score and
+than 150 rounds, more than 40 clubs, and the lite film; every season has
+at least one private round), each built the way the SQL builds it
+(`buildPersona`); for each, the private rounds moved to another day of
+their month and another course with the same par on every hole (an 18 or
+a nine-hole course played twice), their records flag flipped at random,
+and every value the rule says moves fuzzed (every round's Dogleg Score and
 badges, same-day counts, v1's weeks in a row, badges, best Dogleg Score
 round, course count, first and last days, which round of a tie is the
 best, `get_year_wrap`'s club and course order, counts, days, pars and hole
@@ -674,14 +767,16 @@ lengths, and its totals); then every shared output must be byte for byte
 the same: the share plan of all 8 switch sets, the poster and the end card
 as drawn, the stand-in picture with and without the film's data and with
 "Your handicap" on and off, the simpler version's picture, and the share
-text and file names. Plus five targeted pairs with the probes' numbers.
-About 6 s. `FilmView.test.js` renders each fallback path (the film's data
-failing, preparing failing, the share film failing while the app film
-plays, a render error, the poster's fallback) for such a pair and compares
-the pictures and what the share sheet gets. Run against `f1dd4a4` (with
-its own picture options), 43 of the 48 invariance tests fail: the Dogleg
-Score chip and tile, the BADGES and WEEK STREAK tiles, the course counts,
-and the lite film's hero from `best_dogleg_round`.
+text and file names. Plus ten targeted pairs with the probes' numbers
+and the truncated film without its lite twin (54 tests, about 6 s).
+`FilmView.test.js` renders each fallback path (the film's data failing,
+preparing failing, the share film failing while the app film plays, a
+render error, the poster's fallback) for such a pair and compares the
+pictures and what the share sheet gets. Run against `f1dd4a4` (with its
+own picture options), 43 of the first 48 invariance tests failed: the
+Dogleg Score chip and tile, the BADGES and WEEK STREAK tiles, the course
+counts, and the lite film's hero from `best_dogleg_round`. The leaks
+round 0 found are each caught by mutation (above).
 
 **Checks** (2026-12-04): Jest 157 suites, 2,892 tests passed, 1 todo;
 ESLint 0 errors (the 2 known AuthContext warnings); API tests 76 of 76;
@@ -689,12 +784,33 @@ production build OK (the `/recap` chunk about 0.7 kB gzip bigger, main
 bundle unchanged). Rendered from that build at 390x844 and 375x553
 (`sql_founder`, `rich`, `richPrivate`, `allPrivate`, `v1Only`, `typical`):
 the app film, "Preview what friends see", the end screen and poster, the
-poster's stand-in and the simpler version's picture. Not reviewed yet.
+poster's stand-in and the simpler version's picture. Reviewed (round 0,
+above).
+
+**Checks** (round 0 fixes, 2026-12-04): Jest 157 suites, 2,903 tests
+passed, 1 todo; ESLint 0 errors (the 2 known AuthContext warnings); API
+tests 76 of 76; production build OK (main bundle 253.46 kB gzip and CSS
+10.99 kB, unchanged; the `/recap` chunk 66.28 kB gzip). From that build:
+every picture (the simpler version, the early stand-in, the poster's
+fallback with "Your handicap" on and off) for `thinTotal`, `typical`,
+`allPrivate`, `parsOnly`, `v1NoBest`, `v1Bare` without reactions, `rich`,
+`big`, `v1Only`, the founder's year and a synthetic private round at a
+nine-hole course, at 390x844 (and `typical` at 375x553), 48 renders, no
+page errors; and the app film and "Preview what friends see" for that
+nine-hole year and its 18-hole twin, `v1Only`, `big`, `rich`, `typical`
+and the founder's year. Founder renders stay outside the repo. Not
+reviewed yet.
 
 **Privacy 3.6: proposed wording (not edited until the founder approves
 it).** The policy must say no less than is shown; since the rule it says
-more (Dogleg Score, badges, weeks in a row, every course). Proposed
-second paragraph, in full:
+more (Dogleg Score, badges, weeks in a row, every course). Since the
+rule's first review (round 0) the second paragraph lists a private
+round's totals in full, names the handicap's "built from N rounds" line
+(a first index's, shown in the live film too), and its exception covers
+the whole handicap (index, change and that line: each counts private
+rounds' differentials); the third paragraph shows the best round, the
+birdies and the course count only when the app has the year's rounds.
+Proposed second paragraph, in full:
 
 > At the end of the film, your phone makes a picture of it and, when it
 > can, a video. They stay on your phone: we never receive them. Nothing is
@@ -709,24 +825,25 @@ second paragraph, in full:
 > those rounds at each, and the length of those courses and their holes;
 > the states those courses are in; a map of them, with the dates of the
 > rounds it replays and the distances between your courses; and your
-> handicap index and how it changed during the year. Apart from your
-> handicap index, they show nothing that would change if a private round
-> had been played on another day of the same month, or at another course
-> with the same par and score on every hole: so never a Dogleg Score, your
+> handicap index, how it changed during the year and, for an index that
+> is new this year, how many rounds it is built from. Apart from your
+> handicap, they show nothing that would change if a private round had
+> been played on another day of the same month, or at another course with
+> the same par and score on every hole: so never a Dogleg Score, your
 > badges or how many weeks in a row you played. Before you share, you can
 > leave out course names (which also takes the names and dates off the
 > map), the map, and your handicap. From a private round, they show only
-> its numbers and its month: it counts in your totals of rounds, holes,
-> shots and birdies, its birdies show by hole number, and its score shows
-> if it was your best; never its course, the day you played it, its
-> scorecard or its place on the map. They never include other golfers'
-> names, your photos, or your weekdays, times of day or tee times; the
-> only days shown are your best round's and the dates on the map. They
-> show your personal invite link, www.dogleg.io/j/(your username)/r. From
-> December to mid-January, a preview of that link reads "@(your
-> username)'s (year) in golf", and the page it opens shows your name and
-> photo, as any invite link does, never your film. A friend who joins
-> Dogleg from it follows you (see section 3.1).
+> its numbers and its month: it counts in your totals (of rounds, holes,
+> shots, birdies, eagles and pars), its birdies show by hole number, and
+> its score shows if it was your best; never its course, the day you
+> played it, its scorecard or its place on the map. They never include
+> other golfers' names, your photos, or your weekdays, times of day or tee
+> times; the only days shown are your best round's and the dates on the
+> map. They show your personal invite link, www.dogleg.io/j/(your
+> username)/r. From December to mid-January, a preview of that link reads
+> "@(your username)'s (year) in golf", and the page it opens shows your
+> name and photo, as any invite link does, never your film. A friend who
+> joins Dogleg from it follows you (see section 3.1).
 
 Proposed third paragraph, in full:
 
@@ -734,16 +851,17 @@ Proposed third paragraph, in full:
 > you get a simpler version of your year instead, in the app, where only
 > you see it. Its picture, which also stands in for the film's picture
 > when that can't be drawn, shows your @username, your numbers of rounds,
-> holes and strokes, how many courses you played in rounds that aren't
-> private (when the app has your year's rounds), your best round's score
-> (and, when that round isn't private, sometimes its score against par),
-> your handicap index and how it changed, your birdies and eagles, and how
-> many reactions your rounds got, with the same invite link. Apart from
-> your handicap index, it shows nothing a private round's day or course
-> could change: never a Dogleg Score, your badges or how many weeks in a
-> row you played, and it never names a course or another golfer. When it
-> stands in for the film's picture, it leaves out your handicap if you
-> switched your handicap off.
+> holes and strokes, your handicap index and how it changed (or, for an
+> index that is new this year, how many rounds it is built from), and how
+> many reactions your rounds got, with the same invite link; and, when the
+> app has your year's rounds, how many courses you played in rounds that
+> aren't private, your best round's score (and, when that round isn't
+> private, sometimes its score against par) and your birdies and eagles.
+> Apart from your handicap, it shows nothing a private round's day or
+> course could change: never a Dogleg Score, your badges or how many
+> weeks in a row you played, and it never names a course or another
+> golfer. When it stands in for the film's picture, it leaves out your
+> handicap if you switched your handicap off.
 
 ## Loop 2 and the share picture (2026-12-02, live since 2026-12-03)
 
@@ -1597,15 +1715,25 @@ The known limits below cover both.
   it is saved, so a private round entered at a course with other pars has
   another card, and its own numbers in the shared film (its birdies and
   pars, so the year's birdie count) are that card's. A private round's day
-  within its month, or another course with the same pars, changes nothing
-  shared but the handicap (below).
+  within its month, or another course with the same par on every hole
+  (an 18-hole course or a nine-hole course played twice, whatever its
+  rating, slope, stroke indexes or hole lengths), changes nothing shared
+  but the handicap (below).
 - A year of more than 150 rounds shares the lite film made from its v1
-  numbers (no best round's course, date or card, no courses part, map or
-  best-ball card), and a year whose clubs (or courses) with public rounds
-  plus private rounds are more than 40 shares no course tiles, map or
-  states line (or no hole of the year's stroke index): `get_year_wrap`
-  picks those lists counting private rounds. The golfer's own film is as
-  before.
+  numbers, and the lite film's share (also what a golfer gets when
+  `get_year_wrap` fails) has no best round, birdies or pars part or cell,
+  no courses part, map or best-ball card: only the rounds by month, the
+  totals and the handicap. v1's best round (the lowest counting 18) and
+  hole counts (cards of 18 pars only) each move with a private round's
+  course. A year whose clubs (or courses) with public rounds plus private
+  rounds are more than 40 shares no course tiles, map or states line (or
+  no hole of the year's stroke index), though the end card still counts
+  the clubs: `get_year_wrap` picks those lists counting private rounds.
+  That is not only a year of many courses: 3 courses and 38 private
+  rounds are 41. The golfer's own film is as before. (A `get_year_recap`
+  that read a nine-hole course's card twice, as `get_year_wrap` does,
+  would let the lite film count birdies again; an SQL change the founder
+  would paste, not made.)
 - The handicap index counts the last 20 rated rounds, so when 20 or more
   rated rounds follow a private one before a later month ends, that
   month's shared point (and, with more than 20 in one month, the year's
@@ -1625,12 +1753,28 @@ The known limits below cover both.
   and as the v1 story's picture whenever the film fails, and the simpler
   version's own picture on a phone that can't play the film) follow the
   share-safe rule since 2026-12-04: no WEEK STREAK, BADGES or BEST DOGLEG
-  SCORE tile, a course count only from the year's rounds (the clubs with
-  public rounds), the best round's to-par only where no private round ties
-  it. Privacy 3.6's second and third paragraphs still list "Dogleg
-  Score", "badges", "weeks in a row" and every course, so the policy says
-  more than is shown, never less, until the founder approves the
-  proposed wording (in the share-safe rule's section above).
+  SCORE tile, and a course count, the best round (its to-par only when
+  it isn't private) and the birdies only from the year's rounds, so a
+  picture made without them (before the film's data is built, the lite
+  film, a year of more than 150 rounds) shows rounds, holes, strokes, the
+  handicap and reactions only. Privacy 3.6's second and third paragraphs
+  still list "Dogleg Score", "badges", "weeks in a row" and every course,
+  so the policy says more than is shown, never less, until the founder
+  approves the proposed wording (in the share-safe rule's section above).
+- The shared best round can be another round than the golfer's own
+  film's: a private 18 whose differential is implausible (about 10 or
+  more strokes under its course's rating, or about 133 to 160 on a course
+  of slope 75 or less) doesn't count for records, so v1 and the app film
+  skip it, but the shared film can't tell that from its course and shows
+  it (score only) when it is the lowest. The app film then marks its best
+  round part "Different in your video". A public 18's own records flag
+  is still read: with hole scores, its differential caps blow-up holes
+  using the handicap index on its day, which counts private rounds, so a
+  public round right at that plausibility edge could in theory count or
+  not with a private round's day (the handicap reaching into it; no
+  probe found one). The handicap's "built from N rounds" (a first
+  index's) counts the year's rated rounds, which a private round's
+  course decides: it is part of the handicap, the rule's exception.
 - The Feed banner ("Your 2026 film is ready") asks again only when it
   mounts: after a new golfer's first saved rounds it shows on the next
   reload, or when the Feed switches from its empty view to its list, not

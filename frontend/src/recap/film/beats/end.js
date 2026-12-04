@@ -79,7 +79,7 @@ export const YEAR_ROOM = DOG.x - 8 - 33
 // caps label sit together, centred in the tile.
 export const TILES_BOTTOM = CTA.y - 12
 const CAP = 0.72 // the display face's cap height, per px
-// (the label clears a comma's tail: "2,241" over SHOTS)
+// (the label clears a comma's tail: "3,612" over SHOTS)
 const LABEL_DY = (vpx) => Math.round(Math.max(18, vpx * 0.44))
 export function endTiles(cells, top = TILES.top) {
   const rows = Math.max(1, Math.ceil(cells.length / 2))

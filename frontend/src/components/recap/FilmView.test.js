@@ -396,9 +396,10 @@ describe('the share-safe rule on every path that falls back', () => {
     fail()
     const a = await picture(year(false))
     const b = await picture(year(true))
-    // (with the film's data its best round, the public 88, and its birdie;
-    // without it neither)
-    expect([/BEST ROUND/.test(a.log), /BIRDIES/.test(a.log)]).toEqual([withFilm, withFilm])
+    // (with the film's data its best round, the public 88, and its birdie,
+    // a BIRDIE tile since round 4 of the rule's review; without it neither)
+    expect([/BEST ROUND/.test(a.log), /"BIRDIE"/.test(a.log)]).toEqual([withFilm, withFilm])
+    expect(a.log).not.toMatch(/"BIRDIES"/)
     expect(a.log).not.toMatch(/WEEK STREAK|BADGES|DOGLEG SCORE|vs par/)
     expect(b.log).toBe(a.log)
     expect(a.sent).toEqual({ files: [['dogleg-2026-year-in-review.png', 'image/png']], text: expect.stringMatching(/\/j\/alex_fairway\/r$/), keys: ['files', 'text'] })

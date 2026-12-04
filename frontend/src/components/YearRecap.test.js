@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import YearRecap, { buildStoryCards, recapShareTiles, drawRecapImage, simplerPicture } from './YearRecap'
 import { pictureTiles } from './recap/StoryFallback'
@@ -244,10 +244,52 @@ describe('the story', () => {
     expect(land(screen.getByTestId('recap-card'))).toContain('grid')
     expect(land(screen.getByTestId('recap-preview'))).toContain('col-start-1')
     expect(land(screen.getByRole('button', { name: 'Share' }))).toContain('col-start-2')
+    // Watch again sits in the bar next to Done, outside the box that
+    // scrolls (at the card's foot it started below the box on a phone on
+    // its side and at 375x553 and 375x667; review of the rule, round 4)
+    const watch = screen.getByRole('button', { name: 'Watch again' })
+    expect(screen.getByTestId('recap-stage')).not.toContainElement(watch)
+    expect(within(screen.getByTestId('recap-bar')).getByRole('button', { name: 'Done' })).toBeInTheDocument()
+    expect(screen.getByTestId('recap-bar')).toContainElement(watch)
 
     // Watch again starts over
-    fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
+    fireEvent.click(watch)
     expect(screen.getByText('rounds posted')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Watch again' })).not.toBeInTheDocument()
+  })
+
+  // A phone on its side (500 px tall or less): every card was taller than
+  // its box (262 px at 844x390) and started its lines below it, while a
+  // tap moves on. Its words under the big number go in a second column,
+  // and the head is a little smaller (review of the share-safe rule, round
+  // 4; the harness renders it). A card with nothing under its number keeps
+  // one column.
+  test('a phone on its side: each card is two columns, the lines next to the big number', async () => {
+    supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    const land = (el) => el.className.split(/\s+/)
+      .filter((c) => c.startsWith('[@media(orientation:landscape)_and_(max-height:500px)]:')).map((c) => c.split(']:')[1])
+    for (let i = 0; i < 6; i++) {
+      const card = screen.getByTestId('recap-card')
+      expect(land(card)).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'max-w-2xl']))
+      expect(within(card).getByTestId('recap-card-head')).toContainElement(within(card).getByTestId('recap-card-big'))
+      expect(land(within(card).getByTestId('recap-card-big'))).toEqual(expect.arrayContaining(['text-6xl', 'mt-2']))
+      // the right column's first line has no space over it
+      const [firstPart, ...others] = within(within(card).getByTestId('recap-card-rest')).getAllByTestId('recap-card-part')
+      expect(land(firstPart)).toContain('mt-0')
+      others.forEach((el) => expect(land(el)).not.toContain('mt-0'))
+      next()
+    }
+    // the handicap went up with no line under it: one column
+    cleanup()
+    supabase.rpc.mockResolvedValue({ data: { ...FULL, handicap: { start: 12.1, end: 13.1, change: 1.0 } }, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    for (let i = 0; i < 3; i++) next()
+    expect(screen.getByText('handicap index, from 12.1 in January')).toBeInTheDocument()
+    expect(land(screen.getByTestId('recap-card'))).not.toContain('grid')
+    expect(screen.queryByTestId('recap-card-rest')).not.toBeInTheDocument()
   })
 
   // Review of the share-safe rule, round 1: the box no longer centres its
@@ -533,7 +575,7 @@ describe('the share image', () => {
   // share-safe rule, round 0); and a year without a birdie has no big "0"
   // (round 1: an eagle or a hole in one alone gets its own tile)
   test('the birdies: the film\'s counts, never v1\'s, and no BIRDIES 0 tile', () => {
-    const UNDER = ['BIRDIES', 'EAGLE', 'EAGLES', 'HOLE IN ONE', 'HOLES IN ONE']
+    const UNDER = ['BIRDIE', 'BIRDIES', 'EAGLE', 'EAGLES', 'HOLE IN ONE', 'HOLES IN ONE']
     const tile = (raw, film) => recapShareTiles(shareSafeRecap(normalizeRecap(raw), { film })).find((t) => UNDER.includes(t.label)) || null
     const counts = (birdies, eagles, aces) => filmWithBest(79, { counts: { birdies, eagles, aces, pars: 7 } })
     // v1's numbers never count
@@ -547,6 +589,11 @@ describe('the share image', () => {
     expect(tile(FULL, counts(3, 0, 2)).sub).toBe('+ 2 holes in one')
     expect(tile(FULL, counts(3, 2, 0)).sub).toBe('+ 2 eagles')
     expect(tile(FULL, counts(3, 0, 0)).sub).toBeNull()
+    // one birdie is a BIRDIE, as the end card and poster say "1 BIRDIE"
+    // (review of the rule, round 4: the pictures said "BIRDIES 1")
+    expect(tile(FULL, counts(1, 0, 0))).toEqual({ label: 'BIRDIE', value: '1', sub: null })
+    expect(tile(FULL, counts(1, 1, 0))).toEqual({ label: 'BIRDIE', value: '1', sub: '+ 1 eagle' })
+    expect(tile(FULL, counts(2, 0, 0)).label).toBe('BIRDIES')
     // none: no tile (a year of pars only)
     expect(tile(FULL, counts(0, 0, 0))).toBeNull()
     // no birdie: the tile names what there was, never "BIRDIES 0"
@@ -854,6 +901,15 @@ describe('buildStoryCards', () => {
     expect(same.find((c) => c.key === 'best').chips).toEqual(['+7 vs par', '🐶 9.4/10 best Dogleg Score'])
     const high = buildStoryCards(normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, vs_par: 10 } }))
     expect(high.find((c) => c.key === 'best').chips).toEqual([])
+  })
+
+  // A year of one round: "Your round", as the film says "My round" and the
+  // pictures MY ROUND (review of the share-safe rule, round 4: the card
+  // said "Your best round" next to a picture saying MY ROUND)
+  test('a year of one round: "Your round", never "Your best round"', () => {
+    const one = buildStoryCards(normalizeRecap({ ...FULL, rounds: 1, rounds_by_month: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0] }))
+    expect(one.find((c) => c.key === 'best')).toMatchObject({ eyebrow: 'Your round', big: '79' })
+    expect(buildStoryCards(normalizeRecap({ ...FULL, rounds: 2 })).find((c) => c.key === 'best').eyebrow).toBe('Your best round')
   })
 
   test('a first handicap, a plus handicap, and badges without hole-by-hole scores', () => {

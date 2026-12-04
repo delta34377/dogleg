@@ -1283,8 +1283,10 @@ every golfer with rounds and rolls everything back on any error. **The v1
 keys are `get_year_recap`'s, unchanged**, so they still include the biggest
 fan and top partner (usernames, names, avatars) and the reactions,
 comments, fans and invite counts: the film never reads them (`derive.js`
-copies none) and only the in-app fallback story shows them, never anything
-shared. Never wire a v1 key into the film or the poster.
+copies none); the in-app fallback story shows them, and of these only the
+count of reactions on the golfer's rounds reaches anything shared (the
+pictures' REACTIONS tile, through `shareSafeRecap`), never a name or the
+other counts. Never wire a v1 key into the film or the poster.
 
 **Where the code lives** (all of the film in the lazy `/recap` chunk; the
 main bundle has only `services/recapService.js`, which the Feed banner,
@@ -1462,7 +1464,13 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
 - B3 best round, 7.5 s (5.0 s without a card): a green card with the
   score, to par, the milestone tag, course and date, and the round's own
   scorecard as a white app-style card (golf notation: circles for
-  birdies, squares for bogeys).
+  birdies, squares for bogeys). The green card never moves or changes
+  size; what the round has decides where it sits in it (`bestLayout`,
+  from the beat's own data only): with the Dogleg Score chip (the app)
+  the chip sits at the card's foot; without it, the block from the
+  eyebrow's top to the scorecard's foot (a shared best round with a
+  card: 43 u of green over and under it) or to its last line (no card)
+  is centred in the green card.
 - The best-ball card, 8.0 s: the same scorecard on white, printed hole by
   hole by about 4.0 s, then held.
 - B4 birdies, 6.5 to 9.5 s (lite 6.0 s): badges land one at a time (0.34 s
@@ -1600,7 +1608,8 @@ rounds (not the lite film, not a year of more than 150 rounds) the clubs
 with public rounds, the best round (`pictureBest`: the shared best round,
 `pickShareHero`, when it is an 18 that stands, `mayCount`; its to-par
 only when it isn't private, from its own par; labelled as the end card
-labels it, MY ROUND in a year of one round, else BEST ROUND) and BIRDIES (the film's
+labels it, MY ROUND in a year of one round, else BEST ROUND) and BIRDIES (BIRDIE
+for one, as the end card's "1 BIRDIE"; the film's
 own counts, `pictureHoles`, eagles with holes in one; never v1's, which
 leave out every card of 9 pars; its line names a hole in one, never
 calls it an eagle: "+ 1 eagle, 1 hole in one"; no tile at 0: with no
@@ -1618,12 +1627,20 @@ variant, not a `screens` entry, which would break the app's `min-[...]`
 and `max-[...]` variants) the card is two columns, the preview left and
 the words and buttons right, so Share is in view without a scroll (the
 installed app asks for portrait in `manifest.json`, but a browser tab
-turns); to par only from a real par at +9 or
+turns); every other tap-through card on its side is two columns too
+(`StoryCard`: the emoji, heading, big number and unit, a little smaller,
+on the left; the lines, chips and note on the right, so nothing starts
+below the box; a card with nothing under its number keeps one column);
+"Watch again" sits in the bottom bar next to Done, outside the box that
+scrolls, so it is in view at every size; to par only from a real par at +9 or
 better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
 `copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
-text under 13 u (13 CSS px or more on phones from 360 px wide, about
-11.6 px at 320); B6's chart spans at least 2.0 strokes (`MIN_RANGE`,
+text under 13 u (13 CSS px or more on phones from 360 px wide held
+upright, about 11.6 px at 320; on a phone on its side the film is scaled
+to the height between the bars, so 13 u is about 8.4 px at 844x390 and
+8.0 px at 667x375: the installed app asks for portrait, but a browser
+tab turns); B6's chart spans at least 2.0 strokes (`MIN_RANGE`,
 centred on the season, so a 0.1 change isn't a full-height cliff) and its
 start, end and low labels are placed where the chart's line never crosses
 them; every count runs 1, 2, 3 ... with its unit singular at 1 (`unitFor`);

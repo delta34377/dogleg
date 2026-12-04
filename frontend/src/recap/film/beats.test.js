@@ -1199,6 +1199,47 @@ test('a shared private best round sits in the middle of its green card', async (
   expect(app.byBeat.best.L.eyebrow).toBeLessThan(L.eyebrow)
 })
 
+// Review of the share-safe rule, round 4: the share plan drops the Dogleg
+// Score chip, which filled the 64 u between the scorecard's foot (490 u)
+// and the green card's (554 u); the shared film showed that strip bare
+// under the card, with 22 u over the eyebrow
+test('a shared best round with its scorecard sits in the middle of its green card', async () => {
+  const { BEST_CARD, bestLayout } = await import('./beats/best')
+  for (const id of ['rich', 'thinHbh']) {
+    const share = planOf(id, 'share')
+    const beat = share.beats.find((b) => b.id === 'best')
+    expect([id, beat.data.chip, beat.data.card.length]).toEqual([id, null, 2])
+    const prep = await prepOf(share)
+    const L = prep.byBeat.best.L
+    const top = L.eyebrow - 30 * 0.72
+    const foot = L.cardTop + 66 + 62
+    // as much green over the eyebrow as under the scorecard, within a unit
+    expect([id, Math.abs((top - BEST_CARD.y) - (BEST_CARD.y + BEST_CARD.h - foot)) <= 1]).toEqual([id, true])
+    expect(top - BEST_CARD.y).toBeGreaterThan(40)
+    // drawn there: the scorecard's OUT and IN, and its last score, at the
+    // layout's rows; everything moved by the same amount
+    const ctx = createRecordingCtx()
+    BEATS.best.draw(ctx, beat.dur - 0.01, beat, prep)
+    const at = (text) => calls(ctx, 'fillText').find(([t]) => String(t) === text)
+    expect(at('OUT')[2]).toBeCloseTo(L.cardTop + 13, 6)
+    expect(at('IN')[2]).toBeCloseTo(L.cardTop + 66 + 13, 6)
+    expect(at(beat.data.eyebrow)[2]).toBeCloseTo(L.eyebrow, 6)
+    const dy = L.cardTop - 362
+    expect(L.eyebrow - 128).toBe(dy)
+    expect(L.score - 282).toBe(dy)
+    // the golfer's own film, with its chip, keeps its place
+    const app = planOf(id, 'app')
+    const appBeat = app.beats.find((b) => b.id === 'best')
+    expect(appBeat.data.chip).toEqual(expect.any(String))
+    expect(bestLayout(true, appBeat.data)).toEqual(expect.objectContaining({ eyebrow: 128, score: 282, cardTop: 362 }))
+    const appPrep = await prepOf(app)
+    expect(appPrep.byBeat.best.L.cardTop).toBe(362)
+  }
+  // a card's own blocks decide it, nothing else
+  expect(bestLayout(true, { chip: null, card: [{}, {}] }).cardTop).toBe(383)
+  expect(bestLayout(true, { chip: 'Dogleg Score 8.6', card: [{}, {}] }).cardTop).toBe(362)
+})
+
 test('a milestone tag on two lines ends above the to-par', async () => {
   const plan = planOf('rich')
   const beat = plan.beats.find((b) => b.id === 'best')

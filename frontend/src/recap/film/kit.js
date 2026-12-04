@@ -374,8 +374,8 @@ export function unitXFollow(t, { byLen, maxX, finalX, doneAt, slots = null, star
 
 // A count on its way up to n: 0 (nothing drawn) until a whole one counts,
 // then 1, 2, 3 ... as frac grows, never past n. It used to jump from
-// nothing to 10 (so "1 shots" never showed), and a year of 14 birdies read
-// 10, 10, 10, 11 ... 14 (founder feedback round 1); now each beat draws the
+// nothing to 10 (so "1 shots" never showed), and a year of 12 birdies read
+// 10, 10, 10, 11, 12 (founder feedback round 1); now each beat draws the
 // unit singular at 1 (unitFor) instead
 export function countUp(n, frac) {
   const top = Math.max(0, Math.floor(Number(n) || 0))

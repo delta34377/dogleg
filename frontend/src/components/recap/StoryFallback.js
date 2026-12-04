@@ -148,10 +148,12 @@ export function buildStoryCards(recap) {
     if (bestDog && best.id && bestDog.id === best.id) {
       chips.push(`🐶 ${Number(bestDog.dogleg_score).toFixed(1)}/10 best Dogleg Score`)
     }
+    // (a year of one round: "Your round", as the film says "My round"
+    // and the pictures MY ROUND; review of the share-safe rule, round 4)
     cards.push({
       key: 'best',
       emoji: '🏆',
-      eyebrow: 'Your best round',
+      eyebrow: recap.rounds === 1 ? 'Your round' : 'Your best round',
       big: String(best.total_score),
       unit: null,
       lines: [[placeName(best), shortDate(best.played_at)].filter(Boolean).join(' · ')].filter(Boolean),
@@ -347,7 +349,9 @@ export function recapShareTiles(share) {
     const others = s.eagles - aces
     const sub = [others > 0 ? plural(others, 'eagle') : null, aces > 0 ? plural(aces, 'hole in one', 'holes in one') : null]
       .filter(Boolean).join(', ')
-    tiles.push({ label: 'BIRDIES', value: formatCount(s.birdies), sub: sub ? `+ ${sub}` : null })
+    // (one birdie is "BIRDIE", as the end card and poster say "1 BIRDIE";
+    // review of the share-safe rule, round 4)
+    tiles.push({ label: s.birdies === 1 ? 'BIRDIE' : 'BIRDIES', value: formatCount(s.birdies), sub: sub ? `+ ${sub}` : null })
   } else if (s.eagles > 0) {
     // No birdie: the tile names what there was (never a big "0" under
     // BIRDIES; review of the share-safe rule, round 1)
@@ -600,24 +604,72 @@ function canShareExactly(payload) {
 
 // ---- The page -------------------------------------------------------------
 
+// A phone on its side, 500 px tall or less (the installed app asks for
+// portrait, but a browser tab turns): the card is two columns, the emoji,
+// heading, big number and its unit on the left, the lines, chips and note
+// on the right, a little smaller, so the whole card is in the box. At
+// 844x390 every card was taller than its 262 px box and each started its
+// lines below it, out of sight until a scroll, while a tap moves on
+// (review of the share-safe rule, round 4). An arbitrary media variant, as
+// on the last card: a `screens` entry would break the app's min-[...] and
+// max-[...] variants. A card with nothing under its number keeps one
+// column.
 function StoryCard({ card }) {
+  const lines = card.lines || []
+  const chips = card.chips || []
+  const rest = lines.length > 0 || chips.length > 0 || !!card.footnote
+  // (the first thing in the right-hand column has no space over it)
+  const first = lines.length > 0 ? 'lines' : chips.length > 0 ? 'chips' : 'footnote'
   return (
-    <div className="w-full max-w-sm mx-auto my-auto text-center animate-fade-up" data-testid="recap-card">
-      <div className="text-5xl mb-4" aria-hidden="true">{card.emoji}</div>
-      <p className="text-xs font-semibold uppercase tracking-widest text-green-200">{card.eyebrow}</p>
-      <p className="mt-3 text-7xl sm:text-8xl font-extrabold leading-none tabular-nums break-words">{card.big}</p>
-      {card.unit && <p className="mt-3 text-xl font-semibold">{card.unit}</p>}
-      {(card.lines || []).map((line) => (
-        <p key={line} className="mt-3 text-base text-green-50">{line}</p>
-      ))}
-      {card.chips?.length > 0 && (
-        <ul className="mt-5 flex flex-wrap justify-center gap-2">
-          {card.chips.map((chip) => (
-            <li key={chip} className="px-3 py-1.5 rounded-full bg-white/15 text-sm font-medium">{chip}</li>
+    <div
+      className={rest
+        ? 'w-full max-w-sm mx-auto my-auto text-center animate-fade-up [@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:500px)]:items-center [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8'
+        : 'w-full max-w-sm mx-auto my-auto text-center animate-fade-up'}
+      data-testid="recap-card"
+    >
+      <div data-testid="recap-card-head">
+        <div className="text-5xl mb-4 [@media(orientation:landscape)_and_(max-height:500px)]:text-3xl [@media(orientation:landscape)_and_(max-height:500px)]:mb-1" aria-hidden="true">{card.emoji}</div>
+        <p className="text-xs font-semibold uppercase tracking-widest text-green-200">{card.eyebrow}</p>
+        <p className="mt-3 text-7xl sm:text-8xl font-extrabold leading-none tabular-nums break-words [@media(orientation:landscape)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:text-6xl" data-testid="recap-card-big">{card.big}</p>
+        {card.unit && <p className="mt-3 text-xl font-semibold [@media(orientation:landscape)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:text-lg">{card.unit}</p>}
+      </div>
+      {rest && (
+        <div data-testid="recap-card-rest">
+          {lines.map((line, i) => (
+            <p
+              key={line}
+              data-testid="recap-card-part"
+              className={i === 0 && first === 'lines'
+                ? 'mt-3 text-base text-green-50 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
+                : 'mt-3 text-base text-green-50 [@media(orientation:landscape)_and_(max-height:500px)]:mt-2'}
+            >
+              {line}
+            </p>
           ))}
-        </ul>
+          {chips.length > 0 && (
+            <ul
+              data-testid="recap-card-part"
+              className={first === 'chips'
+                ? 'mt-5 flex flex-wrap justify-center gap-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
+                : 'mt-5 flex flex-wrap justify-center gap-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-3'}
+            >
+              {chips.map((chip) => (
+                <li key={chip} className="px-3 py-1.5 rounded-full bg-white/15 text-sm font-medium">{chip}</li>
+              ))}
+            </ul>
+          )}
+          {card.footnote && (
+            <p
+              data-testid="recap-card-part"
+              className={first === 'footnote'
+                ? 'mt-6 text-sm text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
+                : 'mt-6 text-sm text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:mt-3'}
+            >
+              {card.footnote}
+            </p>
+          )}
+        </div>
       )}
-      {card.footnote && <p className="mt-6 text-sm text-green-200">{card.footnote}</p>}
     </div>
   )
 }
@@ -783,7 +835,7 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
       // without a scroll; at 844x390 it started below the box. Review of
       // the share-safe rule, round 3)
       <div
-        className="w-full max-w-sm mx-auto my-auto text-center animate-fade-up [@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-[auto_minmax(0,1fr)] [@media(orientation:landscape)_and_(max-height:500px)]:grid-rows-[repeat(7,auto)_1fr] [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8"
+        className="w-full max-w-sm mx-auto my-auto text-center animate-fade-up [@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-[auto_minmax(0,1fr)] [@media(orientation:landscape)_and_(max-height:500px)]:grid-rows-[repeat(6,auto)_1fr] [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8"
         data-testid="recap-card"
       >
         <p className="text-xs font-semibold uppercase tracking-widest text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2">That's a wrap</p>
@@ -791,7 +843,7 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
         {/* (on a short screen, 600 px or less, a smaller preview, so
             Share fits above the bottom bar at 375x553: review of the rule,
             round 2) */}
-        <div className="mt-4 mx-auto w-40 sm:w-48 [@media(max-height:600px)]:w-32 aspect-[9/16] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/25 bg-green-900/50 flex items-center justify-center [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-span-8 [@media(orientation:landscape)_and_(max-height:500px)]:self-start" data-testid="recap-preview">
+        <div className="mt-4 mx-auto w-40 sm:w-48 [@media(max-height:600px)]:w-32 aspect-[9/16] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/25 bg-green-900/50 flex items-center justify-center [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-span-7 [@media(orientation:landscape)_and_(max-height:500px)]:self-start" data-testid="recap-preview">
           {image.preview ? (
             <img src={image.preview} alt={`Your ${storyYear} on Dogleg, ready to share`} className="w-full h-full object-cover" />
           ) : image.status === 'error' ? (
@@ -820,9 +872,6 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
           channel="recap"
           onShared={(method) => trackEvent('recap_invite', { year: storyYear, method })}
         />
-        <button type="button" onClick={() => setIndex(0)} className="mt-4 text-sm font-medium text-green-100 underline underline-offset-4 hover:text-white [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-3 [@media(orientation:landscape)_and_(max-height:500px)]:justify-self-center">
-          Watch again
-        </button>
       </div>
     )
   } else {
@@ -876,7 +925,7 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
       </div>
 
       {/* Back / Next, for keyboards and anyone who doesn't think to tap */}
-      <div className="flex items-center justify-between px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div className="flex items-center justify-between px-4 pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="recap-bar">
         <button
           type="button"
           onClick={back}
@@ -886,6 +935,19 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
           ‹ Back
         </button>
         {index === 0 && <span className="text-xs text-green-200">Tap to keep going</span>}
+        {/* (Watch again sits in the bar, next to Done, as on the film's end
+            screen: at the foot of the last card it started below the box
+            on a phone on its side and on short phones, out of sight until
+            a scroll; review of the share-safe rule, round 4) */}
+        {onShareCard && cards.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setIndex(0)}
+            className="px-3 py-2 min-h-[44px] text-sm font-medium text-green-100 underline underline-offset-4 hover:text-white"
+          >
+            Watch again
+          </button>
+        )}
         {onShareCard ? (
           <button type="button" onClick={onClose} className="px-4 py-2 min-h-[44px] rounded-lg text-sm font-semibold bg-white/15 hover:bg-white/25">
             Done

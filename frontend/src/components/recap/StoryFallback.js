@@ -670,9 +670,9 @@ function StoryCard({ card }) {
   return (
     <div
       className={rest
-        ? cx('w-full max-w-[calc(24rem/var(--fit,1))] mx-auto my-auto text-center animate-fade-up',
-          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-[calc(42rem/var(--fit,1))] [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:500px)]:items-center [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')
-        : 'w-full max-w-[calc(24rem/var(--fit,1))] mx-auto my-auto text-center animate-fade-up'}
+        ? cx('w-full max-w-sm mx-auto my-auto text-center animate-fade-up',
+          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:500px)]:items-center [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')
+        : 'w-full max-w-sm mx-auto my-auto text-center animate-fade-up'}
       data-testid="recap-card"
     >
       <div data-testid="recap-card-head">
@@ -696,7 +696,7 @@ function StoryCard({ card }) {
         </p>
         {card.unit && (
           <p
-            className={cx('mt-3 text-xl font-semibold [@media(max-height:600px)]:mt-2',
+            className={cx('mt-3 text-xl font-semibold [overflow-wrap:anywhere] [@media(max-height:600px)]:mt-2',
               '[@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:text-lg',
               '[@media(orientation:landscape)_and_(max-height:359px)]:mt-1 [@media(orientation:landscape)_and_(max-height:359px)]:text-base')}
           >
@@ -705,7 +705,7 @@ function StoryCard({ card }) {
         )}
         {card.more && (
           <p
-            className="mt-3 text-base text-green-50 [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-1"
+            className="mt-3 text-base text-green-50 [overflow-wrap:anywhere] [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-1"
             data-testid="recap-card-more"
           >
             {card.more}
@@ -719,8 +719,8 @@ function StoryCard({ card }) {
               key={line}
               data-testid="recap-card-part"
               className={i === 0 && first === 'lines'
-                ? 'mt-3 text-base text-green-50 [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:359px)]:text-sm'
-                : 'mt-3 text-base text-green-50 [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(max-height:359px)]:mt-1 [@media(orientation:landscape)_and_(max-height:359px)]:text-sm'}
+                ? 'mt-3 text-base text-green-50 [overflow-wrap:anywhere] [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:359px)]:text-sm'
+                : 'mt-3 text-base text-green-50 [overflow-wrap:anywhere] [@media(max-height:600px)]:mt-2 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-2 [@media(orientation:landscape)_and_(max-height:359px)]:mt-1 [@media(orientation:landscape)_and_(max-height:359px)]:text-sm'}
             >
               {line}
             </p>
@@ -733,7 +733,7 @@ function StoryCard({ card }) {
                 : 'mt-5 flex flex-wrap justify-center gap-2 [@media(max-height:600px)]:mt-4 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-3 [@media(orientation:landscape)_and_(max-height:359px)]:mt-2'}
             >
               {chips.map((chip) => (
-                <li key={chip} className="px-3 py-1.5 rounded-full bg-white/15 text-sm font-medium">{chip}</li>
+                <li key={chip} className="px-3 py-1.5 rounded-full bg-white/15 text-sm font-medium [overflow-wrap:anywhere]">{chip}</li>
               ))}
             </ul>
           )}
@@ -741,8 +741,8 @@ function StoryCard({ card }) {
             <p
               data-testid="recap-card-part"
               className={first === 'footnote'
-                ? 'mt-6 text-sm text-green-200 [@media(max-height:600px)]:mt-4 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
-                : 'mt-6 text-sm text-green-200 [@media(max-height:600px)]:mt-4 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-3 [@media(orientation:landscape)_and_(max-height:359px)]:mt-2'}
+                ? 'mt-6 text-sm text-green-200 [overflow-wrap:anywhere] [@media(max-height:600px)]:mt-4 [@media(orientation:landscape)_and_(max-height:500px)]:mt-0'
+                : 'mt-6 text-sm text-green-200 [overflow-wrap:anywhere] [@media(max-height:600px)]:mt-4 [@media(orientation:landscape)_and_(min-height:360px)_and_(max-height:500px)]:mt-3 [@media(orientation:landscape)_and_(max-height:359px)]:mt-2'}
             >
               {card.footnote}
             </p>
@@ -771,6 +771,7 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
   const frameRef = useRef(null)
   const stageRef = useRef(null)
   const fitRef = useRef(null)
+  const cueRef = useRef(null)
   const [fit, setFit] = useState(FITS)
   const [atEnd, setAtEnd] = useState(false)
   const mountedRef = useRef(true)
@@ -798,13 +799,16 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
 
   // The card against the room in its box (cardFit.js): each card measured
   // before it is painted, and again whenever the box or the card changes
-  // size (the screen turns or is resized, a note under Share)
+  // size (the screen turns or is resized, a note under Share). The room is
+  // the box's with the cue's row under it given back, so a card fits the
+  // same whether or not the card before it scrolled
   const measureFit = useCallback(() => {
-    const next = readFit(stageRef.current, fitRef.current)
+    const next = readFit(stageRef.current, fitRef.current, { reserved: cueRef.current?.offsetHeight || 0 })
     setFit((prev) => (sameFit(prev, next) ? prev : next))
   }, [])
+  // (a new card starts at its top)
   useLayoutEffect(() => {
-    setAtEnd(false)
+    if (stageRef.current) stageRef.current.scrollTop = 0
     measureFit()
   }, [measureFit, index])
   useLayoutEffect(() => {
@@ -822,13 +826,18 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
       window.removeEventListener('resize', measureFit)
     }
   }, [measureFit])
-  // (only a card too tall even at the floor scrolls: its cue goes once the
-  // stage is scrolled to the end)
-  const onStageScroll = (event) => {
-    const stage = event.currentTarget
-    const end = stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4
+  // Only a card too tall even at the floor scrolls: its cue goes once the
+  // stage is scrolled to its end, read on a scroll and whenever the card or
+  // its fit changes (a box with no layout, as in tests, is never at its end)
+  const readEnd = useCallback(() => {
+    const stage = stageRef.current
+    const end = !!stage && stage.scrollHeight > 0 && stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4
     setAtEnd((prev) => (prev === end ? prev : end))
-  }
+  }, [])
+  useLayoutEffect(() => {
+    if (fit.scrolls) readEnd()
+    else setAtEnd(false)
+  }, [fit, index, readEnd])
 
   // Draw the share image as soon as the numbers arrive, so it's ready by
   // the last card: a small one for the preview, the full size for sharing
@@ -964,8 +973,8 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
       //    "That's a wrap" (Share fits at 375x553 since round 2, Invite
       //    friends now too). Review of the rule, round 5.
       <div
-        className={cx('w-full max-w-[calc(24rem/var(--fit,1))] mx-auto my-auto text-center animate-fade-up',
-          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-[calc(42rem/var(--fit,1))] [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-[auto_minmax(0,1fr)] [@media(orientation:landscape)_and_(max-height:500px)]:grid-rows-[repeat(5,auto)_1fr] [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')}
+        className={cx('w-full max-w-sm mx-auto my-auto text-center animate-fade-up',
+          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-[auto_minmax(0,1fr)] [@media(orientation:landscape)_and_(max-height:500px)]:grid-rows-[repeat(5,auto)_1fr] [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')}
         data-testid="recap-card"
       >
         <p
@@ -1074,14 +1083,14 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
           rule, round 1). On a screen 700 px tall or less, 8 px over and
           under it rather than 16 (round 5). The wrapper draws a card
           that is taller than the room smaller, so it fits (cardFit.js;
-          round 6), and only below the floor does it scroll, with a cue;
-          laid out wider than the box for that, the wrapper never scrolls
-          the box sideways (overflow-x-hidden). */}
+          round 6), and only below the floor does it scroll. Its long words
+          (a typed partner's name, a 20-letter username) wrap rather than
+          run past the screen's side (round 7). */}
       <div
         ref={stageRef}
-        className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-6 py-4 [@media(max-height:700px)]:py-2 ${onShareCard ? '' : 'cursor-pointer select-none'}`}
+        className={`flex-1 min-h-0 overflow-y-auto flex flex-col px-6 py-4 [@media(max-height:700px)]:py-2 ${onShareCard ? '' : 'cursor-pointer select-none'}`}
         onClick={onShareCard ? undefined : handleTap}
-        onScroll={fit.scrolls ? onStageScroll : undefined}
+        onScroll={fit.scrolls ? readEnd : undefined}
         data-testid="recap-stage"
       >
         <div
@@ -1093,17 +1102,22 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
         >
           {body}
         </div>
-        {fit.scrolls && !atEnd && (
-          <div
-            className="sticky bottom-0 -mt-8 h-8 shrink-0 flex items-end justify-center pb-1 pointer-events-none"
-            data-testid="recap-scroll-cue"
-          >
-            <span className="px-3 py-1 rounded-full bg-green-950/90 shadow-lg ring-1 ring-white/20 text-xs font-semibold text-white">
+      </div>
+      {/* "Scroll for more", for a card that scrolls: in a row of its own
+          under the box, never over the card (sticky over the card's foot,
+          it covered "Post it to your story ..." and the Share button's
+          label at 568x212; review of the share-safe rule, round 7). The
+          row stays while the card scrolls, so the box doesn't grow back
+          when the cue goes at the card's end. */}
+      {fit.scrolls && (
+        <div ref={cueRef} className="h-8 shrink-0 flex items-center justify-center pointer-events-none" data-testid="recap-scroll-row">
+          {!atEnd && (
+            <span className="px-3 py-1 rounded-full bg-green-950/90 shadow-lg ring-1 ring-white/20 text-xs font-semibold text-white" data-testid="recap-scroll-cue">
               Scroll for more ↓
             </span>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* Back / Next, for keyboards and anyone who doesn't think to tap */}
       <div className="flex items-center justify-between px-4 pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="recap-bar">

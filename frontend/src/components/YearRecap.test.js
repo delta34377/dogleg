@@ -297,7 +297,7 @@ describe('the story', () => {
     const land = (el) => sized(el, SIDE)
     for (let i = 0; i < 6; i++) {
       const card = screen.getByTestId('recap-card')
-      expect(land(card)).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'max-w-[calc(42rem/var(--fit,1))]']))
+      expect(land(card)).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'max-w-2xl']))
       expect(within(card).getByTestId('recap-card-head')).toContainElement(within(card).getByTestId('recap-card-big'))
       const big = within(card).getByTestId('recap-card-big')
       expect(land(big)).toContain('text-6xl')
@@ -367,11 +367,15 @@ describe('the story', () => {
   // past the box at sizes between the ones checked (browser tabs, a busy
   // year's Highlights). The story measures each card against the room in
   // its box (cardFit.js; the harness sweeps every size) and draws a taller
-  // one smaller, laid out for that scale; a card that fits has no style
-  // at all, and only below the floor does the box scroll, with a cue.
+  // one smaller; a card that fits has no style at all, and only below the
+  // floor does the box scroll, with a cue. Round 7: the card is laid out at
+  // the box's width (round 6 laid it out box / scale wide, so its lines
+  // re-wrapped and the card jumped 20 to 42 px as a window grew by 4 px),
+  // and the cue has a row of its own under the box (over the card's foot
+  // it covered its words and the Share button).
   describe('every card fits its box', () => {
     // A box of 300 x 400 px less 8 px of padding over and under (room 384),
-    // and a card whose height the test sets, laid out for each scale
+    // and a card whose height the test sets
     let cardHeight
     beforeEach(() => {
       const realRect = HTMLElement.prototype.getBoundingClientRect
@@ -382,7 +386,7 @@ describe('the story', () => {
       const realStyle = window.getComputedStyle
       jest.spyOn(window, 'getComputedStyle').mockImplementation(function style(el, ...rest) {
         if (el?.dataset?.testid === 'recap-stage') return { paddingTop: '8px', paddingBottom: '8px', paddingLeft: '24px', paddingRight: '24px' }
-        if (el?.dataset?.testid === 'recap-fit') return { height: `${cardHeight(Number(el.style.getPropertyValue('--fit')) || 1)}px` }
+        if (el?.dataset?.testid === 'recap-fit') return { height: `${cardHeight()}px` }
         return realStyle.call(window, el, ...rest)
       })
     })
@@ -397,29 +401,30 @@ describe('the story', () => {
       expect(wrapper.className).toMatch(/\bmy-auto\b/)
       expect(wrapper.getAttribute('style')).toBeNull()
       expect(wrapper).toHaveAttribute('data-fit-scale', '1')
+      expect(screen.queryByTestId('recap-scroll-row')).not.toBeInTheDocument()
       expect(screen.queryByTestId('recap-scroll-cue')).not.toBeInTheDocument()
     })
 
-    test('a taller card is laid out for the largest scale that fits, then drawn at it', async () => {
-      // 480 px as it is; laid out wider, 440 px
-      cardHeight = (scale) => (scale < 1 ? 440 : 480)
+    test('a taller card is drawn smaller by the room over its height, laid out at the box\'s width', async () => {
+      cardHeight = () => 470
       supabase.rpc.mockResolvedValue({ data: FULL, error: null })
       renderRecap()
       await screen.findByText('rounds posted')
       const wrapper = screen.getByTestId('recap-fit')
-      // 384 / 440 = 0.8727...: 0.872, laid out 252 / 0.872 wide
-      expect(wrapper).toHaveAttribute('data-fit-scale', '0.872')
-      expect(wrapper.style.transform).toBe('scale(0.872)')
+      // 384 / 470 = 0.8170...: 0.817
+      expect(wrapper).toHaveAttribute('data-fit-scale', '0.817')
+      expect(wrapper.style.transform).toBe('scale(0.817)')
       expect(wrapper.style.transformOrigin).toBe('50% 0')
-      expect(wrapper.style.getPropertyValue('--fit')).toBe('0.872')
-      expect(parseFloat(wrapper.style.width)).toBeCloseTo(252 / 0.872, 3)
-      expect(parseFloat(wrapper.style.marginLeft)).toBeCloseTo((252 - 252 / 0.872) / 2, 3)
+      // never laid out wider than the box: no width, no --fit, no margin
+      // to the side; the card's own max width as it always was
+      expect(wrapper.style.width).toBe('')
+      expect(wrapper.style.marginLeft).toBe('')
+      expect(wrapper.style.getPropertyValue('--fit')).toBe('')
+      expect(screen.getByTestId('recap-card').className).toMatch(/(^|\s)max-w-sm(\s|$)/)
       // in the middle of the room: what it leaves, half over and half under
-      const spare = (384 - 0.872 * 440) / 2
+      const spare = (384 - 0.817 * 470) / 2
       expect(parseFloat(wrapper.style.marginTop)).toBeCloseTo(spare, 3)
-      expect(parseFloat(wrapper.style.marginBottom)).toBeCloseTo(spare - 440 * (1 - 0.872), 3)
-      // the card's own max width follows the scale
-      expect(screen.getByTestId('recap-card').className).toMatch(/(^|\s)max-w-\[calc\(24rem\/var\(--fit,1\)\)\]/)
+      expect(parseFloat(wrapper.style.marginBottom)).toBeCloseTo(spare - 470 * (1 - 0.817), 3)
       expect(screen.queryByTestId('recap-scroll-cue')).not.toBeInTheDocument()
       // the next card that fits is drawn as it is again (jsdom keeps an
       // emptied margin in the attribute; the harness checks the page)
@@ -429,28 +434,94 @@ describe('the story', () => {
       const after = screen.getByTestId('recap-fit')
       expect(after).toHaveAttribute('data-fit-scale', '1')
       expect(after.style.transform).toBe('')
-      expect(after.style.width).toBe('')
-      expect(after.style.getPropertyValue('--fit')).toBe('')
     })
 
-    test('too tall even at the floor: drawn at the floor, the box scrolls, with a cue until its end', async () => {
+    test('a few px too tall at the floor: drawn that little bit under it, with no scroll and no cue', async () => {
+      // 646 px: at 0.6 it is 387.6 px, 3.6 px over the room
+      cardHeight = () => 646
+      supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+      renderRecap()
+      await screen.findByText('rounds posted')
+      expect(screen.getByTestId('recap-fit')).toHaveAttribute('data-fit-scale', '0.594')
+      expect(screen.queryByTestId('recap-scroll-row')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('recap-scroll-cue')).not.toBeInTheDocument()
+    })
+
+    test('too tall even at the floor: the box scrolls, with a cue in a row of its own under it, until its end', async () => {
       cardHeight = () => 1000
       supabase.rpc.mockResolvedValue({ data: FULL, error: null })
       renderRecap()
       await screen.findByText('rounds posted')
       const wrapper = screen.getByTestId('recap-fit')
-      expect(wrapper).toHaveAttribute('data-fit-scale', '0.6')
-      expect(screen.getByTestId('recap-scroll-cue')).toHaveTextContent('Scroll for more')
-      // scrolled to its end, the cue goes
+      // 4 px shorter than at the floor (0.6): 0.596
+      expect(wrapper).toHaveAttribute('data-fit-scale', '0.596')
       const stage = screen.getByTestId('recap-stage')
+      const row = screen.getByTestId('recap-scroll-row')
+      expect(screen.getByTestId('recap-scroll-cue')).toHaveTextContent('Scroll for more')
+      // under the box, never in it (over the card)
+      expect(stage).not.toContainElement(row)
+      expect(stage.compareDocumentPosition(row)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(row.className).toMatch(/\bshrink-0\b/)
+      // scrolled to its end, the cue goes and its row stays, so the box
+      // doesn't grow back
       Object.defineProperty(stage, 'scrollHeight', { value: 616, configurable: true })
-      Object.defineProperty(stage, 'clientHeight', { value: 400, configurable: true })
-      stage.scrollTop = 216
+      Object.defineProperty(stage, 'clientHeight', { value: 368, configurable: true })
+      stage.scrollTop = 248
       fireEvent.scroll(stage)
       expect(screen.queryByTestId('recap-scroll-cue')).not.toBeInTheDocument()
-      // the box never scrolls sideways
-      expect(stage.className).toMatch(/\boverflow-x-hidden\b/)
+      expect(screen.getByTestId('recap-scroll-row')).toBeInTheDocument()
+      // the next card starts at its top, with its cue
+      next()
+      expect(screen.getByText('different courses')).toBeInTheDocument()
+      expect(stage.scrollTop).toBe(0)
+      expect(screen.getByTestId('recap-scroll-cue')).toBeInTheDocument()
     })
+  })
+
+  // Review of the share-safe rule, round 7: a word wider than the card (a
+  // typed partner's name of up to 40 letters, a 20-letter username) ran past
+  // the screen's side; round 6's overflow-x-hidden then cut it there. Every
+  // line of words that can hold a name wraps anywhere in a long word, and
+  // the box is as it was before round 6 (it scrolls sideways only if
+  // something still runs past it).
+  test('long words wrap in the card, never past the screen\'s side', async () => {
+    const LONG = 'dave.thompson.golfer@example.com'
+    supabase.rpc.mockResolvedValue({
+      data: {
+        ...FULL,
+        reactions_received: 0, comments_received: 0, fans: 0, biggest_fan: null, reactions_given: 0, comments_given: 0,
+        top_partner: { id: null, username: null, full_name: null, avatar_url: null, name: LONG, rounds: 7 },
+      },
+      error: null,
+    })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    const WRAP = '[overflow-wrap:anywhere]'
+    const wraps = (el) => el.className.split(/\s+/).includes(WRAP)
+    const stage = screen.getByTestId('recap-stage')
+    expect(stage.className).not.toMatch(/overflow-x-hidden/)
+    // every story card: the unit and `more` (under the big number), every
+    // line, chip and footnote
+    const notWrapping = []
+    const units = []
+    let seen = 0
+    for (let i = 0; i < 12; i++) {
+      const card = screen.getByTestId('recap-card')
+      const head = within(card).queryByTestId('recap-card-head')
+      if (!head) break
+      seen += 1
+      const texts = within(head).getAllByText(/\S/)
+      const under = texts.slice(texts.indexOf(within(card).getByTestId('recap-card-big')) + 1)
+      units.push(...under.map((el) => el.textContent))
+      const parts = within(card).queryAllByTestId('recap-card-part').filter((el) => el.tagName !== 'UL')
+      const chips = within(card).queryAllByRole('listitem')
+      ;[...under, ...parts, ...chips].forEach((el) => { if (!wraps(el)) notWrapping.push(el.textContent) })
+      next()
+    }
+    expect(seen).toBeGreaterThan(4)
+    expect(notWrapping).toEqual([])
+    // the crew card names the partner in its unit
+    expect(units).toContain(`rounds with ${LONG}`)
   })
 
   test('tapping the screen moves on; its left side, Back and the left arrow go back', async () => {

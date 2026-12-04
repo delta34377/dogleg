@@ -1253,13 +1253,16 @@ December 2026 ("Your 2026 film", year wrap v2), live since 2026-12-03
 (PR #26) in its first look (dark green and cream, a serif face). The
 founder's round-1 feedback (pacing, counts from 1, the map's camera, no
 season print), the "Daylight" look they picked and the fixes from its
-review (B2 as towers of rounds, one cover line, the short-phone band) are
-on `claude/sleepy-carson-xx3ek6`, built 2026-12-03 and **not live yet**
-(it waits for the founder's "merge it"; status:
-[project_status.md](project_status.md#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-not-live-yet)).
-This section describes the code on that branch, including the
-founder's **share-safe rule** of 2026-12-04 (below, and
-[project_status.md](project_status.md#the-share-safe-rule-founder-decision-2026-12-04)).
+review (B2 as towers of rounds, one cover line, the short-phone band) and
+the founder's **share-safe rule** of 2026-12-04 (below, and
+[project_status.md](project_status.md#the-share-safe-rule-founder-decision-2026-12-04))
+were merged as PR #27 (`7b8eff8`, with the approved Privacy 3.6 wording,
+`2bebcc4`) and are live since 2026-12-04 (status:
+[project_status.md](project_status.md#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-live-since-2026-12-04)).
+The fixes from the rule's seventh and eighth reviews (rounds 6 and 7:
+the tap-through cards only the golfer sees, the field inventory,
+wording) are on `claude/sleepy-carson-xx3ek6` for a follow-up PR, not
+live yet. This section describes the code on that branch.
 `/recap` plays the
 golfer's year as a short silent film drawn on a `<canvas>`, ending on a
 poster; the phone turns the share version into an MP4 and a PNG.
@@ -1651,28 +1654,39 @@ phone-on-its-side sizes set a thing only from their own exclusive
 variants. Then the story measures the card against the room in its box
 (`components/recap/cardFit.js`, in a layout effect and a
 `ResizeObserver` on the stage and the card's wrapper, `recap-fit`): a
-card that fits has no style at all, and is measured without one (even
-setting `--fit` to 1 and taking it away moved some edges by a fraction of
-a pixel), so a card that fitted before is drawn as before (upright over
-700 px pixel for pixel, but for the best round's line, below); a taller
-one is laid out for the
-largest scale, in thousandths, at which it fits (its wrapper box / scale
-wide, and its own max width, `max-w-[calc(24rem/var(--fit,1))]` and the
-phone-on-its-side `42rem` twin, divided by the scale through `--fit`, so
-its lines wrap as little as they can) and drawn at that scale from its
-top centre, centred in the room, its margins giving back the height it
-no longer shows (the stage `overflow-x-hidden`, as the wrapper is wider
-than the box before the scale). Below `FIT_FLOOR` (0.6) the card stays
-at the floor, the stage scrolls, and a "Scroll for more" cue shows until
-its end; every test season (among them `rich` with every Highlights
-chip, three of the longest badge labels `stats_layer.sql` stamps and a
-full crew card) fits above the floor from 320x440
-upright and from 560x280 on its side (round 6: the harness swept every
-card at every 4 px of height, upright and on its side, in both stories:
-before, browser tabs, which are 50 to 110 px shorter than the phone's
-screen, cut the last card's Invite friends at 375x601 to 614, the crew
-card at 360x512 and 640x290, and a busy Highlights card ran 36 px past
-its box at 568x320). The best round's place and day are joined with
+card that fits has no style at all, and nothing is set on the page to
+measure it (its wrapper's computed height, which its transform and
+margins never change), so a card that fitted before is drawn as before;
+a taller one is laid out as always, at the box's width (`max-w-sm`, on
+its side `max-w-2xl`), and drawn smaller by the room over its height, in
+thousandths, rounded down, from its top centre, its margins giving back
+the height it no longer shows. Its lines never re-wrap as the height
+changes, so a window that grows draws the same card a little bigger
+(round 6 laid it out box / scale wide through a `--fit` variable, and a
+4 px taller window could re-wrap a line and draw the card 20 to 42 px
+taller; round 7). Below `FIT_FLOOR` (0.6) the card scrolls, drawn
+`FIT_SLACK` (4) px shorter than at the floor, so a card at most 4 px too
+tall there fits without a scroll and the words never change size where
+the scroll ends; a "Scroll for more" cue then shows in a row of its own
+under the box (`recap-scroll-row`; the room is worked out with that row
+given back, so a card fits the same after one that scrolled) until the
+card's end. Long words (a typed partner's name of up to 40 characters,
+a 20-letter username) wrap anywhere (`[overflow-wrap:anywhere]` on the
+unit, `more`, lines, chips and footnote), and the stage scrolls sideways
+only if something still runs past it (round 6's `overflow-x-hidden` cut
+such a word at the screen's edge; round 7). Every test season and the
+founder's year fit above the floor from 320x440 upright and from 560x280
+on its side; the harness's busiest variant of `rich` (outside the repo:
+every Highlights chip, three of the longest badge labels
+`stats_layer.sql` stamps and a full crew card) scrolls on its side at
+560x280 to 304 and 568x280 to 292 (its Highlights card). Laid out at the
+box's width, a busy card on a short screen is drawn smaller than round 6
+drew it (the review's busier Highlights 0.62 on its side, against 0.76).
+Round 6: the harness swept every card at every 4 px of height, upright
+and on its side, in both stories: before, browser tabs, which are 50 to 110 px shorter than the
+phone's screen, cut the last card's Invite friends at 375x601 to 614,
+the crew card at 360x512 and 640x290, and a busy Highlights card ran 36
+px past its box at 568x320. The best round's place and day are joined with
 non-breaking spaces ("Jul 4" and the dot never split). The crew card's "and N comments, from N golfers" is the
 card's `more`, drawn under its unit, never the first of its lines (on
 its side it opened the right-hand column, above the phrase it ends);
@@ -1681,11 +1695,14 @@ scrolls, so it is in view at every size; to par only from a real par at +9 or
 better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
 `copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
-text under 13 u (13 CSS px or more on phones from 360 px wide held
-upright, about 11.6 px at 320; on a phone on its side the film is scaled
-to the height between the bars, so 13 u is about 8.4 px at 844x390 and
-8.0 px at 667x375: the installed app asks for portrait, but a browser
-tab turns); B6's chart spans at least 2.0 strokes (`MIN_RANGE`,
+text under 13 u (13 CSS px or more on an upright screen at least 360 px
+wide and 553 px tall, about 11.6 px at 320 wide from 502 px tall; the
+stage is the whole tab, `s = min(w / 360, (h - 88) / 465, 4 / 3)`, so a shorter
+browser tab scales the film to its height: about 11.9 px at 360x512,
+11.0 at 360x480 and 10.4 at 320x460; on a phone on its side the film is
+scaled to the height between the bars too, so 13 u is about 8.4 px at
+844x390, 8.0 px at 667x375 and 6.5 px at 568x320: the installed app
+asks for portrait, but a browser tab turns); B6's chart spans at least 2.0 strokes (`MIN_RANGE`,
 centred on the season, so a 0.1 change isn't a full-height cliff) and its
 start, end and low labels are placed where the chart's line never crosses
 them; every count runs 1, 2, 3 ... with its unit singular at 1 (`unitFor`);

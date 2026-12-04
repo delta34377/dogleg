@@ -42,7 +42,9 @@
 //   counting 18); get_year_wrap's club and course order, their round
 //   counts (private ones counted), first and last days, a course's pars
 //   and hole lengths (from its newest round, private or not), and the club
-//   and course totals;
+//   and course totals; and (round 7) every private round's nine_course,
+//   every round's short code, every course row's private_only and the
+//   names of a course played only in private rounds;
 // and every shared output must be byte for byte the same
 // (__fixtures__/sharedOutputs.js): the share plan of all 8 switch sets, the
 // poster and the end card as drawn, the picture that stands in for the
@@ -334,6 +336,22 @@ function fuzzed(raw, seed) {
       tee_yards: r() < 0.3 ? null : Array.from({ length: 18 }, () => 100 + int(r, 500)),
     }))
     x.wrap.courses_total += int(r, 3)
+    // The rows the field inventory gained in round 7 of the review
+    // (docs/share_safe_inventory.md): every private round's nine_course,
+    // which its course decides (a nine played twice or an 18 with the same
+    // pars), and what nothing shared reads: every round's short code, every
+    // course row's private_only, and the names of a course played only in
+    // private rounds (from their own draw, so the rest is fuzzed as before)
+    const rn = rng(seed ^ 0x9c0e)
+    for (const t of x.wrap.rounds) {
+      if (t.private) t.nine_course = rn() < 0.5
+      t.code = rn() < 0.2 ? null : `Z${int(rn, 1000000)}`
+    }
+    x.wrap.courses = x.wrap.courses.map((c) => ({
+      ...c,
+      private_only: rn() < 0.5,
+      ...(c.public_rounds > 0 ? {} : { course: `Somewhere ${int(rn, 99)}`, club: rn() < 0.3 ? null : 'Somewhere Golf Club' }),
+    }))
   }
   return x
 }

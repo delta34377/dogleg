@@ -1,12 +1,14 @@
 # The share-safe rule: field inventory
 
 Every number and field a shared output of the year film reads, where it
-comes from, and whether the rule lets it out. Use it to classify a new
-shared number before it is drawn (last section). Kept in step with
+comes from, and whether the rule lets it out, and every field
+`get_year_recap` and `get_year_wrap` return (section F), whether or not
+anything shared reads it. Use it to classify a new shared number before
+it is drawn (last section). Kept in step with
 `frontend/src/recap/shareSafe.js` (the boundary), `audience.js`,
 `plan.js`, `components/recap/StoryFallback.js` and the SQL
 (`database/social_growth.sql` `get_year_recap`, `database/year_wrap.sql`
-`get_year_wrap`). Current as of the rule's review round 6 (2026-12-04).
+`get_year_wrap`). Current as of the rule's review round 7 (2026-12-04).
 
 ## The rule
 
@@ -100,9 +102,11 @@ ROUNDS only). No best round, birdies, pars or course count.
 | end card | the cells above | | shown with HOLES, HANDICAP, SHOTS and ROUNDS only; the app film's is marked "Different in your video" |
 
 A year of more than 150 rounds plays the full film in the app and shares
-its lite twin: the app film's best round, courses and map parts (and a
-birdies part, where it has one) are marked "Not in your video", and its
-shots, handicap and end parts "Different in your video".
+its lite twin: the app film's best round, courses and map parts (and its
+best-ball card and birdies parts, where it has them) are marked "Not in
+your video", and its shots, handicap and end parts "Different in your
+video" (corrected in round 7: round 6 left out the best-ball card, which
+the lite share never has).
 
 ## C. Every stand-in picture, and D. the simpler version's picture
 
@@ -136,7 +140,13 @@ most four tiles from it.
   profile's username, name and avatar, the year from the date, a static
   image. They read no year data: SAFE.
 
-## F. What no shared output reads (and why most must not)
+## F. Every field get_year_recap and get_year_wrap return, and whether a shared output may read it
+
+Every key the two functions return, whether a shared output reads it
+(sections A to E) or not. (Round 7: this section was titled "What no
+shared output reads", and `get_year_wrap`'s table had no row for a
+round's `nine_course`, `id`, `code` or keys, or for the course rows'
+names, keys and `private_only`.)
 
 `get_year_recap` (v1 keys; `get_year_wrap` returns them unchanged):
 
@@ -166,16 +176,21 @@ most four tiles from it.
 |---|---|---|
 | `version`, `today`, `tz`, `settings`, `tenure` | SAFE | |
 | `rounds_total`, `truncated` | SAFE | a count |
+| a round's `id` | SAFE (a key, never drawn) | a private round's id fixes its place in `shareOrder` (by id, never by day) and names its club key in the share (`private:{id}`) |
+| a round's `code` (its link's short code) | not read | `buildFilmData` drops it |
 | a round's month, holes, score, par, `f9`, `b9`, 18 hole scores and pars | SAFE | held fixed by the rule |
-| a public round's date, course, club, tees and yards | SAFE | public |
-| a private round's date, course, club, yards and card | private details | stripped by audience.js `shareRound` (it keeps its month and total) |
+| a public round's date, course, club, `course_key`, `club_key`, tees and yards | SAFE | public |
+| a private round's date, course, club, `course_key`, `club_key`, yards and card | private details | audience.js `shareRound` takes away its date, course and club (names and keys), card (`scores`, `pars`, `f9`, `b9`) and yards. It keeps its month, holes, score and par, and the flags below; each is read only as its own row says |
+| a round's `nine_course` | SAFE for a public round; UNSAFE for a private one (its course decides it: a nine played twice or an 18 with the same pars) | read only to number and rate the cells (derive.js `deriveHoles`: the hole number, and no stroke index on a nine), and from public rounds only for a club's skyline and the best-ball card; a private cell is numbered by its slot (1 to 18) and has no stroke index (audience.js `shareHoles`) |
 | a round's `counts` (records flag) | UNSAFE | never read for a shared output (`pickShareHero` reads `mayCount` instead) |
 | a round's `rated` | HANDICAP | only "Built from N rounds" |
 | a round's `dog`, `better`, `badges`, `same_day` | UNSAFE | nulled or recomputed from public rounds for the share |
-| `courses`: order, `rounds`, `best`, `last_on`, `pars`, `tee_yards`; `courses_total` | UNSAFE | ranked and picked counting private rounds; used only when the list is surely whole, a skyline only from public rounds |
-| `courses`: `si`, `num_holes`, `public_rounds` | SAFE | |
+| `courses`: order, `rounds`, `best`, `last_on`, `pars`, `tee_yards`, `private_only`; `courses_total` | UNSAFE | ranked and picked counting private rounds; used only when the list is surely whole, a skyline only from public rounds |
+| `courses`: `si`, `num_holes`, `public_rounds` of a course with public rounds | SAFE | the course's own (for a course played only in private rounds they are private details; a private cell never shows a stroke index) |
+| `courses`: `course_key`, `club_key` | SAFE (keys, never drawn) | |
+| `courses`: `course`, `club` (names) | SAFE for a course with public rounds (taken from its newest public round); private details otherwise | not read by the film: its names come from the rounds and `clubs` |
 | `clubs`: order, `rounds`, `first_on`, `last_on`, `private_only`; `clubs_total` | UNSAFE | counting private rounds |
-| `clubs`: name, coordinates, state, country, `public_rounds` (clubs with public rounds) | SAFE | |
+| `clubs`: `club_key`, name, coordinates, state, country, `public_rounds` (clubs with public rounds) | SAFE | |
 | `handicap_series` | HANDICAP | the chart, monthly |
 
 ## How to classify a new shared number

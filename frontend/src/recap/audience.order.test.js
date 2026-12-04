@@ -506,6 +506,29 @@ describe('what the shared film takes from public rounds', () => {
     expect(courses.data.line).toBe('18 holes · 6,902 yards')
   })
 
+  // Review of the share-safe rule, round 1: with the course list cut
+  // (public courses plus private rounds over get_year_wrap's 40), a club's
+  // skyline has no course row; a nine-hole course's nine (its 18 slots of
+  // lengths: the nine read twice) drew "18 holes" and twice its yards
+  test("a nine-hole course's skyline without its course row", () => {
+    COURSES.winterpark18 = { ...COURSES.papago, club: 'winterpark', course_key: 'course-winterpark-18', course: 'Winter Park 18' }
+    const specs = [
+      { c: 'winterpark', on: `${YEAR}-02-07`, score: 40, holes: 9 },
+      { c: 'winterpark', on: `${YEAR}-03-14`, score: 42, holes: 9 },
+      { c: 'winterpark', on: `${YEAR}-05-09`, score: 41, holes: 9 },
+      { c: 'winterpark18', on: `${YEAR}-04-04`, score: 90 },
+    ]
+    const priv = Array.from({ length: 39 }, (_, i) => ({ c: 'papago', on: `${YEAR}-${String(1 + (i % 11)).padStart(2, '0')}-${String(2 + (i % 20)).padStart(2, '0')}`, score: 95, private: true }))
+    const line = (film) => planFilm(forAudience(film, 'share'), { audience: 'share' }).beats.find((x) => x.id === 'courses').data.line
+    const cut = year('40000095', [...specs, ...priv])
+    // (one club with public rounds, two public courses: 1 + 39 clubs, 2 + 39 courses)
+    expect(forAudience(cut, 'share').clubs).toHaveLength(1)
+    expect(line(cut)).toBe('9 holes · 2,791 yards')
+    // the same as with its course row (38 private rounds)
+    expect(line(year('40000094', [...specs, ...priv.slice(1)]))).toBe('9 holes · 2,791 yards')
+    delete COURSES.winterpark18
+  })
+
   // Final pass round 5
   test("the best-ball card's pars are the latest public round's, and a skyline never the course row's pars", () => {
     const P5 = [5, ...COURSES.papago.pars.slice(1)]

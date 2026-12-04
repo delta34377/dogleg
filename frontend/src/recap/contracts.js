@@ -21,6 +21,12 @@ export const FRAME = Object.freeze({ W: 360, H: 640 })
 /** The cross-fade between two beats, in seconds. */
 export const XF = 0.35
 
+/**
+ * B3's wipe (its green card rises), in seconds: the beat before it stays at
+ * alpha 1 until the wipe completes at B3's localT WIPE (film/timeline.js).
+ */
+export const WIPE = 0.5
+
 /** Every beat's motion is complete by `dur - SETTLE_MARGIN`. */
 export const SETTLE_MARGIN = 0.4
 
@@ -245,8 +251,6 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  *                                       the shared best round is picked again, derive.js pickShareHero)
  * @property {string|null} dogChip       'Dogleg Score 7.4' (+ ' · Heater' / ' · Career Day'), hero's own dog >= 6.5
  * @property {boolean} outIn             both nines known (no-card OUT/IN line)
- * @property {('best_round'|'best_dogleg_round')} [source]  lite only: the v1 key the hero came from (the
- *                                       lite film's share has no best round at all; shareSafe.js)
  * @property {boolean} [standing]        share only: picked from the 18s that stand (derive.js pickShareHero)
  */
 

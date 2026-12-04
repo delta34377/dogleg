@@ -17,7 +17,7 @@ import { reportError } from '../../utils/monitoring'
 import { trackEvent } from '../../utils/track'
 import FilmPlayer from './FilmPlayer'
 import EndScreen from './EndScreen'
-import { pictureVsPar, shareSafeRecap } from '../../recap/shareSafe'
+import { shareSafeRecap } from '../../recap/shareSafe'
 import StoryFallback, { drawRecapImage, canvasToBlob } from './StoryFallback'
 
 // The year film's conductor (SPEC 5.2-5.8, build plan 3.8 and 3.9).
@@ -123,10 +123,6 @@ export function shareHandicapTile(film, on) {
 export function standInShare(film, recap, handicapOn = true) {
   return shareSafeRecap(recap, { film, handicap: film ? shareHandicapTile(film, handicapOn) : undefined })
 }
-
-// (kept for the tests and anyone who imported it: whether the stand-in
-// prints the best round's to-par)
-export const fallbackVsPar = (film) => pictureVsPar(film)
 
 const prefersReducedMotion = () => {
   try {

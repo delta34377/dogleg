@@ -178,6 +178,28 @@ function bestOf(hero, eyebrow, rounds, roundsBefore) {
   }
 }
 
+const cmpId = (x, y) => {
+  const a = String(x.id)
+  const b = String(y.id)
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+// Whether a private 18 could count for records on some course, from what
+// stays the same whatever its course (the share-safe rule holds a private
+// round's score and par fixed): the engine's own bounds
+// (stats_layer.sql dogleg_round_differential: an 18 of 45 to 160 strokes;
+// dogleg_sane_differential: a differential of -10 or more), the
+// differential read against its own par at the neutral slope 113, as the
+// engine rates an unrated course (par 54 to 80; a nine-hole course's par
+// of 27 to 40 doubled; else 72). So a nine typed in as an 18 (a 40, or a
+// 50 against par 72) never becomes the shared best round, where the
+// golfer's own film never shows it (review of the rule, round 1)
+export function privateMayCount(r) {
+  if (!isInt(r.score) || r.score < 45 || r.score > 160) return false
+  const par = isInt(r.par) && r.par >= 54 && r.par <= 80 ? r.par : isInt(r.par) && r.par >= 27 && r.par <= 40 ? 2 * r.par : 72
+  return r.score - par >= -10
+}
+
 // The best round every shared output may show (shareSafe.js, the share-
 // safe rule): pickHero's rule (the lowest 18, else the best nine against
 // par, else the lowest round), except that a private round's records flag
@@ -187,22 +209,27 @@ function bestOf(hero, eyebrow, rounds, roundsBefore) {
 // decide whether it was v1's best_round: on the real engine the same
 // private 148 counted at one course and not at another, and friends saw
 // either the private 148 or the public 152 (review of the rule, round 0).
-// So every private 18 stands here, and a public 18 when it counts. Of the
-// rounds tied on the key, the latest public one; else a private one, which
-// is shared with its score alone (so which private round it is never
-// shows). -> { hero, eyebrow, standing } | null (standing: picked from
-// those 18s; a picture's BEST ROUND is only such a round, as v1's)
+// So a private 18 stands here when it could count on some course, read off
+// its own score and par alone (privateMayCount), and a public 18 when it
+// counts. Of the rounds tied on the key, the latest public one; else the
+// tied private round with the lowest score, then the lowest id, never by
+// date: a private hero is shared with its score alone, and two private
+// nines tied on to-par can have different scores (a 41 on a par-35 nine,
+// a 42 on a par-36 one), so the later of them gave the private round's day
+// away (review of the rule, round 1). -> { hero, eyebrow, standing } |
+// null (standing: picked from those 18s; a picture's BEST ROUND is only
+// such a round, as v1's)
 export function pickShareHero(rounds) {
   if (!Array.isArray(rounds) || !rounds.length) return null
   const lowest = (list, key, eyebrow) => {
     const low = Math.min(...list.map(key))
     const tied = list.filter((r) => key(r) === low)
     const pub = tied.filter((r) => !r.private)
-    const from = pub.length ? pub : tied
-    return { hero: from[from.length - 1], eyebrow: rounds.length === 1 ? EYEBROW_MINE : eyebrow, standing: false }
+    const priv = tied.slice().sort((x, y) => (x.score - y.score) || cmpId(x, y))
+    return { hero: pub.length ? pub[pub.length - 1] : priv[0], eyebrow: rounds.length === 1 ? EYEBROW_MINE : eyebrow, standing: false }
   }
   const eighteens = rounds.filter((r) => r.holes === 18)
-  const standing = eighteens.filter((r) => r.private || r.counts)
+  const standing = eighteens.filter((r) => (r.private ? privateMayCount(r) : r.counts))
   if (standing.length) return { ...lowest(standing, (r) => r.score, EYEBROW_BEST), standing: true }
   if (eighteens.length) return lowest(eighteens, (r) => r.score, EYEBROW_BEST)
   const nines = rounds.filter((r) => r.holes === 9)
@@ -258,21 +285,18 @@ function v1Hero(raw, { holesKey }) {
 function bestFromV1(recap) {
   let hero = null
   let eyebrow = EYEBROW_MINE
-  let source = null
   if (recap.best_round && Number.isFinite(Number(recap.best_round.total_score))) {
     hero = v1Hero(recap.best_round, { holesKey: 'holes' })
     if (hero.holes === null) hero.holes = 18
     eyebrow = recap.rounds === 1 ? EYEBROW_MINE : EYEBROW_BEST
-    source = 'best_round'
   } else if (recap.best_dogleg_round && Number.isFinite(Number(recap.best_dogleg_round.total_score))) {
     // (the app film only: best_dogleg_round is picked by Dogleg Score, which
     // a private round's day or course moves, so it is never shared;
     // shareSafe.js)
     hero = v1Hero(recap.best_dogleg_round, { holesKey: 'holes_played' })
-    source = 'best_dogleg_round'
   }
   if (!hero) return null
-  return { hero, eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null, dogChip: null, outIn: false, source }
+  return { hero, eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null, dogChip: null, outIn: false }
 }
 
 // ---- Best-ball card (A8) -------------------------------------------------------

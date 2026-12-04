@@ -1352,19 +1352,30 @@ season's dates, the banner's hide flag and `checkRecapReady`, one
   Dogleg Score chip, and the shared best round is picked again from the
   year's rounds (`derive.js` `pickShareHero`): a private round's records
   flag (`counts`, which needs a plausible differential from its course's
-  rating and slope) is never read, and a tie always goes to the latest
-  public round; a private B4 cell's number is the hole of the round (its
+  rating and slope) is never read (a private 18 stands when its own score
+  and par say it could count somewhere, `privateMayCount`: 45 to 160
+  strokes and no more than 10 under its par, so a nine typed in as an 18
+  never becomes the shared best), and a tie always goes to the latest
+  public round, else to the tied private round with the lowest score
+  (then id), never by day (two private nines tied on to-par, 41 on a
+  par 35 and 42 on a par 36, shared the later one's score); a private B4 cell's number is the hole of the round (its
   slot, 1 to 18), never a nine-hole course's own number (`audience.js`
   `shareHoles`: the 14th hole played at a nine-hole course is "hole 5"
   there, so the number told the course apart); the cover says "My season in golf" (or "My first season on Dogleg") whatever the rounds' cards (its old "My season, hole by hole" was one word off another golf app's opening line);
   shared pars rows are all `ROUND n` when one of them is a private round;
   `listShareToggles`, which lists "Course names" only when the share film
   has a name to take off), `plan.js` (`planFilm`: which parts play, their
-  durations, captions, facts and the no-repeat rule; `notInVideo` for the
-  chip, "Different in your video" also on a handicap beat whose kind,
+  durations, captions, facts and the no-repeat rule; B2 runs `WIPE`
+  (0.5 s) longer when no best round part follows it, so its line is fully
+  in for 1.75 s either way; `notInVideo` for the
+  chip, "Different in your video" also on a part drawn as another variant
+  in the share plan (a year of more than 150 rounds: the lite shots part),
+  on a handicap beat whose kind,
   number, line or chart start/end/month labels differ in the share plan
   (what the shared chart simply leaves out, its in-between points and the
-  "Low", doesn't count), and on an end card whose cells differ), `mapTour.js`
+  "Low", doesn't count), on a best round part whose eyebrow, score,
+  to-par, tag, date or Dogleg Score chip differs (the video never has the
+  chip), and on an end card whose cells differ), `mapTour.js`
   (the map's camera: groups of nearby courses (60 miles), "places" (clubs
   within 2 miles of a club played more are one), the replay stops
   (`pickStops`: a stop for every trip to another group while there are at
@@ -1584,11 +1595,14 @@ with public rounds, the best round (`pictureBest`: the shared best round,
 `pickShareHero`, when it is an 18 that stands; its to-par only when it
 isn't private, from its own par) and BIRDIES (the film's own counts,
 `pictureHoles`, eagles with holes in one; never v1's, which leave out
-every card of 9 pars; no tile at 0); never WEEK STREAK, BADGES or BEST
+every card of 9 pars; no tile at 0: with no birdie, an EAGLE(S) or
+HOLE(S) IN ONE tile instead); never WEEK STREAK, BADGES or BEST
 DOGLEG SCORE; at most four tiles, two to a row, an odd last one across
 the row, one row 170 u tall and the block in the middle of the band, the
 label, number and line of a tile one block in its middle
-(`pictureTiles`, `tileBlock`); to par only from a real par at +9 or
+(`pictureTiles`, `tileBlock`); the tap-through cards' box never centres
+a card (the card's own `my-auto` does), so a tall last card scrolls from
+its top at 375x553; to par only from a real par at +9 or
 better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
 `copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
@@ -1639,7 +1653,10 @@ a private cell's course hole number (its slot instead), the private
 best's id (facts say `private-best`), and anything from `get_year_wrap`'s
 caps: a year of more than 150 rounds shares its lite film (`derive.js`
 `liteTwin`), and the club and course lists are used only when public
-clubs (courses) plus private rounds are at most 40 (`WRAP_CAPS`). So the
+clubs (courses) plus private rounds are at most 40 (`WRAP_CAPS`, the one
+constant `normalizeWrap` slices by, pinned to `year_wrap.sql` by
+`normalizeWrap.test.js`; with the course list cut, a club's skyline reads
+a nine-hole course from its public rounds' `nineCourse`). So the
 lite film's share (and with it a year of more than 150 rounds) has no
 best round, birdies or pars part or cell, only the rounds by month, the
 totals and the handicap; without its lite twin a truncated film shares
@@ -1653,10 +1670,13 @@ share-safe first). A new shared number must be classified against the
 rule first (the inventory and the real-engine probes behind it: SQL in
 `database/social_growth.sql` `get_year_recap` and `database/year_wrap.sql`),
 and `recap/shareSafe.invariance.test.js` must keep passing:
-43 seeded synthetic seasons built the way the SQL builds them
+47 seeded synthetic seasons built the way the SQL builds them
 (`buildPersona`: v1's hole counts from cards of 18 pars only, a nine-hole
 course's card read twice in the wrap, v1's best round the lowest counting
-18), each with at least one private round, its private rounds moved
+18; four seasons of nines whose best nine is two private nines tied on
+to-par on nines of par 35 and 36), each with at least one private round,
+its private rounds' days mirrored within their month (a month's private
+rounds in the reverse order, every time), and moved
 within their month and to another course with the same par on every hole
 (a par-72 18, or between Encanto's 18 and the nine-hole Winter Park
 played twice) with their records flag flipped at random, and every unsafe
@@ -1664,11 +1684,14 @@ value fuzzed, and every shared output (`__fixtures__/sharedOutputs.js`:
 the 8 share plans, the poster and the end card as drawn, the stand-in
 with and without the film's data and "Your handicap" on and off, the
 simpler picture, the share text and file names) byte for byte the same;
-plus ten pairs with the real engine's numbers (each a leak found and
-closed: Dogleg Scores, badges and weeks in a row, the course count, the
-lite hero, a tie with the best round, a nine-hole course played twice,
-the records flag, two public ties, a private round from other tees, the
-40-course list) and the truncated film without its lite twin.
+plus eleven pairs with the real engine's numbers: seven leaks the rule
+closed (they differ at `f1dd4a4` and on `origin/master`: Dogleg Scores,
+badges and weeks in a row, the course count, the lite hero, a nine-hole
+course played twice, the records flag, the 40-course list), one its
+round 1 review found (two private nines tied on to-par), and three
+guards that none of `origin/master`, `f1dd4a4`, `cf3341c`, `3956cdf` or
+`047f79a` failed (a tie with the best round, two public ties, a private
+round from other tees); and the truncated film without its lite twin.
 `FilmView.test.js` renders every fallback path for such a pair.
 
 **Testing it.** Jest runs the engine against `recap/__fixtures__/personas.js`

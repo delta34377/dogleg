@@ -6,7 +6,8 @@
 //
 // Seeded synthetic seasons (public and private rounds, nines and 18s, a
 // private best round, a private round tying the public best, every round
-// private, one round, one month, nines only, more than 150 rounds, more
+// private, one round, one month, nines only, two private nines tied on
+// to-par with different pars as the best nine, more than 150 rounds, more
 // than 40 clubs, a first season, no 1 January index, and the lite film
 // from v1 keys alone; every season has a private round), each built the
 // way get_year_recap and get_year_wrap build them (__fixtures__/personas.js
@@ -15,7 +16,9 @@
 // 150 rounds, v1's best round the lowest counting 18 and the later of a
 // tie, its course count, v1's hole counts from cards of 18 pars only, a
 // nine-hole course's card read twice, ...). For every season:
-// - its private rounds are moved: each to another day of its month and to
+// - its private rounds are mirrored within their month (the 3rd becomes
+//   the 26th, so a month's private rounds come in the reverse order), and
+//   moved: each to another day of its month and to
 //   another course with the same par on every hole (an 18-hole course, or
 //   a nine-hole course played twice when its nine is the 18's front and
 //   back), which may give it another records flag (whether it "counts"
@@ -138,11 +141,25 @@ function season(seed, kind) {
   const privShare = kind === 'allPrivate' ? 1 : 0.15 + r() * 0.35
   for (let i = 0; i < n; i++) {
     const m = kind === 'oneMonth' ? 11 : kind === 'truncated' && i < 40 ? 1 + int(r, 3) : month()
-    const nine = kind === 'nines' || kind === 'liteNines' || (kind !== 'tie' && kind !== 'privateBest' && r() < 0.2)
+    const nine = kind === 'nines' || kind === 'ninesTie' || kind === 'liteNines' || (kind !== 'tie' && kind !== 'privateBest' && r() < 0.2)
     // (one round: a private one, else the season would test nothing)
     const priv = kind === 'one' ? (r(), true) : r() < privShare
     const pool = kind === 'manyClubs' ? (i < 46 ? [SYN[i]] : SYN) : priv ? PRIVATE_POOL : ANY
-    add({ c: course(pool), on: dayIn(r, m), priv, holes: nine ? 9 : 18 })
+    // (two private nines tied as the best nine: every other nine is +4 or
+    // worse on its par of 35 or 36)
+    add({ c: course(pool), on: dayIn(r, m), priv, holes: nine ? 9 : 18, ...(kind === 'ninesTie' ? { score: 40 + int(r, 10) } : {}) })
+  }
+  if (kind === 'ninesTie') {
+    // The best nine: two private nines in one month, the same to-par on
+    // nines of other pars (36 at a par-72 course, 35 at Encanto or the
+    // nine-hole Winter Park), so their scores differ by one: the later of
+    // them was the shared hero, and its score told their days' order
+    // (review of the rule, round 1). Sometimes a public nine ties them too
+    const t = 1 + int(r, 3)
+    const m = month()
+    add({ c: course(SAME_PARS), on: dayIn(r, m), priv: true, holes: 9, score: 36 + t, hbh: false })
+    add({ c: course(NINE_PAIR), on: dayIn(r, m), priv: true, holes: 9, score: 35 + t, hbh: false })
+    if (r() < 0.3) add({ c: course(SAME_PARS), on: dayIn(r, month()), holes: 9, score: 36 + t, hbh: false })
   }
   if (kind === 'tie' || kind === 'privateBest') {
     // the lowest 18 of the year: a public one, and a private one that ties
@@ -188,6 +205,19 @@ function moved(specs, seed) {
       c: pick(r, family),
       ...(s.holes === 18 ? { counts: r() < 0.5 } : {}),
     }
+  })
+}
+
+// The same year with every private round's day mirrored within its month
+// (the 3rd becomes the 26th): private rounds of one month in the reverse
+// order, among each other and among the public rounds, every time (a
+// random move leaves two of them in the same order half the time)
+function mirrored(specs) {
+  return specs.map((s) => {
+    if (!s.private) return s
+    const m = Number(s.on.slice(5, 7))
+    const d = Number(s.on.slice(8, 10))
+    return { ...s, on: `${YEAR}-${pad(m)}-${pad((m === 12 ? LAST_DAY : 28) + 1 - d)}` }
   })
 }
 
@@ -280,7 +310,7 @@ const KINDS = [
   ['mixed', 9], ['mixed', 10], ['mixed', 14], ['mixed', 15], ['mixed', 16], ['mixed', 17],
   ['tie', 11], ['tie', 12], ['tie', 13], ['tie', 18], ['tie', 19], ['privateBest', 21], ['privateBest', 22], ['privateBest', 23],
   ['allPrivate', 31], ['allPrivate', 32], ['one', 41], ['one', 42], ['one', 43], ['one', 44], ['oneMonth', 51], ['oneMonth', 52],
-  ['nines', 61], ['nines', 62], ['firstSeason', 71], ['noIndex', 81], ['truncated', 91], ['truncated', 92],
+  ['nines', 61], ['nines', 62], ['ninesTie', 63], ['ninesTie', 64], ['ninesTie', 65], ['ninesTie', 66], ['firstSeason', 71], ['noIndex', 81], ['truncated', 91], ['truncated', 92],
   ['manyClubs', 101], ['manyClubs', 102], ['lite', 111], ['lite', 112], ['lite', 113], ['liteNines', 121], ['liteNines', 122],
 ]
 
@@ -299,6 +329,7 @@ describe('the share-safe rule: a private round\'s day and course, and every valu
     const run = (raw) => sharedOutputs(raw, { username: 'alex_fairway', today: TODAY, posters })
     const want = await run(base)
     const variants = [
+      ['mirrored', build(pid, { ...year, specs: mirrored(year.specs) })],
       ['moved', build(pid, { ...year, specs: moved(year.specs, seed * 7 + 1) })],
       ['fuzzed', fuzzed(base, seed * 7 + 2)],
       ['moved and fuzzed', fuzzed(build(pid, { ...year, specs: moved(year.specs, seed * 7 + 3) }), seed * 7 + 4)],
@@ -313,7 +344,15 @@ describe('the share-safe rule: a private round\'s day and course, and every valu
 // The leaks the rule closed, with the real engine's numbers (get_year_recap
 // and get_year_wrap on a local test database, synthetic golfers whose years
 // differ only in one private round; recorded for the founder's decision of
-// 2026-12-04). Each of these told two such years apart before.
+// 2026-12-04). Each of these told two such years apart in some version of
+// the code, or guards a way it could: seven differ at f1dd4a4 (before the
+// rule) and on origin/master (every Dogleg Score; badges and weeks in a
+// row; how many courses; the lite film's best round; a private birdie's
+// hole number at a nine-hole course; the records flag; get_year_wrap's 40
+// courses), one differed after the rule's round 0 (two private nines tied
+// on to-par), and three are guards that none of origin/master, f1dd4a4,
+// cf3341c, 3956cdf or 047f79a failed (a tie with the best round, two
+// public ties of it, a private round from other tees).
 describe('the leaks the share-safe rule closed', () => {
   const specs = (privOn, privCourse) => [
     { c: 'papago', on: `${YEAR}-03-01`, score: 95, hbh: true, specials: { 3: 2 } },
@@ -334,11 +373,13 @@ describe('the leaks the share-safe rule closed', () => {
     return raw
   }
 
-  // A private round on May 3 or May 28: the public May 11 round's Dogleg
-  // Score 8.1 or 8.4 (its baseline, the median of the rounds before it,
-  // has the private round or not) and the year's best Dogleg Score that
-  // public round's; the best round's chip, the end card's DOGLEG SCORE and
-  // the stand-in's BEST DOGLEG SCORE showed it
+  // A private round on May 3 or May 28: the public May 4 round's Dogleg
+  // Score 7.0 or 7.2 (its baseline, the median of the rounds before it,
+  // has the private round or not; the May 11 round read 8.1 both times),
+  // and the year's best Dogleg Score the private round's own, 9.7 or 9.5;
+  // the best round's chip, the end card's DOGLEG SCORE and the stand-in's
+  // BEST DOGLEG SCORE showed them. (The pair below gives the May 11 round
+  // 8.1 or 8.4 and makes it the best: any value may move)
   test('every Dogleg Score', async () => {
     const dogs = (may11, others) => (raw) => {
       raw.wrap.rounds.forEach((r) => { r.dog = r.on === `${YEAR}-05-11` ? may11 : others })
@@ -479,6 +520,38 @@ describe('the leaks the share-safe rule closed', () => {
       { c: 'papago', on: privOn, score: 90, private: true, teeYards: tees },
     ], OPTS).raw
     await same(year(`${YEAR}-05-02`), year(`${YEAR}-05-28`))
+  })
+
+  // The review of the rule, round 1 (real engine, synthetic golfers n1 and
+  // n2): a year of nines only, public 49, 48 and 50 on a par-36 nine
+  // (March 4, April 12, August 2), a private 42 on a par-36 nine on June 15
+  // and a private 41 on a par-35 nine on June 5 or June 25. Both private
+  // nines are +6, the best nine; the tie went to the later of them, so the
+  // shared "Best nine" (the best round part, the end card's BEST NINE and
+  // the poster) read 42 one way and 41 the other. Now it goes to the lower
+  // score, then the lower id, never by day
+  test('two private nines tied on to-par', async () => {
+    const year = (privOn) => buildPersona('5afe0909', [
+      { c: 'papago', on: `${YEAR}-03-04`, score: 49, holes: 9 },
+      { c: 'papago', on: `${YEAR}-04-12`, score: 48, holes: 9 },
+      { c: 'kenmac', on: `${YEAR}-06-15`, score: 42, holes: 9, private: true },
+      { c: 'winterpark', on: privOn, score: 41, holes: 9, private: true },
+      { c: 'papago', on: `${YEAR}-08-02`, score: 50, holes: 9 },
+    ], OPTS).raw
+    const early = year(`${YEAR}-06-05`)
+    const late = year(`${YEAR}-06-25`)
+    // (the same rounds but for that one day: pars 36 and 35, both +6)
+    const priv = (raw) => raw.wrap.rounds.filter((r) => r.private).map((r) => [r.score, r.par, r.holes]).sort()
+    expect(priv(early)).toEqual([[41, 35, 9], [42, 36, 9]])
+    expect(priv(late)).toEqual(priv(early))
+    expect(early.best_round).toBeNull()
+    await same(early, late)
+    // ...and the shared best nine is the lower score, whichever came later
+    const shared = (raw) => {
+      const film = buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: 'alex_fairway', today: TODAY })
+      return planFilm(forAudience(film, 'share'), { audience: 'share' }).beats.find((b) => b.id === 'best').data.score
+    }
+    expect([shared(early), shared(late)]).toEqual(['41', '41'])
   })
 
   // 40 courses with public rounds, and two private rounds at one of them or

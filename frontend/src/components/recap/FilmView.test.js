@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
-import FilmView, { fallbackHandicapTile, fallbackVsPar, shareHandicapTile, standInShare } from './FilmView'
+import FilmView, { fallbackHandicapTile, shareHandicapTile, standInShare } from './FilmView'
 import { trackEvent } from '../../utils/track'
 import { reportError } from '../../utils/monitoring'
 import { isRecapSeason, normalizeRecap, recapYearFor } from '../../services/recapService'
@@ -11,6 +11,7 @@ import { validatePlan } from '../../recap/film/validate'
 import { buildFilmData } from '../../recap/derive'
 import { buildPersona, loadPersona } from '../../recap/__fixtures__/personas'
 import { normalizeWrap } from '../../recap/normalizeWrap'
+import { pictureVsPar } from '../../recap/shareSafe'
 import { recapShareTiles } from './StoryFallback'
 import { installCanvasMock } from '../../recap/__fixtures__/recordingCtx'
 
@@ -309,7 +310,7 @@ test('buildFilmData throwing: a private round that ties the public best gives th
   const after = season('2026-06-28')
   // (v1 gives the tie to the later round: the public one, then the private one)
   expect([before.recap.best_round.is_private, after.recap.best_round.is_private]).toEqual([false, true])
-  expect(fallbackVsPar(null)).toBe(false)
+  expect(pictureVsPar(null)).toBe(false)
   const a = await picture(before)
   const b = await picture(after)
   // (no film data: no best round at all since the share-safe rule's review
@@ -562,19 +563,19 @@ describe('the poster', () => {
   // rounds the film has the newest 150 only. Since the share-safe rule's
   // review round 0 the picture's best round comes only from the year's
   // rounds (derive.js pickShareHero), never v1's: none without them
-  test('fallbackVsPar: the best round\'s to-par only from the film\'s own public best round', () => {
+  test('pictureVsPar: the best round\'s to-par only from the film\'s own public best round', () => {
     const film = buildFilmData(loadPersona('typical'))
-    expect(fallbackVsPar(film)).toBe(true)
+    expect(pictureVsPar(film)).toBe(true)
     // v1 saying something else changes nothing
     const recap = loadPersona('typical').recap
     expect(standInShare(film, { ...recap, best_round: { ...recap.best_round, is_private: true, total_score: 70 } }).best)
       .toEqual(standInShare(film, recap).best)
     // the year's best round private: its score only
     const priv = { ...film, rounds: film.rounds.map((r) => (r.id === film.best.hero.id ? { ...r, private: true } : r)) }
-    expect(fallbackVsPar(priv)).toBe(false)
+    expect(pictureVsPar(priv)).toBe(false)
     expect(standInShare(priv, recap).best).toEqual({ score: film.best.hero.score, vsPar: null })
     // no rounds, the lite film, a truncated year: no best round at all
-    expect(fallbackVsPar(null)).toBe(false)
+    expect(pictureVsPar(null)).toBe(false)
     expect(standInShare(null, recap).best).toBeNull()
     expect(standInShare({ ...film, rounds: [] }, recap).best).toBeNull()
     expect(standInShare({ ...film, lite: true }, recap).best).toBeNull()

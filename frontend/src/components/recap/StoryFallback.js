@@ -311,7 +311,8 @@ const safeOf = (share) => (share && share.shareSafe === true ? share : shareSafe
 // round's score (its to-par only where shareSafeRecap allows it, at +9 or
 // better), the handicap (FilmView's tile from the film's reading, false
 // when "Your handicap" is off, else v1's own reading), birdies (and
-// eagles) when there is at least one (never a big "0"), and reactions. No
+// eagles) when there is at least one birdie, else EAGLES or HOLE IN ONE
+// when there is one of those (never a big "0"), and reactions. No
 // averages. (The WEEK STREAK, BEST DOGLEG SCORE and BADGES tiles are gone:
 // each moves with a private round's day or course. The best round and the
 // birdies come only from the year's rounds: shareSafeRecap.)
@@ -336,8 +337,19 @@ export function recapShareTiles(share) {
     else sub = 'steady all year'
     tiles.push({ label: 'HANDICAP', value: formatIndex(end), sub })
   }
-  if (s.birdies + s.eagles > 0) {
-    tiles.push({ label: 'BIRDIES', value: formatCount(s.birdies), sub: s.eagles > 0 ? `+ ${plural(s.eagles, 'eagle')}` : null })
+  // (eagles: every hole two or more under par, holes in one included, as
+  // v1 counts them; aces: how many of those were holes in one)
+  const aces = Math.min(Number.isInteger(s.aces) && s.aces > 0 ? s.aces : 0, s.eagles)
+  if (s.birdies > 0) {
+    const sub = s.eagles === 0 ? null : aces === s.eagles ? `+ ${plural(aces, 'hole in one', 'holes in one')}` : `+ ${plural(s.eagles, 'eagle')}`
+    tiles.push({ label: 'BIRDIES', value: formatCount(s.birdies), sub })
+  } else if (s.eagles > 0) {
+    // No birdie: the tile names what there was (never a big "0" under
+    // BIRDIES; review of the share-safe rule, round 1)
+    const allAces = aces === s.eagles
+    const label = allAces ? (aces === 1 ? 'HOLE IN ONE' : 'HOLES IN ONE') : (s.eagles === 1 ? 'EAGLE' : 'EAGLES')
+    const sub = !allAces && aces > 0 ? `incl. ${plural(aces, 'hole in one', 'holes in one')}` : null
+    tiles.push({ label, value: formatCount(allAces ? aces : s.eagles), sub })
   }
   if (s.reactions > 0) tiles.push({ label: 'REACTIONS', value: formatCount(s.reactions), sub: 'from friends' })
   return tiles.slice(0, 6)
@@ -585,7 +597,7 @@ function canShareExactly(payload) {
 
 function StoryCard({ card }) {
   return (
-    <div className="w-full max-w-sm mx-auto text-center animate-fade-up">
+    <div className="w-full max-w-sm mx-auto my-auto text-center animate-fade-up" data-testid="recap-card">
       <div className="text-5xl mb-4" aria-hidden="true">{card.emoji}</div>
       <p className="text-xs font-semibold uppercase tracking-widest text-green-200">{card.eyebrow}</p>
       <p className="mt-3 text-7xl sm:text-8xl font-extrabold leading-none tabular-nums break-words">{card.big}</p>
@@ -761,7 +773,7 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
   let body
   if (onShareCard) {
     body = (
-      <div className="w-full max-w-sm mx-auto text-center animate-fade-up">
+      <div className="w-full max-w-sm mx-auto my-auto text-center animate-fade-up" data-testid="recap-card">
         <p className="text-xs font-semibold uppercase tracking-widest text-green-200">That's a wrap</p>
         <h2 className="mt-2 text-2xl font-bold">Share your {storyYear}</h2>
         <div className="mt-4 mx-auto w-40 sm:w-48 aspect-[9/16] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/25 bg-green-900/50 flex items-center justify-center">
@@ -834,9 +846,14 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
         </div>
       </div>
 
-      {/* The card. Tapping anywhere on a story card moves through the story. */}
+      {/* The card. Tapping anywhere on a story card moves through the story.
+          The card is centred by its own auto margins (my-auto), not by the
+          box: a card taller than the box then starts at its top and
+          scrolls, where centring pushed its heading above the top edge,
+          out of reach (the last card at 375x553; review of the share-safe
+          rule, round 1) */}
       <div
-        className={`flex-1 min-h-0 overflow-y-auto flex items-center justify-center px-6 py-4 ${onShareCard ? '' : 'cursor-pointer select-none'}`}
+        className={`flex-1 min-h-0 overflow-y-auto flex flex-col px-6 py-4 ${onShareCard ? '' : 'cursor-pointer select-none'}`}
         onClick={onShareCard ? undefined : handleTap}
         data-testid="recap-stage"
       >

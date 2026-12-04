@@ -10,7 +10,7 @@
 // Pure. Shapes: Plan and Beat in recap/contracts.js.
 
 import {
-  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, MAP_MAX_DUR, XF,
+  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, MAP_MAX_DUR, WIPE, XF,
 } from './contracts'
 import {
   BESTBALL_EYEBROW, BRAND, CELL, CTA_LINE, EYEBROW_BEST, EYEBROW_NINE, IN, OUT, PARS_UNIT, PAR_UNIT, SHOTS_UNIT, SHOT_UNIT, SITE,
@@ -762,7 +762,8 @@ export function endCells(film, beats) {
   }
   if (rounds >= 3 && cells.length < 4) add(CELL.ROUNDS, formatCount(rounds))
   // (the golfer's own film only: a Dogleg Score moves with a private
-  // round's day or course, so the shared film has none; shareSafe.js)
+  // round's day or course, so the shared film has none. shareSafe.js
+  // already drops every chip and score; this is a second lock)
   if (film.audience !== 'share' && cells.length < 2 && best && best.data.chip) {
     const dog = film.best.hero.dog
     if (Number.isFinite(dog)) add(CELL.DOGLEG_SCORE, dog.toFixed(1))
@@ -852,6 +853,14 @@ export function planFilm(film, { audience = 'app', reducedMotion = false, exclud
     b.dur = durationOf(b)
     beats.push(b)
   }
+  // B2's line ("8 rounds in 5 months") is fully in from 4.9 s; the best
+  // round's wipe holds the part at full alpha until WIPE into B3. With
+  // another part next (the lite film's share has no best round and goes on
+  // to the handicap) it faded out WIPE sooner, after about 1.25 s: the part
+  // then runs WIPE longer, so the line reads as long either way (review of
+  // the share-safe rule, round 1). (The best round part is never dropped.)
+  const shotsAt = beats.findIndex((b) => b.id === 'shots')
+  if (shotsAt >= 0 && beats[shotsAt + 1]?.id !== 'best') beats[shotsAt].dur = r2(beats[shotsAt].dur + WIPE)
   const endDur = BEAT_DURATIONS.end.default
   const cap = CAPS[aud]
   let total = retime([...beats, { dur: endDur }])
@@ -923,25 +932,34 @@ const handicapSays = (b) => JSON.stringify([
 // courses with public rounds
 const endSays = (b) => JSON.stringify((b.data.cells || []).map((c) => [c.label, c.value, c.extra ?? null]))
 
-// What the best round says: its eyebrow, score, to-par, milestone tag and
-// date. The shared one's tag is only what its score says (shareSafe.js:
-// never a badge's "First time under 80", "Personal best" or "Course best"),
-// so the golfer is told when the video says another one; a public best
-// round keeps its date in every share, so a shared best round without the
-// app's date (another round, or one shared with its score alone) is told
-// too. The Dogleg Score chip the video simply leaves out doesn't count,
-// nor does the course a switch takes off
-const bestSays = (b) => JSON.stringify([b.data.eyebrow, b.data.score, b.data.toPar, b.data.tag, b.data.date])
+// What the best round says: its eyebrow, score, to-par, milestone tag,
+// date and Dogleg Score chip. The shared one's tag is only what its score
+// says (shareSafe.js: never a badge's "First time under 80", "Personal
+// best" or "Course best"), so the golfer is told when the video says
+// another one; a public best round keeps its date in every share, so a
+// shared best round without the app's date (another round, or one shared
+// with its score alone) is told too. The shared one never has a Dogleg
+// Score chip, so a best round part that shows one in the app is marked
+// too: the end card's DOGLEG SCORE cell already was, and a golfer who
+// checks the marks should learn that the video leaves it out (review of
+// the share-safe rule, round 1). The course a switch takes off doesn't
+// count
+const bestSays = (b) => JSON.stringify([b.data.eyebrow, b.data.score, b.data.toPar, b.data.tag, b.data.date, b.data.chip ?? null])
 
 // App beats the golfer won't see in the video, or will see differently:
-// app-only, a private detail, not in the share plan at all, or a handicap
-// beat, a best round or an end card that says something else there
+// app-only, a private detail, not in the share plan at all, drawn another
+// way there (another variant: a year of more than 150 rounds shares the
+// lite film's shots part, every block the year's average, where the app
+// stacks its newest 150 rounds; review of the share-safe rule, round 1),
+// or a handicap beat, a best round or an end card that says something
+// else there
 export function notInVideo(appPlan, sharePlan) {
   const shared = new Map((sharePlan?.beats || []).map((b) => [b.id, b]))
   const out = new Set()
   for (const b of appPlan?.beats || []) {
     const s = shared.get(b.id)
     if (b.appOnly || b.private || !s) out.add(b.id)
+    else if (b.variant !== s.variant) out.add(b.id)
     else if (b.id === 'handicap' && handicapSays(b) !== handicapSays(s)) out.add(b.id)
     else if (b.id === 'best' && bestSays(b) !== bestSays(s)) out.add(b.id)
     else if (b.id === 'end' && endSays(b) !== endSays(s)) out.add(b.id)

@@ -1,5 +1,5 @@
 import {
-  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, pickShareHero, tagFor, toParFor,
+  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, pickShareHero, privateMayCount, tagFor, toParFor,
 } from './derive'
 import { holeOfYearLine } from './copy'
 import { haversineMiles } from './mapTour'
@@ -128,9 +128,9 @@ describe('B3: the hero round', () => {
 })
 
 // The shared best round (pickShareHero; final pass rounds 3 and 4, and the
-// review of the share-safe rule, round 0): picked from the year's rounds
-// without a private round's records flag, a tie always to the latest
-// public round. (The shared film's tag is only what its score says:
+// review of the share-safe rule, rounds 0 and 1): picked from the year's
+// rounds without a private round's records flag, a tie always to the
+// latest public round, else to the lowest private score, never by day. (The shared film's tag is only what its score says:
 // shareSafe.js, shareSafe.invariance.test.js.)
 describe('pickShareHero', () => {
   const priv = (id, month, score, over = {}) => fr({ id, on: `2026-0${month}-20`, month, score, private: true, ...over })
@@ -185,6 +185,56 @@ describe('pickShareHero', () => {
     expect(id(noPar)).toBe('p')
     expect(id([...noPar.slice(0, 1), nine('d', 5, 40, 36), p])).toBe('d')
     expect(pickShareHero([p]).eyebrow).toBe('My round')
+  })
+
+  // Review of the rule, round 1 (real engine): two private nines tied on
+  // to-par with different pars (a 41 on a par-35 nine, a 42 on a par-36
+  // one, both +6). The tie went to the later of them, so the shared score
+  // told their days' order. Now: the lower score, then the lower id
+  test('two private nines tied on to-par: the lower score, never the later day', () => {
+    const nine = (rid, on, score, par, over = {}) => fr({ id: rid, on, month: Number(on.slice(5, 7)), holes: 9, score, par, ...over })
+    const pub = [nine('a', '2026-03-04', 49, 36), nine('b', '2026-04-12', 48, 36), nine('c', '2026-08-02', 50, 36)]
+    const p42 = nine('p42', '2026-06-15', 42, 36, { private: true })
+    for (const on of ['2026-06-05', '2026-06-25']) {
+      const p41 = nine('p41', on, 41, 35, { private: true })
+      const rounds = [...pub, p41, p42].sort((x, y) => (x.on < y.on ? -1 : 1))
+      expect(pickShareHero(rounds).hero.id).toBe('p41')
+    }
+    // the same score on both (the same par): the lower id, whatever the days
+    const twin = (on) => nine('p0', on, 42, 36, { private: true })
+    expect(id([twin('2026-06-01'), p42])).toBe('p0')
+    expect(id([p42, twin('2026-06-28')])).toBe('p0')
+    // a public nine in the tie still takes it
+    expect(id([...pub, nine('p41', '2026-06-05', 41, 35, { private: true }), p42, nine('d', '2026-07-01', 42, 36)])).toBe('d')
+  })
+
+  // Review of the rule, round 1: a private 18 stands only when its own
+  // score and par say it could count on some course (the engine's 45 to
+  // 160 strokes, and a differential of -10 or more against its par at the
+  // neutral slope): a nine typed in as an 18 never becomes the shared best
+  // round over the golfer's own best (v1's, the lowest 18 that counts)
+  test('a private 18 that could never count does not stand', () => {
+    const pub = [fr({ id: 'a', on: '2026-03-08', month: 3, score: 85 }), fr({ id: 'b', on: '2026-05-08', month: 5, score: 88 })]
+    for (const score of [18, 40, 44, 50, 61]) {
+      const p = priv('p', 8, score, { counts: false })
+      expect([score, privateMayCount(p), id([...pub, p])]).toEqual([score, false, 'a'])
+    }
+    for (const score of [62, 79, 148, 160]) {
+      const p = priv('p', 8, score, { counts: false })
+      expect([score, privateMayCount(p)]).toEqual([score, true])
+    }
+    expect(id([...pub, priv('p', 8, 62, { counts: false })])).toBe('p')
+    expect(privateMayCount(priv('p', 8, 161))).toBe(false)
+    // against its own par: a par-60 executive 18 of 52 could count, a par
+    // of 27 to 40 (a nine-hole course's) is doubled, no par reads as 72
+    expect(privateMayCount(priv('p', 8, 52, { par: 60 }))).toBe(true)
+    expect(privateMayCount(priv('p', 8, 59, { par: 35 }))).toBe(false)
+    expect(privateMayCount(priv('p', 8, 60, { par: 35 }))).toBe(true)
+    expect(privateMayCount(priv('p', 8, 61, { par: null }))).toBe(false)
+    // its records flag is still never read
+    expect(privateMayCount(priv('p', 8, 79, { counts: true }))).toBe(privateMayCount(priv('p', 8, 79, { counts: false })))
+    // with nothing else to stand, the lowest 18 (as the app film picks it)
+    expect(pickShareHero([priv('p', 8, 40)])).toEqual({ hero: priv('p', 8, 40), eyebrow: 'My round', standing: false })
   })
 })
 

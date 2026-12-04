@@ -10,9 +10,9 @@
 // - the end card never fades out: alpha 1 from its fade-in to `total`, so the
 //   poster frame (total - 0.001) is fully opaque.
 
-import { XF } from '../contracts'
+import { WIPE, XF } from '../contracts'
 
-export const WIPE = 0.5
+export { WIPE }
 
 export const startTimes = (plan) => plan.beats.map((b) => b.start)
 

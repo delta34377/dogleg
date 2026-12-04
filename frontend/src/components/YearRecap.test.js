@@ -242,6 +242,22 @@ describe('the story', () => {
     expect(screen.getByText('rounds posted')).toBeInTheDocument()
   })
 
+  // Review of the share-safe rule, round 1: the box no longer centres its
+  // card (a card taller than the box had its top pushed above the box,
+  // where no scroll reaches: "That's a wrap / Share your 2026" at 375x553);
+  // the card centres itself with auto margins, which give way to a scroll
+  // from the top. (The layout itself: the harness renders at 375x553.)
+  test('the card centres itself, so a tall one scrolls from its top', async () => {
+    supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+    renderRecap()
+    await screen.findByText('rounds posted')
+    const stage = screen.getByTestId('recap-stage')
+    expect(stage.className).toMatch(/\boverflow-y-auto\b/)
+    expect(stage.className).toMatch(/\bflex-col\b/)
+    expect(stage.className).not.toMatch(/\b(items-center|justify-center)\b/)
+    expect(screen.getByTestId('recap-card').className).toMatch(/\bmy-auto\b/)
+  })
+
   test('tapping the screen moves on; its left side, Back and the left arrow go back', async () => {
     supabase.rpc.mockResolvedValue({ data: FULL, error: null })
     renderRecap()
@@ -506,17 +522,27 @@ describe('the share image', () => {
   // The birdies come from the film's own counts (get_year_wrap reads a
   // nine-hole course's card twice), never v1's, which leave out every card
   // of 9 pars, so a private round's course moved them (review of the
-  // share-safe rule, round 0); and a year without one has no big "0"
+  // share-safe rule, round 0); and a year without a birdie has no big "0"
+  // (round 1: an eagle or a hole in one alone gets its own tile)
   test('the birdies: the film\'s counts, never v1\'s, and no BIRDIES 0 tile', () => {
-    const tile = (raw, film) => recapShareTiles(shareSafeRecap(normalizeRecap(raw), { film })).find((t) => t.label === 'BIRDIES') || null
+    const UNDER = ['BIRDIES', 'EAGLE', 'EAGLES', 'HOLE IN ONE', 'HOLES IN ONE']
+    const tile = (raw, film) => recapShareTiles(shareSafeRecap(normalizeRecap(raw), { film })).find((t) => UNDER.includes(t.label)) || null
+    const counts = (birdies, eagles, aces) => filmWithBest(79, { counts: { birdies, eagles, aces, pars: 7 } })
     // v1's numbers never count
     expect(tile({ ...FULL, birdies: 2, eagles: 0 }, filmWithBest())).toEqual({ label: 'BIRDIES', value: '23', sub: '+ 1 eagle' })
     // holes in one count with the eagles, as v1 counted them
     expect(tile(FULL, filmWithBest(79, { counts: { birdies: 3, eagles: 1, aces: 1, pars: 9 } })).sub).toBe('+ 2 eagles')
+    // ...and a hole in one alone is called one
+    expect(tile(FULL, counts(3, 0, 1)).sub).toBe('+ 1 hole in one')
+    expect(tile(FULL, counts(3, 0, 2)).sub).toBe('+ 2 holes in one')
     // none: no tile (a year of pars only)
-    expect(tile(FULL, filmWithBest(79, { counts: { birdies: 0, eagles: 0, aces: 0, pars: 7 } }))).toBeNull()
-    // an eagle and no birdie: the tile, at 0, with its eagle
-    expect(tile(FULL, filmWithBest(79, { counts: { birdies: 0, eagles: 1, aces: 0, pars: 7 } }))).toEqual({ label: 'BIRDIES', value: '0', sub: '+ 1 eagle' })
+    expect(tile(FULL, counts(0, 0, 0))).toBeNull()
+    // no birdie: the tile names what there was, never "BIRDIES 0"
+    expect(tile(FULL, counts(0, 1, 0))).toEqual({ label: 'EAGLE', value: '1', sub: null })
+    expect(tile(FULL, counts(0, 3, 0))).toEqual({ label: 'EAGLES', value: '3', sub: null })
+    expect(tile(FULL, counts(0, 0, 1))).toEqual({ label: 'HOLE IN ONE', value: '1', sub: null })
+    expect(tile(FULL, counts(0, 0, 2))).toEqual({ label: 'HOLES IN ONE', value: '2', sub: null })
+    expect(tile(FULL, counts(0, 1, 1))).toEqual({ label: 'EAGLES', value: '2', sub: 'incl. 1 hole in one' })
     expect(tile(FULL, null)).toBeNull()
   })
 

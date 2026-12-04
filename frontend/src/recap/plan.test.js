@@ -389,6 +389,30 @@ describe('captions', () => {
 })
 
 describe('exclude, caps and timing', () => {
+  // Review of the share-safe rule, round 1: B2's line ("8 rounds in 5
+  // months", fully in from 4.9 s) reads as long whether the best round's
+  // wipe follows (it holds B2 until WIPE into B3) or another part does (the
+  // lite film's share goes on to the handicap: B2 runs WIPE longer)
+  test('the shots part\'s line is fully in for 1.75 s, whatever comes next', () => {
+    const { beatsAt } = require('./film/timeline')
+    const fullFor = (plan) => {
+      const shots = plan.beats.find((b) => b.id === 'shots')
+      let n = 0
+      for (let t = shots.start + 4.9; t < shots.start + shots.dur + 1; t += 0.01) {
+        const on = beatsAt(plan, t).find((x) => x.beat.id === 'shots')
+        if (on && on.alpha >= 0.999) n += 1
+      }
+      return Math.round(n) / 100
+    }
+    for (const [id, audience, next, dur] of [['v1Only', 'app', 'best', 6.5], ['v1Only', 'share', 'handicap', 7.0], ['big', 'share', 'handicap', 7.0], ['typical', 'share', 'best', 6.5]]) {
+      const plan = planOf(id, audience)
+      const i = plan.beats.findIndex((b) => b.id === 'shots')
+      expect([id, audience, plan.beats[i + 1].id, plan.beats[i].dur]).toEqual([id, audience, next, dur])
+      expect(fullFor(plan)).toBeGreaterThanOrEqual(1.74)
+      expect(fullFor(plan)).toBeLessThanOrEqual(1.77)
+    }
+  })
+
   test('exclude removes a beat and re-times the rest', () => {
     const full = planOf('typical')
     const plan = planFilm(forAudience(filmOf('typical'), 'app'), { audience: 'app', exclude: ['birdies'] })
@@ -578,6 +602,33 @@ describe('private beats and notInVideo', () => {
     expect(notInVideo(planOf('typical'), s).has('best')).toBe(true)
     // (the course a switch takes off is no chip)
     expect(notInVideo(planOf('typical'), planOf('typical', 'share', OFF('courseNames'))).has('best')).toBe(false)
+  })
+
+  // Review of the share-safe rule, round 1: the video never has a Dogleg
+  // Score, so a best round part that shows one in the app is marked (as an
+  // end card with a DOGLEG SCORE cell already was)
+  test('a best round part whose Dogleg Score chip the video leaves out', () => {
+    for (const id of ['thinHbh', 'roadTrip']) {
+      const app = planOf(id)
+      const best = app.beats.find((b) => b.id === 'best')
+      expect([id, best.data.chip !== null, planOf(id, 'share').beats.find((b) => b.id === 'best').data.chip]).toEqual([id, true, null])
+      expect([id, notInVideo(app, planOf(id, 'share')).has('best')]).toEqual([id, true])
+    }
+    // no chip in the app: nothing to mark
+    expect(planOf('typical').beats.find((b) => b.id === 'best').data.chip).toBeNull()
+    expect(notInVideo(planOf('typical'), planOf('typical', 'share')).has('best')).toBe(false)
+  })
+
+  // Review of the share-safe rule, round 1: a year of more than 150 rounds
+  // shares the lite film's shots part (every block the year's average),
+  // where the app stacks its newest 150 rounds: another variant is marked
+  test('a part the video draws another way', () => {
+    const app = planOf('big')
+    const share = planOf('big', 'share')
+    const v = (plan) => plan.beats.find((b) => b.id === 'shots').variant
+    expect([v(app), v(share)]).toEqual(['months', 'lite'])
+    expect(notInVideo(app, share).has('shots')).toBe(true)
+    for (const id of ['typical', 'rich', 'v1Only']) expect([id, notInVideo(planOf(id), planOf(id, 'share')).has('shots')]).toEqual([id, false])
   })
 
   test('allPrivate: every beat that shows a private detail', () => {

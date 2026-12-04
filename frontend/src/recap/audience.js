@@ -27,8 +27,9 @@
 //   worked out again in that order;
 // - the best round (shareSafe.js safeBest, picked again by derive.js
 //   pickShareHero: never a private round's records flag, a tie always to
-//   the latest public round): a private hero keeps only its score and the
-//   tag that score gives ("Broke 90"); no to-par, card, course or date;
+//   the latest public round, never to a private round by its day): a
+//   private hero keeps only its score and the tag that score gives
+//   ("Broke 90"); no to-par, card, course or date;
 //   every shared hero's tag is only what its score says (never a badge's
 //   "First time under 80", "Personal best" or "Course best") and it has no
 //   Dogleg Score chip;
@@ -255,7 +256,13 @@ function shareSkyline(list, courses) {
   }
   if (!pick) return null
   const course = courses.get(pick.key) || {}
-  const h = course.num_holes === 9 ? 9 : 18
+  // A nine-hole course from its row, else from its public rounds
+  // (get_year_wrap marks every round at a nine-hole course): with the
+  // course list cut (shareSafe.js coursesWhole) there is no row, and a
+  // nine's 18 slots of lengths (its nine read twice) drew "18 holes" and
+  // twice its yards (review of the share-safe rule, round 1)
+  const nine = course.num_holes != null ? course.num_holes === 9 : pick.rounds.every((r) => r.nineCourse === true)
+  const h = nine ? 9 : 18
   const full = (a, min) => Array.isArray(a) && a.length >= h && a.slice(0, h).every((v) => Number.isInteger(v) && v >= min)
   const newest = pick.rounds.slice().sort((a, b) => ((a.nineCourse ? 1 : 0) - (b.nineCourse ? 1 : 0))
     || cmpAsc(b.on || '', a.on || ''))
@@ -263,7 +270,7 @@ function shareSkyline(list, courses) {
   const withPars = newest.find((r) => full(r.pars, 3))
   return skylineFor({
     course_key: pick.key,
-    num_holes: course.num_holes,
+    num_holes: nine ? 9 : (course.num_holes ?? 18),
     tee_yards: withYards ? withYards.yards : null,
     pars: withPars ? withPars.pars : null,
   })

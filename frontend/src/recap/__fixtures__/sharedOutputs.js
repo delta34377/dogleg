@@ -53,12 +53,16 @@ async function pictureText(share, username) {
 }
 
 // opts.posters: the switch sets whose poster and end card are drawn
-// (default: all 8)
-export async function sharedOutputs(raw, { username, today, posters = ALL_TOGGLES } = {}) {
+// (default: all 8); opts.patchFilm(film) -> film: the film's data changed
+// after it is built (the invariance test fuzzes the handicap's reading
+// there, everything derived from it included; the simpler version builds
+// its own)
+export async function sharedOutputs(raw, { username, today, posters = ALL_TOGGLES, patchFilm = null } = {}) {
   const copy = JSON.parse(JSON.stringify(raw))
   const recap = normalizeRecap(copy, copy.year)
   const wrap = copy.wrap ? normalizeWrap(copy.wrap) : null
-  const film = buildFilmData({ recap, wrap, username, today })
+  const built = buildFilmData({ recap, wrap, username, today })
+  const film = patchFilm ? patchFilm(built) : built
   const out = {}
   const posterSet = new Set(posters.map(switchesName))
   for (const t of ALL_TOGGLES) {

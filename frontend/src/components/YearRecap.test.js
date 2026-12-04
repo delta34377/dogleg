@@ -236,6 +236,14 @@ describe('the story', () => {
     expect(screen.getByRole('button', { name: 'Invite friends' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Next ›' })).not.toBeInTheDocument()
     expect(trackEvent).toHaveBeenCalledWith('recap_finish', { year: 2026 })
+    // (a phone on its side: the preview in the left column, Share in the
+    // right one, so it is in view at 844x390; the harness renders it.
+    // Review of the share-safe rule, round 3)
+    const land = (el) => el.className.split(/\s+/)
+      .filter((c) => c.startsWith('[@media(orientation:landscape)_and_(max-height:500px)]:')).map((c) => c.split(']:')[1])
+    expect(land(screen.getByTestId('recap-card'))).toContain('grid')
+    expect(land(screen.getByTestId('recap-preview'))).toContain('col-start-1')
+    expect(land(screen.getByRole('button', { name: 'Share' }))).toContain('col-start-2')
 
     // Watch again starts over
     fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
@@ -590,7 +598,7 @@ describe('the share image', () => {
     const { normalizeWrap } = jest.requireActual('../recap/normalizeWrap')
     const withRounds = simplerPicture(recap, normalizeWrap(raw.wrap), 'alex_fairway')
     expect(withRounds.courses).toBe(4)
-    expect(withRounds.best).toEqual({ score: recap.best_round.total_score, vsPar: recap.best_round.vs_par })
+    expect(withRounds.best).toEqual({ score: recap.best_round.total_score, vsPar: recap.best_round.vs_par, label: 'BEST ROUND' })
     expect([withRounds.birdies, withRounds.eagles]).toEqual([recap.birdies, recap.eagles + recap.aces])
     const v1Alone = simplerPicture(recap, null, 'alex_fairway')
     expect(v1Alone.courses).toBeNull()

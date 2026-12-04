@@ -9,6 +9,8 @@ import { renderPoster } from '../../recap/film/poster'
 import { prepareFilm } from '../../recap/film/prepare'
 import { validatePlan } from '../../recap/film/validate'
 import { buildFilmData } from '../../recap/derive'
+import { forAudience } from '../../recap/audience'
+import { planFilm } from '../../recap/plan'
 import { buildPersona, loadPersona } from '../../recap/__fixtures__/personas'
 import { normalizeWrap } from '../../recap/normalizeWrap'
 import { recapShareTiles } from './StoryFallback'
@@ -573,7 +575,7 @@ describe('the poster', () => {
     // the year's best round private: its score only
     const priv = { ...film, rounds: film.rounds.map((r) => (r.id === film.best.hero.id ? { ...r, private: true } : r)) }
     expect(vsPar(priv)).toBe(false)
-    expect(standInShare(priv, recap).best).toEqual({ score: film.best.hero.score, vsPar: null })
+    expect(standInShare(priv, recap).best).toEqual({ score: film.best.hero.score, vsPar: null, label: 'BEST ROUND' })
     // no rounds, the lite film, a truncated year: no best round at all
     expect(vsPar(null)).toBe(false)
     expect(standInShare(null, recap).best).toBeNull()
@@ -647,6 +649,34 @@ describe('the poster', () => {
     const lower = year({ on: '2026-06-06', score: 77 })
     expect(tile(lower)).toEqual({ label: 'BEST ROUND', value: '77', sub: null })
     expect(tile(year({ on: '2026-06-06', score: 77, counts: false }))).toEqual(tile(lower))
+  })
+
+  // Review of the share-safe rule, round 3: in a year of one round the
+  // shared film's best round part says "My round" and its end card (and so
+  // the poster) MY ROUND, but the pictures said BEST ROUND. They say what
+  // the end card says now, a private round's included
+  test('a year of one round: the pictures say MY ROUND, as the shared film\'s end card', () => {
+    const shared = (film, recap) => {
+      const plan = planFilm(forAudience(film, 'share'), { audience: 'share' })
+      return [
+        plan.beats.find((b) => b.id === 'best').data.eyebrow,
+        plan.beats.find((b) => b.id === 'end').data.cells[0].label,
+        recapShareTiles(standInShare(film, recap))[0].label,
+        recapShareTiles(standInShare(film, recap, false))[0].label,
+      ]
+    }
+    for (const id of ['thinTotal', 'thinHbh']) {
+      const p = loadPersona(id)
+      expect([id, ...shared(buildFilmData(p), p.recap)]).toEqual([id, 'My round', 'MY ROUND', 'MY ROUND', 'MY ROUND'])
+    }
+    const year = (specs) => {
+      const raw = JSON.parse(JSON.stringify(buildPersona('7e57a101', specs, { tenure: { joined_on: '2024-04-01', rounds_before_year: 12 } }).raw))
+      const recap = normalizeRecap(raw, 2026)
+      return shared(buildFilmData({ recap, wrap: normalizeWrap(raw.wrap), username: 'alex_fairway', today: '2026-12-14' }), recap)
+    }
+    expect(year([{ c: 'kenmac', on: '2026-06-06', score: 84, private: true }])).toEqual(['My round', 'MY ROUND', 'MY ROUND', 'MY ROUND'])
+    expect(year([{ c: 'kenmac', on: '2026-06-06', score: 84 }, { c: 'papago', on: '2026-07-11', score: 88 }]))
+      .toEqual(['Best round', 'BEST ROUND', 'BEST ROUND', 'BEST ROUND'])
   })
 
   test('a part that can\'t draw into the poster is left out of the share film', async () => {

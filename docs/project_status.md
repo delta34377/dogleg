@@ -99,7 +99,7 @@ Last updated: 2026-12-04
   colours; same URLs, no flow, conversion or tracking change). On
   2026-12-04 the founder decided one share-safe rule for everything that
   can be shared from the film (built on the same branch, with the fixes
-  from its first two reviews, rounds 0 and 1:
+  from its first four reviews, rounds 0 to 3:
   [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04)).
   Still open, the founder's call: the Privacy 3.6 wording that matches it
   (proposed there; the policy text is not edited until approved).
@@ -114,7 +114,8 @@ sixth review's fixes, three commits after `4089451`, the founder's
 share-safe rule of 2026-12-04
 ([below](#the-share-safe-rule-founder-decision-2026-12-04)), the
 seventh review's map fixes on top of it, and the fixes from the rule's
-round 0 (`047f79a`) and round 1 reviews), on top of the live
+reviews: round 0 (`047f79a`), round 1 (`da8273e`), round 2 (`4722b38`)
+and round 3, the commit after `4722b38`), on top of the live
 film (PR #26: `origin/master`, `fe3bf07`; the local `master` branch is an
 old copy at PR #11, so compare with `origin/master`). **Not live yet: it waits for the founder's "merge it".**
 There is no SQL to paste (`year_wrap.sql` is unchanged) and the video
@@ -181,7 +182,7 @@ abroad"), eagles and holes in one in the video ("14 birdies & eagles",
 birdies), and the simpler version after the film fails (the live third
 paragraph names only a phone that can't play the film); none of the last
 three moves with a private round's day or course. The proposed wording
-names all four. Three things can now appear where they didn't (each the
+names all four. Four things can now appear where they didn't (each the
 same whatever a private round's day or course): for a golfer with a
 course played only in private rounds, the shared film's states line
 ("across 3 states", "in Arizona") now names the public courses' states
@@ -190,11 +191,19 @@ round's score against par when a private round has the same score (the
 tie now always goes to the public round; before, the poster's stand-in
 left the to-par out for any tie, while the shared film and, on the live
 site, the early stand-in and the simpler version's picture already
-showed it), both allowed by the live 3.6; and on a picture, a hole in one
+showed it), both allowed by the live 3.6; on a picture, a hole in one
 named as one ("+ 1 hole in one", "+ 1 eagle, 1 hole in one" or a HOLE IN
 ONE tile), where the live picture counted it as an eagle ("+ 1 eagle";
 the live third paragraph says "birdies and eagles", and the proposed
-wording names holes in one). The proposed paragraphs are in
+wording names holes in one); and as the shared best round (the video,
+its poster and end card, and the pictures), a lower 18 that the engine
+doesn't count for records (a differential outside -10 to 150 at its own
+course): a private one with its score only (since the rule's round 0), a
+public one with its course, date and card (since round 2), where the
+live video showed `get_year_recap`'s lowest counting 18; the golfer's
+own film keeps that one and marks the part "Different in your video"
+(the live 3.6 names the best round's score, to-par, course, date and
+card, not how the best round is picked). The proposed paragraphs are in
 [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04);
 the policy text is not edited until the founder approves them.
 
@@ -609,7 +618,8 @@ in, and both end-line clubs of the founder's shared film are named under
 it. Founder renders stay outside the repo. Reviewed: round 0 of the
 share-safe rule's review checked `3956cdf`, which includes these fixes
 (its visual reviewer rendered the map at 10 fps from that build, app and
-shared, at all four phone sizes); round 1 checked `047f79a`.
+shared, at all four phone sizes); round 1 checked `047f79a`, round 2
+`da8273e` and round 3 `4722b38`.
 
 ### The share-safe rule (founder decision, 2026-12-04)
 
@@ -792,11 +802,13 @@ only input of the pictures (`StoryFallback` `drawRecapImage` /
 `standInShare` for every stand-in path, YearRecap's `simplerPicture` for
 the simpler version. No SQL changes.
 
-**Proof.** `frontend/src/recap/shareSafe.invariance.test.js`: 47 seeded
+**Proof.** `frontend/src/recap/shareSafe.invariance.test.js`: 52 seeded
 synthetic seasons (public and private rounds, nines and 18s, a private
 best, a private round tying the public best, every round private, one
 round, one month, nines only, nines whose best is two private nines tied
-on to-par (round 1), a first season, no 1 January index, more
+on to-par (round 1), a first season, a first season of 18s only (a new
+index "built from N rounds"; round 3), no 1 January index, totals only
+at one club (an end card short enough for its ROUNDS cell; round 3), more
 than 150 rounds, more than 40 clubs, and the lite film; every season has
 at least one private round), each built the way the SQL builds it
 (`buildPersona`); for each, the private rounds' days mirrored within
@@ -805,18 +817,34 @@ every time; round 1), and moved to another day of
 their month and another course with the same par on every hole (an 18 or
 a nine-hole course played twice), their records flag flipped at random
 (since round 2, a public hole-by-hole 18's too, from its own draw), and
-every value the rule says moves fuzzed (every round's Dogleg Score and
-badges, same-day counts, every 18's records flag, public or private
-(round 2), v1's weeks in a row, badges, best Dogleg Score round, average
-18-hole score, course count, first and last days, best round (any 18 of
-the year, or none: round 2; before, only which round of a tie),
-`get_year_wrap`'s club and course order, counts, days, pars and hole
-lengths, and its totals); then every shared output must be byte for byte
-the same: the share plan of all 8 switch sets, the poster and the end card
-as drawn, the stand-in picture with and without the film's data and with
-"Your handicap" on and off, the simpler version's picture, and the share
-text and file names. Plus twelve targeted pairs with the probes' numbers
-and the truncated film without its lite twin (60 tests, about 8 s). Of
+whether a round is rated flipped too (round 3: a private round's with its
+course; a public hole-by-hole round's or nine's with the index on its
+day), and every value the rule says moves fuzzed (every round's Dogleg
+Score and badges, same-day counts, whether it is rated (round 3), every
+18's records flag, public or private (round 2), v1's weeks in a row,
+badges, best Dogleg Score round, average 18-hole score, course count,
+first and last days, best round (any 18 of the year, or none: round 2;
+before, only which round of a tie), `get_year_wrap`'s club and course
+order, counts, days, pars and hole lengths, and its totals); then every
+shared output must be byte for byte the same: the share plan of all 8
+switch sets, the poster and the end card as drawn, the stand-in picture
+with and without the film's data and with "Your handicap" on and off,
+the simpler version's picture, and the share text and file names. (Where
+a move changes the share film's own handicap reading, which happens only
+in a first season of 18s, whose "built from N rounds" counts the rated
+rounds, the outputs with "Your handicap" on are left out of that one
+comparison: the handicap is the exception.) And with "Your handicap" off
+(round 3), the handicap itself and everything derived from it is fuzzed:
+v1's start, end and change, the series, every round's rated flag, and
+the film's own reading (its kind, chart, start, change, low, points and
+"built from N"), on the year as it is and moved and fuzzed; every output
+with the switch off (the 4 share plans, the poster and end card, the
+stand-in picture with it off, the share text and file names) must stay
+byte for byte the same. Plus twelve targeted pairs with the probes'
+numbers, one pair for the handicap's exception (round 3: a first index
+built from 5 or 4 rounds, as a private round's course makes it rated or
+not; with "Your handicap" off every output is the same) and the
+truncated film without its lite twin (66 tests, about 17 s). Of
 the twelve pairs, seven are leaks the rule closed (they differ at
 `f1dd4a4` and on `origin/master`: every Dogleg Score; badges and weeks in
 a row; how many courses; the lite film's best round; a private birdie's
@@ -833,14 +861,19 @@ preparing failing, the share film failing while the app film plays, a
 render error, the poster's fallback) for such a pair and compares the
 pictures and what the share sheet gets. The test as it was at round 1,
 run against `f1dd4a4` (with its own picture options): 56 of its 59 tests
-failed (every seeded season, and every pair but the three guards);
+failed (all 47 seeded seasons, the 8 pairs that are not guards, and the
+truncated film without its lite twin; only the three guards passed);
 against `047f79a` (round 0's fixes): the 5 added in round 1 failed (the
-four tied-nines seasons and their pair). The test as it is now, run
-against `da8273e` (round 1's fixes): 20 of its 60 fail (19 seeded
+four tied-nines seasons and their pair). The test as it was at round 2,
+run against `da8273e` (round 1's fixes): 20 of its 60 fail (19 seeded
 seasons, through the public records flags now moved and fuzzed, and
 round 2's pair). The leaks round 0 found are each caught by mutation
 (above), and so are round 1's (the old tie-break back fails those 5) and
-round 2's (reading a public round's flag again fails those 20).
+round 2's (reading a public round's flag again fails those 20). The test
+as it is now passes on `4722b38` (round 3 found no new leak, only that
+no test changed a rated flag or the handicap); six mutations that read
+them where the rule forbids pass the round 2 test and fail this one
+(round 3, below).
 
 **Checks** (2026-12-04): Jest 157 suites, 2,892 tests passed, 1 todo;
 ESLint 0 errors (the 2 known AuthContext warnings); API tests 76 of 76;
@@ -961,7 +994,8 @@ in a box from 68 px, at 375x553 and 375x667; before, above the box); 1
 fps sheets of the founder's film (app and "Preview what friends see"),
 `v1Only` and `big` (the best round part marked "Different in your
 video" in the founder's film, the shots part in `big`'s). No page
-errors. Founder renders stay outside the repo. Not reviewed yet.
+errors. Founder renders stay outside the repo. Reviewed (round 2,
+below).
 
 **Fixes from the rule's third review (round 2, 2026-12-04).** One more
 leak, found with the real engine (local test Postgres, synthetic golfers
@@ -1014,8 +1048,9 @@ only, rolled back and dropped), and smaller fixes:
 - The pictures' BIRDIES tile: with an eagle and a hole in one it read "+
   2 eagles", calling the hole in one an eagle (only a year whose eagles
   were all holes in one named them). Now "+ 1 eagle, 1 hole in one"
-  (rich and richPrivate: "BIRDIES 12 / + 1 eagle, 1 hole in one"; the
-  only test personas that change). A year with no birdie keeps "EAGLES 2
+  (`rich`: "BIRDIES 12 / + 1 eagle, 1 hole in one", `richPrivate`:
+  "BIRDIES 13 / + 1 eagle, 1 hole in one"; the only test personas that
+  change). A year with no birdie keeps "EAGLES 2
   / incl. 1 hole in one", as the film's "including 1 hole in one".
 - Code: `pictureVsPar` (only its tests used it) is gone; they read
   `standInShare(...).best`.
@@ -1049,7 +1084,92 @@ one but no birdie, with a hole in one alone, and of `rich` and
 (the app film and "Preview what friends see": the video's best round is
 the public 126 with its card in all three, the app film's 126, 150 or
 155, marked "Different in your video" when it differs). No page errors.
-Founder renders stay outside the repo. Not reviewed yet.
+Founder renders stay outside the repo. Reviewed (round 3, below).
+
+**Fixes from the rule's fourth review (round 3, 2026-12-04).** It
+checked `4722b38` and found no new leak; it found a gap in the proof, a
+label and a layout that fell short, and wording:
+- The invariance test never changed a round's rated flag or the
+  handicap. Both count private rounds' differentials (a round is rated
+  when it has a differential at all: a private round's with its course's
+  rating and slope, a public hole-by-hole round's or nine's with the
+  index on its day), so a leak that read either one, with "Your
+  handicap" off too, passed every test: the checker's mutations (a tie
+  between public rounds given to the rated one; a new index's "built
+  from N rounds" shown with the switch off) passed all 60. Now the moves
+  also flip whether a round is rated, the fuzz sets every round's rated
+  flag, three seeded first seasons of 18s only have a new index "built
+  from N rounds", two seeded seasons of totals at one club have the end
+  card's ROUNDS cell, and with "Your handicap" off the handicap and
+  everything derived from it is fuzzed (v1's start, end and change, the
+  series, every rated flag, and the film's own reading: its kind, chart,
+  start, change, low, points and N, through `sharedOutputs`' new
+  `patchFilm`), every output with the switch off compared byte for byte.
+  A pair shows the exception itself: a first index built from 5 or 4
+  rounds, as a private round's course makes it rated or not (with the
+  switch on the shared handicap part says either; with it off nothing
+  differs). 66 tests (was 60), all passing on `4722b38` and now: nothing
+  shared reads a rated flag, or the handicap with the switch off. Six
+  mutations that read them where the rule forbids pass the round 2 test
+  and fail this one: a tie between public rounds given to the rated one
+  (4 of the 66 fail), a private 18 that isn't rated left out of the
+  shared best round (9), a first index's "built from N" kept with the
+  switch off (19), the stand-in's HANDICAP tile ignoring the switch (54;
+  the round 2 test caught this one once), the end card's HANDICAP cell
+  kept with the switch off when there is a "built from N" (47), and the
+  end card's ROUNDS cell counting the rated rounds (2, the new seasons of
+  totals).
+- A year of one round: the shared film's best round part says "My round"
+  and its end card and poster MY ROUND, but every picture (the stand-ins
+  and the simpler version's) said BEST ROUND. The pictures now take the
+  end card's label (`pictureBest`'s `label`: MY ROUND in a year of one
+  round, a private one included; BEST ROUND otherwise).
+- The tap-through cards' last card on a phone on its side (the simpler
+  version, and the stand-in story after a film failure): at 844x390 its
+  Share button started below the box (a scroll reached it). In landscape
+  on a screen 500 px tall or less the card is now two columns, the
+  preview on the left and the words and buttons on the right: Share at about
+  160 to 208 px in a box from 68 to 330 at 844x390, and in view at
+  568x320, 667x375, 740x360, 896x414 and 932x430; a tap on it shares
+  without a scroll. Portrait sizes are unchanged. The installed app asks
+  for portrait (`manifest.json`), but a phone's browser turns the page.
+  (A `screens` entry in `tailwind.config.js` would break the app's
+  `min-[...]` and `max-[...]` variants, so the card uses an arbitrary
+  media variant.) The film's own end screen already has "Send to my golf
+  group" in view on its side (218 to 266 px at 844x390, 148 to 196 at
+  568x320).
+- Wording in these docs and the PR: what can now appear where it didn't
+  (four things: a lower 18 the engine doesn't count can be the shared
+  best round, a private one since round 0, a public one with its course,
+  date and card since round 2), the Known limit's "(a private one with
+  its score only)" (a public one shows its course, date and card), the
+  review rounds in the Daylight section (rounds 0 to 3 with their
+  commits), round 1's and round 2's checks marked reviewed, `richPrivate`'s
+  "BIRDIES 13" (it read 12), the Share button at 375x553 "partly" under
+  the bar (33 of its 48 px showing; the PR said "half"), and the 56 of 59
+  at `f1dd4a4` (47 seasons, 8 pairs and the truncated film without its
+  lite twin).
+
+**Checks** (round 3 fixes, 2026-12-04): Jest 157 suites, 2,924 tests
+passed, 1 todo; ESLint 0 errors (the 2 known AuthContext warnings); API
+tests 76 of 76; production build OK (main bundle 253.46 kB gzip,
+unchanged; CSS 11.26 kB, about 0.24 kB more, the landscape card's long
+class names; the `/recap` chunk 66.88 kB gzip, 0.25 kB more, 200,164 B
+raw). Shared outputs of all 24 test personas and the founder's year
+against `4722b38`: only the pictures of the one-round years (`thinTotal`,
+`thinHbh`, `nineTwice`) change, BEST ROUND to MY ROUND and nothing else;
+every share plan, poster and end card, and every output of the
+founder's year, is the same. From that build: the last card at 844x390,
+568x320, 667x375, 740x360, 896x414 and 932x430 (the simpler version for
+`typical`, and for `allPrivate`, `v1Only`, `twoClubs` and `thinTotal` at
+844x390; the stand-in story for `typical` at 844x390, 568x320 and
+932x430) and at 375x553, 375x548, 375x667, 390x664 and 390x844
+(unchanged): Share fully in view everywhere, and a tap on it, with no
+scroll, shares the picture; the pictures of `thinTotal` and `thinHbh`
+(MY ROUND) and `typical` (BEST ROUND) as the simpler version, the
+stand-in and the poster's fallback with "Your handicap" on and off; the
+film's end screen at 844x390 and 568x320. No page errors. Founder
+renders stay outside the repo. Not reviewed yet.
 
 **Privacy 3.6: proposed wording (not edited until the founder approves
 it).** The policy should name everything that is shown. Since the rule
@@ -2029,8 +2149,9 @@ The known limits below cover both.
   so the live text lists more than is shown. A few things shown, all live
   before the rule, are not named in it (a new index's "built from N
   rounds", how many public courses are abroad, eagles and holes in one in
-  the video, the simpler version after the film fails), and one is new
-  (a picture names a hole in one, where it counted it as an eagle); see
+  the video, the simpler version after the film fails), and two are new
+  (a picture names a hole in one, where it counted it as an eagle; the
+  shared best round can be a lower 18 the engine doesn't count); see
   the share-safe rule's section. The proposed wording names them.
 - The shared best round can be another round than the golfer's own
   film's. The shared film reads no round's records flag (a private
@@ -2041,7 +2162,8 @@ The known limits below cover both.
   count at its course (10 or more under a rating well below its par, or
   a differential over 150, which needs a course of slope about 79 or
   less, or, with hole scores, no index yet on its day) can still be the
-  shared best round (a private one with its score only), and an 18 more
+  shared best round (a private one with its score only, a public one with
+  its course, date and card), and an 18 more
   than 10 under its par that did count (at a course rated well under
   par) is never the shared best round while another 18 stands. In a
   year where no 18 stands, the shared film shows the lowest of all the

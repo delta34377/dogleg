@@ -1599,7 +1599,8 @@ rounds, holes, strokes, REACTIONS, HANDICAP, and only with the year's
 rounds (not the lite film, not a year of more than 150 rounds) the clubs
 with public rounds, the best round (`pictureBest`: the shared best round,
 `pickShareHero`, when it is an 18 that stands, `mayCount`; its to-par
-only when it isn't private, from its own par) and BIRDIES (the film's
+only when it isn't private, from its own par; labelled as the end card
+labels it, MY ROUND in a year of one round, else BEST ROUND) and BIRDIES (the film's
 own counts, `pictureHoles`, eagles with holes in one; never v1's, which
 leave out every card of 9 pars; its line names a hole in one, never
 calls it an eagle: "+ 1 eagle, 1 hole in one"; no tile at 0: with no
@@ -1610,7 +1611,14 @@ the row, one row 170 u tall and the block in the middle of the band, the
 label, number and line of a tile one block in its middle
 (`pictureTiles`, `tileBlock`); the tap-through cards' box never centres
 a card (the card's own `my-auto` does), so a tall last card scrolls from
-its top at 375x553; to par only from a real par at +9 or
+its top at 375x553; on a screen 600 px tall or less its preview is 128
+px wide, and on a phone on its side (landscape, 500 px tall or less: an
+arbitrary `[@media(orientation:landscape)_and_(max-height:500px)]:`
+variant, not a `screens` entry, which would break the app's `min-[...]`
+and `max-[...]` variants) the card is two columns, the preview left and
+the words and buttons right, so Share is in view without a scroll (the
+installed app asks for portrait in `manifest.json`, but a browser tab
+turns); to par only from a real par at +9 or
 better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
 `copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
@@ -1680,23 +1688,34 @@ share-safe first). A new shared number must be classified against the
 rule first (the inventory and the real-engine probes behind it: SQL in
 `database/social_growth.sql` `get_year_recap` and `database/year_wrap.sql`),
 and `recap/shareSafe.invariance.test.js` must keep passing:
-47 seeded synthetic seasons built the way the SQL builds them
+52 seeded synthetic seasons built the way the SQL builds them
 (`buildPersona`: v1's hole counts from cards of 18 pars only, a nine-hole
 course's card read twice in the wrap, v1's best round the lowest counting
 18; four seasons of nines whose best nine is two private nines tied on
-to-par on nines of par 35 and 36), each with at least one private round,
+to-par on nines of par 35 and 36; three first seasons of 18s only, whose
+new index is "built from N rounds"; two of totals at one club, whose end
+card has a ROUNDS cell), each with at least one private round,
 its private rounds' days mirrored within their month (a month's private
 rounds in the reverse order, every time), and moved
 within their month and to another course with the same par on every hole
 (a par-72 18, or between Encanto's 18 and the nine-hole Winter Park
 played twice) with their records flag flipped at random (and a public
-hole-by-hole 18's, which the index on its day decides), and every unsafe
-value fuzzed (every 18's records flag, public or private, and v1's best
-round as any 18 or none, among them), and every shared output
-(`__fixtures__/sharedOutputs.js`:
+hole-by-hole 18's, which the index on its day decides) and whether they
+are rated (a private round's with its course; a public hole-by-hole
+round's or nine's with the index on its day), and every unsafe
+value fuzzed (every 18's records flag, public or private, every round's
+rated flag, and v1's best round as any 18 or none, among them), and every
+shared output (`__fixtures__/sharedOutputs.js`:
 the 8 share plans, the poster and the end card as drawn, the stand-in
 with and without the film's data and "Your handicap" on and off, the
-simpler picture, the share text and file names) byte for byte the same;
+simpler picture, the share text and file names) byte for byte the same
+(where a move changes the share film's own handicap reading, only a first
+season of 18s's "built from N", the outputs with "Your handicap" on are
+left out of that comparison: the exception); with "Your handicap" off,
+the handicap and everything derived from it fuzzed (v1's start, end and
+change, the series, every rated flag, and the film's own reading through
+`sharedOutputs`' `patchFilm`: kind, chart, start, change, low, points,
+"built from N"), every output with the switch off byte for byte the same;
 plus twelve pairs with the real engine's numbers: seven leaks the rule
 closed (they differ at `f1dd4a4` and on `origin/master`: Dogleg Scores,
 badges and weeks in a row, the course count, the lite hero, a nine-hole
@@ -1707,7 +1726,9 @@ private round's day or course; also checked with the engine's own
 handicap and "Your handicap" off), and three
 guards that none of `origin/master`, `f1dd4a4`, `cf3341c`, `3956cdf` or
 `047f79a` failed (a tie with the best round, two public ties, a private
-round from other tees); and the truncated film without its lite twin.
+round from other tees); one pair for the handicap's exception (a first
+index built from 5 or 4 rounds; with "Your handicap" off every output the
+same); and the truncated film without its lite twin (66 tests).
 `FilmView.test.js` renders every fallback path for such a pair.
 
 **Testing it.** Jest runs the engine against `recap/__fixtures__/personas.js`
@@ -1892,7 +1913,7 @@ registration in `src/serviceWorkerRegistration.js`):
   on the phone, about 717 kB to download with default gzip (32 files, 1.8
   MB and 535 kB before the year-in-review film; the live build, before
   Daylight: 36 files, 687 kB). The film's share of that: the `/recap`
-  chunk (199 kB, 66.6 kB gz), Mediabunny (228 kB, 59 kB
+  chunk (200 kB, 66.9 kB gz), Mediabunny (228 kB, 59 kB
   gz), the US map (36 KB, 11 KB gz), the Outfit ExtraBold font (14 KB) and
   the dog (`art/dogleg-dog.png`, 25 KB). Many more entries than the build's
   `asset-manifest.json` lists can be normal after a failed install (the

@@ -82,6 +82,7 @@
 // differentials: they are the exception.
 
 import { deriveStates, hasFullCard, pickShareHero, scoreTag, toParFor } from './derive'
+import { CELL, EYEBROW_MINE } from './copy'
 // get_year_wrap's caps (database/year_wrap.sql max_rounds, max_clubs,
 // max_courses), the same constant normalizeWrap slices by (one copy: the
 // clubsWhole / coursesWhole checks below hold only with the caps the lists
@@ -230,14 +231,16 @@ const count = (v) => (Number.isInteger(v) && v > 0 ? v : 0)
 // film's). Never without the year's rounds (no film data: buildFilmData
 // threw, or the lite film; nor a year of more than 150 rounds): v1's
 // best_round is the lowest counting 18, and whether a round counts moves
-// with a private round's course and day
+// with a private round's course and day. Its label is the end card's: MY
+// ROUND in a year of one round, as the shared film's "My round" (review
+// of the rule, round 3), else BEST ROUND
 export function pictureBest(film) {
   const rounds = yearRounds(film)
   const b = rounds ? safeBest(rounds) : null
   if (!b || !b.standing) return null
   const h = b.hero
   const vsPar = h.private !== true && Number.isInteger(h.par) && Number.isInteger(h.score) ? h.score - h.par : null
-  return Object.freeze({ score: h.score, vsPar })
+  return Object.freeze({ score: h.score, vsPar, label: b.eyebrow === EYEBROW_MINE ? CELL.MY_ROUND : CELL.BEST_ROUND })
 }
 
 // How many courses a picture may say: the clubs with public rounds, from

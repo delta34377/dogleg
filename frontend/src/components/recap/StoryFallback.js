@@ -309,7 +309,8 @@ const safeOf = (share) => (share && share.shareSafe === true ? share : shareSafe
 
 // The stat tiles, the most brag-worthy first, at most four: the best
 // round's score (its to-par only where shareSafeRecap allows it, at +9 or
-// better), the handicap (FilmView's tile from the film's reading, false
+// better; MY ROUND in a year of one round, as the end card says), the
+// handicap (FilmView's tile from the film's reading, false
 // when "Your handicap" is off, else v1's own reading), birdies (and
 // eagles) when there is at least one birdie, else EAGLES or HOLE IN ONE
 // when there is one of those (never a big "0"), and reactions. No
@@ -321,7 +322,7 @@ export function recapShareTiles(share) {
   const tiles = []
   if (s.best) {
     const vsPar = s.best.vsPar === null ? null : shownVsPar(s.best.vsPar)
-    tiles.push({ label: 'BEST ROUND', value: String(s.best.score), sub: vsPar ? `${vsPar} vs par` : null })
+    tiles.push({ label: s.best.label || 'BEST ROUND', value: String(s.best.score), sub: vsPar ? `${vsPar} vs par` : null })
   }
   // The handicap in every direction, stated plainly
   const { start, end, change } = s.handicap
@@ -777,13 +778,20 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
   let body
   if (onShareCard) {
     body = (
-      <div className="w-full max-w-sm mx-auto my-auto text-center animate-fade-up" data-testid="recap-card">
-        <p className="text-xs font-semibold uppercase tracking-widest text-green-200">That's a wrap</p>
-        <h2 className="mt-2 text-2xl font-bold">Share your {storyYear}</h2>
+      // (a phone on its side, 500 px tall or less: the preview on the
+      // left, the words and buttons on the right, so Share is in view
+      // without a scroll; at 844x390 it started below the box. Review of
+      // the share-safe rule, round 3)
+      <div
+        className="w-full max-w-sm mx-auto my-auto text-center animate-fade-up [@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-[auto_minmax(0,1fr)] [@media(orientation:landscape)_and_(max-height:500px)]:grid-rows-[repeat(7,auto)_1fr] [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8"
+        data-testid="recap-card"
+      >
+        <p className="text-xs font-semibold uppercase tracking-widest text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2">That's a wrap</p>
+        <h2 className="mt-2 text-2xl font-bold [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2">Share your {storyYear}</h2>
         {/* (on a short screen, 600 px or less, a smaller preview, so
             Share fits above the bottom bar at 375x553: review of the rule,
             round 2) */}
-        <div className="mt-4 mx-auto w-40 sm:w-48 [@media(max-height:600px)]:w-32 aspect-[9/16] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/25 bg-green-900/50 flex items-center justify-center">
+        <div className="mt-4 mx-auto w-40 sm:w-48 [@media(max-height:600px)]:w-32 aspect-[9/16] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/25 bg-green-900/50 flex items-center justify-center [@media(orientation:landscape)_and_(max-height:500px)]:mt-0 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-start-1 [@media(orientation:landscape)_and_(max-height:500px)]:row-span-8 [@media(orientation:landscape)_and_(max-height:500px)]:self-start" data-testid="recap-preview">
           {image.preview ? (
             <img src={image.preview} alt={`Your ${storyYear} on Dogleg, ready to share`} className="w-full h-full object-cover" />
           ) : image.status === 'error' ? (
@@ -797,22 +805,22 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
           onClick={shareImage}
           disabled={!image.blob}
           aria-disabled={sharing ? 'true' : undefined}
-          className="mt-5 w-full py-3 rounded-xl bg-white text-green-800 font-semibold hover:bg-green-50 disabled:opacity-60"
+          className="mt-5 w-full py-3 rounded-xl bg-white text-green-800 font-semibold hover:bg-green-50 disabled:opacity-60 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-4"
         >
           {sharing ? 'Sharing…' : 'Share'}
         </button>
-        <p className="mt-2 text-xs text-green-200" aria-live="polite">
+        <p className="mt-2 text-xs text-green-200 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2" aria-live="polite">
           {shareNote || 'Post it to your story or send it to the group chat.'}
         </p>
-        <p className="mt-6 text-sm text-green-50">Bring your golf buddies into {storyYear + 1}.</p>
+        <p className="mt-6 text-sm text-green-50 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-4">Bring your golf buddies into {storyYear + 1}.</p>
         <InviteButton
           variant="secondary"
-          className="mt-2"
+          className="mt-2 [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2"
           label="Invite friends"
           channel="recap"
           onShared={(method) => trackEvent('recap_invite', { year: storyYear, method })}
         />
-        <button type="button" onClick={() => setIndex(0)} className="mt-4 text-sm font-medium text-green-100 underline underline-offset-4 hover:text-white">
+        <button type="button" onClick={() => setIndex(0)} className="mt-4 text-sm font-medium text-green-100 underline underline-offset-4 hover:text-white [@media(orientation:landscape)_and_(max-height:500px)]:col-start-2 [@media(orientation:landscape)_and_(max-height:500px)]:mt-3 [@media(orientation:landscape)_and_(max-height:500px)]:justify-self-center">
           Watch again
         </button>
       </div>

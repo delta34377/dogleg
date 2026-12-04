@@ -8,8 +8,10 @@
 // private best round, a private round tying the public best, every round
 // private, one round, one month, nines only, two private nines tied on
 // to-par with different pars as the best nine, more than 150 rounds, more
-// than 40 clubs, a first season, no 1 January index, and the lite film
-// from v1 keys alone; every season has a private round), each built the
+// than 40 clubs, a first season, a first season of 18s only (a new index
+// "built from N rounds"), no 1 January index, totals only at one club (an
+// end card short enough for its ROUNDS cell), and the lite film from v1
+// keys alone; every season has a private round), each built the
 // way get_year_recap and get_year_wrap build them (__fixtures__/personas.js
 // buildPersona plays the SQL's part: clubs and courses ranked counting
 // private rounds, a course's hole lengths from its newest round, the newest
@@ -26,10 +28,14 @@
 //   and may give a public hole-by-hole 18 another one too (its holes are
 //   capped by the golfer's index on its day, which counts private rounds,
 //   and a differential over 150 is none; review of the rule, round 2),
-//   and the year is built again;
+//   and may make a round rated or not (whether it has a differential at
+//   all: a private round's with its course, a public hole-by-hole round's
+//   or a public nine's with the index on its day; round 3), and the year
+//   is built again;
 // - every value the rule says moves with that is fuzzed, whatever it is:
 //   every round's Dogleg Score, strokes better than usual, badges and
-//   same-day count, and every 18's records flag, public or private; v1's
+//   same-day count, whether it is rated, and every 18's records flag,
+//   public or private; v1's
 //   weeks in a row, badges count and list, best Dogleg Score round,
 //   average Dogleg Score and 18-hole score, course count, first and last
 //   day, most played course and best round (any 18, or none: the lowest
@@ -42,9 +48,18 @@
 // poster and the end card as drawn, the picture that stands in for the
 // film's (with and without the film's data, "Your handicap" on and off:
 // every path FilmView falls back on), the simpler version's picture, and
-// the share text and file names. The handicap (v1's start and end, the
-// series, and which rounds are rated: they all count private rounds'
-// differentials) stays as it is: it is the exception.
+// the share text and file names.
+// The handicap is the exception (v1's start, end and change, the series,
+// which rounds are rated, and so a new index's "built from N rounds": they
+// all count private rounds' differentials). The moves and fuzzes above
+// hold v1's handicap and the series; where they still change the share
+// film's reading (only in a first season of 18s, where N counts the rated
+// rounds), the outputs that show it ("Your handicap" on) are left out of
+// that one comparison. And with "Your handicap" off, the handicap itself
+// and everything derived from it is fuzzed (v1's start, end and change,
+// the series, every round's rated flag, and the film's own reading: its
+// kind, chart, start, change, low, points and N): every output with the
+// switch off must stay byte for byte the same (round 3).
 
 import { buildPersona, CLUBS, COURSES, TODAY, YEAR } from './__fixtures__/personas'
 import { normalizeRecap } from '../services/recapService'
@@ -142,17 +157,27 @@ function season(seed, kind) {
   const add = (o) => specs.push(roundSpec(r, o))
   const month = () => 1 + int(r, 12)
   const course = (pool = ANY) => pick(r, pool)
-  const n = kind === 'one' ? 1 : kind === 'truncated' ? 152 + int(r, 14) : kind === 'manyClubs' ? 50 + int(r, 10) : 3 + int(r, 34)
+  const n = kind === 'one' ? 1 : kind === 'truncated' ? 152 + int(r, 14) : kind === 'manyClubs' ? 50 + int(r, 10)
+    : kind === 'first18' || kind === 'totals' ? 3 + int(r, 16) : 3 + int(r, 34)
   const privShare = kind === 'allPrivate' ? 1 : 0.15 + r() * 0.35
   for (let i = 0; i < n; i++) {
     const m = kind === 'oneMonth' ? 11 : kind === 'truncated' && i < 40 ? 1 + int(r, 3) : month()
-    const nine = kind === 'nines' || kind === 'ninesTie' || kind === 'liteNines' || (kind !== 'tie' && kind !== 'privateBest' && r() < 0.2)
+    // (a first season of 18s only: its new index is "built from N rounds")
+    const nine = kind === 'nines' || kind === 'ninesTie' || kind === 'liteNines'
+      || (kind !== 'tie' && kind !== 'privateBest' && kind !== 'first18' && r() < 0.2)
     // (one round: a private one, else the season would test nothing)
     const priv = kind === 'one' ? (r(), true) : r() < privShare
-    const pool = kind === 'manyClubs' ? (i < 46 ? [SYN[i]] : SYN) : priv ? PRIVATE_POOL : ANY
+    // (totals only: the public rounds at one club and no card, so the end
+    // card has a best round, holes and shots, and with "Your handicap" off
+    // its ROUNDS cell)
+    const pool = kind === 'manyClubs' ? (i < 46 ? [SYN[i]] : SYN) : priv ? PRIVATE_POOL : kind === 'totals' ? ['papago'] : ANY
     // (two private nines tied as the best nine: every other nine is +4 or
     // worse on its par of 35 or 36)
-    add({ c: course(pool), on: dayIn(r, m), priv, holes: nine ? 9 : 18, ...(kind === 'ninesTie' ? { score: 40 + int(r, 10) } : {}) })
+    add({
+      c: course(pool), on: dayIn(r, m), priv, holes: nine ? 9 : 18,
+      ...(kind === 'ninesTie' ? { score: 40 + int(r, 10) } : {}),
+      ...(kind === 'totals' ? { hbh: false } : {}),
+    })
   }
   if (kind === 'ninesTie') {
     // The best nine: two private nines in one month, the same to-par on
@@ -185,8 +210,8 @@ function season(seed, kind) {
     add({ c: course(kind === 'manyClubs' ? SYN : PRIVATE_POOL), on: dayIn(r, kind === 'oneMonth' ? 11 : month()), priv: true, holes: 18 })
   }
   const opts = {
-    tenure: kind === 'firstSeason' ? { joined_on: `${YEAR}-01-03`, rounds_before_year: 0 } : { joined_on: '2024-05-01', rounds_before_year: 20 },
-    handicap: kind === 'noIndex' ? { start: null, end: 18.4 } : { start: 17.2 + int(r, 30) / 10, end: 15.1 + int(r, 30) / 10 },
+    tenure: kind === 'firstSeason' || kind === 'first18' ? { joined_on: `${YEAR}-01-03`, rounds_before_year: 0 } : { joined_on: '2024-05-01', rounds_before_year: 20 },
+    handicap: kind === 'noIndex' || kind === 'first18' ? { start: null, end: 18.4 } : { start: 17.2 + int(r, 30) / 10, end: 15.1 + int(r, 30) / 10 },
     series: [{ on: `${YEAR}-04-12`, index: 16.6 }, { on: `${YEAR}-08-23`, index: 15.9 }],
     video: true,
   }
@@ -199,21 +224,30 @@ function season(seed, kind) {
 // (the course's rating and slope decide whether its differential is
 // plausible), and so may a public hole-by-hole 18 (its holes are capped
 // by the index on its day, which counts the private rounds before it). A
-// private round at a Texas course of a year of more than 40 moves to
-// another of them (same pars)
+// round may then be rated or not (whether it has a differential at all,
+// -10 to 150: a private round's with its course; a public hole-by-hole
+// round's, and a public nine's, whose other nine is expected from the
+// index on its day, with that index; round 3). A private round at a Texas
+// course of a year of more than 40 moves to another of them (same pars)
 function moved(specs, seed) {
   const r = rng(seed)
   // (the public rounds' flags from their own draw, so the private rounds
-  // move as they did before round 2)
+  // move as they did before round 2, and the rated flags from theirs, so
+  // both move as they did before round 3)
   const rp = rng(seed ^ 0x2b1c)
+  const rr = rng(seed ^ 0x7a7e)
   return specs.map((s) => {
-    if (!s.private) return s.holes === 18 && s.hbh ? { ...s, counts: rp() < 0.5 } : s
+    if (!s.private) {
+      const flags = s.holes === 18 && s.hbh ? { ...s, counts: rp() < 0.5 } : s
+      return s.hbh || s.holes === 9 ? { ...flags, rated: rr() < 0.5 } : flags
+    }
     const family = SYN.includes(s.c) ? SYN : familyOf(s.c)
     return {
       ...s,
       on: dayIn(r, Number(s.on.slice(5, 7))),
       c: pick(r, family),
       ...(s.holes === 18 ? { counts: r() < 0.5 } : {}),
+      rated: rr() < 0.5,
     }
   })
 }
@@ -285,6 +319,10 @@ function fuzzed(raw, seed) {
       // round 2)
       if (t.holes === 18) t.counts = r() < 0.5
     }
+    // (any round's rated flag, from its own draw so the rest is fuzzed as
+    // before: round 3)
+    const rr = rng(seed ^ 0x7a7e)
+    for (const t of x.wrap.rounds) t.rated = rr() < 0.6
     x.wrap.clubs = shuffle(r, x.wrap.clubs).map((c) => ({ ...c, rounds: c.public_rounds + int(r, 4), first_on: day(), last_on: day() }))
     x.wrap.clubs_total += int(r, 3)
     x.wrap.courses = shuffle(r, x.wrap.courses).map((c) => ({
@@ -298,6 +336,84 @@ function fuzzed(raw, seed) {
     x.wrap.courses_total += int(r, 3)
   }
   return x
+}
+
+// The handicap and what it is made from, made up ("Your handicap" off:
+// round 3): v1's start, end and change (any of them missing), the series
+// (any days of the year, a point on 1 January or not), and every round's
+// rated flag
+const idx = (r) => Math.round((r() * 42 - 2) * 10) / 10
+function handicapFuzzed(raw, seed) {
+  const r = rng(seed)
+  const x = JSON.parse(JSON.stringify(raw))
+  const start = r() < 0.3 ? null : idx(r)
+  const end = r() < 0.15 ? null : idx(r)
+  x.handicap = { start, end, change: start !== null && end !== null && r() < 0.8 ? Math.round((end - start) * 10) / 10 : null }
+  if (x.wrap) {
+    const days = Array.from({ length: int(r, 16) }, () => (r() < 0.1 ? `${YEAR}-01-01` : dayIn(r, 1 + int(r, 12)))).sort()
+    x.wrap.handicap_series = [...new Set(days)].map((on) => ({ on, index: idx(r) }))
+    for (const t of x.wrap.rounds) t.rated = r() < 0.6
+  }
+  return x
+}
+
+// The film's own reading of the handicap, made up, every field of it
+// (derive.js deriveHandicap: kind, chart, start, end, change, the month,
+// low, the points, and a new index's "built from N rounds"), in the film
+// and in its lite twin (a year of more than 150 rounds shares that)
+function readingFuzzed(film, seed) {
+  const r = rng(seed)
+  const reading = () => {
+    const end = idx(r)
+    const kind = pick(r, ['down', 'up', 'steady', 'first'])
+    const start = kind === 'first' && r() < 0.5 ? null : idx(r)
+    const days = Array.from({ length: int(r, 12) }, () => dayIn(r, 1 + int(r, 12))).sort()
+    const series = [
+      ...(start !== null ? [{ on: `${YEAR}-01-01`, index: start, start: true }] : []),
+      ...days.map((on) => ({ on, index: idx(r) })),
+      { on: TODAY, index: end },
+    ]
+    const low = Math.min(...series.map((p) => p.index))
+    const built = r() < 0.3 ? null : 3 + int(r, 18)
+    return {
+      kind,
+      chart: (kind === 'down' || kind === 'up') && series.length >= 2 && r() < 0.8,
+      series,
+      start: start ?? series[0].index,
+      end,
+      delta: Math.round(r() * 90) / 10,
+      sinceMonth: 1 + int(r, 12),
+      low,
+      lowOn: series.find((p) => p.index === low).on,
+      showLow: r() < 0.5,
+      firstRounds: kind === 'first' ? built : null,
+      builtFrom: built,
+    }
+  }
+  const out = { ...film, handicap: film.handicap?.end === null && r() < 0.5 ? film.handicap : reading() }
+  if (film.liteTwin) out.liteTwin = { ...film.liteTwin, handicap: reading() }
+  return out
+}
+
+// The outputs that can show the handicap (the rule's exception), by the
+// reading they show: the film's, with "Your handicap" on (the share plans,
+// posters and end cards of switch sets with H, and the stand-in picture
+// made with the film's data), and v1's own (the stand-in made before the
+// film's data, and the simpler version's picture, which has no switch)
+const filmHandicapShown = (k) => /^(plan|poster|end):..H$/.test(k) || k === 'standIn:on'
+const v1HandicapShown = (k) => k === 'standIn:noData' || k === 'simpler'
+const keep = (out, drop) => Object.fromEntries(Object.entries(out).filter(([k]) => !drop(k)))
+// Every output with "Your handicap" off: the share plans, posters and end
+// cards of switch sets with h, the stand-in picture with it off, and the
+// share text and file names
+const switchedOff = (out) => keep(out, (k) => filmHandicapShown(k) || v1HandicapShown(k))
+
+// The share film's reading of the handicap ("Your handicap" on)
+function shareReading(raw) {
+  const copy = JSON.parse(JSON.stringify(raw))
+  const recap = normalizeRecap(copy, copy.year)
+  const film = buildFilmData({ recap, wrap: copy.wrap ? normalizeWrap(copy.wrap) : null, username: 'alex_fairway', today: TODAY })
+  return JSON.stringify(forAudience(film, 'share').handicap)
 }
 
 function build(pid, { specs, opts, lite }) {
@@ -325,7 +441,7 @@ const KINDS = [
   ['mixed', 9], ['mixed', 10], ['mixed', 14], ['mixed', 15], ['mixed', 16], ['mixed', 17],
   ['tie', 11], ['tie', 12], ['tie', 13], ['tie', 18], ['tie', 19], ['privateBest', 21], ['privateBest', 22], ['privateBest', 23],
   ['allPrivate', 31], ['allPrivate', 32], ['one', 41], ['one', 42], ['one', 43], ['one', 44], ['oneMonth', 51], ['oneMonth', 52],
-  ['nines', 61], ['nines', 62], ['ninesTie', 63], ['ninesTie', 64], ['ninesTie', 65], ['ninesTie', 66], ['firstSeason', 71], ['noIndex', 81], ['truncated', 91], ['truncated', 92],
+  ['nines', 61], ['nines', 62], ['ninesTie', 63], ['ninesTie', 64], ['ninesTie', 65], ['ninesTie', 66], ['firstSeason', 71], ['first18', 72], ['first18', 73], ['first18', 74], ['noIndex', 81], ['totals', 82], ['totals', 83], ['truncated', 91], ['truncated', 92],
   ['manyClubs', 101], ['manyClubs', 102], ['lite', 111], ['lite', 112], ['lite', 113], ['liteNines', 121], ['liteNines', 122],
 ]
 
@@ -341,17 +457,40 @@ describe('the share-safe rule: a private round\'s day and course, and every valu
       { courseNames: true, map: true, handicap: true },
       { courseNames: false, map: true, handicap: false },
     ]
-    const run = (raw) => sharedOutputs(raw, { username: 'alex_fairway', today: TODAY, posters })
+    const run = (raw, patchFilm = null) => sharedOutputs(raw, { username: 'alex_fairway', today: TODAY, posters, patchFilm })
     const want = await run(base)
+    const reading = shareReading(base)
+    const movedFuzzed = fuzzed(build(pid, { ...year, specs: moved(year.specs, seed * 7 + 3) }), seed * 7 + 4)
     const variants = [
       ['mirrored', build(pid, { ...year, specs: mirrored(year.specs) })],
       ['moved', build(pid, { ...year, specs: moved(year.specs, seed * 7 + 1) })],
       ['fuzzed', fuzzed(base, seed * 7 + 2)],
-      ['moved and fuzzed', fuzzed(build(pid, { ...year, specs: moved(year.specs, seed * 7 + 3) }), seed * 7 + 4)],
+      ['moved and fuzzed', movedFuzzed],
     ]
     for (const [what, raw] of variants) {
       const got = await run(raw)
-      expect([what, firstDifference(want, got)]).toEqual([what, null])
+      // (the share film's handicap reads otherwise only in a first season
+      // of 18s, whose new index is "built from N rounds", N its rated
+      // rounds: the exception, so the outputs with "Your handicap" on are
+      // left out of this one comparison)
+      const exception = shareReading(raw) !== reading
+      expect([what, exception && !/^first/.test(kind)]).toEqual([what, false])
+      const shown = exception ? (out) => keep(out, filmHandicapShown) : (out) => out
+      expect([what, firstDifference(shown(want), shown(got))]).toEqual([what, null])
+    }
+    // "Your handicap" off: the handicap and everything derived from it
+    // fuzzed, the film's own reading of it too, and every output with the
+    // switch off stays the same (round 3)
+    const off = switchedOff(want)
+    expect(Object.keys(off)).toHaveLength(4 + 1 + 1 + 1 + 1)
+    const offVariants = [
+      ['handicap fuzzed', () => run(handicapFuzzed(base, seed * 7 + 5))],
+      ['moved, fuzzed and handicap fuzzed', () => run(handicapFuzzed(movedFuzzed, seed * 7 + 6))],
+      ['the film\'s reading fuzzed', () => run(base, (film) => readingFuzzed(film, seed * 7 + 7))],
+      ['moved, fuzzed and the film\'s reading fuzzed', () => run(movedFuzzed, (film) => readingFuzzed(film, seed * 7 + 8))],
+    ]
+    for (const [what, get] of offVariants) {
+      expect([what, firstDifference(off, switchedOff(await get()))]).toEqual([what, null])
     }
   }, 20000)
 })
@@ -655,6 +794,34 @@ describe('the leaks the share-safe rule closed', () => {
       return buildPersona('5afe4040', specs, OPTS).raw
     }
     await same(year('mesa1'), year('mesa41'))
+  })
+})
+
+// A first season of 18s only: its new index is "built from N rounds", N
+// the year's rated rounds, and a private round's course decides whether
+// that round is rated (a differential needs its course's rating and
+// slope, and one outside -10 to 150 is none), so N is 5 or 4. That is the
+// handicap, the rule's exception: with "Your handicap" on the shared
+// handicap part says either. With it off, every output is the same
+// (review of the rule, round 3: no test changed a rated flag before)
+describe('the handicap, the rule\'s one exception', () => {
+  test('a new index\'s "built from N rounds", with "Your handicap" off', async () => {
+    const year = (rated) => buildPersona('5afe0b17', [
+      { c: 'papago', on: `${YEAR}-03-01`, score: 95 },
+      { c: 'grayhawk', on: `${YEAR}-04-12`, score: 92 },
+      { c: 'papago', on: `${YEAR}-06-07`, score: 90 },
+      { c: 'kenmac', on: `${YEAR}-07-11`, score: 88, private: true, rated },
+      { c: 'papago', on: `${YEAR}-09-20`, score: 93 },
+    ], { tenure: { joined_on: `${YEAR}-01-03`, rounds_before_year: 0 }, handicap: { start: null, end: 21.4 } }).raw
+    const built = (raw) => {
+      const film = buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: 'alex_fairway', today: TODAY })
+      return planFilm(forAudience(film, 'share'), { audience: 'share' }).beats.find((b) => b.id === 'handicap').facts.filter((f) => f.startsWith('built:'))
+    }
+    expect([built(year(true)), built(year(false))]).toEqual([['built:5'], ['built:4']])
+    const off = async (raw) => switchedOff(await sharedOutputs(raw, { username: 'alex_fairway', today: TODAY, posters: [{ courseNames: true, map: true, handicap: false }] }))
+    const a = await off(year(true))
+    expect(Object.keys(a)).toHaveLength(4 + 1 + 1 + 1 + 1)
+    expect(firstDifference(a, await off(year(false)))).toBeNull()
   })
 })
 

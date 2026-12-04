@@ -170,23 +170,31 @@ the poster and every picture show less than 3.6's second and third
 paragraphs list (no Dogleg Score, badges or weeks in a row anywhere
 shared; the courses counted are those with public rounds; without the
 year's rounds no best round or birdies on a picture), so the live text
-now lists more than is shown. Three things it doesn't name were already
-shown before the rule and are live today (none moves with a private
-round's day or course): a new index's "built from N rounds" (the shared
-handicap part and the stand-in's HANDICAP tile), how many of the public
-courses are abroad ("Across 3 states · 1 abroad"), and the simpler
-version after the film fails (the live third paragraph names only a
-phone that can't play the film). The proposed wording names all three.
-Two things can now appear where they didn't (both allowed by the live
-3.6, and the same whatever a private round's day or course): for a golfer
-with a course played only in private rounds, the shared film's states
-line ("across 3 states", "in Arizona") now names the public courses'
-states (before, it was left out for them); and on a stand-in picture, a
-public best round's score against par when a private round has the same
-score (the tie now always goes to the public round; before, the poster's
-stand-in left the to-par out for any tie, while the shared film and, on
-the live site, the early stand-in and the simpler version's picture
-already showed it). The proposed paragraphs are in
+now lists more than is shown. Four things it doesn't name were already
+shown before the rule and are live today: a new index's "built from N
+rounds" (the shared handicap part and the stand-in's HANDICAP tile; part
+of the handicap, the rule's one exception: it counts the year's rated
+rounds, private ones included, so a private round's course can change
+it), how many of the public courses are abroad ("Across 3 states · 1
+abroad"), eagles and holes in one in the video ("14 birdies & eagles",
+"Hole in one", "Eagle on a par 5"; the live second paragraph names only
+birdies), and the simpler version after the film fails (the live third
+paragraph names only a phone that can't play the film); none of the last
+three moves with a private round's day or course. The proposed wording
+names all four. Three things can now appear where they didn't (each the
+same whatever a private round's day or course): for a golfer with a
+course played only in private rounds, the shared film's states line
+("across 3 states", "in Arizona") now names the public courses' states
+(before, it was left out for them); on a stand-in picture, a public best
+round's score against par when a private round has the same score (the
+tie now always goes to the public round; before, the poster's stand-in
+left the to-par out for any tie, while the shared film and, on the live
+site, the early stand-in and the simpler version's picture already
+showed it), both allowed by the live 3.6; and on a picture, a hole in one
+named as one ("+ 1 hole in one", "+ 1 eagle, 1 hole in one" or a HOLE IN
+ONE tile), where the live picture counted it as an eagle ("+ 1 eagle";
+the live third paragraph says "birdies and eagles", and the proposed
+wording names holes in one). The proposed paragraphs are in
 [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04);
 the policy text is not edited until the founder approves them.
 
@@ -361,7 +369,8 @@ review had seen):
   came after (v1 gives a tie to the later round), so it told where the
   private round fell in the season. With no film data the tie can't be
   checked, so that picture never has the to-par now (`fallbackVsPar`;
-  since the share-safe rule `shareSafe.js` `pictureVsPar`).
+  since the share-safe rule `shareSafe.js` `pictureBest`, which has no
+  best round at all without the film's data).
   The lite film's stand-in had the same gap (no rounds to check a tie
   against); it now prints the score alone too (the same check: a film
   with no rounds). (The sixth review found one more: a year of more than
@@ -665,8 +674,9 @@ private round only):
   it, to the tied private round with the lowest score, never by day:
   round 1, below). Since the rule's review
   (round 0, below) the shared best round is picked again from the year's
-  rounds without a private round's records flag (`derive.js`
-  `pickShareHero`), and the pictures show that round (its to-par when it
+  rounds without a private round's records flag, and since round 2
+  without any round's (`derive.js` `pickShareHero`, `mayCount`), and the
+  pictures show that round (its to-par when it
   isn't private), never v1's `best_round`; without the year's rounds (the
   lite film, a year of more than 150 rounds, a picture before the film's
   data is built) nothing shared shows a best round, and never one from
@@ -727,8 +737,9 @@ shared, and the fixes keep the rule whole rather than narrowing it:
   public 66. Every shared output showed which. The shared best round is
   now picked from the year's rounds: every private 18 stands (since round
   1, one that could count on some course, from its own score and par), a
-  public 18 when it counts, a tie to the latest public round
-  (`pickShareHero`).
+  public 18 when it counts (since round 2, by the same test as a private
+  one: a public round's flag moves with a private round too, below), a
+  tie to the latest public round (`pickShareHero`).
   Without the year's rounds there is no shared best round: the lite
   film's share (and so a year of more than 150 rounds) has no best round
   part or BEST ROUND cell, and a picture made before the film's data has
@@ -792,35 +803,44 @@ at least one private round), each built the way the SQL builds it
 their month (so a month's private rounds come in the reverse order,
 every time; round 1), and moved to another day of
 their month and another course with the same par on every hole (an 18 or
-a nine-hole course played twice), their records flag flipped at random,
-and every value the rule says moves fuzzed (every round's Dogleg Score and
-badges, same-day counts, v1's weeks in a row, badges, best Dogleg Score
-round, course count, first and last days, which round of a tie is the
-best, `get_year_wrap`'s club and course order, counts, days, pars and hole
+a nine-hole course played twice), their records flag flipped at random
+(since round 2, a public hole-by-hole 18's too, from its own draw), and
+every value the rule says moves fuzzed (every round's Dogleg Score and
+badges, same-day counts, every 18's records flag, public or private
+(round 2), v1's weeks in a row, badges, best Dogleg Score round, average
+18-hole score, course count, first and last days, best round (any 18 of
+the year, or none: round 2; before, only which round of a tie),
+`get_year_wrap`'s club and course order, counts, days, pars and hole
 lengths, and its totals); then every shared output must be byte for byte
 the same: the share plan of all 8 switch sets, the poster and the end card
 as drawn, the stand-in picture with and without the film's data and with
 "Your handicap" on and off, the simpler version's picture, and the share
-text and file names. Plus eleven targeted pairs with the probes' numbers
-and the truncated film without its lite twin (59 tests, about 8 s). Of
-the eleven pairs, seven are leaks the rule closed (they differ at
+text and file names. Plus twelve targeted pairs with the probes' numbers
+and the truncated film without its lite twin (60 tests, about 8 s). Of
+the twelve pairs, seven are leaks the rule closed (they differ at
 `f1dd4a4` and on `origin/master`: every Dogleg Score; badges and weeks in
 a row; how many courses; the lite film's best round; a private birdie's
-hole number at a nine-hole course; the records flag; `get_year_wrap`'s
-40 courses), one is the leak round 1 found (two private nines tied on
-to-par), and three are guards that none of `origin/master`, `f1dd4a4`,
-`cf3341c`, `3956cdf` or `047f79a` failed (a tie with the best round, two
-public ties of it, a private round from other tees).
+hole number at a nine-hole course; a private round's records flag;
+`get_year_wrap`'s 40 courses), one is the leak round 1 found (two private
+nines tied on to-par), one the leak round 2 found (a public round's
+records flag, moved by a private round's day or course; it also checks
+the engine's own handicap with "Your handicap" off), and three are
+guards that none of `origin/master`, `f1dd4a4`, `cf3341c`, `3956cdf` or
+`047f79a` failed (a tie with the best round, two public ties of it, a
+private round from other tees).
 `FilmView.test.js` renders each fallback path (the film's data failing,
 preparing failing, the share film failing while the app film plays, a
 render error, the poster's fallback) for such a pair and compares the
-pictures and what the share sheet gets. The test as it is now, run
-against `f1dd4a4` (with its own picture options): 56 of its 59 tests
-fail (every seeded season, and every pair but the three guards); against
-`047f79a` (round 0's fixes): the 5 added in round 1 fail (the four
-tied-nines seasons and their pair). The leaks round 0 found are each
-caught by mutation (above), and so is round 1's (the old tie-break back
-fails those 5).
+pictures and what the share sheet gets. The test as it was at round 1,
+run against `f1dd4a4` (with its own picture options): 56 of its 59 tests
+failed (every seeded season, and every pair but the three guards);
+against `047f79a` (round 0's fixes): the 5 added in round 1 failed (the
+four tied-nines seasons and their pair). The test as it is now, run
+against `da8273e` (round 1's fixes): 20 of its 60 fail (19 seeded
+seasons, through the public records flags now moved and fuzzed, and
+round 2's pair). The leaks round 0 found are each caught by mutation
+(above), and so are round 1's (the old tie-break back fails those 5) and
+round 2's (reading a public round's flag again fails those 20).
 
 **Checks** (2026-12-04): Jest 157 suites, 2,892 tests passed, 1 todo;
 ESLint 0 errors (the 2 known AuthContext warnings); API tests 76 of 76;
@@ -868,14 +888,17 @@ only, rolled back and dropped), and smaller fixes:
   40) became the video's "Best round 40", the end card's BEST ROUND 40
   and the pictures' BEST ROUND tile, while the golfer's own film showed
   their real best (85). A private 18 now stands only when its own score
-  and par say it could count on some course (`privateMayCount`): 45 to
+  and par say it could count on some course (`privateMayCount`; since
+  round 2 `mayCount`, used for every 18): 45 to
   160 strokes (the engine's own bound) and no more than 10 under its par
   (the engine's lowest plausible differential, -10, at the neutral slope
   it uses for an unrated course). It reads only the round's score and
   par, which the rule holds fixed, so it stays share-safe. A private round
   more than 10 under par that did count (at a course rated well under its
-  par) is then not the shared best round; the golfer's film marks that
-  part "Different in your video".
+  par) is then not the shared best round while another 18 stands (with
+  none standing, the shared film shows the lowest 18 of all, so a nine
+  typed in as an 18 can still be it; round 2 corrected this "never"); the
+  golfer's film marks that part "Different in your video".
 - The pictures' birdies tile without a birdie: a year with an eagle but no
   birdie drew "BIRDIES 0 / + 1 eagle", and a hole in one was called an
   eagle there. Now an EAGLE / EAGLES tile with the count (and "incl. 1
@@ -907,9 +930,13 @@ only, rolled back and dropped), and smaller fixes:
   Share your 2026" sat above the top of its box, where no scroll reached
   it (already so on the live film). The box no longer centres the card;
   the card centres itself, so a tall one starts at the top and scrolls.
+  (That moved the Share button down: at 375x553 the bottom bar cut it,
+  33 of its 48 px showing; round 2 gives short screens a smaller
+  preview.)
 - Code: one `WRAP_CAPS` (`shareSafe.js` reads `normalizeWrap`'s, and
   `normalizeWrap.test.js` pins it to `year_wrap.sql`); `fallbackVsPar` is
-  gone (its tests use `pictureVsPar`); `bestFromV1`'s unused `source` is
+  gone (its tests used `pictureVsPar`, itself gone since round 2: they
+  read `standInShare(...).best`); `bestFromV1`'s unused `source` is
   gone; the plan's DOGLEG SCORE guard stays as a second lock.
 - Wording in these docs and the PR: the "never less" claim (three things
   shown and not named, all already live), the stand-in's to-par in a
@@ -936,9 +963,98 @@ fps sheets of the founder's film (app and "Preview what friends see"),
 video" in the founder's film, the shots part in `big`'s). No page
 errors. Founder renders stay outside the repo. Not reviewed yet.
 
+**Fixes from the rule's third review (round 2, 2026-12-04).** One more
+leak, found with the real engine (local test Postgres, synthetic golfers
+only, rolled back and dropped), and smaller fixes:
+- A public round's records flag. Since round 0 the shared best round read
+  no private round's flag, but still read a public 18's ("a public 18
+  when it counts"), on the belief that a public round's flag is its own.
+  It isn't: a hole-by-hole round's holes are capped by the golfer's index
+  on its day (net double bogey; par + 5 before there is an index), that
+  index counts private rounds, and a differential outside -10 to 150 is
+  none, so the round doesn't count. Real engine: two rated 2025 rounds
+  (100 and 102, no index yet), a public hole-by-hole 126 (7 on every
+  hole) on May 15 at a course of 18 par 3s (par 54, slope 55, rating
+  52), a public 155 on June 20, and a private 150 at a par-72 course on
+  May 3 (the 126's differential 96.6, it counts) or May 28 (none, it
+  doesn't), or on May 3 at another course with the same pars, slope 55
+  and rating 60 (none either). The video's best round read "126" with
+  its course, date and card, or "150" (score only); all 8 share plans,
+  the poster, the end card and every picture differed, "Your handicap"
+  off too. Now no round's records flag is read: an 18 stands for the
+  shared best round when its own score and par say it could count on
+  some course, public or private (`derive.js` `mayCount`, which was
+  `privateMayCount`: 45 to 160 strokes, no more than 10 under its par).
+  It needs a public 18 whose differential sits at the engine's edges
+  (about 150: a very high score on a course of slope about 79 or less;
+  or about -10); the founder's year has none (all 8 share plans, the
+  posters, end cards, every picture and the share text are byte for
+  byte the same as at `da8273e`). A side effect: a public 18 the engine
+  doesn't count (a differential outside -10 to 150 at its own course)
+  can now be the shared best round while the golfer's own film skips it
+  (that part is then marked "Different in your video"), and a public 18
+  more than 10 under its par that did count (at a course rated well
+  under par) is not the shared best round (Known limits).
+- The invariance test now flips a public hole-by-hole 18's records flag
+  when the private rounds move, fuzzes every 18's flag, public or
+  private, fuzzes v1's best round to any 18 of the year or none (and v1's
+  average 18-hole score), and has the real-engine pair (n1 and n2 by
+  day, n1 and n3 by course; with the engine's own handicap, 24.8, 23.8
+  and 22.8, every output with "Your handicap" off is checked the same
+  too). Run against `da8273e`, 20 of its 60 tests fail; reading a public
+  round's flag again fails the same 20. Persona rounds can take their
+  own card (`card`), since `makeCard` stays within par + 3 a hole.
+- The tap-through cards' last card at 375x553 (the simpler version, and
+  the stand-in story after a film failure): since round 1 it starts at
+  its top, which pushed Share down, cut by the bottom bar (33 of its 48
+  px showing; a tap on the strip still shared). On a screen 600 px tall
+  or less the preview is now 128 px wide (it was 160): Share sits at 404
+  to 452 px in a box ending at 493 (375x553) and 488 (375x548), fully in.
+  375x667, 390x664 and 390x844 are unchanged.
+- The pictures' BIRDIES tile: with an eagle and a hole in one it read "+
+  2 eagles", calling the hole in one an eagle (only a year whose eagles
+  were all holes in one named them). Now "+ 1 eagle, 1 hole in one"
+  (rich and richPrivate: "BIRDIES 12 / + 1 eagle, 1 hole in one"; the
+  only test personas that change). A year with no birdie keeps "EAGLES 2
+  / incl. 1 hole in one", as the film's "including 1 hole in one".
+- Code: `pictureVsPar` (only its tests used it) is gone; they read
+  `standInShare(...).best`.
+- Wording in these docs and the PR: the "never less" leftover in Known
+  limits; "none moves" for a new index's "built from N rounds" (it is
+  the handicap exception: a private round's course can change it);
+  eagles and holes in one named in the proposed 3.6 second paragraph
+  (the video names them; the live second paragraph names only birdies),
+  and in the lists of what is shown but not named and what can now
+  appear; "never the shared best" for a nine typed in as an 18 holds
+  only while another 18 stands (in a year with no such 18 the shared
+  film, as the golfer's own, shows the lowest 18); the Known limit on the
+  shared best round (it predated round 1's `privateMayCount`); the
+  `/recap` chunk size and the shots part's 7.0 s in `ai_context.md`.
+
+**Checks** (round 2 fixes, 2026-12-04): Jest 157 suites, 2,917 tests
+passed, 1 todo; ESLint 0 errors (the 2 known AuthContext warnings); API
+tests 76 of 76; production build OK (main bundle 253.46 kB gzip,
+unchanged; CSS 11.02 kB, about 20 B more; the `/recap` chunk 66.63 kB
+gzip, 0.05 kB more, 198,663 B raw). Shared outputs of all 24 test
+personas and the founder's year against `da8273e`: only the pictures of
+`rich` and `richPrivate` change (the BIRDIES line); every share plan,
+poster and end card is the same. From that build: the last card at
+375x553, 375x548, 375x667, 390x664 and 390x844 (the simpler version for
+`typical`, `allPrivate`, `v1Only` and `twoClubs`, the stand-in story for
+`typical`; Share fully in everywhere, and a tap on it shares); the
+pictures of `typical` with 2 birdies, an eagle and a hole in one (the
+simpler version and the poster's fallback), with an eagle and a hole in
+one but no birdie, with a hole in one alone, and of `rich` and
+`richPrivate`; 1 fps sheets of the real-engine pair as test personas
+(the app film and "Preview what friends see": the video's best round is
+the public 126 with its card in all three, the app film's 126, 150 or
+155, marked "Different in your video" when it differs). No page errors.
+Founder renders stay outside the repo. Not reviewed yet.
+
 **Privacy 3.6: proposed wording (not edited until the founder approves
-it).** The policy must say no less than is shown; since the rule it says
-more (Dogleg Score, badges, weeks in a row, every course). Since the
+it).** The policy should name everything that is shown. Since the rule
+the live text also lists things that are no longer shown (Dogleg Score,
+badges, weeks in a row, every course). Since the
 rule's first review (round 0) the second paragraph lists a private
 round's totals in full, names the handicap's "built from N rounds" line
 (a first index's, shown in the live film too), and its exception covers
@@ -950,8 +1066,16 @@ courses are abroad (shown before the rule, and live), and the third says
 that a new index is new or how many rounds it is built from, and names
 holes in one with the birdies and eagles (a picture with no birdie now
 says EAGLE or HOLE IN ONE; with birdies, "+ 1 hole in one" when every
-eagle was one). Everything else in both paragraphs was checked against
-what the code shows (round 1). Proposed second paragraph, in full:
+eagle was one, and since round 2 "+ 1 eagle, 1 hole in one" when not).
+Since round 2 the second paragraph also names eagles and
+holes in one with the birdies (the video says "14 birdies & eagles",
+"Hole in one", "Eagle on a par 5", and a private hole of the year
+"Eagle" or "Hole in one"; the live second paragraph, and the proposal
+until round 2, named only birdies), and its claim that nothing but the
+handicap moves with a private round's day or course is true again (a
+public round's records flag no longer decides the shared best round).
+Everything else in both paragraphs was checked against what the code
+shows (rounds 1 and 2). Proposed second paragraph, in full:
 
 > At the end of the film, your phone makes a picture of it and, when it
 > can, a video. They stay on your phone: we never receive them. Nothing is
@@ -960,22 +1084,23 @@ what the code shows (round 1). Proposed second paragraph, in full:
 > rounds and holes, by month; whether this was your first season on
 > Dogleg; your best round's score, its score against par, course, date and
 > scorecard, and the milestone its score reached (such as "Broke 90");
-> your best score on each hole of one course; your birdies, with the
-> course, the month, the hole's length and how hard the hole is; the pars
-> you made; the courses of your rounds that aren't private, how many of
-> those rounds at each, and the length of those courses and their holes;
-> the states those courses are in, and how many are abroad; a map of them,
-> with the dates of the rounds it replays and the distances between your
-> courses; and your handicap index, how it changed during the year and,
-> for an index that is new this year, how many rounds it is built from.
-> Apart from your handicap, they show nothing that would change if a
-> private round had been played on another day of the same month, or at
-> another course with the same par and score on every hole: so never a
-> Dogleg Score, your badges or how many weeks in a row you played. Before
-> you share, you can leave out course names (which also takes the names
-> and dates off the map), the map, and your handicap. From a private
-> round, they show only its numbers and its month: it counts in your
-> totals (of rounds, holes, shots, birdies, eagles and pars), its birdies
+> your best score on each hole of one course; your birdies, eagles and
+> holes in one, with the course, the month, the hole's length and how hard
+> the hole is; the pars you made; the courses of your rounds that aren't
+> private, how many of those rounds at each, and the length of those
+> courses and their holes; the states those courses are in, and how many
+> are abroad; a map of them, with the dates of the rounds it replays and
+> the distances between your courses; and your handicap index, how it
+> changed during the year and, for an index that is new this year, how
+> many rounds it is built from. Apart from your handicap, they show
+> nothing that would change if a private round had been played on another
+> day of the same month, or at another course with the same par and score
+> on every hole: so never a Dogleg Score, your badges or how many weeks in
+> a row you played. Before you share, you can leave out course names
+> (which also takes the names and dates off the map), the map, and your
+> handicap. From a private round, they show only its numbers and its
+> month: it counts in your totals (of rounds, holes, shots, birdies,
+> eagles, holes in one and pars), its birdies, eagles and holes in one
 > show by hole number, and its score shows if it was your best; never its
 > course, the day you played it, its scorecard or its place on the map.
 > They never include other golfers' names, your photos, or your weekdays,
@@ -1901,22 +2026,31 @@ The known limits below cover both.
   film, a year of more than 150 rounds) shows rounds, holes, strokes, the
   handicap and reactions only. Privacy 3.6's second and third paragraphs
   still list "Dogleg Score", "badges", "weeks in a row" and every course,
-  so the policy says more than is shown, never less, until the founder
-  approves the proposed wording (in the share-safe rule's section above).
+  so the live text lists more than is shown. A few things shown, all live
+  before the rule, are not named in it (a new index's "built from N
+  rounds", how many public courses are abroad, eagles and holes in one in
+  the video, the simpler version after the film fails), and one is new
+  (a picture names a hole in one, where it counted it as an eagle); see
+  the share-safe rule's section. The proposed wording names them.
 - The shared best round can be another round than the golfer's own
-  film's: a private 18 whose differential is implausible (about 10 or
-  more strokes under its course's rating, or about 133 to 160 on a course
-  of slope 75 or less) doesn't count for records, so v1 and the app film
-  skip it, but the shared film can't tell that from its course and shows
-  it (score only) when it is the lowest. The app film then marks its best
-  round part "Different in your video". A public 18's own records flag
-  is still read: with hole scores, its differential caps blow-up holes
-  using the handicap index on its day, which counts private rounds, so a
-  public round right at that plausibility edge could in theory count or
-  not with a private round's day (the handicap reaching into it; no
-  probe found one). The handicap's "built from N rounds" (a first
-  index's) counts the year's rated rounds, which a private round's
-  course decides: it is part of the handicap, the rule's exception.
+  film's. The shared film reads no round's records flag (a private
+  round's moves with its course; a public hole-by-hole round's with the
+  index on its day, which counts private rounds: round 2 of the rule's
+  review). It reads only each 18's own score and par (`mayCount`: 45 to
+  160 strokes, no more than 10 under its par). So an 18 that doesn't
+  count at its course (10 or more under a rating well below its par, or
+  a differential over 150, which needs a course of slope about 79 or
+  less, or, with hole scores, no index yet on its day) can still be the
+  shared best round (a private one with its score only), and an 18 more
+  than 10 under its par that did count (at a course rated well under
+  par) is never the shared best round while another 18 stands. In a
+  year where no 18 stands, the shared film shows the lowest of all the
+  18s, so a nine typed in as an 18 (a 40) can then be the shared best
+  round. Whenever the two differ, the app film marks its best round part
+  "Different in your video". The handicap's "built from N rounds"
+  (a first index's) counts the year's rated rounds, which a private
+  round's course decides: it is part of the handicap, the rule's
+  exception.
 - The Feed banner ("Your 2026 film is ready") asks again only when it
   mounts: after a new golfer's first saved rounds it shows on the next
   reload, or when the Feed switches from its empty view to its list, not

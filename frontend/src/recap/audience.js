@@ -26,7 +26,7 @@
 //   falls among the public rounds' days; the B4 cells and pars rows are
 //   worked out again in that order;
 // - the best round (shareSafe.js safeBest, picked again by derive.js
-//   pickShareHero: never a private round's records flag, a tie always to
+//   pickShareHero: never a round's records flag, a tie always to
 //   the latest public round, never to a private round by its day): a
 //   private hero keeps only its score and the tag that score gives
 //   ("Broke 90"); no to-par, card, course or date;

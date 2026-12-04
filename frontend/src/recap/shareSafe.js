@@ -48,13 +48,16 @@
 //   rounds to count them from (the lite film, a year of more than 150
 //   rounds) no count at all;
 // - whether a round "counts for records" (an 18 with a plausible
-//   differential, from its course's rating and slope): v1's best_round is
-//   the lowest counting 18, so a private round's course could decide
-//   which round it is. The shared best round is picked again from the
-//   year's rounds without that flag for private rounds (a private 18
-//   stands when its own score and par say it could count somewhere), a
-//   tie going to the latest public round, else to the tied private round
-//   with the lowest score, never by date (derive.js pickShareHero); the
+//   differential): v1's best_round is the lowest counting 18. A private
+//   round's own flag moves with its course's rating and slope, and a
+//   public hole-by-hole round's with the golfer's index on its day (each
+//   hole is capped by it, and it counts private rounds: a public 126 at a
+//   par-54 course counted with a private round on May 3 and not with it
+//   on May 28), so no round's flag is ever read. The shared best round is
+//   picked again from the year's rounds (an 18 stands when its own score
+//   and par say it could count somewhere, public or private), a tie going
+//   to the latest public round, else to the tied private round with the
+//   lowest score, never by date (derive.js pickShareHero, mayCount); the
 //   order of private rounds' days decides nothing; without the year's
 //   rounds (the lite film, a year of more than 150 rounds, a picture
 //   before the film's data is built) nothing shared shows a best round;
@@ -104,8 +107,8 @@ function yearRounds(film) {
 }
 
 // The best round as it may be shared (derive.js pickShareHero: never a
-// private round's records flag, a tie to the latest public round, never
-// to a private round by its day): a private one keeps only its score and
+// round's records flag, a tie to the latest public round, never to a
+// private round by its day): a private one keeps only its score and
 // the tag its score gives; no Dogleg Score; no tag from a badge
 function safeBest(rounds) {
   const picked = pickShareHero(rounds)
@@ -128,8 +131,8 @@ function safeBest(rounds) {
 }
 
 // The lite film's share (no rounds, v1 numbers only): no best round (v1's
-// best_round is the lowest counting 18, and whether a private round counts
-// moves with its course), no birdies, eagles or pars (v1 counts no
+// best_round is the lowest counting 18, and whether a round counts moves
+// with a private round's course and day), no birdies, eagles or pars (v1 counts no
 // nine-hole course's card), no course count (v1's counts private rounds'
 // courses) and so no courses part. What is left: the rounds by month, the
 // totals of rounds, holes and shots, and the handicap
@@ -221,12 +224,13 @@ export function shareSafeFilm(film) {
 const count = (v) => (Number.isInteger(v) && v > 0 ? v : 0)
 
 // The best round a picture may show: the shared best round
-// (pickShareHero) when it is an 18 that stands (a public one that counts,
-// or a private one), as v1's best round always was an 18; its to-par only
-// when it isn't private (from its own par, as the shared film's). Never
-// without the year's rounds (no film data: buildFilmData threw, or the lite
-// film; nor a year of more than 150 rounds): v1's best_round is the lowest
-// counting 18, and whether a private round counts moves with its course
+// (pickShareHero) when it is an 18 that stands (its own score and par say
+// it could count somewhere), as v1's best round always was an 18; its
+// to-par only when it isn't private (from its own par, as the shared
+// film's). Never without the year's rounds (no film data: buildFilmData
+// threw, or the lite film; nor a year of more than 150 rounds): v1's
+// best_round is the lowest counting 18, and whether a round counts moves
+// with a private round's course and day
 export function pictureBest(film) {
   const rounds = yearRounds(film)
   const b = rounds ? safeBest(rounds) : null
@@ -234,11 +238,6 @@ export function pictureBest(film) {
   const h = b.hero
   const vsPar = h.private !== true && Number.isInteger(h.par) && Number.isInteger(h.score) ? h.score - h.par : null
   return Object.freeze({ score: h.score, vsPar })
-}
-
-// Whether a picture prints the best round's to-par (pictureBest)
-export function pictureVsPar(film) {
-  return pictureBest(film)?.vsPar != null
 }
 
 // How many courses a picture may say: the clubs with public rounds, from

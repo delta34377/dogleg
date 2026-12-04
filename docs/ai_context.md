@@ -1350,13 +1350,18 @@ season's dates, the banner's hide flag and `checkRecapReady`, one
   its score says ("Broke 90", never a badge's "First time under 80",
   "Personal best" or "Course best": `shareSafe.js` `safeBest`), it has no
   Dogleg Score chip, and the shared best round is picked again from the
-  year's rounds (`derive.js` `pickShareHero`): a private round's records
-  flag (`counts`, which needs a plausible differential from its course's
-  rating and slope) is never read (a private 18 stands when its own score
-  and par say it could count somewhere, `privateMayCount`: 45 to 160
-  strokes and no more than 10 under its par, so a nine typed in as an 18
-  never becomes the shared best), and a tie always goes to the latest
-  public round, else to the tied private round with the lowest score
+  year's rounds (`derive.js` `pickShareHero`): no round's records flag
+  (`counts`, which needs a plausible differential) is ever read, public or
+  private (a private round's moves with its course's rating and slope; a
+  public hole-by-hole round's with the golfer's index on its day, which
+  caps its holes and counts private rounds: a public 126 at a par-54
+  course counted with a private 150 on May 3 and not with it on May 28);
+  an 18 stands when its own score and par say it could count somewhere
+  (`mayCount`: 45 to 160 strokes and no more than 10 under its par, so a
+  nine typed in as an 18 never becomes the shared best while an 18
+  stands; with none standing, the lowest 18 of all), and a tie always
+  goes to the latest public round, else to the tied private round with
+  the lowest score
   (then id), never by day (two private nines tied on to-par, 41 on a
   par 35 and 42 on a par 36, shared the later one's score); a private B4 cell's number is the hole of the round (its
   slot, 1 to 18), never a nine-hole course's own number (`audience.js`
@@ -1449,7 +1454,8 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   "My season in golf" (or "My first season on Dogleg"), the handle, and a
   dogleg hole drawn from above, the ball's dotted path drawing down its
   fairway.
-- B2 every shot, 6.5 s (2+ rounds): the stroke count runs 1, 2, 3 ... up
+- B2 every shot, 6.5 s (2+ rounds; 7.0 s when no best round part
+  follows: the lite film's share): the stroke count runs 1, 2, 3 ... up
   to the year's total while towers of rounds build, one column per month,
   each round a block as tall as its strokes; one line under them ("11
   rounds in 9 months").
@@ -1592,11 +1598,13 @@ rounds, holes, strokes, handicap and reactions only; `YearRecap`
 rounds, holes, strokes, REACTIONS, HANDICAP, and only with the year's
 rounds (not the lite film, not a year of more than 150 rounds) the clubs
 with public rounds, the best round (`pictureBest`: the shared best round,
-`pickShareHero`, when it is an 18 that stands; its to-par only when it
-isn't private, from its own par) and BIRDIES (the film's own counts,
-`pictureHoles`, eagles with holes in one; never v1's, which leave out
-every card of 9 pars; no tile at 0: with no birdie, an EAGLE(S) or
-HOLE(S) IN ONE tile instead); never WEEK STREAK, BADGES or BEST
+`pickShareHero`, when it is an 18 that stands, `mayCount`; its to-par
+only when it isn't private, from its own par) and BIRDIES (the film's
+own counts, `pictureHoles`, eagles with holes in one; never v1's, which
+leave out every card of 9 pars; its line names a hole in one, never
+calls it an eagle: "+ 1 eagle, 1 hole in one"; no tile at 0: with no
+birdie, an EAGLE(S) tile, "incl. 1 hole in one", or HOLE(S) IN ONE
+instead); never WEEK STREAK, BADGES or BEST
 DOGLEG SCORE; at most four tiles, two to a row, an odd last one across
 the row, one row 170 u tall and the block in the middle of the band, the
 label, number and line of a tile one block in its middle
@@ -1646,7 +1654,9 @@ and badge milestones: a shared tag is `scoreTag` only), weeks in a row, a
 course count with private rounds' courses (shared counts and states are
 the clubs with public rounds), a private-only club, v1's `best_round`
 (the lowest counting 18: whether a private 18 counts moves with its
-course; the shared best round is `pickShareHero`'s), v1's hole counts
+course, and a public hole-by-hole 18's with the index on its day; the
+shared best round is `pickShareHero`'s, which reads no records flag),
+v1's hole counts
 (`get_year_recap` counts only cards of 18 pars, so a hole-by-hole round
 at a nine-hole course is left out; the pictures take the film's own),
 a private cell's course hole number (its slot instead), the private
@@ -1679,16 +1689,22 @@ its private rounds' days mirrored within their month (a month's private
 rounds in the reverse order, every time), and moved
 within their month and to another course with the same par on every hole
 (a par-72 18, or between Encanto's 18 and the nine-hole Winter Park
-played twice) with their records flag flipped at random, and every unsafe
-value fuzzed, and every shared output (`__fixtures__/sharedOutputs.js`:
+played twice) with their records flag flipped at random (and a public
+hole-by-hole 18's, which the index on its day decides), and every unsafe
+value fuzzed (every 18's records flag, public or private, and v1's best
+round as any 18 or none, among them), and every shared output
+(`__fixtures__/sharedOutputs.js`:
 the 8 share plans, the poster and the end card as drawn, the stand-in
 with and without the film's data and "Your handicap" on and off, the
 simpler picture, the share text and file names) byte for byte the same;
-plus eleven pairs with the real engine's numbers: seven leaks the rule
+plus twelve pairs with the real engine's numbers: seven leaks the rule
 closed (they differ at `f1dd4a4` and on `origin/master`: Dogleg Scores,
 badges and weeks in a row, the course count, the lite hero, a nine-hole
-course played twice, the records flag, the 40-course list), one its
-round 1 review found (two private nines tied on to-par), and three
+course played twice, a private round's records flag, the 40-course
+list), one its round 1 review found (two private nines tied on to-par),
+one its round 2 review found (a public round's records flag, moved by a
+private round's day or course; also checked with the engine's own
+handicap and "Your handicap" off), and three
 guards that none of `origin/master`, `f1dd4a4`, `cf3341c`, `3956cdf` or
 `047f79a` failed (a tie with the best round, two public ties, a private
 round from other tees); and the truncated film without its lite twin.
@@ -1871,11 +1887,12 @@ registration in `src/serviceWorkerRegistration.js`):
 - It stores this build's `index.html` and `/static` files (Cache Storage
   `workbox-precache-v2-…`): the app's own code, no personal data. Measured
   on the Daylight build (2026-12-04, `claude/sleepy-carson-xx3ek6` with the
-  share-safe rule and the seventh review's fixes): 37 files, about 2.3 MB
+  share-safe rule, the seventh review's fixes and the rule's review rounds
+  0 to 2): 37 files, about 2.3 MB
   on the phone, about 717 kB to download with default gzip (32 files, 1.8
   MB and 535 kB before the year-in-review film; the live build, before
   Daylight: 36 files, 687 kB). The film's share of that: the `/recap`
-  chunk (197 kB, 66.3 kB gz), Mediabunny (228 kB, 59 kB
+  chunk (199 kB, 66.6 kB gz), Mediabunny (228 kB, 59 kB
   gz), the US map (36 KB, 11 KB gz), the Outfit ExtraBold font (14 KB) and
   the dog (`art/dogleg-dog.png`, 25 KB). Many more entries than the build's
   `asset-manifest.json` lists can be normal after a failed install (the

@@ -146,9 +146,10 @@ const nextCode = () => {
   return `R${String(codeSeq).padStart(5, '0')}`
 }
 
-// spec: { c: course id, on, score, hbh?, holes?, specials?, private?, badges?, dog?, rated?, back?, teeYards?, teePars? }
+// spec: { c: course id, on, score, hbh?, holes?, specials?, card?, private?, counts?, badges?, dog?, rated?, back?, teeYards?, teePars? }
 // (teePars: tees whose pars differ from the course's, e.g. a par-5 first
-// hole from the forward tees)
+// hole from the forward tees; card: an 18's hole scores as given, adding
+// up to its score, instead of makeCard's, which stays within par + 3)
 function buildRound(pid, i, spec) {
   const course = { ...COURSES[spec.c], ...(spec.teePars ? { pars: spec.teePars } : {}) }
   const club = CLUBS[course.club]
@@ -164,7 +165,8 @@ function buildRound(pid, i, spec) {
   const nineCourse = course.num_holes === 9
   if (hbh) {
     const slots = holes === 18 ? null : (spec.back ? [9, 10, 11, 12, 13, 14, 15, 16, 17] : [0, 1, 2, 3, 4, 5, 6, 7, 8])
-    scores = makeCard(course.pars, spec.score, { specials: spec.specials || {}, slots })
+    scores = spec.card ? spec.card.slice() : makeCard(course.pars, spec.score, { specials: spec.specials || {}, slots })
+    if (sum(scores) !== spec.score) throw new Error(`buildRound: a card of ${sum(scores)} for a score of ${spec.score}`)
     pars = course.pars.map((p, k) => (scores[k] === null ? null : p))
     if (holes === 18) {
       f9 = sum(scores.slice(0, 9))

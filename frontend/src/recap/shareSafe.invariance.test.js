@@ -23,15 +23,20 @@
 //   a nine-hole course played twice when its nine is the 18's front and
 //   back), which may give it another records flag (whether it "counts"
 //   needs a plausible differential from the course's rating and slope),
+//   and may give a public hole-by-hole 18 another one too (its holes are
+//   capped by the golfer's index on its day, which counts private rounds,
+//   and a differential over 150 is none; review of the rule, round 2),
 //   and the year is built again;
 // - every value the rule says moves with that is fuzzed, whatever it is:
 //   every round's Dogleg Score, strokes better than usual, badges and
-//   same-day count; v1's weeks in a row, badges count and list, best Dogleg
-//   Score round, average Dogleg Score, course count, first and last day,
-//   most played course and which of a tied best round's rounds it names;
-//   get_year_wrap's club and course order, their round counts (private
-//   ones counted), first and last days, a course's pars and hole lengths
-//   (from its newest round, private or not), and the club and course totals;
+//   same-day count, and every 18's records flag, public or private; v1's
+//   weeks in a row, badges count and list, best Dogleg Score round,
+//   average Dogleg Score and 18-hole score, course count, first and last
+//   day, most played course and best round (any 18, or none: the lowest
+//   counting 18); get_year_wrap's club and course order, their round
+//   counts (private ones counted), first and last days, a course's pars
+//   and hole lengths (from its newest round, private or not), and the club
+//   and course totals;
 // and every shared output must be byte for byte the same
 // (__fixtures__/sharedOutputs.js): the share plan of all 8 switch sets, the
 // poster and the end card as drawn, the picture that stands in for the
@@ -192,12 +197,17 @@ function season(seed, kind) {
 // at another course with the same par on every hole (an 18 or a nine-hole
 // course played twice), where its 18 may or may not count for records
 // (the course's rating and slope decide whether its differential is
-// plausible). A private round at a Texas course of a year of more than 40
-// moves to another of them (same pars)
+// plausible), and so may a public hole-by-hole 18 (its holes are capped
+// by the index on its day, which counts the private rounds before it). A
+// private round at a Texas course of a year of more than 40 moves to
+// another of them (same pars)
 function moved(specs, seed) {
   const r = rng(seed)
+  // (the public rounds' flags from their own draw, so the private rounds
+  // move as they did before round 2)
+  const rp = rng(seed ^ 0x2b1c)
   return specs.map((s) => {
-    if (!s.private) return s
+    if (!s.private) return s.holes === 18 && s.hbh ? { ...s, counts: rp() < 0.5 } : s
     const family = SYN.includes(s.c) ? SYN : familyOf(s.c)
     return {
       ...s,
@@ -246,18 +256,20 @@ function fuzzed(raw, seed) {
   x.first_round_on = day()
   x.last_round_on = day()
   x.most_played_course = r() < 0.2 ? null : { course_id: 'course-x', course_name: 'Somewhere', club_name: 'Somewhere Golf Club', rounds: int(r, 9), best_score: 80 + int(r, 20), private_only: r() < 0.5 }
+  x.avg_score_18 = r() < 0.2 ? null : 70 + int(r, 600) / 10
   const rounds = x.wrap ? x.wrap.rounds : null
-  if (x.best_round) {
-    // v1's best round is the later of a tie: a private round's day decides
-    // whether that is the latest public round of the tie or a private one
-    const tied = (rounds || []).filter((t) => t.holes === 18 && t.counts && t.score === x.best_round.total_score)
-    const latestPublic = tied.filter((t) => !t.private).slice(-1)
-    const can = [...latestPublic, ...tied.filter((t) => t.private)]
-    const t = can.length ? pick(r, can) : null
+  // v1's best round is the lowest counting 18 (the later of a tie), and
+  // every 18's records flag can move (a private round's with its course,
+  // a public hole-by-hole round's with the index on its day): any 18 of
+  // the year, or none
+  const eighteens = (rounds || []).filter((t) => t.holes === 18)
+  if (eighteens.length) {
+    const t = r() < 0.15 ? null : pick(r, eighteens)
     x.best_round = t
-      ? { ...x.best_round, id: t.id, short_code: t.code, par: t.par ?? 72, vs_par: t.score - (t.par ?? 72), played_at: t.on, course_id: t.course_key, course_name: t.course, club_name: t.club, is_private: t.private }
-      : { ...x.best_round, played_at: day(), course_name: 'Somewhere', vs_par: x.best_round.vs_par + int(r, 5) - 2, is_private: r() < 0.5 }
-    x.best_round.dogleg_score = dec(r)
+      ? { ...(x.best_round || {}), id: t.id, short_code: t.code, total_score: t.score, par: t.par ?? 72, vs_par: t.score - (t.par ?? 72), played_at: t.on, course_id: t.course_key, course_name: t.course, club_name: t.club, dogleg_score: dec(r), is_private: t.private }
+      : null
+  } else if (x.best_round) {
+    x.best_round = { ...x.best_round, played_at: day(), course_name: 'Somewhere', vs_par: x.best_round.vs_par + int(r, 5) - 2, is_private: r() < 0.5, dogleg_score: dec(r) }
   }
   x.best_dogleg_round = r() < 0.2 ? null : {
     id: 'dog-x', short_code: 'DOGX', dogleg_score: dec(r), strokes_vs_usual: dec(r) - 5, total_score: 70 + int(r, 40),
@@ -269,6 +281,9 @@ function fuzzed(raw, seed) {
       t.better = r() < 0.15 ? null : dec(r) - 5
       t.badges = BADGES.filter(() => r() < 0.2)
       t.same_day = 1 + int(r, 4)
+      // (any 18's records flag, public or private: review of the rule,
+      // round 2)
+      if (t.holes === 18) t.counts = r() < 0.5
     }
     x.wrap.clubs = shuffle(r, x.wrap.clubs).map((c) => ({ ...c, rounds: c.public_rounds + int(r, 4), first_on: day(), last_on: day() }))
     x.wrap.clubs_total += int(r, 3)
@@ -348,11 +363,13 @@ describe('the share-safe rule: a private round\'s day and course, and every valu
 // the code, or guards a way it could: seven differ at f1dd4a4 (before the
 // rule) and on origin/master (every Dogleg Score; badges and weeks in a
 // row; how many courses; the lite film's best round; a private birdie's
-// hole number at a nine-hole course; the records flag; get_year_wrap's 40
-// courses), one differed after the rule's round 0 (two private nines tied
-// on to-par), and three are guards that none of origin/master, f1dd4a4,
-// cf3341c, 3956cdf or 047f79a failed (a tie with the best round, two
-// public ties of it, a private round from other tees).
+// hole number at a nine-hole course; a private round's records flag;
+// get_year_wrap's 40 courses), one differed after the rule's round 0 (two
+// private nines tied on to-par), one after its round 1 (a public round's
+// records flag, moved by a private round's day or course), and three are
+// guards that none of origin/master, f1dd4a4, cf3341c, 3956cdf or 047f79a
+// failed (a tie with the best round, two public ties of it, a private
+// round from other tees).
 describe('the leaks the share-safe rule closed', () => {
   const specs = (privOn, privCourse) => [
     { c: 'papago', on: `${YEAR}-03-01`, score: 95, hbh: true, specials: { 3: 2 } },
@@ -492,6 +509,68 @@ describe('the leaks the share-safe rule closed', () => {
       expect([yes.best_round.total_score, no.best_round.total_score]).toEqual([priv, scores[0]])
       await same(yes, no)
     }
+  })
+
+  // The review of the rule, round 2 (real engine, synthetic golfers n1, n2
+  // and n3): a public round's records flag moves too. A hole-by-hole
+  // round's holes are capped by the golfer's index on its day (net double
+  // bogey; par + 5 before there is an index), that index counts private
+  // rounds, and a differential over 150 is none, so the round doesn't
+  // count. Two rated rounds in 2025 (100 and 102: no index yet), a public
+  // hole-by-hole 126 (7 on every hole) on May 15 at a course of 18 par 3s
+  // (par 54, slope 55, rating 52), a public 155 at a par-72 course on June
+  // 20, and a private 150 at that par-72 course on May 3 (an index before
+  // May 15: the 126's differential is 96.6, and it counts; v1's best round
+  // is the 126) or May 28 (no index on May 15: the 126 has no
+  // differential and doesn't count; v1's best is the private 150), or on
+  // May 3 at a course with the same pars, slope 55 and rating 60 (the 150
+  // itself has no differential, so no index on May 15 either; v1's best
+  // is the public 155). The shared best round read "Best round: 126" with
+  // its course, date and card, or "Best round: 150" (all 8 share plans,
+  // the poster, the end card and every picture differed, "Your handicap"
+  // off too). Now no round's records flag is read
+  test('a public round\'s records flag, moved by a private round\'s day or course', async () => {
+    CLUBS.cholla = { club_key: 'club-cholla', name: 'Cholla Flats Golf Club', lat: 33.52, lng: -111.86, state: 'AZ', country: 'USA' }
+    COURSES.cholla = {
+      club: 'cholla', course_key: 'course-cholla', course: 'Cholla Flats Par 3', num_holes: 18, pars: Array(18).fill(3),
+      si: Array.from({ length: 18 }, (_, i) => i + 1), tee_yards: Array(18).fill(120),
+    }
+    // (the real engine's flags for each world; the handicap and which
+    // rounds are rated are its own too, below)
+    const world = { n1: ['papago', `${YEAR}-05-03`, true, true], n2: ['papago', `${YEAR}-05-28`, true, false], n3: ['grayhawk', `${YEAR}-05-03`, false, false] }
+    const INDEX = { n1: 24.8, n2: 23.8, n3: 22.8 }
+    const year = (w, { realHandicap = false } = {}) => {
+      const [privCourse, privOn, privCounts, pubCounts] = world[w]
+      const rated = (flag) => (realHandicap ? flag : true)
+      return buildPersona('5afe0126', [
+        { c: privCourse, on: privOn, score: 150, private: true, counts: privCounts, rated: rated(privCounts) },
+        { c: 'cholla', on: `${YEAR}-05-15`, score: 126, hbh: true, card: Array(18).fill(7), counts: pubCounts, rated: rated(pubCounts) },
+        { c: 'papago', on: `${YEAR}-06-20`, score: 155 },
+      ], { tenure: { joined_on: '2025-08-01', rounds_before_year: 2 }, handicap: { start: null, end: realHandicap ? INDEX[w] : 24.8 } }).raw
+    }
+    // (v1's best round in each world, as the real engine gave it)
+    const v1Best = (raw) => [raw.best_round.total_score, raw.best_round.is_private]
+    expect([v1Best(year('n1')), v1Best(year('n2')), v1Best(year('n3'))]).toEqual([[126, false], [150, true], [155, false]])
+    await same(year('n1'), year('n2'))
+    await same(year('n1'), year('n3'))
+    // ...and with the engine's own handicap (24.8, 23.8, 22.8, and which
+    // rounds are rated: the exception), every output with "Your handicap"
+    // off is the same too
+    const off = async (raw) => {
+      const out = await sharedOutputs(raw, { username: 'alex_fairway', today: TODAY, posters: [{ courseNames: true, map: true, handicap: false }] })
+      return Object.fromEntries(Object.entries(out).filter(([k]) => /^(plan|poster|end):..h$/.test(k) || k === 'standIn:off' || k === 'files'))
+    }
+    const real = await off(year('n1', { realHandicap: true }))
+    expect(Object.keys(real)).toHaveLength(4 + 1 + 1 + 1 + 1)
+    for (const w of ['n2', 'n3']) expect([w, firstDifference(real, await off(year(w, { realHandicap: true })))]).toEqual([w, null])
+    // (the shared best round: the public 126, with its card, in all three)
+    const shared = (raw) => {
+      const film = buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: 'alex_fairway', today: TODAY })
+      const best = planFilm(forAudience(film, 'share'), { audience: 'share' }).beats.find((b) => b.id === 'best')
+      return [best.data.score, best.caption]
+    }
+    expect(shared(year('n2'))).toEqual(shared(year('n1')))
+    expect(shared(year('n1'))[0]).toBe('126')
   })
 
   // Two public rounds tie the best (88, March and June) and a private 88

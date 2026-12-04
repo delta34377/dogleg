@@ -530,11 +530,15 @@ describe('the share image', () => {
     const counts = (birdies, eagles, aces) => filmWithBest(79, { counts: { birdies, eagles, aces, pars: 7 } })
     // v1's numbers never count
     expect(tile({ ...FULL, birdies: 2, eagles: 0 }, filmWithBest())).toEqual({ label: 'BIRDIES', value: '23', sub: '+ 1 eagle' })
-    // holes in one count with the eagles, as v1 counted them
-    expect(tile(FULL, filmWithBest(79, { counts: { birdies: 3, eagles: 1, aces: 1, pars: 9 } })).sub).toBe('+ 2 eagles')
-    // ...and a hole in one alone is called one
+    // a hole in one is always named, never called an eagle (review of the
+    // rule, round 2: an eagle and a hole in one read "+ 2 eagles")
+    expect(tile(FULL, counts(3, 1, 1))).toEqual({ label: 'BIRDIES', value: '3', sub: '+ 1 eagle, 1 hole in one' })
+    expect(tile(FULL, counts(2, 1, 2)).sub).toBe('+ 1 eagle, 2 holes in one')
+    expect(tile(FULL, counts(2, 3, 1)).sub).toBe('+ 3 eagles, 1 hole in one')
     expect(tile(FULL, counts(3, 0, 1)).sub).toBe('+ 1 hole in one')
     expect(tile(FULL, counts(3, 0, 2)).sub).toBe('+ 2 holes in one')
+    expect(tile(FULL, counts(3, 2, 0)).sub).toBe('+ 2 eagles')
+    expect(tile(FULL, counts(3, 0, 0)).sub).toBeNull()
     // none: no tile (a year of pars only)
     expect(tile(FULL, counts(0, 0, 0))).toBeNull()
     // no birdie: the tile names what there was, never "BIRDIES 0"

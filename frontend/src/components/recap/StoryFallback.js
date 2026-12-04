@@ -341,8 +341,12 @@ export function recapShareTiles(share) {
   // v1 counts them; aces: how many of those were holes in one)
   const aces = Math.min(Number.isInteger(s.aces) && s.aces > 0 ? s.aces : 0, s.eagles)
   if (s.birdies > 0) {
-    const sub = s.eagles === 0 ? null : aces === s.eagles ? `+ ${plural(aces, 'hole in one', 'holes in one')}` : `+ ${plural(s.eagles, 'eagle')}`
-    tiles.push({ label: 'BIRDIES', value: formatCount(s.birdies), sub })
+    // A hole in one is always named, never called an eagle ("+ 1 eagle,
+    // 1 hole in one"; review of the share-safe rule, round 2)
+    const others = s.eagles - aces
+    const sub = [others > 0 ? plural(others, 'eagle') : null, aces > 0 ? plural(aces, 'hole in one', 'holes in one') : null]
+      .filter(Boolean).join(', ')
+    tiles.push({ label: 'BIRDIES', value: formatCount(s.birdies), sub: sub ? `+ ${sub}` : null })
   } else if (s.eagles > 0) {
     // No birdie: the tile names what there was (never a big "0" under
     // BIRDIES; review of the share-safe rule, round 1)
@@ -776,7 +780,10 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
       <div className="w-full max-w-sm mx-auto my-auto text-center animate-fade-up" data-testid="recap-card">
         <p className="text-xs font-semibold uppercase tracking-widest text-green-200">That's a wrap</p>
         <h2 className="mt-2 text-2xl font-bold">Share your {storyYear}</h2>
-        <div className="mt-4 mx-auto w-40 sm:w-48 aspect-[9/16] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/25 bg-green-900/50 flex items-center justify-center">
+        {/* (on a short screen, 600 px or less, a smaller preview, so
+            Share fits above the bottom bar at 375x553: review of the rule,
+            round 2) */}
+        <div className="mt-4 mx-auto w-40 sm:w-48 [@media(max-height:600px)]:w-32 aspect-[9/16] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/25 bg-green-900/50 flex items-center justify-center">
           {image.preview ? (
             <img src={image.preview} alt={`Your ${storyYear} on Dogleg, ready to share`} className="w-full h-full object-cover" />
           ) : image.status === 'error' ? (

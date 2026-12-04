@@ -184,17 +184,19 @@ const cmpId = (x, y) => {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-// Whether a private 18 could count for records on some course, from what
-// stays the same whatever its course (the share-safe rule holds a private
-// round's score and par fixed): the engine's own bounds
-// (stats_layer.sql dogleg_round_differential: an 18 of 45 to 160 strokes;
+// Whether an 18 could count for records on some course, from what stays
+// the same whatever its course, and whatever any other round (the share-
+// safe rule holds a private round's score and par fixed; a public round's
+// are its own): the engine's own bounds (stats_layer.sql
+// dogleg_round_differential: an 18 of 45 to 160 strokes;
 // dogleg_sane_differential: a differential of -10 or more), the
 // differential read against its own par at the neutral slope 113, as the
 // engine rates an unrated course (par 54 to 80; a nine-hole course's par
 // of 27 to 40 doubled; else 72). So a nine typed in as an 18 (a 40, or a
-// 50 against par 72) never becomes the shared best round, where the
-// golfer's own film never shows it (review of the rule, round 1)
-export function privateMayCount(r) {
+// 50 against par 72) never becomes the shared best round while an 18
+// stands, where the golfer's own film never shows it (review of the rule,
+// round 1)
+export function mayCount(r) {
   if (!isInt(r.score) || r.score < 45 || r.score > 160) return false
   const par = isInt(r.par) && r.par >= 54 && r.par <= 80 ? r.par : isInt(r.par) && r.par >= 27 && r.par <= 40 ? 2 * r.par : 72
   return r.score - par >= -10
@@ -202,23 +204,29 @@ export function privateMayCount(r) {
 
 // The best round every shared output may show (shareSafe.js, the share-
 // safe rule): pickHero's rule (the lowest 18, else the best nine against
-// par, else the lowest round), except that a private round's records flag
-// is never read and a tie always goes to a public round. Whether an 18
-// "counts" needs a plausible differential, worked out from its course's
-// rating and slope (stats_layer.sql), so a private round's course could
-// decide whether it was v1's best_round: on the real engine the same
-// private 148 counted at one course and not at another, and friends saw
-// either the private 148 or the public 152 (review of the rule, round 0).
-// So a private 18 stands here when it could count on some course, read off
-// its own score and par alone (privateMayCount), and a public 18 when it
-// counts. Of the rounds tied on the key, the latest public one; else the
+// par, else the lowest round), except that no round's records flag is
+// read and a tie always goes to a public round. Whether an 18 "counts"
+// needs a plausible differential (stats_layer.sql), and that moves with a
+// private round: a private round's own differential with its course's
+// rating and slope (the same private 148 counted at one course and not at
+// another, and friends saw either the private 148 or the public 152;
+// review of the rule, round 0), and a public hole-by-hole round's with
+// the golfer's index on its day, which counts private rounds (each hole
+// is capped by it, and a differential over 150 is none: a public 126 at a
+// par-54 course of slope 55 counted with a private 150 played on May 3,
+// and not with it on May 28 or at another course, and friends saw either
+// the public 126 with its course and card or the private 150; review of
+// the rule, round 2). So an 18 stands here when it could count on some
+// course, read off its own score and par alone (mayCount), public or
+// private. Of the rounds tied on the key, the latest public one; else the
 // tied private round with the lowest score, then the lowest id, never by
 // date: a private hero is shared with its score alone, and two private
 // nines tied on to-par can have different scores (a 41 on a par-35 nine,
 // a 42 on a par-36 one), so the later of them gave the private round's day
-// away (review of the rule, round 1). -> { hero, eyebrow, standing } |
-// null (standing: picked from those 18s; a picture's BEST ROUND is only
-// such a round, as v1's)
+// away (review of the rule, round 1). With no 18 standing, the lowest of
+// all the 18s (the same tie rule). -> { hero, eyebrow, standing } | null
+// (standing: picked from the 18s that stand; a picture's BEST ROUND is
+// only such a round, as v1's was only an 18 that counts)
 export function pickShareHero(rounds) {
   if (!Array.isArray(rounds) || !rounds.length) return null
   const lowest = (list, key, eyebrow) => {
@@ -229,7 +237,7 @@ export function pickShareHero(rounds) {
     return { hero: pub.length ? pub[pub.length - 1] : priv[0], eyebrow: rounds.length === 1 ? EYEBROW_MINE : eyebrow, standing: false }
   }
   const eighteens = rounds.filter((r) => r.holes === 18)
-  const standing = eighteens.filter((r) => (r.private ? privateMayCount(r) : r.counts))
+  const standing = eighteens.filter(mayCount)
   if (standing.length) return { ...lowest(standing, (r) => r.score, EYEBROW_BEST), standing: true }
   if (eighteens.length) return lowest(eighteens, (r) => r.score, EYEBROW_BEST)
   const nines = rounds.filter((r) => r.holes === 9)

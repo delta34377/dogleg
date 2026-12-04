@@ -10,7 +10,8 @@
 // to-par with different pars as the best nine, more than 150 rounds, more
 // than 40 clubs, a first season, a first season of 18s only (a new index
 // "built from N rounds"), no 1 January index, totals only at one club (an
-// end card short enough for its ROUNDS cell), and the lite film from v1
+// end card short enough for its ROUNDS cell), every 18 past +9 (the best
+// round's bogeys squared with no to-par), and the lite film from v1
 // keys alone; every season has a private round), each built the
 // way get_year_recap and get_year_wrap build them (__fixtures__/personas.js
 // buildPersona plays the SQL's part: clubs and courses ranked counting
@@ -32,6 +33,12 @@
 //   all: a private round's with its course, a public hole-by-hole round's
 //   or a public nine's with the index on its day; round 3), and the year
 //   is built again;
+// - (round photos on about two rounds in three, public and private: the
+//   shared photos part, and plan:CMHp with Photos off, must not change;
+//   moved and fuzzed, a private round's photo is another one, or none)
+// - (the shared best round's scorecard marks, bogeys too past +9 since the
+//   founder's decision of 2026-12-04: they must come from its own scores
+//   and pars alone, and never change either)
 // - every value the rule says moves with that is fuzzed, whatever it is:
 //   every round's Dogleg Score, strokes better than usual, badges and
 //   same-day count, whether it is rated, and every 18's records flag,
@@ -66,10 +73,10 @@
 
 import { buildPersona, CLUBS, COURSES, TODAY, YEAR } from './__fixtures__/personas'
 import { normalizeRecap } from '../services/recapService'
-import { normalizeWrap } from './normalizeWrap'
+import { normalizeWrap, photoBase } from './normalizeWrap'
 import { buildFilmData } from './derive'
 import { forAudience } from './audience'
-import { planFilm } from './plan'
+import { noteFor, planFilm } from './plan'
 import { ALL_TOGGLES } from './__fixtures__/films'
 import { installCanvasMock } from './__fixtures__/recordingCtx'
 import { sharedOutputs } from './__fixtures__/sharedOutputs'
@@ -175,11 +182,14 @@ function season(seed, kind) {
     // its ROUNDS cell)
     const pool = kind === 'manyClubs' ? (i < 46 ? [SYN[i]] : SYN) : priv ? PRIVATE_POOL : kind === 'totals' ? ['papago'] : ANY
     // (two private nines tied as the best nine: every other nine is +4 or
-    // worse on its par of 35 or 36)
+    // worse on its par of 35 or 36. Past nine: every 18 at +12 or worse,
+    // mostly hole by hole, so the best round's card has its bogeys squared
+    // and no to-par)
     add({
       c: course(pool), on: dayIn(r, m), priv, holes: nine ? 9 : 18,
       ...(kind === 'ninesTie' ? { score: 40 + int(r, 10) } : {}),
       ...(kind === 'totals' ? { hbh: false } : {}),
+      ...(kind === 'pastNine' && !nine ? { score: 84 + int(r, 15), hbh: r() < 0.8 } : {}),
     })
   }
   if (kind === 'ninesTie') {
@@ -208,6 +218,12 @@ function season(seed, kind) {
     const cut = sorted[sorted.length - 150].on.slice(5, 7)
     for (let k = 0; k < 3; k++) add({ c: course(SAME_PARS), on: dayIn(r, Number(cut)), priv: true, holes: 18 })
   }
+  // Round photos on about two rounds in three, public and private (their
+  // own draw, so the rest of the season is as before): the shared photos
+  // part has only public rounds' photos, whatever a private round's day or
+  // course (the photos part, 2026-12-04)
+  const rp = rng(seed ^ 0x9e37)
+  specs.forEach((x, i) => { if (rp() < 0.65) x.photo = `${photoBase()}inv/${seed}-${i}.jpg` })
   // Every season has a private round (one without would test nothing)
   if (!specs.some((x) => x.private)) {
     add({ c: course(kind === 'manyClubs' ? SYN : PRIVATE_POOL), on: dayIn(r, kind === 'oneMonth' ? 11 : month()), priv: true, holes: 18 })
@@ -231,15 +247,19 @@ function season(seed, kind) {
 // -10 to 150: a private round's with its course; a public hole-by-hole
 // round's, and a public nine's, whose other nine is expected from the
 // index on its day, with that index; round 3). A private round at a Texas
-// course of a year of more than 40 moves to another of them (same pars)
+// course of a year of more than 40 moves to another of them (same pars).
+// A private round's photo is another photo too (another day or course, a
+// new URL; with a photo or without: the photos part, review round 1), so a
+// private photo in any shared output shows as a difference
 function moved(specs, seed) {
   const r = rng(seed)
   // (the public rounds' flags from their own draw, so the private rounds
   // move as they did before round 2, and the rated flags from theirs, so
-  // both move as they did before round 3)
+  // both move as they did before round 3; the photos from theirs)
   const rp = rng(seed ^ 0x2b1c)
   const rr = rng(seed ^ 0x7a7e)
-  return specs.map((s) => {
+  const rf = rng(seed ^ 0x6f70)
+  return specs.map((s, i) => {
     if (!s.private) {
       const flags = s.holes === 18 && s.hbh ? { ...s, counts: rp() < 0.5 } : s
       return s.hbh || s.holes === 9 ? { ...flags, rated: rr() < 0.5 } : flags
@@ -251,6 +271,7 @@ function moved(specs, seed) {
       c: pick(r, family),
       ...(s.holes === 18 ? { counts: r() < 0.5 } : {}),
       rated: rr() < 0.5,
+      photo: rf() < 0.8 ? `${photoBase()}inv/${seed}-moved-${i}.jpg` : null,
     }
   })
 }
@@ -326,6 +347,14 @@ function fuzzed(raw, seed) {
     // before: round 3)
     const rr = rng(seed ^ 0x7a7e)
     for (const t of x.wrap.rounds) t.rated = rr() < 0.6
+    // (a private round's photo: another photo, or none; from its own draw
+    // too. The photos part, review round 1)
+    const rf = rng(seed ^ 0x6f70)
+    x.wrap.rounds.forEach((t, i) => {
+      if (!t.private) return
+      if (rf() < 0.8) t.photo = `${photoBase()}inv/${seed}-fuzzed-${i}.jpg`
+      else delete t.photo
+    })
     x.wrap.clubs = shuffle(r, x.wrap.clubs).map((c) => ({ ...c, rounds: c.public_rounds + int(r, 4), first_on: day(), last_on: day() }))
     x.wrap.clubs_total += int(r, 3)
     x.wrap.courses = shuffle(r, x.wrap.courses).map((c) => ({
@@ -439,7 +468,7 @@ function readingFuzzed(film, seed) {
 // posters and end cards of switch sets with H, and the stand-in picture
 // made with the film's data), and v1's own (the stand-in made before the
 // film's data, and the simpler version's picture, which has no switch)
-const filmHandicapShown = (k) => /^(plan|poster|end):..H$/.test(k) || k === 'standIn:on'
+const filmHandicapShown = (k) => /^(plan|poster|end):..H/.test(k) || k === 'standIn:on'
 const v1HandicapShown = (k) => k === 'standIn:noData' || k === 'simpler'
 const keep = (out, drop) => Object.fromEntries(Object.entries(out).filter(([k]) => !drop(k)))
 // Every output with "Your handicap" off: the share plans, posters and end
@@ -482,9 +511,18 @@ const KINDS = [
   ['allPrivate', 31], ['allPrivate', 32], ['one', 41], ['one', 42], ['one', 43], ['one', 44], ['oneMonth', 51], ['oneMonth', 52],
   ['nines', 61], ['nines', 62], ['ninesTie', 63], ['ninesTie', 64], ['ninesTie', 65], ['ninesTie', 66], ['firstSeason', 71], ['first18', 72], ['first18', 73], ['first18', 74], ['noIndex', 81], ['totals', 82], ['totals', 83], ['truncated', 91], ['truncated', 92],
   ['manyClubs', 101], ['manyClubs', 102], ['lite', 111], ['lite', 112], ['lite', 113], ['liteNines', 121], ['liteNines', 122],
+  ['pastNine', 131], ['pastNine', 132], ['pastNine', 133], ['pastNine', 134],
 ]
 
 describe('the share-safe rule: a private round\'s day and course, and every value they move, change no shared output', () => {
+  // (the seasons whose shared film has the photos part: the rule must hold
+  // for it in plenty of them)
+  const withPhotos = new Set()
+  afterAll(() => expect(withPhotos.size).toBeGreaterThanOrEqual(20))
+  // (and the seasons whose shared best round has its bogeys squared with
+  // its to-par hidden, past +9)
+  const squaresPastNine = new Set()
+  afterAll(() => expect(squaresPastNine.size).toBeGreaterThanOrEqual(3))
   test.each(KINDS)('%s season (seed %i)', async (kind, seed) => {
     const year = season(seed, kind)
     const pid = `5afe${String(seed).padStart(4, '0')}`
@@ -498,6 +536,18 @@ describe('the share-safe rule: a private round\'s day and course, and every valu
     ]
     const run = (raw, patchFilm = null) => sharedOutputs(raw, { username: 'alex_fairway', today: TODAY, posters, patchFilm })
     const want = await run(base)
+    if (want['plan:CMH'].includes('"id":"photos"')) withPhotos.add(`${kind}:${seed}`)
+    // The best round's marks: each hole's from its own score and par on the
+    // card, nothing else; its par totals only with its to-par shown
+    const best = JSON.parse(want['plan:CMH']).beats.find((b) => b.id === 'best')
+    const card = (best && best.data.card) || []
+    const num = (v) => (v === null ? null : Number(v))
+    for (const bl of card) {
+      for (const h of bl.holes) expect([h.slot, h.note]).toEqual([h.slot, noteFor(num(h.score), num(h.par), 'marks')])
+      expect(bl.parTotal === null || best.data.toPar !== null).toBe(true)
+    }
+    const squared = card.some((bl) => bl.holes.some((h) => h.note === 'square' || h.note === 'double-square'))
+    if (squared && best.data.toPar === null) squaresPastNine.add(`${kind}:${seed}`)
     const reading = shareReading(base)
     const movedFuzzed = fuzzed(build(pid, { ...year, specs: moved(year.specs, seed * 7 + 3) }), seed * 7 + 4)
     const variants = [
@@ -619,6 +669,23 @@ describe('the leaks the share-safe rule closed', () => {
         : { id: 'q', short_code: 'Q1', dogleg_score: 8.4, strokes_vs_usual: 4, total_score: 44, holes_played: 9, played_at: `${YEAR}-05-11`, course_id: 'course-grayhawk-raptor', course_name: 'Raptor', club_name: 'Grayhawk Golf Club', is_private: false }
     }
     await same(yearOf(`${YEAR}-05-03`, 'papago', lite(false)), yearOf(`${YEAR}-05-28`, 'papago', lite(true)))
+  })
+
+  // Founder, 2026-12-04: the best round's bogeys squared whatever its
+  // score. The public May 11 89 (+17, so no to-par and no par totals) with
+  // its card: its marks are its own, wherever and whenever the private
+  // round was
+  test("the best round's marks past +9", async () => {
+    const noop = () => {}
+    const a = yearOf(`${YEAR}-05-03`, 'papago', noop)
+    await same(a, yearOf(`${YEAR}-05-28`, 'kenmac', noop))
+    const film = buildFilmData({ recap: normalizeRecap(a, YEAR), wrap: normalizeWrap(a.wrap), username: 'alex_fairway', today: TODAY })
+    const best = planFilm(forAudience(film, 'share'), { audience: 'share' }).beats.find((b) => b.id === 'best')
+    expect([best.data.score, best.data.toPar]).toEqual(['89', null])
+    const notes = best.data.card.flatMap((bl) => bl.holes.map((h) => h.note))
+    expect(notes).toContain('circle')
+    expect(notes.filter((n) => n === 'square' || n === 'double-square').length).toBeGreaterThanOrEqual(9)
+    expect(best.data.card.map((bl) => bl.parTotal)).toEqual([null, null])
   })
 
   // A private 89 tying the public May 11 89: v1's best round is the later

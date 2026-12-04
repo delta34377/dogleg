@@ -29,7 +29,9 @@
 --   row, admins always on, a re-paste never turns it back on.
 -- * Security: SECURITY DEFINER with a pinned search_path, still works after
 --   security_hardening.sql is re-run; claim and partner rows change nothing;
---   no other golfer, caption, photo or time of day in the wrap.
+--   no other golfer, caption, another golfer's photo or time of day in the
+--   wrap. A round's own photo is in it (the film's "My year in photos"),
+--   a private round's too; never a hidden round's; a blank one is null.
 -- * The self-test: counts golfer-years, restores the sign-in settings,
 --   stops with "nothing was changed" when something breaks, owner only.
 -- * Missing or odd columns (dropped tee/course/club columns, odd tee_data,
@@ -156,16 +158,16 @@ SELECT pg_temp.add_round('me', 'MA1', make_date(:ry, 3, 10), jsonb_build_object(
 SELECT pg_temp.add_round('me', 'MA2', make_date(:ry, 3, 10), jsonb_build_object(
   'course_id', 'yw-b', 'course_name', 'Test Course yw-b', 'club_name', 'Test Club yw-b', 'total_score', 90,
   'differential', 17.0, 'mins', 5, 'course_pars', '[4,4,3,5,4,4,3,5,4, 4,4,3,5,4,4,3,5,4]'::jsonb));
--- MA3: private, hole by hole (82), same tee
+-- MA3: private, hole by hole (82), same tee, with a photo
 SELECT pg_temp.add_round('me', 'MA3', make_date(:ry, 5, 1), jsonb_build_object(
   'course_id', 'yw-a', 'course_name', 'Test Course yw-a', 'club_name', 'Test Club yw-a', 'tee_id', 'yw-a-white',
-  'total_score', 82, 'differential', 13.0, 'is_private', true,
+  'total_score', 82, 'differential', 13.0, 'is_private', true, 'photo_url', 'https://photos.example/my-private.jpg',
   'scores_by_hole', '[4,5,3,5,4,5,3,5,4, 4,5,3,6,5,4,4,5,4]'::jsonb,
   'course_pars', '[4,4,3,5,4,4,3,5,4, 4,4,3,5,4,4,3,5,4]'::jsonb));
 -- MHD: hidden by a moderator: never anywhere
-SELECT pg_temp.add_round('me', 'MHD', make_date(:ry, 6, 1), '{"course_id": "yw-a", "total_score": 60, "differential": 2.0, "is_deleted": true}');
+SELECT pg_temp.add_round('me', 'MHD', make_date(:ry, 6, 1), '{"course_id": "yw-a", "total_score": 60, "differential": 2.0, "is_deleted": true, "photo_url": "https://photos.example/hidden.jpg"}');
 -- MC1 / MC2: the 27-hole club's two courses (MC1 has no club name of its own)
-SELECT pg_temp.add_round('me', 'MC1', make_date(:ry, 6, 15), '{"course_id": "yw-c1", "course_name": "Test Course yw-c1", "total_score": 95}');
+SELECT pg_temp.add_round('me', 'MC1', make_date(:ry, 6, 15), '{"course_id": "yw-c1", "course_name": "Test Course yw-c1", "total_score": 95, "photo_url": "   "}');
 SELECT pg_temp.add_round('me', 'MC2', make_date(:ry, 6, 20), '{"course_id": "yw-c2", "course_name": "Test Course yw-c2", "club_name": "Test Club yw-c1", "total_score": 96}');
 -- MCU: a custom course (no course id, by name)
 SELECT pg_temp.add_round('me', 'MCU', make_date(:ry, 7, 4), '{"course_id": "-1", "course_name": "Joe''s Farm", "state": "az", "total_score": 99}');
@@ -183,7 +185,7 @@ SELECT pg_temp.add_round('me', 'MD',  make_date(:ry, 12, 31), '{"course_id": "yw
 SELECT pg_temp.add_round('me', 'CY1', make_date(:cy, 1, 1), '{"course_id": "yw-a", "total_score": 100, "differential": 30.0}');
 
 -- ---- another golfer: never in my wrap ----
-SELECT pg_temp.add_round('other', 'OT1', make_date(:ry, 3, 10), '{"course_id": "yw-a", "total_score": 75, "differential": 3.0, "caption": "not yours"}');
+SELECT pg_temp.add_round('other', 'OT1', make_date(:ry, 3, 10), '{"course_id": "yw-a", "total_score": 75, "differential": 3.0, "caption": "not yours", "photo_url": "https://photos.example/theirs.jpg"}');
 SELECT pg_temp.add_round('other', 'OT2', make_date(:cy, 1, 1), '{"course_id": "yw-b", "total_score": 77}');
 
 -- ---- cards: the hole-slot rules ----
@@ -410,7 +412,19 @@ SELECT tests.assert_eq(position((SELECT id::text FROM code_ids WHERE code = 'OT1
 SELECT tests.assert_eq(position(:'other' IN (:'w'::jsonb -> 'wrap')::text), 0, '...nor their id');
 SELECT tests.assert_eq(position('not yours' IN :'w'), 0, '...nor their caption');
 SELECT tests.assert_eq(position('my secret caption' IN :'w'), 0, 'no caption, not even mine');
-SELECT tests.assert_eq(position('photos.example' IN :'w'), 0, 'no photo');
+-- Photos (the film's "My year in photos"): my rounds' own, a private
+-- round's too (the app keeps it out of anything shared); never another
+-- golfer's or a hidden round's; a blank one or none is null
+SELECT tests.assert_eq(pg_temp.wround(:'w'::jsonb, 'MA1') ->> 'photo', 'https://photos.example/secret.jpg', 'my round''s photo is in');
+SELECT tests.assert_eq(pg_temp.wround(:'w'::jsonb, 'MA3') ->> 'photo', 'https://photos.example/my-private.jpg', '...a private round''s too');
+SELECT tests.assert_eq(pg_temp.wround(:'w'::jsonb, 'MC1') -> 'photo', 'null'::jsonb, 'a blank photo is null');
+SELECT tests.assert_eq(pg_temp.wround(:'w'::jsonb, 'MA2') -> 'photo', 'null'::jsonb, 'no photo is null');
+SELECT tests.assert_true(pg_temp.wround(:'w'::jsonb, 'MA2') ? 'photo', '...and the key is there');
+SELECT tests.assert_eq(position('theirs.jpg' IN :'w'), 0, 'never another golfer''s photo');
+SELECT tests.assert_eq(position('hidden.jpg' IN :'w'), 0, 'never a hidden round''s photo');
+SELECT tests.assert_eq(
+  (SELECT count(*)::int FROM jsonb_array_elements(:'w'::jsonb -> 'wrap' -> 'rounds') e WHERE e ->> 'photo' IS NOT NULL), 2,
+  'two photos in all (MA1, MA3)');
 SELECT tests.assert_false((:'w'::jsonb -> 'wrap')::text ~ '\d{2}:\d{2}', 'no time of day anywhere in the wrap');
 SELECT tests.assert_eq(position('PY4' IN :'w'), 0, '31 December of the year before is out');
 SELECT tests.assert_eq(position('CY1' IN :'w'), 0, '1 January of the year after is out');
@@ -627,16 +641,17 @@ SELECT tests.assert_eq(pg_temp.wround(:'w'::jsonb, 'MA1'),
     'pars', '[4,4,3,5,4,4,3,5,4, 4,4,3,5,4,4,3,5,4]'::jsonb,
     'yards', '[412,388,176,540,401,377,165,529,415,402,391,188,551,377,420,171,566,433]'::jsonb,
     'nine_course', false, 'private', false, 'counts', true, 'rated', true, 'dog', 6.4, 'better', 1.0,
-    'badges', '["rounds_milestone", "first_round"]'::jsonb, 'same_day', 2),
-  'a hole-by-hole round, every field: badge types once each, never their emoji labels');
+    'badges', '["rounds_milestone", "first_round"]'::jsonb, 'same_day', 2,
+    'photo', 'https://photos.example/secret.jpg'),
+  'a hole-by-hole round, every field: badge types once each, never their emoji labels, its photo');
 SELECT tests.assert_eq(pg_temp.wround(:'w'::jsonb, 'MA2') - 'id',
   jsonb_build_object(
     'code', 'MA2', 'on', make_date(:ry, 3, 10), 'course_key', 'yw-b', 'club_key', 'club-yw-b',
     'course', 'Test Course yw-b', 'club', 'Test Club yw-b', 'holes', 18, 'score', 90, 'f9', NULL, 'b9', NULL,
     'par', 72, 'scores', NULL, 'pars', '[4,4,3,5,4,4,3,5,4, 4,4,3,5,4,4,3,5,4]'::jsonb, 'yards', NULL,
     'nine_course', false, 'private', false, 'counts', true, 'rated', true, 'dog', NULL, 'better', NULL,
-    'badges', '[]'::jsonb, 'same_day', 2),
-  'a total with its card: the card''s par, no scores, no yards (no tee)');
+    'badges', '[]'::jsonb, 'same_day', 2, 'photo', NULL),
+  'a total with its card: the card''s par, no scores, no yards (no tee), no photo');
 SELECT tests.assert_eq((pg_temp.wround(:'w'::jsonb, 'MN2') ->> 'same_day')::int, 3, 'three rounds on one day');
 SELECT tests.assert_false((pg_temp.wround(:'w'::jsonb, 'MC1') ->> 'counts')::boolean, 'an unrated round doesn''t count for records');
 SELECT tests.assert_false((pg_temp.wround(:'w'::jsonb, 'MC1') ->> 'rated')::boolean, '...and isn''t rated');

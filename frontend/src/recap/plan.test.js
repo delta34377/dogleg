@@ -1,6 +1,6 @@
-import { BIRDIE_PACE, birdieTiming, chartXs, notInVideo, planFilm } from './plan'
+import { BIRDIE_PACE, birdieTiming, cardBlocks, chartXs, noteFor, notInVideo, planFilm } from './plan'
 import { forAudience } from './audience'
-import { BEAT_DURATIONS, CAPS, DEFAULT_TOGGLES, MAP_MAX_DUR, SETTLE_MARGIN, XF } from './contracts'
+import { BEAT_DURATIONS, BEAT_ORDER, CAPS, DEFAULT_TOGGLES, MAP_MAX_DUR, SETTLE_MARGIN, XF } from './contracts'
 import { PERSONA_IDS, YEAR, buildPersona } from './__fixtures__/personas'
 import { normalizeRecap } from '../services/recapService'
 import { normalizeWrap } from './normalizeWrap'
@@ -28,9 +28,9 @@ const EXPECTED = {
   upIndex: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(up) end(default)', 42.85],
   lateRise: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(down) end(default)', 42.85],
   steadyIndex: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(regional) handicap(steady) end(default)', 41.35],
-  rich: ['cover(default) shots(months) best(card) bestball(card) birdies(grid) courses(tiles) map(national) handicap(down) end(default)', 56.0],
+  rich: ['cover(default) shots(months) best(card) birdies(grid) courses(tiles) map(national) handicap(down) end(default)', 48.35],
   // (founder feedback round 1: a season of trips; the map's camera visits two groups of courses)
-  roadTrip: ['cover(default) shots(months) best(nocard) bestball(card) birdies(few) courses(tiles) map(national) handicap(down) end(default)', 54.1],
+  roadTrip: ['cover(default) shots(months) best(nocard) birdies(few) courses(tiles) map(national) handicap(down) end(default)', 46.45],
   v1Bare: ['cover(default) end(default)', 7.45],
 }
 
@@ -91,6 +91,74 @@ describe('planFilm: the expected plans', () => {
   })
 })
 
+// Founder, 2026-12-04: "the best scorecard should do something showing
+// birdies and bogeys". Golf's marks on every hole with a par, whatever the
+// round's score; the big to-par and the par totals still stop at +9 (no
+// way to work out a hidden to-par from them), and a private best round in
+// the shared film still has no card at all
+describe("the best round's scorecard marks", () => {
+  const notesOf = (card) => card.flatMap((bl) => bl.holes.map((h) => h.note))
+  const bestOf = (id, audience = 'app', toggles) => planOf(id, audience, toggles).beats.find((b) => b.id === 'best')
+
+  test('noteFor: circle, double circle, square, double square; nothing for a par, a missing par or score, or notation none', () => {
+    expect([3, 2, 1, 4, 5, 6, 9].map((v) => noteFor(v, 4, 'marks'))).toEqual(['circle', 'double-circle', 'double-circle', null, 'square', 'double-square', 'double-square'])
+    expect(noteFor(5, null, 'marks')).toBeNull()
+    expect(noteFor(null, 4, 'marks')).toBeNull()
+    expect(noteFor(5, 4, 'none')).toBeNull()
+    expect(noteFor(3, 4, 'none')).toBeNull()
+    // (the old names draw nothing: a stale film can't draw half the marks)
+    expect(noteFor(5, 4, 'full')).toBeNull()
+    expect(noteFor(3, 4, 'circles')).toBeNull()
+  })
+
+  test('cardBlocks: the same marks with or without the par totals', () => {
+    const pars = [4, 4, 3, 5, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4]
+    const scores = pars.map((p, i) => p + [1, 2, 0, -1, -2, 1, 0, 3, 0][i % 9])
+    const hidden = cardBlocks(scores, pars, { notation: 'marks' })
+    expect(hidden.blocks[0].holes.map((h) => h.note)).toEqual(['square', 'double-square', null, 'circle', 'double-circle', 'square', null, 'double-square', null])
+    expect(hidden.blocks.map((b) => b.parTotal)).toEqual([null, null])
+    const shown = cardBlocks(scores, pars, { notation: 'marks', parTotals: true })
+    expect(shown.blocks.map((b) => b.parTotal)).toEqual(['36', '36'])
+    expect(notesOf(shown.blocks)).toEqual(notesOf(hidden.blocks))
+    expect(notesOf(cardBlocks(scores, pars, { notation: 'none', parTotals: true }).blocks).every((n) => n === null)).toBe(true)
+    // (no options: no marks, no par totals)
+    expect(notesOf(cardBlocks(scores, pars).blocks).every((n) => n === null)).toBe(true)
+  })
+
+  test('a best round past +9 (thinHbh, 88 on par 72): its birdie circled, its bogeys squared, no to-par, no par totals', () => {
+    for (const audience of ['app', 'share']) {
+      const b = bestOf('thinHbh', audience)
+      expect([audience, b.variant, b.data.toPar]).toEqual([audience, 'card', null])
+      const notes = notesOf(b.data.card)
+      expect(notes).toContain('circle')
+      expect(notes.filter((n) => n === 'square' || n === 'double-square').length).toBeGreaterThanOrEqual(10)
+      expect(b.data.card.map((bl) => bl.parTotal)).toEqual([null, null])
+      expect(b.facts.some((f) => f.startsWith('topar:'))).toBe(false)
+    }
+  })
+
+  test('within +9 (rich, 79 on par 72): the to-par, the par totals and the same marks', () => {
+    for (const audience of ['app', 'share']) {
+      const b = bestOf('rich', audience)
+      expect(b.data.toPar).toBe('+7')
+      expect(b.data.card.every((bl) => /^\d+$/.test(bl.parTotal))).toBe(true)
+      expect(notesOf(b.data.card)).toEqual(expect.arrayContaining(['square']))
+    }
+  })
+
+  test("a public best round's card is the same in the video as in the app, marks and all; a private one's has no card there", () => {
+    for (const id of ['thinHbh', 'rich', 'nineTwice']) {
+      const app = bestOf(id)
+      const share = bestOf(id, 'share')
+      if (!app.data.card) continue
+      expect([id, share.data.card]).toEqual([id, app.data.card])
+    }
+    // with course names off too (the marks have nothing to do with names)
+    expect(bestOf('thinHbh', 'share', OFF('courseNames')).data.card).toEqual(bestOf('thinHbh').data.card)
+    expect(bestOf('allPrivate', 'share').data.card).toBeNull()
+  })
+})
+
 describe('the cells and the 1- and 2-round rules', () => {
   test('a 1-round film has no shots beat and no ROUNDS, HOLES or SHOTS cell', () => {
     for (const id of ['thinTotal', 'thinHbh', 'nineTwice']) {
@@ -122,7 +190,7 @@ describe('the cells and the 1- and 2-round rules', () => {
     for (const audience of ['app', 'share']) {
       expect(cell('rich', audience)).toEqual(expect.objectContaining({ label: 'BIRDIES & EAGLES', value: '14' }))
       expect(unit('rich', audience)).toBe('birdies & eagles')
-      expect(cell('bestBall', audience)).toEqual(expect.objectContaining({ label: 'BIRDIES & EAGLES', value: '5' }))
+      expect(cell('homeCourse', audience)).toEqual(expect.objectContaining({ label: 'BIRDIES & EAGLES', value: '5' }))
       expect(cell('typical', audience)).toEqual(expect.objectContaining({ label: 'BIRDIES', value: '2' }))
     }
     // every persona: the label is B4's unit in capitals (lite keeps v1's birdies)
@@ -164,15 +232,13 @@ describe('the cells and the 1- and 2-round rules', () => {
     }
   })
 
-  // Founder feedback round 1: "best-ball card slide goes too quickly", "the
-  // birdies card goes too quickly". Each holds, finished, before the cross-fade
-  test.each(PERSONA_IDS)('%s: the best-ball card holds 3.5 s and every birdies layout 3 s, fully drawn', (id) => {
+  // Founder feedback round 1: "the birdies card goes too quickly". It
+  // holds, finished, before the cross-fade (the best-ball card, which held
+  // 3.6 s, is gone: founder, 2026-12-04)
+  test.each(PERSONA_IDS)('%s: every birdies layout holds 3 s, fully drawn; no best-ball card', (id) => {
     for (const audience of ['app', 'share']) {
       const beats = planOf(id, audience).beats
-      beats.filter((b) => b.id === 'bestball').forEach((b) => {
-        expect(b.dur).toBe(8.0)
-        expect(b.dur - XF - b.settle).toBeGreaterThanOrEqual(3.5)
-      })
+      expect(ids({ beats })).not.toContain('bestball')
       beats.filter((b) => b.id === 'birdies').forEach((b) => expect([b.variant, b.dur - XF - b.settle >= 3.0 - 1e-9]).toEqual([b.variant, true]))
     }
   })
@@ -318,11 +384,7 @@ describe('the no-repeat rule', () => {
     }
   })
 
-  test('map and best-ball facts', () => {
-    const rich = planOf('rich')
-    const bb = rich.beats.find((b) => b.id === 'bestball')
-    expect(bb.heroFact).toBe('bestball:course-papago')
-    expect(bb.facts).toEqual(expect.arrayContaining(['bbcard:course-papago', 'bbrounds:3', 'course:course-papago']))
+  test('map and handicap facts', () => {
     const map = planOf('typical').beats.find((b) => b.id === 'map')
     expect(map.heroFact).toBe('map:4')
     expect(map.facts).toEqual(expect.arrayContaining(['pin:club-papago', 'farthest:club-grayhawk']))
@@ -369,11 +431,6 @@ describe('captions', () => {
     // isn't one)
     expect(cap('mapMixed', 'map', 'share')).toBe('A map of my courses in Arizona. Farthest apart: Papago and Starr Pass, 101 miles.')
     expect(cap('typical', 'map', 'share')).toBe('A map of my courses in Arizona. Farthest apart: Grayhawk and Ken McDonald, 22 miles.')
-  })
-
-  test('best-ball', () => {
-    expect(cap('rich', 'bestball')).toBe('My best-ball card at Papago Golf Club: 79, my best score on every hole from 3 rounds.')
-    expect(cap('rich', 'bestball', 'share', OFF('courseNames'))).toBe('My best-ball card: 79, my best score on every hole from 3 rounds.')
   })
 
   test('birdies, courses, end', () => {
@@ -435,17 +492,22 @@ describe('exclude, caps and timing', () => {
     }
   })
 
-  // Founder feedback round 1: the slower best-ball card, birdies and the
-  // map's camera made the longest plan 59.5 s; the caps went from 55 s to
-  // 60 s (every story's limit), so nothing a film had before is dropped
-  test('caps are 60 s, the longest possible plan fits, and no real plan drops a beat', () => {
+  // Founder feedback round 1: the slower birdies and the map's camera made
+  // the longest plan longer; the caps went from 55 s to 60 s (every story's
+  // limit), so nothing a film had before is dropped. Founder, 2026-12-04: no
+  // best-ball card (8.0 s), so the longest plan, with the photos page's nine
+  // photos, is 57.35 s: the page never has to make room
+  test('caps are 60 s, the longest possible plan fits with nine photos, and no real plan drops a beat', () => {
     expect(CAPS).toEqual({ share: 60, app: 60 })
+    expect(BEAT_ORDER).not.toContain('bestball')
     const longest = Math.max(...Object.values(BEAT_DURATIONS.cover)) + Math.max(...Object.values(BEAT_DURATIONS.shots))
-      + Math.max(...Object.values(BEAT_DURATIONS.best)) + Math.max(...Object.values(BEAT_DURATIONS.bestball))
+      + Math.max(...Object.values(BEAT_DURATIONS.best))
       + Math.max(...Object.values(BEAT_DURATIONS.birdies)) + Math.max(...Object.values(BEAT_DURATIONS.courses))
-      + MAP_MAX_DUR + Math.max(...Object.values(BEAT_DURATIONS.handicap)) + BEAT_DURATIONS.end.default - 8 * XF
-    expect(longest).toBeCloseTo(59.5, 6)
-    expect(longest).toBeLessThanOrEqual(Math.min(CAPS.app, CAPS.share))
+      + MAP_MAX_DUR + Math.max(...Object.values(BEAT_DURATIONS.handicap)) + BEAT_DURATIONS.end.default - 7 * XF
+    expect(longest).toBeCloseTo(51.85, 6)
+    const withPhotos = longest + BEAT_DURATIONS.photos.pile - XF
+    expect(withPhotos).toBeCloseTo(57.35, 6)
+    expect(withPhotos).toBeLessThanOrEqual(Math.min(CAPS.app, CAPS.share))
     jest.isolateModules(() => {
       jest.doMock('./contracts', () => ({ ...jest.requireActual('./contracts'), CAPS: Object.freeze({ share: Infinity, app: Infinity }) }))
       const { planFilm: uncapped } = require('./plan')
@@ -463,15 +525,15 @@ describe('exclude, caps and timing', () => {
 
   test('over a cap, beats drop in DROP_ORDER (synthetic caps)', () => {
     jest.isolateModules(() => {
-      // (rich is 56.0 s: 48.35 s without the best-ball card, 40.7 s without the map too)
-      jest.doMock('./contracts', () => ({ ...jest.requireActual('./contracts'), CAPS: Object.freeze({ share: 45, app: 49 }) }))
+      // (rich is 48.35 s: 40.7 s without the map, 35.55 s without the handicap too)
+      jest.doMock('./contracts', () => ({ ...jest.requireActual('./contracts'), CAPS: Object.freeze({ share: 40, app: 45 }) }))
       const { planFilm: plan45 } = require('./plan')
       const app = plan45(forAudience(filmOf('rich'), 'app'), { audience: 'app' })
-      expect(ids(app)).toEqual(['cover', 'shots', 'best', 'birdies', 'courses', 'map', 'handicap', 'end'])
-      expect(app.total).toBeLessThanOrEqual(49)
+      expect(ids(app)).toEqual(['cover', 'shots', 'best', 'birdies', 'courses', 'handicap', 'end'])
+      expect(app.total).toBeLessThanOrEqual(45)
       const share = plan45(forAudience(filmOf('rich'), 'share', DEFAULT_TOGGLES), { audience: 'share' })
-      expect(ids(share)).toEqual(['cover', 'shots', 'best', 'birdies', 'courses', 'handicap', 'end'])
-      expect(share.total).toBeLessThanOrEqual(45)
+      expect(ids(share)).toEqual(['cover', 'shots', 'best', 'birdies', 'courses', 'end'])
+      expect(share.total).toBeLessThanOrEqual(40)
     })
     jest.dontMock('./contracts')
   })
@@ -637,7 +699,7 @@ describe('private beats and notInVideo', () => {
     const set = notInVideo(app, planOf('allPrivate', 'share'))
     // (and the end card: the video counts no course, every club being
     // private-only)
-    expect(set).toEqual(new Set(['best', 'bestball', 'birdies', 'courses', 'map', 'end']))
+    expect(set).toEqual(new Set(['best', 'birdies', 'courses', 'map', 'end']))
     expect(set.has('cover')).toBe(false)
   })
 

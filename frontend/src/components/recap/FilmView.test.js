@@ -15,6 +15,9 @@ import { buildPersona, loadPersona } from '../../recap/__fixtures__/personas'
 import { normalizeWrap } from '../../recap/normalizeWrap'
 import { recapShareTiles } from './StoryFallback'
 import { installCanvasMock } from '../../recap/__fixtures__/recordingCtx'
+import { rawWithPhotos, withoutPhotos } from '../../recap/__fixtures__/photos'
+import { PERSONAS } from '../../recap/__fixtures__/personas'
+import { loadFilmAssets } from '../../recap/film/fonts'
 
 // FilmView: the film's conductor. Every way the engine can fail ends in
 // something that works (the v1 story, a dropped part, the v1 share card as
@@ -46,6 +49,10 @@ jest.mock('../../recap/derive', () => {
   const actual = jest.requireActual('../../recap/derive')
   return { ...actual, buildFilmData: jest.fn(), actualBuildFilmData: actual.buildFilmData }
 })
+jest.mock('../../recap/film/fonts', () => {
+  const actual = jest.requireActual('../../recap/film/fonts')
+  return { ...actual, loadFilmAssets: jest.fn(), actualLoadFilmAssets: actual.loadFilmAssets }
+})
 jest.mock('./FilmPlayer', () => {
   const actual = jest.requireActual('./FilmPlayer')
   const { createElement: h } = jest.requireActual('react')
@@ -62,6 +69,7 @@ jest.mock('./FilmPlayer', () => {
 const { actualPrepareFilm } = jest.requireMock('../../recap/film/prepare')
 const { actualValidatePlan } = jest.requireMock('../../recap/film/validate')
 const { actualBuildFilmData } = jest.requireMock('../../recap/derive')
+const { actualLoadFilmAssets } = jest.requireMock('../../recap/film/fonts')
 
 const PNG = new Blob(['png'], { type: 'image/png' })
 let canvasMock
@@ -74,6 +82,7 @@ beforeEach(() => {
   prepareFilm.mockImplementation(actualPrepareFilm)
   validatePlan.mockImplementation(actualValidatePlan)
   buildFilmData.mockImplementation(actualBuildFilmData)
+  loadFilmAssets.mockImplementation(actualLoadFilmAssets)
   renderPoster.mockImplementation(async () => PNG)
   probeVideo.mockResolvedValue({ ok: true, width: 1080, height: 1920, bitrate: 2500000, scale: 3 })
   exportFilm.mockImplementation(() => new Promise(() => {}))
@@ -874,3 +883,117 @@ describe('analytics', () => {
     expect(screen.queryByRole('button', { name: 'Add past rounds →' })).not.toBeInTheDocument()
   })
 })
+
+// ---- The photos part ("My year in photos"; review of the photos part, round 1)
+
+describe('the photos part', () => {
+  // A persona's year with a photo on every round (or the raw given)
+  function renderPhotos(id = 'typical', raw = rawWithPhotos(id)) {
+    const copy = JSON.parse(JSON.stringify(raw))
+    const p = { recap: normalizeRecap(copy, 2026), wrap: normalizeWrap(copy.wrap), username: PERSONAS[id].username }
+    p.wrap.settings.video = false
+    render(
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes>
+          <Route path="/recap" element={<FilmView recap={p.recap} wrap={p.wrap} year={2026} username={p.username} onClose={jest.fn()} />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    return p
+  }
+  // A photo that loads (a 4000 x 3000 camera picture) or never answers
+  const loadingImage = class {
+    constructor() { this.naturalWidth = 4000; this.naturalHeight = 3000 }
+    set src(value) {
+      this._src = value
+      if (value) setTimeout(() => this.onload && this.onload(), 0)
+    }
+  }
+  const silentImage = class { set src(value) { this._src = value } }
+  const photosBeat = (plan) => plan.beats.find((b) => b.id === 'photos') || null
+
+  test('slow fonts and photos that never come: the film still plays (the photos part left out quietly), never the v1 story', async () => {
+    jest.useFakeTimers()
+    global.Image = silentImage
+    // the fonts and the dog take 3.2 s (their own limit is 3 s each)
+    loadFilmAssets.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ fonts: undefined, logo: null }), 3200)))
+    renderPhotos('typical')
+    expect(screen.getByRole('status')).toHaveTextContent('Adding up your year…')
+    // (the photos part waits no later than 2 s before the 8 s limit, then
+    // the film is prepared again without it)
+    for (let i = 0; i < 70 && !screen.queryByTestId('film-canvas'); i++) {
+      await act(async () => { jest.advanceTimersByTime(100) })
+    }
+    expect(screen.getByTestId('film-canvas')).toBeInTheDocument()
+    expect(screen.queryByText('rounds posted')).not.toBeInTheDocument()
+    expect(trackEvent).not.toHaveBeenCalledWith('recap_film_error', expect.anything())
+    expect(reportError).not.toHaveBeenCalled()
+    // (and it stays: nothing falls back after the 8 s limit)
+    await act(async () => { jest.advanceTimersByTime(3000) })
+    expect(screen.queryByText('rounds posted')).not.toBeInTheDocument()
+    expect(screen.getByTestId('film-canvas')).toBeInTheDocument()
+    // (let every photo's own 4 s limit run out, one pair after another, so
+    // no load is left waiting on a fake timer)
+    for (let i = 0; i < 60; i++) await act(async () => { jest.advanceTimersByTime(1000) })
+    // (many steps of the fake clock, each preparing for real: a busy machine
+    // needs more than Jest's 5 s)
+  }, 30000)
+
+  test('photos that don\'t load: the part is left out of the shared film quietly, and the Photos switch is not offered', async () => {
+    // (beforeEach: every image fails at once)
+    renderPhotos('typical')
+    await screen.findByTestId('film-canvas')
+    await waitFor(() => expect(renderPoster).toHaveBeenCalled())
+    expect(photosBeat(renderPoster.mock.calls[renderPoster.mock.calls.length - 1][0])).toBeNull()
+    await toEnd()
+    expect(screen.getByRole('switch', { name: 'Map' })).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Photos' })).not.toBeInTheDocument()
+    expect(reportError).not.toHaveBeenCalled()
+    expect(trackEvent).not.toHaveBeenCalledWith('recap_film_error', expect.objectContaining({ beat: 'photos' }))
+  })
+
+  test('photos that load: the part is in the film and the shared film, its caption says what it shows, and Photos is offered', async () => {
+    global.Image = loadingImage
+    renderPhotos('typical')
+    await screen.findByTestId('film-canvas')
+    await waitFor(() => expect(renderPoster).toHaveBeenCalled())
+    const share = renderPoster.mock.calls[renderPoster.mock.calls.length - 1][0]
+    const ph = photosBeat(share)
+    expect(ph).not.toBeNull()
+    expect(ph.caption).toMatch(new RegExp(`^My year in photos: ${ph.data.items.length} photos from my rounds`))
+    await toEnd()
+    expect(screen.getByRole('switch', { name: 'Photos' })).toBeChecked()
+  })
+
+  // The SQL ships after the app: until the new year_wrap.sql is pasted, the
+  // get_year_wrap pasted on 2026-12-03 sends no `photo` on any round. The
+  // film then plays as before the part: no photos part, no Photos switch,
+  // never the v1 story, nothing reported, no photo asked for
+  test('a get_year_wrap from before the photos part (no round has a `photo`): the film plays without it, never the v1 story', async () => {
+    const images = []
+    global.Image = class {
+      set src(value) {
+        images.push(value)
+        setTimeout(() => this.onerror && this.onerror(new Error('no images in tests')), 0)
+      }
+    }
+    const raw = withoutPhotos(rawWithPhotos('typical'))
+    expect(raw.wrap.rounds.length).toBeGreaterThanOrEqual(3)
+    expect(raw.wrap.rounds.some((r) => 'photo' in r)).toBe(false)
+    const { wrap } = renderPhotos('typical', raw)
+    expect(wrap.rounds.every((r) => r.photo === null)).toBe(true)
+    await screen.findByTestId('film-canvas')
+    await waitFor(() => expect(renderPoster).toHaveBeenCalled())
+    const share = renderPoster.mock.calls[renderPoster.mock.calls.length - 1][0]
+    expect(photosBeat(share)).toBeNull()
+    expect(share.beats.map((b) => b.id)).toEqual(expect.arrayContaining(['cover', 'best', 'end']))
+    await toEnd()
+    expect(screen.getByRole('switch', { name: 'Map' })).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Photos' })).not.toBeInTheDocument()
+    expect(screen.queryByText('rounds posted')).not.toBeInTheDocument()
+    expect(reportError).not.toHaveBeenCalled()
+    expect(trackEvent).not.toHaveBeenCalledWith('recap_film_error', expect.anything())
+    expect(images.filter((src) => /round-photos/.test(String(src)))).toEqual([])
+  })
+})
+

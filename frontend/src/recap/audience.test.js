@@ -25,7 +25,7 @@ describe('forAudience', () => {
   })
 
   test('toggles are all on by default', () => {
-    expect(DEFAULT_TOGGLES).toEqual({ courseNames: true, map: true, handicap: true })
+    expect(DEFAULT_TOGGLES).toEqual({ courseNames: true, map: true, handicap: true, photos: true })
     expect(share('typical').toggles).toEqual(DEFAULT_TOGGLES)
   })
 
@@ -110,10 +110,10 @@ describe('forAudience', () => {
   })
 
   test('tile counts are public rounds', () => {
-    const s = share('bestBall')
+    const s = share('homeCourse')
     const encanto = s.clubs.find((c) => c.clubKey === 'club-encanto')
     expect(encanto.rounds).toBe(3)
-    expect(filmOf('bestBall').clubs.find((c) => c.clubKey === 'club-encanto').rounds).toBe(4)
+    expect(filmOf('homeCourse').clubs.find((c) => c.clubKey === 'club-encanto').rounds).toBe(4)
   })
 
   test('a one-club film whose club is private-only keeps nothing of it, not even its state', () => {
@@ -342,23 +342,21 @@ describe('forAudience', () => {
     expect(s.holes.parsRows.every((p) => p.label === null)).toBe(true)
     expect(s.best.hero.displayName).toBeNull()
     expect(s.best.hero.on).not.toBeNull()
-    expect(s.bestBall.displayName).toBeNull()
     const json = JSON.stringify(s)
     for (const c of Object.values(CLUBS)) expect(json).not.toContain(c.name)
   })
 
-  test('best-ball in share comes from public rounds only', () => {
-    const app = filmOf('bestBall').bestBall
-    const s = share('bestBall').bestBall
-    expect(app.k).toBe(4)
-    expect(s.k).toBe(3)
-    expect(s.total).not.toBe(app.total)
-    expect(s.private).toBe(false)
-    expect(share('allPrivate').bestBall).toBeNull()
+  // Founder, 2026-12-04: no best-ball card, in either film (the film data's
+  // old `bestBall` key: homeCourse, rich and allPrivate each had one)
+  test('no film carries a best-ball card', () => {
+    for (const id of ['homeCourse', 'rich', 'allPrivate']) {
+      expect([id, 'bestBall' in filmOf(id)]).toEqual([id, false])
+      expect([id, 'bestBall' in share(id)]).toEqual([id, false])
+    }
   })
 
   test('the share film never carries another golfer or a private course name', () => {
-    for (const id of ['typical', 'rich', 'richPrivate', 'allPrivate', 'mapMixed', 'bestBall', 'thinTotal', 'v1Only']) {
+    for (const id of ['typical', 'rich', 'richPrivate', 'allPrivate', 'mapMixed', 'homeCourse', 'thinTotal', 'v1Only']) {
       const app = filmOf(id)
       const s = forAudience(app, 'share', DEFAULT_TOGGLES)
       const json = JSON.stringify(s)
@@ -376,15 +374,15 @@ describe('forAudience', () => {
 
 describe('listShareToggles', () => {
   test('typical: all three', () => {
-    expect(listShareToggles(filmOf('typical'))).toEqual({ courseNames: true, map: true, handicap: true })
+    expect(listShareToggles(filmOf('typical'))).toEqual({ courseNames: true, map: true, handicap: true, photos: false })
   })
 
   test('onlyNines: names and a first handicap, no map', () => {
-    expect(listShareToggles(filmOf('onlyNines'))).toEqual({ courseNames: true, map: false, handicap: true })
+    expect(listShareToggles(filmOf('onlyNines'))).toEqual({ courseNames: true, map: false, handicap: true, photos: false })
   })
 
   test('allPrivate: no name in the share film (the switch would do nothing), no share map, handicap', () => {
-    expect(listShareToggles(filmOf('allPrivate'))).toEqual({ courseNames: false, map: false, handicap: true })
+    expect(listShareToggles(filmOf('allPrivate'))).toEqual({ courseNames: false, map: false, handicap: true, photos: false })
   })
 
   test('mapMixed: names (from its public rounds) though one club is private-only', () => {
@@ -392,12 +390,12 @@ describe('listShareToggles', () => {
   })
 
   test('thinTotal: names only', () => {
-    expect(listShareToggles(filmOf('thinTotal'))).toEqual({ courseNames: true, map: false, handicap: false })
+    expect(listShareToggles(filmOf('thinTotal'))).toEqual({ courseNames: true, map: false, handicap: false, photos: false })
   })
 
   test('a switch stays listed when it is off', () => {
     const film = filmOf('typical')
     forAudience(film, 'share', { courseNames: false, map: false, handicap: false })
-    expect(listShareToggles(film)).toEqual({ courseNames: true, map: true, handicap: true })
+    expect(listShareToggles(film)).toEqual({ courseNames: true, map: true, handicap: true, photos: false })
   })
 })

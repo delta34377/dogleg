@@ -1239,9 +1239,9 @@ saving it fails).
 ## Year wrap v2 (December 2026)
 
 "Your 2026 film" at `/recap`: a short silent film of the golfer's year
-(their rounds, best round and its scorecard, best score on each hole of a
-course they played more than once, birdies, the courses and a map of them,
-the handicap index and how it changed), drawn on the phone, ending on a
+(their rounds, best round and its scorecard, birdies, the courses and a
+map of them, the handicap index and how it changed, and some of their
+round photos), drawn on the phone, ending on a
 poster. At the end the phone makes a video (MP4) and a picture of it; the
 golfer shares them or nothing happens. Nothing is posted for them and the
 database never receives the video or the picture.
@@ -1252,8 +1252,10 @@ database never receives the video or the picture.
   returns everything `get_year_recap(year)` returns, unchanged (so the
   older story and the lite film keep working), plus one new part, `wrap`:
   the golfer's rounds of that year (the newest 150) with hole scores, the
-  card's pars, hole lengths in yards and the real par (never the app's
-  default 72); the courses (pars, stroke index, tee yardages) and clubs
+  card's pars, hole lengths in yards, the real par (never the app's
+  default 72) and the round's photo address (for "My year in photos";
+  added December 2026, see [The photos page](#the-photos-page-december-2026));
+  the courses (pars, stroke index, tee yardages) and clubs
   (map coordinates, state, country; for a course typed in by hand, with no
   clubs row, the name and state typed on its public rounds when it has
   any; a course row's typed names likewise) they played, at most 40 of
@@ -1268,8 +1270,10 @@ database never receives the video or the picture.
   app leaves private rounds' names, dates and cards out of anything
   shared), the public course list, their own profile and the switch.
   Never: playing partners or claim links, reactions, comments, follows,
-  invites, photos, captions, tee times or any time of day, or anything
-  about another golfer. **The v1 keys are `get_year_recap`'s, unchanged**,
+  invites, captions, tee times or any time of day, another golfer's
+  photo, or anything about another golfer. (A round's own photo is in it,
+  a private round's too: the app shows a private round's photo only in the
+  golfer's own film, never in the video.) **The v1 keys are `get_year_recap`'s, unchanged**,
   so they still include the biggest fan and the top playing partner
   (usernames, names and avatars) and the reactions, comments, fans and
   invite counts: the film never reads them (`recap/derive.js` copies none
@@ -1298,7 +1302,7 @@ re-pasting `social_growth.sql` later can't undo any of this.
 Either order works for the app and the SQL:
 - **App first:** until this file is in, the new app asks for
   `get_year_wrap`, gets "not found" and plays the **lite film** from
-  `get_year_recap` (no scorecards, map, best-ball card or handicap chart,
+  `get_year_recap` (no scorecards, map, photos page or handicap chart,
   and no video; the poster and the link still work). The browser's console
   shows one "Failed to load resource" 404 per visit to `/recap`; nobody
   sees anything.
@@ -1330,6 +1334,45 @@ the version already installed, with the video switch as it was).
   code and Postgres's description, never a golfer's name or id (some
   Postgres errors quote the value that failed, such as a number that
   didn't fit; only you see the message).
+
+### The photos page (December 2026)
+
+The film's "My year in photos" page (a pile of the golfer's round photos,
+just before the end card, with a **Photos** switch on the end screen) needs
+each round's photo from `get_year_wrap`. The version of `year_wrap.sql`
+pasted on 2026-12-03 doesn't send them, so until the new one is pasted the
+page and its switch simply never appear, for anyone. **Paste the new
+`year_wrap.sql` with the app release that has the photos page** (either
+order works: the app without the SQL shows no photos page; the SQL without
+the app sends a photo address the old app ignores).
+
+What changes: each round in `wrap.rounds` gets one more field, `photo`
+(the round's `photo_url`, or null). Only the caller's own rounds, never a
+hidden one, never another golfer's photo; a private round's photo is sent
+(only the golfer sees it, in their own film; the app never puts it in the
+video). Nothing else changes; the report at the end is the same.
+
+After pasting, check that it is in (read-only; 1 row, `true`):
+
+```sql
+select position('photo_url' in p.prosrc) > 0 as sends_photos
+from pg_proc p where p.oid = 'public.get_year_wrap(integer, text)'::regprocedure;
+```
+
+And check how the round photos' addresses start (read-only; it shows only
+the storage address up to `round-photos/` and how many photos start with
+it, never a golfer or a file name):
+
+```sql
+select left(photo_url, position('/round-photos/' in photo_url) + 13) as starts_with, count(*) as photos
+from public.rounds where coalesce(btrim(photo_url), '') <> '' group by 1 order by 2 desc;
+```
+
+Every row must be **your project's address followed by
+`/storage/v1/object/public/round-photos/`** (the same address as
+`REACT_APP_SUPABASE_URL` in Vercel). The app only draws photos from exactly
+that address, so a photo whose address starts with anything else (another
+domain, `http` instead of `https`) is quietly left out: tell the developer.
 
 ### How to check it worked (read-only)
 

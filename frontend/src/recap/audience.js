@@ -44,9 +44,6 @@
 //   tees, hole lengths or pars) come from public rounds only
 //   (get_year_wrap ranks clubs and courses, and picks a course's hole
 //   lengths and pars, from every round, private ones included);
-// - the best-ball card is recomputed from public rounds only, and judged
-//   against public rounds only, with the pars of the latest public round
-//   it uses (never the course row's, which can be a private card);
 // - the map is recomputed: pins of clubs with public rounds, in the
 //   public order, stops from public rounds (whether it replays at all is
 //   judged from public rounds' days too), all pins equal; labels, replay
@@ -65,19 +62,27 @@
 //   a private round's day fell among the public ones), and no season low
 //   (the lowest month end is not the low); without one, it is a first
 //   handicap, with no chart, start or change (shareHandicap);
-// - with course names off, every course and club name and short name is null.
+// - with course names off, every course and club name and short name is null;
+// - photos (the photos part, "My year in photos"): a private round's photo
+//   never leaves (it can show the course and the day: shareSafe.js drops
+//   it first, shareRound again), so the shared part is made from photos of
+//   rounds that aren't private only; with the Photos switch off no round
+//   has a photo and the part is simply absent. No course name is ever drawn
+//   on it, so "Course names" changes nothing there.
 // v1's fan, partner and most-played names were never copied into the film.
 
 import { DEFAULT_TOGGLES } from './contracts'
 import {
-  compareHoles, datesReliableFor, deriveBestBall, deriveHoles, deriveMap, lastPublicDays, skylineFor,
+  compareHoles, datesReliableFor, deriveHoles, deriveMap, lastPublicDays, skylineFor,
 } from './derive'
 import { shareSafeFilm } from './shareSafe'
+import { photoPool } from './photos'
 
 const cleanToggles = (t) => ({
   courseNames: t?.courseNames !== false,
   map: t?.map !== false,
   handicap: t?.handicap !== false,
+  photos: t?.photos !== false,
 })
 
 function shareRound(r, names) {
@@ -97,6 +102,8 @@ function shareRound(r, names) {
       yards: null,
       f9: null,
       b9: null,
+      // A photo can show the course and the day
+      photo: null,
     }
   }
   if (!names) {
@@ -130,7 +137,7 @@ function shareBest(best, roundsById, names) {
   if (!best) return null
   const hero = best.hero.private
     ? { ...shareRound(best.hero, names), id: best.hero.id }
-    : roundsById.get(best.hero.id) || shareRound(best.hero, names)
+    : roundsById.get(best.hero.id) || { ...shareRound(best.hero, names), photo: null }
   return { ...best, hero }
 }
 
@@ -328,11 +335,11 @@ export function forAudience(appFilm, audience, toggles = DEFAULT_TOGGLES) {
 
   // (the app film's rounds, in the share film's order, private flags kept)
   const ordered = film.lite ? film.rounds : shareOrder(film.rounds)
-  const rounds = ordered.map((r) => shareRound(r, names))
+  // (the Photos switch off: no round has a photo, so there is no photos part)
+  const rounds = ordered.map((r) => shareRound(r, names)).map((r) => (t.photos ? r : { ...r, photo: null }))
   const byId = new Map(rounds.map((r) => [r.id, r]))
   const courses = film.courses ? new Map(Object.entries(film.courses)) : new Map()
 
-  const bestBall = film.lite ? null : deriveBestBall(film.rounds, courses, { publicOnly: true, names })
   const datesReliable = film.lite ? film.datesReliable : shareDatesReliable(film.rounds)
   const map = film.lite || !t.map
     ? null
@@ -346,7 +353,6 @@ export function forAudience(appFilm, audience, toggles = DEFAULT_TOGGLES) {
     rounds,
     hbhShare: film.lite || !rounds.length ? film.hbhShare : rounds.filter(hbh).length / rounds.length,
     best: shareBest(film.best, byId, names),
-    bestBall,
     // B4's cells and pars rows in the share film's round order
     holes: shareHoles(film.lite ? film.holes : deriveHoles(ordered, courses), names),
     clubs: shareClubs(film.clubs, names, film.rounds, courses),
@@ -366,20 +372,22 @@ export function forAudience(appFilm, audience, toggles = DEFAULT_TOGGLES) {
 // its own current value (switching one off never hides it): each is read
 // off the share film with every switch on. "Course names" only when that
 // film has a name to take off (a film of private rounds has none, so the
-// switch would do nothing; verify round 2).
+// switch would do nothing; verify round 2). "Photos" only when that film
+// has the photos part's PHOTOS.min photos (of rounds that aren't private):
+// a photo that then fails to load can still leave the video without it.
 export function listShareToggles(film) {
-  if (!film) return { courseNames: false, map: false, handicap: false }
+  if (!film) return { courseNames: false, map: false, handicap: false, photos: false }
   const share = forAudience(film, 'share', { ...DEFAULT_TOGGLES })
   const hasName = (share.rounds || []).some((r) => r.courseName || r.clubName)
     || (share.clubs || []).some((c) => c.name)
     || !!(share.best?.hero && (share.best.hero.courseName || share.best.hero.clubName))
-    || !!share.bestBall?.displayName
     || (share.holes?.underPar || []).some((h) => h.clubShort)
     || !!share.map?.pins?.some((p) => p.short)
   return {
     courseNames: hasName,
     map: share.map != null,
     handicap: film.handicap?.kind != null,
+    photos: !share.lite && photoPool(share) !== null,
   }
 }
 

@@ -202,6 +202,8 @@ function buildRound(pid, i, spec) {
     better: spec.better === undefined ? null : spec.better,
     badges: spec.badges || [],
     same_day: 1,
+    // (spec.photo: the round's photo URL, as get_year_wrap would give it)
+    ...(spec.photo ? { photo: spec.photo } : {}),
     _courseId: spec.c,
   }
 }
@@ -667,7 +669,7 @@ function build() {
     series: RICH_SERIES,
   })
 
-  P.bestBall = persona('10000012', [
+  P.homeCourse = persona('10000012', [
     { c: 'encanto', on: '2026-04-05', score: 86, hbh: true, specials: { 2: 3 }, dog: 5.9 },
     { c: 'encanto', on: '2026-05-10', score: 84, hbh: true, specials: { 11: 3 }, dog: 6.6 },
     { c: 'encanto', on: '2026-06-14', score: 88, hbh: true, specials: { 7: 3, 16: 2 }, private: true, dog: 5.4 },

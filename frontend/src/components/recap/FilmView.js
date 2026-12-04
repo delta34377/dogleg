@@ -6,6 +6,7 @@ import { formatIndex, localDateString, monthShort } from '../../recap/format'
 import { loadFilmAssets } from '../../recap/film/fonts'
 import { prepareFilm } from '../../recap/film/prepare'
 import { sharedLayers } from '../../recap/film/layers'
+import { releasePhotos, warmPhotos } from '../../recap/film/photoLoader'
 import { validatePlan } from '../../recap/film/validate'
 import { renderPoster } from '../../recap/film/poster'
 import { probeVideo, exportFilm, preloadEncoder } from '../../recap/film/exportFilm'
@@ -26,8 +27,8 @@ import StoryFallback, { drawRecapImage, canvasToBlob } from './StoryFallback'
 //   the app plan    what the golfer watches here (private details included,
 //                   marked "Not in your video");
 //   the share plan  what the video and the poster show, through the privacy
-//                   boundary (recap/audience.js) and the golfer's three
-//                   switches (Course names, Map, Your handicap).
+//                   boundary (recap/audience.js) and the golfer's four
+//                   switches (Course names, Map, Your handicap, Photos).
 // Each plan is prepared (fonts, the logo, measured text) and validated: a
 // part that can't draw is dropped and the plan made again; if the cover or
 // the end card can't draw, or anything else in the engine fails (or takes
@@ -49,6 +50,12 @@ import StoryFallback, { drawRecapImage, canvasToBlob } from './StoryFallback'
 // encode waits.
 
 const PREPARE_CAP_MS = 8000
+// The photos part's prepare waits for its photos no longer than this before
+// PREPARE_CAP_MS runs out: what is left is for the rest of preparing, and
+// for preparing again without the part when too few of them came (review
+// of the photos part, round 1: slow fonts plus slow photos went past 8 s
+// and the golfer got the v1 story)
+export const PHOTOS_MARGIN_MS = 2000
 const ENCODE_DEBOUNCE_MS = 600
 const STALL_MS = 8000
 const WATCHDOG_TICK_MS = 1000
@@ -124,6 +131,31 @@ export function standInShare(film, recap, handicapOn = true) {
   return shareSafeRecap(recap, { film, handicap: film ? shareHandicapTile(film, handicapOn) : undefined })
 }
 
+// The photos part's caption, said again from the photos that loaded
+// (beats/photos.js prepare `said`): a photo that failed or came late is not
+// in the screen reader's caption or "Show as text" (review of the photos
+// part, round 1). Otherwise the plan and its prep as they are
+export function withLoadedCaptions(plan, prep) {
+  const said = prep?.byBeat?.photos?.said
+  const at = plan.beats.findIndex((b) => b.id === 'photos')
+  if (at < 0 || typeof said !== 'string' || !said || plan.beats[at].caption === said) return { plan, prep }
+  const beats = plan.beats.map((b, i) => (i === at ? { ...b, caption: said } : b))
+  const next = { ...plan, beats, captions: beats.map((b) => b.caption) }
+  return { plan: next, prep: { ...prep, plan: next } }
+}
+
+// Start loading the photos part's photos (the golfer's own film's, which
+// holds the shared film's too unless a private round's was swapped in);
+// never throws
+export function warmFilmPhotos(makePlan) {
+  try {
+    const photos = makePlan('app').beats.find((b) => b.id === 'photos')
+    if (photos) warmPhotos(photos.data.items)
+  } catch {
+    // the film itself reports any planning failure
+  }
+}
+
 const prefersReducedMotion = () => {
   try {
     return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -192,7 +224,7 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
   const [sharePlanned, setSharePlanned] = useState(null) // the share plan as planned (prep pending)
   const [share, setShare] = useState(null) // { plan, prep }, prepared and validated
   const [toggles, setToggles] = useState(() => ({ ...DEFAULT_TOGGLES }))
-  const [listed, setListed] = useState({ courseNames: false, map: false, handicap: false })
+  const [listed, setListed] = useState({ courseNames: false, map: false, handicap: false, photos: false })
   const [poster, setPoster] = useState({ status: 'pending', blob: null, url: null })
   const [video, setVideo] = useState({ status: 'off', progress: 0, file: null, res: null })
   const [player, setPlayer] = useState(null) // { mode, plan, prep, startAt, key }
@@ -264,31 +296,37 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
 
   // Plan, prepare and validate; a part that can't draw is dropped and the
   // plan made once more. Throws (with .stage) when the film can't be made.
-  const preparePlan = useCallback(async (audience) => {
+  // `startedAt` (Date.now()): when the PREPARE_CAP_MS limit around this
+  // started; the photos part waits for its photos until PHOTOS_MARGIN_MS
+  // before it runs out, at most.
+  const preparePlan = useCallback(async (audience, startedAt = Date.now()) => {
     const exclude = audience === 'app' ? appExcludeRef.current : shareExcludeRef.current
     const assets = assetsRef.current || {}
+    const photoOptions = { deadline: startedAt + PREPARE_CAP_MS - PHOTOS_MARGIN_MS }
     let plan
     try {
       plan = makePlan(audience)
     } catch (error) {
       throw Object.assign(error, { stage: 'derive' })
     }
-    let prep = await prepareFilm(plan, { fonts: assets.fonts, logo: assets.logo })
+    let prep = await prepareFilm(plan, { fonts: assets.fonts, logo: assets.logo, photoOptions })
     const bad = validatePlan(plan, prep)
-    if (bad.length === 0) return { plan, prep }
-    reportBeats(bad, 'validate')
+    if (bad.length === 0) return withLoadedCaptions(plan, prep)
+    // (a part dropped for an expected reason, the photos part's photos not
+    // there in time, is no fault: not reported)
+    reportBeats(bad.filter((id) => !(prep.quiet || []).includes(id)), 'validate')
     if (bad.some((id) => CANNOT_EXCLUDE.includes(id))) {
       throw named('ValidateError', `year film: ${bad.join(', ')} can't be drawn`, { stage: 'validate' })
     }
     bad.forEach((id) => exclude.add(id))
     plan = makePlan(audience)
-    prep = await prepareFilm(plan, { fonts: assets.fonts, logo: assets.logo })
+    prep = await prepareFilm(plan, { fonts: assets.fonts, logo: assets.logo, photoOptions })
     const still = validatePlan(plan, prep)
     if (still.length) {
       reportBeats(still, 'validate')
       throw named('ValidateError', `year film: ${still.join(', ')} can't be drawn`, { stage: 'validate' })
     }
-    return { plan, prep }
+    return withLoadedCaptions(plan, prep)
   }, [makePlan, reportBeats])
 
   // ---- The job queue: the poster and the encode never run together ----
@@ -490,12 +528,17 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
       if (gen !== genRef.current) return
       let ready
       try {
-        ready = await withTimeout(preparePlan('share'), PREPARE_CAP_MS, 'year film: the share film took too long')
+        ready = await withTimeout(preparePlan('share', Date.now()), PREPARE_CAP_MS, 'year film: the share film took too long')
       } catch (error) {
         if (gen === genRef.current) fallBack(error?.stage || 'prepare', error)
         return
       }
       if (gen !== genRef.current || !mountedRef.current) return
+      // The photos part left out of the shared film (too few of its photos
+      // came in time, or it couldn't draw): it stays out, so the Photos
+      // switch would change nothing and is not offered (review of the
+      // photos part, round 1)
+      if (shareExcludeRef.current.has('photos')) setListed((prev) => (prev.photos ? { ...prev, photos: false } : prev))
       shareRef.current = { ...ready, gen }
       setSharePlanned(ready.plan)
       setShare(ready)
@@ -573,11 +616,17 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
         fallBack('derive', error)
         return
       }
+      // The photos part's photos start loading now (YearRecap may have
+      // started them already), alongside the fonts: its prepare waits for
+      // them (at most photoLoader's 5 s budget, and never past
+      // PHOTOS_MARGIN_MS before the 8 s limit)
+      warmFilmPhotos(makePlan)
       let ready
+      const startedAt = Date.now()
       try {
         ready = await withTimeout((async () => {
           assetsRef.current = await loadFilmAssets()
-          return preparePlan('app')
+          return preparePlan('app', startedAt)
         })(), PREPARE_CAP_MS, 'year film: preparing took too long')
       } catch (error) {
         if (!cancelled) fallBack(error?.stage || 'prepare', error)
@@ -646,9 +695,10 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [])
 
-  // Leaving: stop everything, free the poster and the map's offscreen
-  // layers (up to about 18 MB at DPR 3 that would otherwise live until a
-  // reload; the next film draws them again on its first map frame)
+  // Leaving: stop everything, free the poster, the map's offscreen layers
+  // (up to about 18 MB at DPR 3 that would otherwise live until a reload;
+  // the next film draws them again on its first map frame) and the photos
+  // part's photos (about 1 MB each)
   useEffect(() => () => {
     mountedRef.current = false
     clearTimeout(debounceRef.current)
@@ -657,6 +707,8 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     revokeUrl(posterUrlRef.current)
     posterUrlRef.current = null
     sharedLayers.clear()
+    // and every round photo the photos part decoded
+    releasePhotos()
   }, [abortEncode])
 
   // A preview asked for before the share film was ready starts when it is
@@ -680,7 +732,7 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     appExcludeRef.current.add(beatId)
     let ready
     try {
-      ready = await withTimeout(preparePlan('app'), PREPARE_CAP_MS, 'year film: preparing took too long')
+      ready = await withTimeout(preparePlan('app', Date.now()), PREPARE_CAP_MS, 'year film: preparing took too long')
     } catch (failure) {
       fallBack('play', failure)
       return

@@ -117,12 +117,6 @@ export function captionBest({ eyebrow, score, toPar, tag, course, dateLong }) {
   return `${s}.`
 }
 
-// ---- Best-ball card ---------------------------------------------------------------
-
-export const BESTBALL_EYEBROW = 'My best-ball card'
-export const bestBallLine = (k) => `My best score on every hole, from ${k} rounds`
-export const captionBestBall = ({ course, total, k }) => `My best-ball card${course ? ` at ${course}` : ''}: ${total}, my best score on every hole from ${k} rounds.`
-
 // ---- B4 Birdies / Pars ------------------------------------------------------------
 
 // The unit next to the count
@@ -305,5 +299,20 @@ const CELL_ONE = Object.freeze({
   HOLES: 'HOLE', BIRDIES: 'BIRDIE', EAGLES: 'EAGLE', 'HOLES IN ONE': 'HOLE IN ONE', PARS: 'PAR', COURSES: 'COURSE', SHOTS: 'SHOT', ROUNDS: 'ROUND',
 })
 export const cellLabelOne = (label) => CELL_ONE[label] || null
+
+// ---- My year in photos ----------------------------------------------------------
+
+export const PHOTOS_TITLE = 'My year in photos'
+// "My year in photos: 6 photos from my rounds, March to October. Best
+// round: 81 on June 12." (the best round's line only when its photo is the
+// big print; a one-month year names its month once)
+export function captionPhotos(n, firstMonth, lastMonth, best = null) {
+  const span = firstMonth && lastMonth
+    ? (firstMonth === lastMonth ? `, in ${firstMonth}` : `, ${firstMonth} to ${lastMonth}`)
+    : ''
+  let s = `${PHOTOS_TITLE}: ${plural(n, 'photo')} from my rounds${span}.`
+  if (best) s += ` ${best.label}: ${best.score}${best.dateLong ? ` on ${best.dateLong}` : ''}.`
+  return s
+}
 
 export const captionEnd = (year, link) => `That's my ${year}. Make your own year in golf at ${link || SITE}.`

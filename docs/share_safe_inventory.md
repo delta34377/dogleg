@@ -8,7 +8,9 @@ it is drawn (last section). Kept in step with
 `frontend/src/recap/shareSafe.js` (the boundary), `audience.js`,
 `plan.js`, `components/recap/StoryFallback.js` and the SQL
 (`database/social_growth.sql` `get_year_recap`, `database/year_wrap.sql`
-`get_year_wrap`). Current as of the rule's review round 8 (2026-12-04).
+`get_year_wrap`). Current as of the rule's review round 8 (2026-12-04),
+with the founder's later changes of that day (the photos page, the best
+round's marks for bogeys too, no best-ball card; not live yet).
 
 ## The rule
 
@@ -71,9 +73,9 @@ Classes used below:
 | B2: one block per round in its month, as tall as its strokes | each round's month and total (a private round's total; a public round's card sum) | SAFE | in `shareOrder`: month by month, public rounds by date, then private rounds by id (never by day) |
 | B3: the best round's score, eyebrow (BEST ROUND / BEST NINE / MY ROUND) | `pickShareHero` over the year's rounds: the lowest 18 that could count somewhere (`mayCount`: its own score and par), else the lowest 18, else the best nine to par, else the lowest round; ties to the latest public round, else the tied private round with the lowest score, then id | SAFE | `safeBest`; never v1's `best_round` (see section F) |
 | B3: course, date, card, to-par, OUT/IN, par total | the hero round | SAFE for a public hero; a private hero's are private details | only for a public hero (a private one keeps its score and score tag; its id in the facts is `private-best`) |
+| B3: the card's marks (circle a birdie, double circle an eagle or better, square a bogey, double square worse) | each hole's own score and par on the hero's card (`noteFor`) | SAFE for a public hero (held fixed by the rule) | shown whatever the score (founder, 2026-12-04); a private hero has no card, so no marks (`notation: 'none'`); the to-par and the par totals beside OUT / IN still only at +9 or better on an 18, +5 on a nine (`derive.js` `toParFor`; `cardBlocks` `parTotals`) |
 | B3: tag ("Broke 90") | `scoreTag`: the hero's own score | SAFE | as is; never a badge's tag ("First time under 80", "Personal best", "Course best": UNSAFE) |
 | B3: Dogleg Score chip | the round's `dog` | UNSAFE | never (`safeBest` `dogChip: null`) |
-| best-ball card | public rounds only (`deriveBestBall`), pars of the latest public round it uses | SAFE | recomputed in audience.js |
 | B4: birdies count and unit (BIRDIES & EAGLES, holes in one) | the film's own counts (`deriveHoles` over get_year_wrap's cards; a nine-hole course's card is read twice, so a round's 18 hole scores and pars are the same whatever its course) | SAFE | as is |
 | B4: the cells (hole number, club, month), the hole of the year, the pars rows, "most pars in a round" | the same cards; a course's stroke index (`si`) | SAFE (a private cell has no stroke index or length to win with) | a private cell is numbered by its slot (1 to 18), never a nine-hole course's own number; cells and rows in `shareOrder`; the hole of the year picked again from the cells as shared |
 | B5 title "N courses", COURSES end cell | `clubsTotal`: clubs with public rounds, counted from the year's rounds (`publicCounts`) | SAFE | never wrap `clubs_total` or v1 `courses` (UNSAFE: a private round at another course is one more) |
@@ -81,6 +83,7 @@ Classes used below:
 | B5 tiles: club name, public round count, order, skyline | wrap `clubs` rows of clubs with public rounds, `public_rounds`; skyline from public rounds' tees, lengths or pars | SAFE | only when every club there can be is surely in the capped list (public clubs + private rounds <= 40, `WRAP_CAPS`); else no tiles, map or states line |
 | map: pins, stops, replay captions, "Farthest apart", close-up states | clubs and rounds with public rounds | SAFE | recomputed from public rounds; names only with "Course names" on; null with "Map" off or under 2 pins |
 | B6: the index, its kind, start, change, monthly chart, "Built from N rounds" | v1 `handicap`; wrap `handicap_series`, rounds' `rated` | HANDICAP | only with "Your handicap" on; the chart one point per month (never a day), no season low; without a 1 January index a first handicap with no chart, start or change |
+| "My year in photos" (video only, never the poster): up to 9 round photos, each with its month; the best round's score, "Best round" and its day on its photo | wrap rounds' `photo` (`rounds.photo_url`), month, score; `pickPhotos` (the best round's, one a month spread over the year, then the longest gaps) | SAFE for a round that isn't private; UNSAFE for a private one (a photo can show the course and the day) | only photos of rounds that aren't private (`shareSafeFilm` drops a private round's photo, `shareRound` again), picked from those alone; none with "Photos" off; no course name drawn; the best round's line only when the shared best round's own photo is the big print. A public round's photo can still show places and people (playing partners) whatever "Course names" says, so it is shared only with "Photos" on, and Privacy Policy 3.6 and the switch's hint say so |
 | B7 end cells BEST ROUND / BEST NINE / MY ROUND, HOLES, BIRDIES (BIRDIES & EAGLES ...), PARS, COURSES, HANDICAP, SHOTS, ROUNDS | as the rows above (`endCells`) | SAFE (HANDICAP: the exception) | as is |
 | B7 DOGLEG SCORE cell | the hero's `dog` | UNSAFE | never in the share film (`endCells` skips it for `audience: 'share'`) |
 | captions, "Show as text", the save sheet's alt text | the plan's captions | as the parts they describe | as is |
@@ -102,11 +105,11 @@ ROUNDS only). No best round, birdies, pars or course count.
 | end card | the cells above | | shown with HOLES, HANDICAP, SHOTS and ROUNDS only; the app film's is marked "Different in your video" |
 
 A year of more than 150 rounds plays the full film in the app and shares
-its lite twin: the app film's best round, courses and map parts (and its
-best-ball card and birdies parts, where it has them) are marked "Not in
-your video", and its shots, handicap and end parts "Different in your
-video" (corrected in round 7: round 6 left out the best-ball card, which
-the lite share never has).
+its lite twin: the app film's best round, courses, map and photos parts
+(and its birdies part, where it has one) are marked "Not in your video",
+and its shots, handicap and end parts "Different in your video". (Round 7
+added the best-ball card to this list; the card is gone since
+2026-12-04.)
 
 ## C. Every stand-in picture, and D. the simpler version's picture
 
@@ -119,7 +122,7 @@ most four tiles from it.
 | the big number (rounds), "N holes · N strokes" | v1 `rounds`, `holes`, `strokes` | SAFE | as is |
 | "· N courses" | `pictureCourses`: clubs with public rounds, from the year's rounds | SAFE | only when the year's rounds are known; never v1 `courses` (UNSAFE) |
 | BEST ROUND / MY ROUND tile: score | `pictureBest`: `pickShareHero` over the year's rounds, only an 18 that stands (`standing`) | SAFE | only when the year's rounds are known; never v1 `best_round` |
-| that tile's "+N vs par" | the hero's own score and par | SAFE for a public hero | only when the hero isn't private (a tie goes to the latest public round, which keeps its to-par), at +9 or better |
+| that tile's "+N vs par" | the hero's own score and par | SAFE for a public hero | only when the hero isn't private (a tie goes to the latest public round, which keeps its to-par), at +9 or better on an 18, +5 on a nine |
 | HANDICAP tile | the film's reading (`shareHandicapTile`) for a stand-in with the film's data; else v1 `handicap` | HANDICAP | with the switch (a stand-in after "Your handicap" was switched off has none) |
 | BIRDIES / BIRDIE tile, "+ N eagles, N holes in one"; EAGLE(S) or HOLE(S) IN ONE with no birdie | `pictureHoles`: the film's own counts (`holes.counts`: birdies; eagles with holes in one; aces) | SAFE | only when the year's rounds are known; never v1 `birdies`, `eagles`, `aces` |
 | REACTIONS tile | v1 `reactions_received` | SAFE (a private round's day within its month and its course don't change who reacted) | as is |
@@ -182,17 +185,18 @@ custom course's key is its club and course name.)
 | `rounds_total`, `truncated` | SAFE | a count |
 | a round's `id` | SAFE (a key, never drawn) | a private round's id fixes its place in `shareOrder` (by id, never by day) and names its club key in the share (`private:{id}`) |
 | a round's `code` (its link's short code) | not read | `buildFilmData` drops it |
-| a round's `private` | SAFE (the round's own setting: moving its day or changing its course never changes it) | never drawn as such; it decides what `shareRound` takes away (next rows), the share order (`shareOrder`: a month's public rounds by date, then its private rounds by id), the counts and clubs from public rounds only (`publicCounts`, `shareClubs`, `shareDatesReliable`), which rounds a club's skyline and the best-ball card may use, and that a private cell is numbered by its slot (`shareHoles`) |
+| a round's `private` | SAFE (the round's own setting: moving its day or changing its course never changes it) | never drawn as such; it decides what `shareRound` takes away (next rows), the share order (`shareOrder`: a month's public rounds by date, then its private rounds by id), the counts and clubs from public rounds only (`publicCounts`, `shareClubs`, `shareDatesReliable`), which rounds a club's skyline may use, and that a private cell is numbered by its slot (`shareHoles`) |
 | a round's month, holes, score, par, `f9`, `b9`, 18 hole scores and pars | SAFE | held fixed by the rule |
 | a public round's date, course, club, `course_key`, `club_key` and `yards` (from its tees) | SAFE | public |
 | a private round's date, course, club, `course_key`, `club_key`, yards and card | private details | audience.js `shareRound` takes away its date, course and club (names and keys), card (`scores`, `pars`, `f9`, `b9`) and yards. It keeps its month, holes, score and par, and the flags below; each is read only as its own row says |
-| a round's `nine_course` | SAFE for a public round; UNSAFE for a private one (its course decides it: a nine played twice or an 18 with the same pars) | read only to number and rate the cells (derive.js `deriveHoles`: the hole number, and no stroke index on a nine), and from public rounds only for a club's skyline and the best-ball card; a private cell is numbered by its slot (1 to 18) and has no stroke index (audience.js `shareHoles`) |
+| a round's `nine_course` | SAFE for a public round; UNSAFE for a private one (its course decides it: a nine played twice or an 18 with the same pars) | read only to number and rate the cells (derive.js `deriveHoles`: the hole number, and no stroke index on a nine), and from public rounds only for a club's skyline; a private cell is numbered by its slot (1 to 18) and has no stroke index (audience.js `shareHoles`) |
 | a round's `counts` (records flag) | UNSAFE | never read for a shared output (`pickShareHero` reads `mayCount` instead) |
 | a round's `rated` | HANDICAP | only "Built from N rounds" |
 | a round's `dog`, `better`, `badges`, `same_day` | UNSAFE | nulled or recomputed from public rounds for the share |
+| a round's `photo` (`rounds.photo_url`) | SAFE for a public round; UNSAFE for a private one (it can show the course and the day) | the photos part only; a private round's is nulled in `shareSafeFilm` and `shareRound`, and every round's with "Photos" off. A public round's photo can show places and people (playing partners) whatever "Course names" says: shared only with "Photos" on (Privacy Policy 3.6 says so) |
 | `courses`: order, `rounds`, `best`, `last_on`, `pars`, `tee_yards`, `private_only`; `courses_total` | UNSAFE | ranked and picked counting private rounds; used only when the list is surely whole, a skyline only from public rounds |
 | `courses`: `si`, `num_holes`, `public_rounds` of a course with public rounds | SAFE | the course's own (for a course played only in private rounds they are private details; a private cell never shows a stroke index) |
-| `courses`: `course_key`, `club_key` | SAFE for a course with public rounds (keys, never drawn); private details for a course played only in private rounds (a custom course's key is `name:` and its club and course names, and its club key `course:` and that key) | the course map's keys: a round's row is found by its own `course_key` (a private cell then loses what the row gives it, `shareHoles`; the share film's skyline and best-ball card look up public rounds' keys only), and the app film's skyline takes a club's first row by `club_key`; the list itself never leaves the app film (`delete out.courses`) |
+| `courses`: `course_key`, `club_key` | SAFE for a course with public rounds (keys, never drawn); private details for a course played only in private rounds (a custom course's key is `name:` and its club and course names, and its club key `course:` and that key) | the course map's keys: a round's row is found by its own `course_key` (a private cell then loses what the row gives it, `shareHoles`; the share film's skyline looks up public rounds' keys only), and the app film's skyline takes a club's first row by `club_key`; the list itself never leaves the app film (`delete out.courses`) |
 | `courses`: `course`, `club` (names) | SAFE for a course with public rounds (taken from its newest public round); private details otherwise | not read by the film: its names come from the rounds and `clubs` |
 | `clubs`: order, `rounds`, `first_on`, `last_on`, `private_only`; `clubs_total` | UNSAFE | counting private rounds |
 | `clubs`: `club_key`, name, coordinates, state, country, `public_rounds` (clubs with public rounds) | SAFE | |
@@ -226,7 +230,9 @@ custom course's key is its club and course name.)
 5. Prove it: the new output must be in `__fixtures__/sharedOutputs.js`,
    and `recap/shareSafe.invariance.test.js` must move and fuzz what it
    depends on (its seasons are built as the SQL builds them:
-   `buildPersona`). Where the SQL decides it, check the real engine too:
+   `buildPersona`; a private round's photo moves too: another day or
+   course is another photo). `recap/shareSafe.marks.test.js` also
+   re-scores private cards and compares the share video frame by frame. Where the SQL decides it, check the real engine too:
    pairs of synthetic golfers in a local test Postgres (stats_layer.sql,
    social_growth.sql, year_wrap.sql loaded) whose years differ only in
    one private round's day or course, comparing `get_year_recap` and

@@ -37,17 +37,20 @@ export const FPS = 30
 export const MIN_TEXT_U = 13
 
 /**
- * Length caps in seconds. Both are 60 s, every story's limit: the map and the
- * best-ball card are in the shared film too, and the longest possible plan is
- * 59.5 s (founder feedback round 1: the best-ball card and the birdies hold
- * longer, and the map's camera visits each group of nearby courses; it was
- * 55 s with a longest plan of 50.0 s).
+ * Length caps in seconds. Both are 60 s, every story's limit: the map is in
+ * the shared film too. The longest possible plan is 51.85 s without the
+ * photos part and 57.35 s with it, nine photos (founder feedback round 1:
+ * the birdies hold longer, and the map's camera visits each group of nearby
+ * courses; founder, 2026-12-04: no best-ball card, which held 8 s, so the
+ * photos page always has room for its nine photos, and the map and the end
+ * card are never shortened for it). The photos part goes in last (plan.js
+ * fitPhotos): it never pushes another part out of the film.
  */
 export const CAPS = Object.freeze({ share: 60, app: 60 })
 
 /** The order beats always appear in (a plan uses a subset, never reordered). */
 export const BEAT_ORDER = Object.freeze([
-  'cover', 'shots', 'best', 'bestball', 'birdies', 'courses', 'map', 'handicap', 'end',
+  'cover', 'shots', 'best', 'birdies', 'courses', 'map', 'handicap', 'photos', 'end',
 ])
 
 /**
@@ -64,9 +67,6 @@ export const BEAT_DURATIONS = Object.freeze({
   cover: Object.freeze({ default: 2.8 }),
   shots: Object.freeze({ months: 6.5, rounds: 6.5, lite: 6.5 }),
   best: Object.freeze({ card: 7.5, nocard: 5.0 }),
-  // 8.0 s: the card is fully printed by 4.0 s and holds 3.6 s before the
-  // cross-fade (founder feedback round 1: "goes too quickly" at 5.0 s)
-  bestball: Object.freeze({ card: 8.0 }),
   // Each finished layout holds at least 3 s before the cross-fade (founder
   // feedback round 1: 5.5 / 6.0 / 6.5 / 5.0 / 4.0 s "goes too quickly")
   birdies: Object.freeze({ one: 7.2, few: 6.9, grid: 9.5, pars: 7.2, lite: 6.0 }),
@@ -76,20 +76,35 @@ export const BEAT_DURATIONS = Object.freeze({
   // with camera moves runs longer (mapTour.js)
   map: Object.freeze({ regional: 8.0, national: 8.0 }),
   handicap: Object.freeze({ chart: 5.5, short: 4.0 }),
+  // "My year in photos" (worked out per film, recap/photos.js photosTiming):
+  // nothing moves before the cross-fade into it is over (0.35 s); up to 9
+  // photos, the finished page still for 2.3 s. The longest (9 photos)
+  photos: Object.freeze({ pile: 5.85 }),
   end: Object.freeze({ default: 5.0 }),
 })
 
-/** The map's longest duration (seconds): with it, the longest plan is 59.5 s. */
+/** The map's longest duration (seconds): with it, the longest plan is 57.35 s (CAPS). */
 export const MAP_MAX_DUR = 11.5
 
-/** Over a cap (never with real data), the planner drops beats in this order. */
-export const DROP_ORDER = Object.freeze(['bestball', 'map', 'handicap', 'courses', 'birdies'])
+/**
+ * Over a cap (never with real data), the planner drops beats in this order.
+ * The photos part is not in it: it is fitted after this, into the room left
+ * (plan.js fitPhotos), and never takes another part out.
+ */
+export const DROP_ORDER = Object.freeze(['map', 'handicap', 'courses', 'birdies'])
 
 /** `planFilm(..., { exclude })` throws CannotExclude for these: the film falls back to StoryFallback. */
 export const CANNOT_EXCLUDE = Object.freeze(['cover', 'end'])
 
-/** The share switches on the end screen, all on by default (founder decisions). */
-export const DEFAULT_TOGGLES = Object.freeze({ courseNames: true, map: true, handicap: true })
+/** The share switches on the end screen, all on by default (founder decisions; Photos 2026-12-04). */
+export const DEFAULT_TOGGLES = Object.freeze({ courseNames: true, map: true, handicap: true, photos: true })
+
+/**
+ * The photos part (recap/photos.js): at most `max` photos, and no part with
+ * fewer than `min` usable photos (in the share film, photos of rounds that
+ * aren't private only).
+ */
+export const PHOTOS = Object.freeze({ max: 9, min: 3 })
 
 /** Export sizes, best first. `scale` is device px per u. */
 export const VIDEO_SIZES = Object.freeze([
@@ -150,6 +165,8 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {number|null} better        strokes_vs_usual (positive = better than usual)
  * @property {string[]} badges           distinct achievement type strings
  * @property {number} same_day           the caller's rounds that year on that date
+ * @property {string|null} [photo]       rounds.photo_url, the round's one photo: a public URL in the
+ *                                       project's own round-photos storage bucket, else null (normalizeWrap)
  */
 
 /**
@@ -220,7 +237,7 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {string} clubKey
  * @property {string|null} courseName
  * @property {string|null} clubName
- * @property {string|null} displayName   getDisplayName({ course_name, club_name }) for B3 / best-ball
+ * @property {string|null} displayName   getDisplayName({ course_name, club_name }) for B3
  * @property {string|null} clubShort     shortName(club ?? courseName): THE short name of B4, B5, map
  * @property {number|null} holes
  * @property {number} score
@@ -238,6 +255,8 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {number|null} better
  * @property {string[]} badges
  * @property {number} sameDay
+ * @property {string|null} photo         the round's photo URL (null in share for a private round, and for
+ *                                       every round with the Photos switch off)
  */
 
 /**
@@ -246,25 +265,15 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {('Best round'|'Best nine'|'My round')} eyebrow
  * @property {boolean} hasCard           the hero's own full hole-by-hole card
  * @property {string|null} toPar         '+8' | 'E' | '-2', only from a real par and <= T (9 / 5 for nines)
- * @property {('full'|'circles'|'none')} notation
+ * @property {('marks'|'none')} notation  the scorecard's golf marks (plan.js noteFor), from the hero's own
+ *                                       scores and pars: 'none' without its pars, or for a private hero in
+ *                                       share; the par totals beside OUT / IN only when toPar is shown
  * @property {string|null} tag           'First time under 90' | 'Personal best' | 'Broke 90' | 'Course best'
  *                                       (in share only what the score says, 'Broke 90': shareSafe.js;
  *                                       the shared best round is picked again, derive.js pickShareHero)
  * @property {string|null} dogChip       'Dogleg Score 7.4' (+ ' · Heater' / ' · Career Day'), hero's own dog >= 6.5
  * @property {boolean} outIn             both nines known (no-card OUT/IN line)
  * @property {boolean} [standing]        share only: picked from the 18s that stand (derive.js pickShareHero)
- */
-
-/**
- * @typedef {Object} BestBall
- * @property {string} courseKey
- * @property {string|null} displayName   null when names are off (or, in share, never private: share uses public rounds only)
- * @property {number} total
- * @property {number} k                  rounds used (>= 2 full hole-by-hole 18s with real pars)
- * @property {number[]} scores           18 best scores
- * @property {(number|null)[]} pars      the course's own card
- * @property {('full'|'circles'|'none')} notation
- * @property {boolean} private           (app) any round used is private
  */
 
 /**
@@ -367,7 +376,6 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {{rounds: number, holes: number, shots: number}} totals
  * @property {number} hbhShare           share of rounds with hole scores (0..1)
  * @property {BestInfo|null} best        null only in lite without v1 best_round / best_dogleg_round
- * @property {BestBall|null} bestBall
  * @property {HolesInfo} holes
  * @property {FilmClub[]} clubs          most played first (in share: tiles exclude privateOnly)
  * @property {number} clubsTotal         clubs, not courses (lite: v1 courses; in share: the clubs with public
@@ -394,6 +402,7 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {boolean} courseNames       false: null every course/club name and short name; map without labels, captions, end line
  * @property {boolean} map               false: film.map = null
  * @property {boolean} handicap          false: film.handicap.kind = null
+ * @property {boolean} photos            false: every round's photo = null (no photos part)
  */
 
 // ---- 6. Plan = planFilm(film, { audience, reducedMotion, exclude }) -----
@@ -405,7 +414,7 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
 // differ there, or an end card whose cells differ there).
 
 /**
- * @typedef {('cover'|'shots'|'best'|'bestball'|'birdies'|'courses'|'map'|'handicap'|'end')} BeatId
+ * @typedef {('cover'|'shots'|'best'|'birdies'|'courses'|'map'|'handicap'|'photos'|'end')} BeatId
  */
 
 /**
@@ -438,9 +447,10 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
 // ---- 7. Drawing ------------------------------------------------------------
 //
 // film/beats/<id>.js each export a BeatModule; film/beats/index.js exports
-// BEATS = { cover, shots, best, bestball, birdies, courses, map, handicap, end }.
+// BEATS = { cover, shots, best, birdies, courses, map, handicap, photos, end }.
 // drawFilm and the beats read only their arguments: no clocks, randomness,
-// fetches or state between frames.
+// fetches or state between frames. (The photos part fetches its photos in
+// prepare, never in draw: film/photoLoader.js.)
 
 /**
  * @typedef {Object} PrepareEnv
@@ -449,6 +459,8 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {LayerCache} layers
  * @property {CanvasRenderingContext2D} measure  a 1x1 canvas context for measureText at scale 1
  * @property {Object|null} basemap      the lower-48 state rings (map beat only; dynamic import)
+ * @property {{deadline?: number}} photoOptions  the photos part's loader (photoLoader.js loadPhotos):
+ *                                       `deadline`, a Date.now() time it never waits past
  */
 
 /**
@@ -466,6 +478,8 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {LayerCache} layers
  * @property {Object<string, *>} byBeat  per-beat prepared data, keyed by beat id
  * @property {string[]} failed           beat ids whose prepare threw
+ * @property {string[]} quiet            of those, the ones left out for an expected reason (the photos
+ *                                       part's photos not there in time): never reported as a fault
  */
 
 /**

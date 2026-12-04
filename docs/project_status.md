@@ -107,9 +107,116 @@ Last updated: 2026-12-04
   the tap-through cards only the golfer sees, the field inventory and
   wording; nothing that can be shared changes) are on
   `claude/sleepy-carson-xx3ek6` for a follow-up PR, **not live yet**.
+- **Year film v2 (2026-12-04, not live):** the "My year in photos" page,
+  the best round's marks for bogeys too, and no best-ball card. Approved
+  by the founder; on `claude/sleepy-carson-xx3ek6` with the round 6 to 8
+  fixes, for one PR. The new `year_wrap.sql` is pasted after the release
+  is live (either order works).
+  [Below](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
+
+## Year film v2: photos page, scorecard marks and no best-ball card (2026-12-04, not live)
+
+Built in a scratch copy of the app on 2026-12-04, after the photos page
+mock. The founder watched renders of their own film and approved it:
+"push it live and merge it". Ported
+the same day onto `claude/sleepy-carson-xx3ek6`, on top of the round 6 to
+8 fixes, to ship with them in one PR. **Not live yet.**
+
+The founder's feedback on the photos mock: "Why only 5 photos? Also the
+best scorecard should do something showing birdies and bogeys etc - either
+a color or the square vs circle or something. And let's get rid of the
+best ball scorecard". Their decisions:
+
+- **Marks for bogeys too, whatever the score.** The best round's
+  scorecard circles a birdie and double-circles an eagle (green line,
+  light green inside), and squares a bogey and double-squares a double
+  bogey or worse (orange line, light orange inside). Before, past +9 (+5
+  on a nine) the card showed birdie circles only, and bogey squares were
+  pale gray and hard to see. The big to-par number and the par totals
+  still stay hidden past +9 on an 18 and past +5 on a nine, as before. A private best round in the shared video still has
+  no card at all. Three looks were drawn and judged (lines only, lines
+  with colour inside, colour boxes with no lines); lines with colour
+  inside won, because the shape still tells a birdie from a bogey for a
+  colour-blind viewer. The judges' tweaks are in: orange lines for
+  squares, a darker green for circles, one light orange for every score
+  over par, the colour fading in just behind its line, a little more room
+  for double marks at the card's edges, slightly rounded square corners,
+  and two-digit scores (10 and up) at 13 u inside their square.
+- **No best-ball card.** Gone from the film, the shared video, the text
+  view, the captions and the proposed Privacy Policy 3.6 wording. It held
+  8.0 s. `get_year_wrap` sent nothing only for it (a course's pars still
+  feed the courses part's skyline), so `year_wrap.sql` doesn't change for
+  this.
+- **The freed time goes to the photos page and to undoing its
+  squeezes.** The page now always has its full version, up to 9 photos,
+  with the finished page held 2.3 s. The map is never sped up for it and
+  the end card is always 5 s. The longest possible film is 51.85 s
+  without the page and 57.35 s with nine photos, under the 60 s cap, so
+  the shorter page, the shorter end card and the quicker map replay are
+  gone from the code. Should a part ever grow, the page takes fewer
+  photos, then leaves itself out; it never touches another part.
+
+Code: `recap/plan.js` (`noteFor`, `cardBlocks` with `parTotals`,
+`fitPhotos`), `derive.js` and `shareSafe.js` (`notation` 'marks' or
+'none'), `film/notation.js`, `film/kit.js`, `film/theme.js` (`rust`,
+`peach`), `recap/photos.js`, `contracts.js`, `audience.js`, `copy.js`,
+`film/beats/index.js` (`bestball.js` deleted), `mapTour.js` (back as it
+is live). Tests use made-up rounds only; the share-safe invariance test
+adds seasons whose 18s are all past +9, so the shared best round's
+squares are proved to come from its own scores and pars alone, and it
+now gives a moved private round another photo (or none), so a private
+photo in the shared video would show. `recap/shareSafe.marks.test.js`
+(new) re-scores private cards and compares every frame of the shared
+video.
+
+**The port to the branch (2026-12-04).** The scratch build started from
+`7b8eff8`, so it was merged onto the branch three ways: committed on
+`7b8eff8` and cherry-picked (no conflict; `shareSafe.invariance.test.js`
+keeps round 7 and 8's key and name fuzzing and gains the photo and marks
+cases), and the docs merged with round 8's as their base (the inventory
+keeps every round 6 to 8 row). The final check's two small points are
+fixed: the **Photos** switch's line now reads "Video only. A photo can
+show where you played, or who with." (it said only "where you played",
+while Privacy Policy 3.6 and the inventory say "or who with"; the
+founder's end-screen render shows the old line), and a code comment's
+example date is a made-up one.
+
+**The SQL, and the order of the release.** The photos page needs each
+round's photo from `get_year_wrap`, so `database/year_wrap.sql` changes:
+each round in `wrap.rounds` gets `photo` (its `photo_url`, or null). Paste
+the whole file after the release is live, as
+[database/README.md](../database/README.md#the-photos-page-december-2026)
+says. It is one transaction that replaces `get_year_wrap` (same
+arguments; its grants are given again as they are) and its self-test (the
+same as live), and ends with the same report. No table or column changes
+(`rounds.photo_url` is already there), so `security_hardening.sql` needs
+no re-run, and nothing else needs pasting. Either order works:
+
+- New app, old SQL (until the paste): no round has a `photo`, so the film
+  has no photos page and no **Photos** switch and plays as before, never
+  the v1 story and nothing reported (`recap/photos.test.js` and
+  `FilmView.test.js`, "a get_year_wrap from before the part": every
+  persona, every switch set; they fail if a missing photo throws).
+- Old app (`7b8eff8`, live), new SQL: its `normalizeWrap` builds each
+  round field by field, so the extra field is dropped. Checked by running
+  `7b8eff8`'s own code on every persona with a `photo` on every round (a
+  harness outside the repo, 62 tests): the normalized wrap, both films'
+  plans (prepared and valid) and every shared output are the same as
+  without it, and `getYearWrap` gives the full film with nothing
+  reported.
+
+Read-only check after pasting (the function's code is the file's, which
+mentions `photo_url`; before the paste: `85dd25d666336c4032ad6caa40500139`
+and false):
+
+```sql
+select md5(p.prosrc), position('photo_url' in p.prosrc) > 0 as sends_photos
+from pg_proc p where p.oid = 'public.get_year_wrap(integer, text)'::regprocedure;
+-- 4211d62fea7d9342a6176e6f77258788 | true
+```
 
 ## Year film: founder feedback round 1 and the Daylight look (built 2026-12-03, live since 2026-12-04)
 
@@ -126,8 +233,10 @@ approved Privacy 3.6 wording, `2bebcc4`) and live since 2026-12-04**
 `origin/master`). The fixes from the rule's seventh, eighth and ninth
 reviews (rounds 6 to 8, below) came after the merge: they are on
 `claude/sleepy-carson-xx3ek6` for a follow-up PR, not live yet.
-There is no SQL to paste (`year_wrap.sql` is unchanged) and the video
-kill switch works as before. The film's code map
+There is no SQL to paste for these (`year_wrap.sql` is unchanged; film
+v2, which ships with them, changes it:
+[its section](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live))
+and the video kill switch works as before. The film's code map
 and rules: [ai_context.md](ai_context.md#year-in-review-the-film); its
 known limits: in the film's section
 [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).

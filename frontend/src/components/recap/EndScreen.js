@@ -28,10 +28,18 @@ import { trackEvent } from '../../utils/track'
 // the press-and-hold SaveSheet on iPhones and in the installed app, a
 // download elsewhere. A video is never downloaded.
 
+// (Photos: the photos part, "My year in photos", on by default; listed when
+// the shared film has 3 photos of rounds that aren't private, and not once
+// the shared film has had to leave the part out (FilmView). Its line under
+// it: the photos are in the video only, never the poster, and "Course
+// names" can't take a place or people off a photo (review of the photos
+// part, round 1; "or who with", as Privacy Policy 3.6 says, since film v2's
+// final check). A switch's name is its label alone.)
 const SWITCHES = [
   { key: 'courseNames', label: 'Course names', item: 'course_names' },
   { key: 'map', label: 'Map', item: 'map' },
   { key: 'handicap', label: 'Your handicap', item: 'handicap' },
+  { key: 'photos', label: 'Photos', item: 'photos', hint: 'Video only. A photo can show where you played, or who with.' },
 ]
 
 // The poster never pushes the share button below the fold: at most 58% of
@@ -357,13 +365,23 @@ export default function EndScreen({
             <div className="mt-2 divide-y divide-gray-200 rounded-xl border border-gray-200">
               {shown.map((sw) => {
                 const on = toggles[sw.key] !== false
+                const hintId = sw.hint ? `film-switch-hint-${sw.key}` : undefined
                 return (
-                  <label key={sw.key} className="flex items-center justify-between px-3 min-h-[44px] cursor-pointer">
-                    <span className="text-[15px]">{sw.label}</span>
-                    <span className="relative inline-flex items-center">
+                  <label key={sw.key} className="flex items-center justify-between gap-3 px-3 py-1.5 min-h-[44px] cursor-pointer">
+                    {sw.hint ? (
+                      <span className="flex flex-col">
+                        <span className="text-[15px]">{sw.label}</span>
+                        <span id={hintId} className="text-xs text-gray-500">{sw.hint}</span>
+                      </span>
+                    ) : (
+                      <span className="text-[15px]">{sw.label}</span>
+                    )}
+                    <span className="relative inline-flex items-center shrink-0">
                       <input
                         type="checkbox"
                         role="switch"
+                        aria-label={sw.hint ? sw.label : undefined}
+                        aria-describedby={hintId}
                         checked={on}
                         aria-checked={on}
                         onChange={(event) => toggle(sw, event.target.checked)}

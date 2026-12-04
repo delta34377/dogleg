@@ -45,6 +45,8 @@ export const ZOOM_MIN_HALF_SPAN = 0.1
 export const MIN_ZOOM = 1.4
 /** The replay stops (0.6 s per caption is about the least that reads; verify round 2). */
 export const MAX_STOPS = 6
+/** Pins closer than this (u) on screen are one spot: they share one name (beats/map.js). */
+export const SAME_SPOT = 10
 
 /** The beat's clock, in seconds. */
 export const TOUR = Object.freeze({

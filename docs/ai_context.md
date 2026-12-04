@@ -508,9 +508,12 @@ rule, to `api/og/invite.js`, which never reads the database (the rewrite
 passes the `/j` code too: code `r` from 1 Dec to 15 Jan, judged in New York
 time, gets "@{username}'s {year} in golf", the film line and
 `/og-recap-v2.png` (the Daylight art; the first look's `/og-recap.png`
-stays in `public/` for previews made with it), cached for a day, or for an hour when the season starts
-or ends within the next 24 hours (`previewCacheSeconds`); everything else
-is byte for byte the invite preview, cached for a day). Claim links
+stays in `public/` for previews made with it), kept by the edge
+(`s-maxage`) for a day, or for an hour when the season starts or ends
+within the next 24 hours (`previewCacheSeconds`); everything else is byte
+for byte the invite preview, kept for a day. Chat apps keep their own
+copies of a preview as long as they like: a message already sent keeps
+the preview it was sent with). Claim links
 (`/c/:token`) go to `api/og/claim.js` (helpers in `api/_lib/claimPreview.js`,
 which reuses `roundPreview.js`'s `renderPage` and its escaping): it calls
 `get_public_claim` with the token only (never `p_count_open`, so a preview
@@ -1283,8 +1286,11 @@ comments, fans and invite counts: the film never reads them (`derive.js`
 copies none) and only the in-app fallback story shows them, never anything
 shared. Never wire a v1 key into the film or the poster.
 
-**Where the code lives** (all of it in the lazy `/recap` chunk; nothing in
-the main bundle):
+**Where the code lives** (all of the film in the lazy `/recap` chunk; the
+main bundle has only `services/recapService.js`, which the Feed banner,
+the landing, sign-up, the profile and the "Add rounds" page use for the
+season's dates, the banner's hide flag and `checkRecapReady`, one
+`get_year_recap` call that asks whether the year has rounds):
 - `components/YearRecap.js`: the route shell (loading, missing, error, no
   rounds; it waits up to 4 s for a profile still loading, and keys
   `FilmView` on the username, so the @username and link are never lost),
@@ -1461,7 +1467,9 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   (`placeLabels`, five rules in this order, every view, every caption;
   `map.labels.test.js` checks them as properties): 1. only next to its
   own pin: nearer it than any other pin (pins within 10 u, `SAME_SPOT`,
-  share one name) and on no other club's row (`ROW_AIR`), else left out;
+  share one name) and on no other club's row (another pin's centre on its
+  rows within 40 u across, `ROW_AIR`, or its dot reaching them within 16
+  u, `PIN_AIR`: `levelWith`), else left out;
   2. the most played club (the first pin) is placed first on the whole
   map, and where every place next to its pin lies over a line of its own
   it takes one of those (fewest crossings, on a tag); 3. while a replay
@@ -1473,9 +1481,19 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   excepted; a stop's names fade in with its caption and ring (0.15 s) and
   the view's own come back as the last ring fades at the replay's end
   (0.2 s), so the end line's clubs named on the whole map are named
-  under it (`focusAt`, `namesAt`); the last caption stays to the end of
-  the map; 4. no other name over a line to or from its own pin; 5. the
-  end line's clubs (`endKeys`) placed right after the most played. Then:
+  under it (`focusAt`, `namesAt`); where names go and others come at
+  once, the ones going fade out (0.1 s, `NAME_SWAP`) before the new ones
+  fade in (0.1 s), so two names never print over each other on one spot;
+  a view the camera is leaving keeps the names it had as the move began,
+  fading out; the last caption stays to the end of the map; 4. no other
+  name over a line to or from its own pin; 5. the end line's clubs
+  (`endKeys`) placed right after the most played; from the replay's end
+  the whole map wears `endLabels`: an end-line club left unnamed has no
+  other club's name on its spot or over or under its pin (`besideRing`),
+  the most played club's and the other end club's excepted; and the
+  shared film's "Farthest apart" counts the clubs on the most played
+  club's spot of the whole map as that club (`deriveMap`), so it never
+  names one of them. Then:
   never touching
   another name, a pin's ring or the map's edge; on the land map 10 u from
   other names (`LABEL_GAP`; a close-up's card may go nearer rather than
@@ -1796,11 +1814,12 @@ registration in `src/serviceWorkerRegistration.js`):
   and everyone arriving from an ad never get it.
 - It stores this build's `index.html` and `/static` files (Cache Storage
   `workbox-precache-v2-…`): the app's own code, no personal data. Measured
-  on the Daylight build (2026-12-03, `claude/sleepy-carson-xx3ek6`): 37
-  files, about 2.3 MB on the phone, about 715 kB to download with default
-  gzip (32 files, 1.8 MB and 535 kB before the year-in-review film; the
-  live build, before Daylight: 36 files, 687 kB). The film's share of
-  that: the `/recap` chunk (193 kB, 64.9 kB gz), Mediabunny (228 kB, 59 kB
+  on the Daylight build (2026-12-04, `claude/sleepy-carson-xx3ek6` with the
+  share-safe rule and the seventh review's fixes): 37 files, about 2.3 MB
+  on the phone, about 717 kB to download with default gzip (32 files, 1.8
+  MB and 535 kB before the year-in-review film; the live build, before
+  Daylight: 36 files, 687 kB). The film's share of that: the `/recap`
+  chunk (197 kB, 66.3 kB gz), Mediabunny (228 kB, 59 kB
   gz), the US map (36 KB, 11 KB gz), the Outfit ExtraBold font (14 KB) and
   the dog (`art/dogleg-dog.png`, 25 KB). Many more entries than the build's
   `asset-manifest.json` lists can be normal after a failed install (the

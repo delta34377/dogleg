@@ -439,6 +439,13 @@ test('on the whole map a label is never on another club\'s row beside its pin, n
   expect(levelWith([300, 410], [100, 402, 263, 415])).toBe(true)
   expect(levelWith([263 + ROW_AIR + 1, 410], [100, 402, 263, 415])).toBe(false)
   expect(levelWith([290, 422], [100, 402, 263, 415])).toBe(false)
+  // (review round 7: a pin whose centre is off the rows and whose dot only
+  // reaches into them is beside the name only within PIN_AIR across)
+  expect(levelWith([137, 350], [171.5, 353, 292.5, 366])).toBe(false)
+  expect(levelWith([171.5 - PIN_AIR + 1, 350], [171.5, 353, 292.5, 366])).toBe(true)
+  expect(levelWith([137, 353], [171.5, 353, 292.5, 366])).toBe(true)
+  expect(levelWith([137, 366], [171.5, 353, 292.5, 366])).toBe(true)
+  expect(levelWith([137, 369], [171.5, 353, 292.5, 366])).toBe(false)
   // with no place next to its own pin (each fits only on the other's row,
   // or as near the other pin), a name is left out, on the whole map and on
   // a close-up's card alike (review round 5: the card used to take any
@@ -491,7 +498,12 @@ test('a planned film\'s whole map: no label on another club\'s row beside its pi
 // above was on the row of the trip's first pin, so it went left of its pin,
 // on a tag, right across the incoming line (only a 3 u stub reached the
 // pin). A place a line to or from its own pin runs through is never taken on
-// the whole map now
+// the whole map now. Review round 7: the place above was barred only by the
+// trip's first pin, 34 u to the left, its dot reaching 2 u into the name's
+// top row; such a pin is not beside the name (`levelWith`), so the name now
+// sits centred over its own pin, clear of the trip (on their own film the
+// last club was left unnamed, and at its stop a neighbour's name blinked
+// off and on again)
 
 test('on the whole map a label never sits over a line to or from its own pin', () => {
   const C = { clubKey: 'c', label: 'Synthetic Lakeside Club', xy: [232, 378], big: false }
@@ -513,9 +525,23 @@ test('on the whole map a label never sits over a line to or from its own pin', (
       const x0 = l.align === 'right' ? l.x - l.w : l.align === 'center' ? l.x - l.w / 2 : l.x
       expect([pin.clubKey, crossings([x0, l.y - 10.5, x0 + l.w, l.y + 2], ownLines(pin.xy, lines))]).toEqual([pin.clubKey, 0])
     }
-    // C has no such place here: its name is left out of the whole map
-    expect(placed.has('c')).toBe(false)
   }
+  // C's name sits centred over its pin, never left of it over the trip
+  // (placed after the group, the group's name above its own pins takes
+  // that room, and C is left out)
+  expect(placeLabels([N, T, ...G, C], w, lines, [24, 180, 336, 500], { strict: true, keepFirst: true }).has('c')).toBe(false)
+  const c = placeLabels([N, C, T, ...G], w, lines, [24, 180, 336, 500], { strict: true, keepFirst: true }).get('c')
+  expect(c).toEqual(expect.objectContaining({ align: 'center', x: C.xy[0] }))
+  expect(c.y).toBeLessThan(C.xy[1])
+  // (T's pin only grazes its top row, farther off than PIN_AIR)
+  expect(T.xy[1] < c.box[1] && T.xy[1] + 5 > c.box[1]).toBe(true)
+  expect(c.box[0] - T.xy[0]).toBeGreaterThan(PIN_AIR)
+  expect(levelWith(T.xy, c.box)).toBe(false)
+  // with the trip's first pin level with that place (its centre on the
+  // name's rows), C is left out of the whole map
+  const T2 = { ...T, xy: [137, 356] }
+  const lines2 = [arcPoints(G[0].xy, N.xy, -1), arcPoints(T2.xy, C.xy, 1)]
+  expect(placeLabels([N, C, T2, ...G], w, lines2, [24, 180, 336, 500], { strict: true, keepFirst: true }).has('c')).toBe(false)
   // with room for it below (no group there), C is named there
   const roomy = placeLabels([N, C, T], w, lines, [24, 180, 336, 500], { strict: true, keepFirst: true }).get('c')
   expect(roomy).toEqual(expect.objectContaining({ align: 'center', crossed: false }))

@@ -2,6 +2,7 @@ import {
   buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, publicTwin, tagFor, toParFor,
 } from './derive'
 import { holeOfYearLine } from './copy'
+import { haversineMiles } from './mapTour'
 import { normalizeWrap } from './normalizeWrap'
 import { normalizeRecap } from '../services/recapService'
 import { loadPersona } from './__fixtures__/personas'
@@ -451,6 +452,26 @@ describe('map (A5-A7)', () => {
     const near = deriveMap([], [club('a', 33.45, -111.95, { rounds: 3 }), club('b', 33.46, -111.96)])
     expect(near.farthest).toBeNull()
     expect(near.within25).toBeNull()
+  })
+
+  // Review round 7: the shared film's end line named a club on the most
+  // played club's spot (one spot on the whole map, sharing its name), a few
+  // miles farther off than it, so the line named a pin with no name of its
+  // own. Those clubs count as the most played club; across 40 seeded
+  // seasons too (map.labels.test.js)
+  test('the shared end line never names a club on the most played club\'s spot but that club', () => {
+    const home = club('aaa-home', 40.08, -75.31, { publicRounds: 9, rounds: 9 })
+    const next = club('aab-next', 40.1, -75.2, { publicRounds: 2, rounds: 2 })
+    const far = club('zzz-far', 33.45, -111.95, { publicRounds: 1, rounds: 1 })
+    const share = deriveMap([], [home, next, far], { audience: 'share' })
+    expect(share.scope).toBe('national')
+    expect(haversineMiles(next, far)).toBeGreaterThan(haversineMiles(home, far))
+    expect(share.farthest).toEqual(expect.objectContaining({ apart: true, fromKey: 'aaa-home', clubKey: 'zzz-far', miles: Math.round(haversineMiles(home, far)) }))
+    // (off its spot the farthest pair stands: a club 270 miles from home)
+    const off = club('aab-off', 42.36, -71.06, { publicRounds: 2, rounds: 2 })
+    expect(deriveMap([], [home, off, far], { audience: 'share' }).farthest).toEqual(expect.objectContaining({ fromKey: 'aab-off', clubKey: 'zzz-far' }))
+    // (the app film's line is measured from the most played club anyway)
+    expect(deriveMap([], [home, next, far]).farthest).toEqual(expect.objectContaining({ fromKey: 'aaa-home', clubKey: 'zzz-far' }))
   })
 
   test('the app map shows private-only clubs and says so', () => {

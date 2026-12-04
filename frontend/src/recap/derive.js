@@ -22,7 +22,7 @@ import {
   EYEBROW_BEST, EYEBROW_MINE, EYEBROW_NINE, TAG_COURSE_BEST, TAG_PERSONAL_BEST,
   dogChip, tagBroke, tagFirstUnder, toParText,
 } from './copy'
-import { MAX_STOPS, haversineMiles, pickStops, tourGeometry } from './mapTour'
+import { MAX_STOPS, SAME_SPOT, haversineMiles, pickStops, tourGeometry } from './mapTour'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const isInt = (v) => Number.isInteger(v)
@@ -654,9 +654,15 @@ export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app
     // In the shared film no club is the centre of the map (a line measured
     // from the most played club reads as "home"): the two named courses
     // farthest apart, in alphabetical order, and no "within 25 miles of"
-    // (verify round 3)
+    // (verify round 3). The clubs on the most played club's spot of the
+    // whole map (within SAME_SPOT there; they share its name, which rule 2
+    // keeps) count as that club: the end line named a club in that spot,
+    // a few miles farther off, whose pin had no name of its own while the
+    // only name on it was the most played club's (review round 7)
     let far = null
-    const named = pins.filter((p) => p.short)
+    const xy = tourGeometry(pins, span <= REGIONAL_MILES ? 'regional' : 'national').xy
+    const onAnchor = (i) => i > 0 && Math.hypot(xy[i][0] - xy[0][0], xy[i][1] - xy[0][1]) < SAME_SPOT
+    const named = pins.filter((p, i) => p.short && !onAnchor(i))
     for (let i = 0; i < named.length; i++) {
       for (let j = i + 1; j < named.length; j++) {
         const miles = haversineMiles(named[i], named[j])

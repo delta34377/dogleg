@@ -109,9 +109,10 @@ Last updated: 2026-12-04
 ## Year film: founder feedback round 1 and the Daylight look (built 2026-12-03, not live yet)
 
 Built on 2026-12-03 on `claude/sleepy-carson-xx3ek6` (code as of the
-sixth review's fixes, three commits after `4089451`, and the founder's
-share-safe rule of 2026-12-04:
-[below](#the-share-safe-rule-founder-decision-2026-12-04)), on top of the live
+sixth review's fixes, three commits after `4089451`, the founder's
+share-safe rule of 2026-12-04
+([below](#the-share-safe-rule-founder-decision-2026-12-04)) and the
+seventh review's map fixes on top of it), on top of the live
 film (PR #26: `origin/master`, `fe3bf07`; the local `master` branch is an
 old copy at PR #11, so compare with `origin/master`). **Not live yet: it waits for the founder's "merge it".**
 There is no SQL to paste (`year_wrap.sql` is unchanged) and the video
@@ -151,7 +152,14 @@ name (`og-recap-v2.png`; `og-recap.png` kept), and the Feed banner and
 "Watch my 2026 film" button colours (signed-in screens only). No URL,
 route, redirect, gclid, gtag, conversion, `trackSignUpIfNew` or sign-up
 change, and no new tracking. Nothing in the fourth, fifth or sixth
-review's fixes touches those, so no second message is needed.
+review's fixes touches those, so no second message is needed. Two details
+the message put more briefly than the change (seventh review; recorded
+here, not resent): the Feed banner did not only change colour, it also
+gained a small picture of the dog left of its words (same words, same
+link, signed-in screens only); and the landing card's new look includes
+the dog-and-hole picture at its top (the same art as `og-recap-v2.png`).
+The banner is on signed-in screens only, the message named the landing's
+restyle, and nothing ads measure changes.
 
 **Still open for the founder (their call, any time):** the Privacy 3.6
 wording for the share-safe rule (2026-12-04). Since that rule, the video,
@@ -475,6 +483,98 @@ review had seen):
   founder's film draw other names (the rest draw the same names at every
   frame); in the synthetic seasons the end line's most played club is
   named under it and no name pops.
+
+Fixes from the seventh review (same branch, 2026-12-04; it checked
+`f1dd4a4` and the draft PR description; these sit on top of the
+share-safe rule, `cf3341c`, below):
+- The map, a name swap on one spot: where a replay stop gives its spot
+  the stop's club's name, the spot's own name and the new one cross-faded
+  in place, printed over each other for about 0.1 s (`rich` and
+  `richPrivate`, shared film, "Kierland" under "Papago" at 39.74 to 39.78
+  s). Now where names go and others come at once, the ones going fade out
+  over 0.1 s and only then do the new ones fade in over 0.1 s (`namesAt`,
+  `NAME_SWAP`): the name going is out before the ring is fully in (0.15
+  s), the new one fully in 0.05 s after it. Changes with nothing going,
+  or nothing coming, fade as before.
+- The map, a name back while the camera leaves: at the replay's end the
+  names a last stop in a close-up had hidden faded back in, to about 19%,
+  while the camera was already flying out to the whole map (the ring's
+  0.2 s fade against the view's 0.15 s fade out). A view the camera is
+  leaving now keeps the names it had as the move began, all fading out
+  (seen in one seeded season's shared film).
+- The map, the end line's clubs: the end line could name a club whose pin
+  had no name while the only name by it was another club's (`rich`,
+  `richPrivate`, app and share: "Bobby Jones" under the unnamed Winter
+  Park pin). From the replay's end the whole map wears its end-line set
+  (`endLabels`, like rule 3 under a caption): an end-line club left
+  unnamed has no other club's name on its spot or over or under its pin
+  (`besideRing`), except the most played club's (rule 2) and the other
+  end-line club's. And the shared film's "Farthest apart" counts the clubs
+  on the most played club's spot of the whole map (within 10 u there) as
+  that club (`deriveMap`): it had named a club in that spot a few miles
+  farther out than the most played club, whose pin had no name of its own
+  while the spot wore the most played club's (16 of the 100 test maps, and
+  the founder's shared film). See Known limits for what that costs.
+- The map, the founder's film: it named 3 clubs on the whole map where
+  `0b05414` named 4, and at the last stop a neighbour's name went out for
+  0.65 s and came back. The last trip's club had one place left, centred
+  over its pin, clear of its incoming line; rule 1 barred it as "on the
+  row" of the trip's first pin, 35 u to the left, whose dot reached 2 u
+  into the name's top row (its centre 3 u above it). A pin is now level
+  with a name when its centre is on the name's rows within 40 u across
+  (`ROW_AIR`, as before), or when its dot only reaches into them within 16
+  u (`PIN_AIR`; was 40 u) (`levelWith`). Their whole map names 4 clubs
+  again, the last club over its own pin (its line still reaches the pin),
+  so its stop hides no neighbour's name. Over 20,000 synthetic layouts
+  (the property test's generator, land map and close-up card) this names
+  3.7% more clubs: 12.5% of layouts gain a name, 0.6% lose one to a newly
+  named neighbour. Over the 100 maps of the test seasons, 4 place a name
+  elsewhere and none gains or loses one (`rich`: "Bobby Jones" left of
+  its own pin, on its own row, where it sat under the Winter Park pin).
+  One close-up of their film still names 2 of its 3 clubs (rules 1 and 4).
+- Docs: `ai_context.md`'s note on where the film's code lives (the main
+  bundle has `services/recapService.js`, for the Feed banner and the
+  season's dates) and the `/recap` chunk's size; the link preview's cache
+  (our edge keeps the page up to a day; chat apps keep their own copies
+  as long as they like); the ads heads-up's details (recorded above, not
+  resent). The PR description now says "the lite film" for the short film
+  made when the full one can't be built and "the simpler version" only for
+  the version on phones that can't play the film.
+- Tests (`map.labels.test.js`, every test map as drawn at 30 fps: the
+  personas with a map, the real-shaped and three-club seasons and 40
+  seeded seasons, app and share): no two names on screen at once on one
+  spot or over each other while the camera rests; no name fading in while
+  the camera leaves a view; under the end line no other club's name by an
+  unnamed end-line club. Statically: the end-line set, and no end-line
+  club on the most played club's spot but that club. The swap's timing
+  (`richPrivate`'s shared Papago stop, and its app Papago stop), the
+  fly-out (seeded season 7, shared). Rule 1's row test follows
+  `levelWith`, and the 1,200-layout property test counts names with a
+  grazing pin. `map.tour.test.js`: `levelWith` cases, the last trip's
+  club named over its pin. `derive.test.js`: the shared end line and the
+  most played club's spot. Each new check fails with its fix taken out.
+  Effect over the 100 test maps, drawn at 30 fps (before, after): frames
+  with two names at once on one spot or over each other 452 (in 47 maps),
+  0; frames with a name fading in while the camera leaves 2, 0; maps with
+  another club's name by an unnamed end-line club under the end line 9,
+  0; end lines naming a club on the most played club's spot 16, 0;
+  end-line clubs unnamed on the whole map 41, 25.
+
+**Checks** (2026-12-04, on these fixes): Jest 157 suites, 2,894 tests
+passed, 1 todo; ESLint 0 errors (the 2 known AuthContext warnings); API
+tests 76 of 76; production build OK (main bundle 253.46 kB gzip and CSS
+10.99 kB, unchanged; the `/recap` chunk 66.25 kB gzip, about 0.25 kB more
+than the share-safe rule's; the service worker precaches 37 files, about
+717 kB with default gzip). From that build, at 390x844 and 375x553, app
+and shared film (the founder's film, `rich`, `richPrivate`, `roadTrip`,
+`mapMixed`): a text timeline of every frame at 10 fps (no two map names
+over each other in any of the 20; every name that goes and comes back
+does so with a camera move), and the map at 10 fps around every name
+change, looked at frame by frame: the Papago swap is out, then in; the
+founder's last club is named over its pin and nothing goes out at that
+stop; `richPrivate`'s app film drops "Bobby Jones" as the end line comes
+in, and both end-line clubs of the founder's shared film are named under
+it. Founder renders stay outside the repo. Not reviewed yet.
 
 ### The share-safe rule (founder decision, 2026-12-04)
 
@@ -1560,44 +1660,58 @@ The known limits below cover both.
   email sign-ups go straight to the page.
 - The preview and the landing both judge the season on New York's
   calendar (the landing falls back to the phone's date only when the
-  browser has no time-zone data). A `/j/.../r` preview is cached for a
-  day, or for an hour when the season starts or ends within the next 24
-  hours, so a chat app's copy never outlives the season by more than an
-  hour.
+  browser has no time-zone data). Our edge keeps a `/j/.../r` preview page
+  for a day, or for an hour when the season starts or ends within the next
+  24 hours (`s-maxage`), so the edge's copy never outlives the season by
+  more than an hour. Chat apps keep their own copies as long as they like
+  (a message already sent keeps the preview it was sent with), so an old
+  preview can show there for longer; nothing we serve can change that.
 - `tenure.joined_on` is the UTC sign-up date, so "My first season" can be
   off by a day around New Year.
 - A club's name is left out of a view where its only room is over a line
   to or from its own pin (so that line reaches the pin), beside another
   club's pin, or on another club's row (the map's five name rules, fifth
-  review). That can be a club the end line names, or both: in the
+  review; since the seventh, a pin whose centre is off the name's rows and
+  whose dot only reaches into them is "on its row" only within 16 u
+  across). That can be a club the end line names, or both: in the
   40-round test season the app's end line reads "Farthest from (home):
   (club), 1,835 miles" and that club's pin, at the end of two lines, has
-  no name (a named pin sits 13 u from it), and the shared film's reads
+  no name (a named pin sits 12 u from it), and the shared film's reads
   "Farthest apart: (club) and (club), 2,207 miles" with neither named on
   the map (before the fourth review both sat on tags over their lines'
-  ends). The most played club is named on the whole map except where no
-  place next to its pin exists, and while a stop's ring is on a club on
-  its spot (that spot then wears the stop's club's name, or none: in the
-  test season its name gives way for about 0.65 s at one stop, and comes
-  back as the ring goes). While a ring has no name, another club's name
-  over or under it gives way too (sixth review; on the founder's film at
-  two stops: the close-up's second stop, when two of its three clubs then
-  have no name for 0.85 s, and the last stop, for 0.65 s), except the
-  most played club's on the whole map (in 2 of 727 maps drawn, one
-  synthetic season, its name stays 24 u under a bare ring). In a
+  ends). Under the end line no other club's name sits on such a pin's
+  spot or over or under it (seventh review): in that season's app film
+  with private rounds, the neighbour's name under it gives way as the end
+  line comes in; in the others it now sits left of its own pin, on its
+  own row. The shared film's "Farthest apart" counts the clubs on the most
+  played club's spot of the whole map as that club, so it can be a few
+  miles short of the farthest pair of clubs (on the founder's film 5
+  miles: another club in their home area lies a little farther out). The
+  most played club is named on the whole map except where no place next to
+  its pin exists, and while a stop's ring is on a club on its spot (that
+  spot then wears the stop's club's name, or none: in the test season its
+  name gives way for about 0.65 s at one stop, and comes back as the ring
+  goes; the name going is out before the one coming fades in). While a
+  ring has no name, another club's name over or under it gives way too
+  (sixth review; on the founder's film at one stop: the close-up's second
+  stop, when two of its three clubs then have no name for 0.85 s; the
+  last stop's club has a name of its own since the seventh review),
+  except the most played club's on the whole map (in 2 of 727 maps drawn,
+  one synthetic season, its name stays 24 u under a bare ring). In a
   close-up, too, a club can go unnamed (on the founder's film, one club
   of three in one close-up). The caption names a club while its stop is
   on, and the last stop's caption stays up to the end of the map; its
-  ring fades as the replay ends, and the names it hid come back then.
+  ring fades as the replay ends, and on the whole map the names it hid
+  come back then (a close-up the camera leaves keeps them hidden).
 - A regional map shows at least 0.25° around the courses (the spec said
   0.6°), so a one-metro year fills the frame; the camera's close-ups of a
   group of nearby courses go in to 0.1° either way (about 7 miles;
   `mapTour.js` `ZOOM_MIN_HALF_SPAN`).
 - The service worker precaches about 180 kB gzip more than loop 2 alone
-  (the Mediabunny encoder chunk, about 59 kB, the `/recap` chunk, about 65
+  (the Mediabunny encoder chunk, about 59 kB, the `/recap` chunk, about 66
   kB, a shim, the Outfit font (14 kB) and the dog (25 kB); 37 entries,
-  about 715 kB in all with default gzip, measured on the Daylight build
-  of the fifth review's fixes; the live build: 36 entries, 687 kB). Left
+  about 717 kB in all with default gzip, measured on the Daylight build
+  of the seventh review's fixes; the live build: 36 entries, 687 kB). Left
   as is: leaving the encoder out of the precache would save most of it,
   and the export already falls back to the poster.
 - Inside Instagram's and Facebook's in-app browsers, "Continue with

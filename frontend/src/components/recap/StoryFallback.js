@@ -11,6 +11,7 @@ import { parseLocalDate } from '../../utils/dateFormat'
 import { buildShortInviteUrl, printedInviteLink } from '../../utils/invite'
 import { PRINTED_SITE, SITE_ORIGIN } from '../../utils/siteUrl'
 import { trackEvent } from '../../utils/track'
+import { shareSafeRecap } from '../../recap/shareSafe'
 
 // The v1 year in review (/recap) as a full-screen story: tap the right of
 // the screen (or Next) for the next card, the left (or Back) for the one
@@ -26,9 +27,15 @@ import { trackEvent } from '../../utils/track'
 //   - the best card's Dogleg Score chip only for the best round itself; no
 //     "Average 18"; the to-par chip only at +9 or better;
 //   - a handicap that went up gets no line (no "fresh card" consolation);
-//   - the share image: the HANDICAP tile in every direction, neutrally; the
-//     best round's to-par only at +9 or better; no AVERAGE 18 tile; no
-//     "Most played" line (never in anything shared);
+//   - the share image: only the numbers shareSafeRecap allows (recap/
+//     shareSafe.js, the founder's share-safe rule of 2026-12-04: nothing a
+//     private round's day within its month or its course could change, the
+//     handicap excepted): rounds, holes, strokes, the courses with public
+//     rounds (when the year's rounds are known), the best round's score
+//     (its to-par only where no private round can tie it, at +9 or
+//     better), the HANDICAP tile in every direction, neutrally, birdies and
+//     eagles, reactions; never a Dogleg Score, badges, weeks in a row, an
+//     average or a "Most played" line;
 //   - the share sends the image and the golfer's short link, nothing else
 //     (no title: some Android apps paste it in as the message's first line);
 //     "Invite friends" here sends the link alone too;
@@ -37,9 +44,10 @@ import { trackEvent } from '../../utils/track'
 //     installed app, a download elsewhere.
 //
 // The numbers come from get_year_recap (v1 keys), which only ever reads the
-// golfer's own year. The share image shows only the golfer's own numbers:
-// no other golfer's name (their biggest fan or playing partner), and no
-// course name at all.
+// golfer's own year. The story's cards (in the app, where only the golfer
+// sees them) show them all; the share image shows only the golfer's own
+// numbers that shareSafeRecap lets through: no other golfer's name (their
+// biggest fan or playing partner), and no course name at all.
 
 // ---- Small words helpers ------------------------------------------------
 
@@ -290,39 +298,34 @@ const IMG_H = 640
 const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
 const font = (weight, size) => `${weight} ${size}px ${FONT_STACK}`
 
-// Up to six stat tiles for the image, the most brag-worthy first. No
-// averages, and to par only at +9 or better.
-// handicap: left out (undefined) for v1's own HANDICAP tile; false to leave
-// the tile out (the film's "Your handicap" switch is off); or a ready tile
-// { label, value, sub } (FilmView's poster fallback says what the film says)
-// vsPar false (FilmView, when this picture stands in for the film's poster
-// and the film's best round is private): the best round's score only, as
-// the shared film shows a private best round
-// streak false (FilmView, whenever this picture stands in for the film's
-// picture): no WEEK STREAK tile. get_year_recap counts private rounds in
-// the streak, so with the other numbers fixed it moved with a private
-// round's week (public rounds on May 4, 11 and 25 read 4 with a private
-// one on May 18, 2 with it on May 29), which the film's picture never
-// tells. v1's own picture (YearRecap, on a phone that can't play the
-// film) keeps the tile
-// dogleg false (FilmView, whenever this picture stands in for the film's
-// picture and the year's best Dogleg Score is a private round's,
-// `standInDogleg`): no BEST DOGLEG SCORE tile, as the film never shows a
-// private round's Dogleg Score (audience.js). That number moves with the
-// round's day (its baseline is the rounds before it) and its course (rating
-// and slope)
-export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true, streak = true, dogleg = true } = {}) {
+// The picture's numbers always come through shareSafeRecap (recap/
+// shareSafe.js, the founder's share-safe rule of 2026-12-04): whatever is
+// passed in, a raw v1 recap included, is made share-safe first, so nothing
+// a private round's day or course could change reaches the picture (no
+// Dogleg Score, badges, weeks in a row, best round's date or course, or
+// course count with private rounds' courses), the handicap excepted
+const safeOf = (share) => (share && share.shareSafe === true ? share : shareSafeRecap(share))
+
+// The stat tiles, the most brag-worthy first, at most four: the best
+// round's score (its to-par only where shareSafeRecap allows it, at +9 or
+// better), the handicap (FilmView's tile from the film's reading, false
+// when "Your handicap" is off, else v1's own reading), birdies (and
+// eagles) when the year has hole-by-hole rounds, and reactions. No
+// averages. (The WEEK STREAK, BEST DOGLEG SCORE and BADGES tiles are gone:
+// each moves with a private round's day or course.)
+export function recapShareTiles(share) {
+  const s = safeOf(share)
   const tiles = []
-  if (recap.best_round) {
-    const vsPar = withVsPar === false ? null : shownVsPar(recap.best_round.vs_par)
-    tiles.push({ label: 'BEST ROUND', value: String(recap.best_round.total_score), sub: vsPar ? `${vsPar} vs par` : null })
+  if (s.best) {
+    const vsPar = s.best.vsPar === null ? null : shownVsPar(s.best.vsPar)
+    tiles.push({ label: 'BEST ROUND', value: String(s.best.score), sub: vsPar ? `${vsPar} vs par` : null })
   }
   // The handicap in every direction, stated plainly
-  const { start, end, change } = recap.handicap
-  if (handicap === false) {
+  const { start, end, change } = s.handicap
+  if (s.handicapTile === false) {
     // switched off for the share
-  } else if (handicap && typeof handicap === 'object') {
-    tiles.push({ label: handicap.label || 'HANDICAP', value: handicap.value, sub: handicap.sub || null })
+  } else if (s.handicapTile && typeof s.handicapTile === 'object') {
+    tiles.push({ label: s.handicapTile.label || 'HANDICAP', value: s.handicapTile.value, sub: s.handicapTile.sub || null })
   } else if (end !== null) {
     let sub = 'handicap index'
     if (start === null) sub = 'new this year'
@@ -331,21 +334,35 @@ export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true, stre
     else sub = 'steady all year'
     tiles.push({ label: 'HANDICAP', value: formatIndex(end), sub })
   }
-  if (recap.holes_with_scores > 0) {
-    tiles.push({ label: 'BIRDIES', value: formatCount(recap.birdies), sub: recap.eagles > 0 ? `+ ${plural(recap.eagles, 'eagle')}` : null })
+  if (s.holesWithScores > 0) {
+    tiles.push({ label: 'BIRDIES', value: formatCount(s.birdies), sub: s.eagles > 0 ? `+ ${plural(s.eagles, 'eagle')}` : null })
   }
-  if (recap.best_dogleg_round && dogleg !== false) {
-    tiles.push({ label: 'BEST DOGLEG SCORE', value: `${Number(recap.best_dogleg_round.dogleg_score).toFixed(1)}`, sub: 'out of 10' })
-  }
-  if (recap.reactions_received > 0) tiles.push({ label: 'REACTIONS', value: formatCount(recap.reactions_received), sub: 'from friends' })
-  if (recap.achievements_count > 0) tiles.push({ label: 'BADGES', value: formatCount(recap.achievements_count), sub: 'earned' })
-  if (streak !== false && recap.longest_streak_weeks >= 2) tiles.push({ label: 'WEEK STREAK', value: String(recap.longest_streak_weeks), sub: 'weeks in a row' })
+  if (s.reactions > 0) tiles.push({ label: 'REACTIONS', value: formatCount(s.reactions), sub: 'from friends' })
   return tiles.slice(0, 6)
 }
 
-// The `dogleg` option for a picture that stands in for the film's: the
-// BEST DOGLEG SCORE tile only when that round is public
-export const standInDogleg = (recap) => recap?.best_dogleg_round?.is_private !== true
+// Where the picture's tiles go: two to a row, an odd last one across the
+// whole row (as the film's end card), the rows sharing the room between
+// the line under the big number and the invite link, so fewer numbers get
+// taller tiles and the grid never leaves a lone half tile (with the WEEK
+// STREAK, BEST DOGLEG SCORE and BADGES tiles gone, three tiles left one
+// alone). Up to 112 u tall; a tall tile has a bigger number.
+export const PICTURE_TILES = Object.freeze({ x: 20, top: 262, bottom: 542, w: 154, gapX: 12, gapY: 10, maxH: 112 })
+export function pictureTiles(n) {
+  const { x, top, bottom, w, gapX, gapY, maxH } = PICTURE_TILES
+  const rows = Math.max(1, Math.ceil(n / 2))
+  const h = Math.min(maxH, Math.floor((bottom - top - (rows - 1) * gapY) / rows))
+  return Array.from({ length: n }, (_, i) => {
+    const wide = i === n - 1 && i % 2 === 0
+    return {
+      x: wide ? x : x + (i % 2) * (w + gapX),
+      y: top + Math.floor(i / 2) * (h + gapY),
+      w: wide ? 2 * w + gapX : w,
+      h,
+      valuePx: h >= 100 ? 40 : 30,
+    }
+  })
+}
 
 // The logo, or null if it can't load (never waits more than a few seconds)
 function loadImage(src, timeoutMs = 3000) {
@@ -374,11 +391,13 @@ function loadImage(src, timeoutMs = 3000) {
 // can't draw (the page then offers the invite link without the image).
 // The image prints the short invite link, www.dogleg.io/j/<username>/r:
 // people type it in by hand, which would lose a "?ch=recap", and the /r
-// keeps the channel in the path (utils/invite.js). (FilmView also uses this
-// image as the poster when the film's own poster can't be drawn, passing
-// `handicap` so the image follows the "Your handicap" switch and says what
-// the film says, `streak: false` and `dogleg`; see recapShareTiles.)
-export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, handicap, vsPar = true, streak = true, dogleg = true }) {
+// keeps the channel in the path (utils/invite.js). `share`: a
+// shareSafeRecap (FilmView's, which follows the film's switches and its
+// reading of the handicap, or YearRecap's); anything else is made
+// share-safe first (safeOf). (FilmView also uses this image as the poster
+// when the film's own poster can't be drawn.)
+export async function drawRecapImage({ share, recap, username, inviteUrl, scale = 3 }) {
+  const safe = safeOf(share || recap)
   const canvas = document.createElement('canvas')
   canvas.width = IMG_W * scale
   canvas.height = IMG_H * scale
@@ -430,7 +449,7 @@ export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, ha
   ctx.font = font(900, 150)
   ctx.textAlign = 'right'
   ctx.textBaseline = 'alphabetic'
-  ctx.fillText(String(recap.year), IMG_W + 6, 530)
+  ctx.fillText(String(safe.year), IMG_W + 6, 530)
   ctx.restore()
 
   ctx.textAlign = 'left'
@@ -450,43 +469,39 @@ export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, ha
   // Title
   ctx.fillStyle = '#bbf7d0'
   ctx.font = font(700, 12)
-  ctx.fillText(`MY ${recap.year} ON DOGLEG`, 20, 74)
+  ctx.fillText(`MY ${safe.year} ON DOGLEG`, 20, 74)
   ctx.fillStyle = '#ffffff'
   if (username) fitText(`@${username}`, 20, 92, 320, 24, 'bold')
 
   // The big number
-  const roundsText = formatCount(recap.rounds)
+  const roundsText = formatCount(safe.rounds)
   ctx.font = font(800, 96)
   ctx.fillText(roundsText, 16, 124)
   const heroWidth = ctx.measureText(roundsText).width
   ctx.font = font(600, 22)
-  ctx.fillText(recap.rounds === 1 ? 'round' : 'rounds', 16 + heroWidth + 10, 190)
+  ctx.fillText(safe.rounds === 1 ? 'round' : 'rounds', 16 + heroWidth + 10, 190)
   ctx.fillStyle = 'rgba(255,255,255,0.85)'
-  fitText(`${formatCount(recap.holes)} holes · ${formatCount(recap.strokes)} strokes · ${plural(recap.courses, 'course')}`,
-    20, 228, 320, 14, 500)
+  // (the courses: those with public rounds, only when the year's rounds
+  // are known; shareSafeRecap)
+  const line = [`${formatCount(safe.holes)} holes`, `${formatCount(safe.strokes)} strokes`]
+  if (safe.courses > 0) line.push(plural(safe.courses, 'course'))
+  fitText(line.join(' · '), 20, 228, 320, 14, 500)
 
-  // Stat tiles, two to a row; an odd last one in the middle of its row
-  // (review round 5: with the WEEK STREAK tile left out, five tiles left
-  // BADGES alone on the left of the third row)
-  const tiles = recapShareTiles(recap, { handicap, vsPar, streak, dogleg })
-  const tileW = 154
-  const tileH = 78
-  const gap = 12
-  const tilesTop = 262
+  // Stat tiles (pictureTiles: two to a row, an odd last one across the row)
+  const tiles = recapShareTiles(safe)
+  const boxes = pictureTiles(tiles.length)
   tiles.forEach((tile, i) => {
-    const lone = i === tiles.length - 1 && i % 2 === 0
-    const x = lone ? 20 + (tileW + gap) / 2 : 20 + (i % 2) * (tileW + gap)
-    const y = tilesTop + Math.floor(i / 2) * (tileH + 10)
+    const { x, y, w, h, valuePx } = boxes[i]
     ctx.fillStyle = 'rgba(255,255,255,0.12)'
-    roundRect(x, y, tileW, tileH, 14)
+    roundRect(x, y, w, h, 14)
     ctx.fill()
     ctx.fillStyle = '#bbf7d0'
-    fitText(tile.label, x + 12, y + 11, tileW - 24, 10, 700)
+    fitText(tile.label, x + 12, y + 12, w - 24, 10, 700)
     ctx.fillStyle = '#ffffff'
-    fitText(tile.value, x + 12, y + 26, tileW - 24, 30, 800)
+    fitText(tile.value, x + 12, y + 27, w - 24, valuePx, 800)
     if (tile.sub) {
       ctx.fillStyle = 'rgba(255,255,255,0.8)'
-      fitText(tile.sub, x + 12, y + 58, tileW - 24, 11, 500)
+      fitText(tile.sub, x + 12, y + h - 20, w - 24, 11, 500)
     }
   })
 
@@ -500,7 +515,7 @@ export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, ha
   ctx.fill()
   ctx.fillStyle = '#166534'
   ctx.font = font(600, 12)
-  ctx.fillText(`Play along in ${recap.year + 1}`, 36, pillY + 11)
+  ctx.fillText(`Play along in ${safe.year + 1}`, 36, pillY + 11)
   ctx.fillStyle = '#14532d'
   const inviteText = (inviteUrl && printedInviteLink(username, 'recap')) || PRINTED_SITE
   fitText(inviteText, 36, pillY + 29, 288, 18, 800)
@@ -559,14 +574,15 @@ function StoryCard({ card }) {
   )
 }
 
+// The share picture's numbers (shareSafeRecap, recap/shareSafe.js):
 // shareOptionsRef (FilmView, whenever the film fell back, on a phone that
-// can play it): { handicap, vsPar, streak, dogleg } for the share picture,
-// so it keeps the golfer's switches (no HANDICAP tile after "Your handicap"
-// was switched off), a private best round's score without its to-par, no
-// WEEK STREAK tile and no private round's BEST DOGLEG SCORE (it stands in
-// for the film's picture). Only a phone that
-// can't play the film (YearRecap, no ref) gets v1's own picture
-export default function StoryFallback({ recap, year, username, onClose, shareOptionsRef = null }) {
+// can play it) holds the one that follows the film: the golfer's switches
+// (no HANDICAP tile after "Your handicap" was switched off), the film's
+// reading of the handicap, the courses with public rounds and the to-par
+// where no private round ties the best. `share` (YearRecap, on a phone that
+// can't play the film) is the simpler version's own, from the year's rounds
+// when it has them. Without either, v1's numbers made share-safe.
+export default function StoryFallback({ recap, year, username, onClose, shareOptionsRef = null, share = null }) {
   const [index, setIndex] = useState(0)
   const [image, setImage] = useState({ status: 'idle', preview: null, blob: null })
   const [sharing, setSharing] = useState(false)
@@ -601,23 +617,12 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
   useEffect(() => {
     let cancelled = false
     setImage({ status: 'drawing', preview: null, blob: null })
-    // (FilmView's story is a stand-in for the film's picture: no WEEK
-    // STREAK unless asked for, and no private round's BEST DOGLEG SCORE,
-    // even before FilmView has said more)
-    const shareOptions = shareOptionsRef ? shareOptionsRef.current || {} : null
-    const options = shareOptions
-      ? {
-        handicap: shareOptions.handicap,
-        vsPar: shareOptions.vsPar !== false,
-        streak: shareOptions.streak === true,
-        dogleg: shareOptions.dogleg === undefined ? standInDogleg(recap) : shareOptions.dogleg !== false,
-      }
-      : {}
+    const picture = shareOptionsRef?.current || share || shareSafeRecap(recap)
     ;(async () => {
       try {
-        const small = await drawRecapImage({ recap, username, inviteUrl, scale: 1.5, ...options })
+        const small = await drawRecapImage({ share: picture, username, inviteUrl, scale: 1.5 })
         const preview = small.toDataURL('image/png')
-        const full = await drawRecapImage({ recap, username, inviteUrl, scale: 3, ...options })
+        const full = await drawRecapImage({ share: picture, username, inviteUrl, scale: 3 })
         const blob = await canvasToBlob(full)
         if (!cancelled) setImage({ status: 'ready', preview, blob })
       } catch (error) {
@@ -626,7 +631,7 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
       }
     })()
     return () => { cancelled = true }
-  }, [recap, username, inviteUrl, shareOptionsRef])
+  }, [recap, share, username, inviteUrl, shareOptionsRef])
 
   // The exact payload the share sheet gets: the image and the link. Nothing
   // else is ever added.

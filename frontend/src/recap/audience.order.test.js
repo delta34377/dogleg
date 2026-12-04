@@ -537,13 +537,15 @@ describe('what the shared film takes from public rounds', () => {
     // the golfer's own film keeps it; the shared one has no tag at all
     expect(film.best.tag).toBe('Personal best')
     expect(forAudience(film, 'share').best.tag).toBeNull()
-    // a private 18 in an earlier month came first whatever its day: kept
+    // a private 18 in an earlier month: since the share-safe rule a shared
+    // tag is only ever what the score says (no badge), so none here either
     const may = year('40000095', [
       ...nines,
       { c: 'papago', on: `${YEAR}-06-14`, score: 101, badges: ['personal_best'] },
       { c: 'papago', on: `${YEAR}-05-07`, score: 106, private: true },
     ], { tenure: FIRST_SEASON })
-    expect(forAudience(may, 'share').best.tag).toBe('Personal best')
+    expect(may.best.tag).toBe('Personal best')
+    expect(forAudience(may, 'share').best.tag).toBeNull()
   })
 
   test("a private best round's tag is only what its score says", () => {

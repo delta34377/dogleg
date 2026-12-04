@@ -1,5 +1,5 @@
 import {
-  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, publicTwin, shareTagFor, tagFor, toParFor,
+  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, pickHero, publicTwin, tagFor, toParFor,
 } from './derive'
 import { holeOfYearLine } from './copy'
 import { normalizeWrap } from './normalizeWrap'
@@ -126,37 +126,11 @@ describe('B3: the hero round', () => {
   })
 })
 
-// Final pass round 3: the shared film's tag for a public best round, and
-// the public round that stands in for a tied private one
-describe('shareTagFor and publicTwin', () => {
-  const hero = fr({ id: 'h', on: '2026-06-14', month: 6, score: 76, badges: ['broke_80', 'personal_best', 'course_pr'] })
-  const pub = (id, month) => fr({ id, on: `2026-0${month}-01`, month, score: 90 })
+// Final pass round 3: the public round that stands in for a tied private
+// best round. (The shared film's tag is only what its score says since the
+// share-safe rule: shareSafe.js, shareSafe.invariance.test.js.)
+describe('publicTwin', () => {
   const priv = (id, month, score, over = {}) => fr({ id, on: `2026-0${month}-20`, month, score, private: true, ...over })
-
-  test('the rounds before it are counted in the share order: a private round in its month never counts', () => {
-    const rounds = [pub('a', 3), pub('b', 4), pub('c', 5), priv('p', 6, 105), hero]
-    // (the app film counts it: 1 round before the year + 4)
-    expect(tagFor(hero, 1 + rounds.indexOf(hero))).toBe('First time under 80')
-    // 3 public rounds before it, the private one is after it in the share order
-    expect(shareTagFor(hero, rounds, 1)).toBe('Broke 80')
-    expect(shareTagFor(hero, rounds, 2)).toBe('First time under 80')
-  })
-
-  test('no milestone a private 18 in its month could have taken; no course best after any private 18 up to its month', () => {
-    const before = [pub('a', 3), pub('b', 4), pub('c', 5), pub('d', 5), pub('e', 5)]
-    // a private 78 in June: it took "First time under 80" when it came first
-    expect(shareTagFor(hero, [...before, priv('p', 6, 78), hero])).toBe('Broke 80')
-    // a private 85 in June can't have: the milestone stays, but not "Course best"
-    expect(shareTagFor({ ...hero, badges: ['course_pr'] }, [...before, priv('p', 6, 85), hero].map((r) => (r.id === 'h' ? { ...r, badges: ['course_pr'] } : r)))).toBe('Broke 80')
-    const h84 = fr({ id: 'h', on: '2026-06-14', month: 6, score: 84, badges: ['course_pr'] })
-    expect(shareTagFor(h84, [...before, h84])).toBe('Course best')
-    expect(shareTagFor(h84, [priv('p', 3, 95), ...before, h84])).toBeNull()
-    // a private round in a later month changes nothing; nor does a private nine
-    expect(shareTagFor(h84, [...before, h84, priv('p', 7, 95)])).toBe('Course best')
-    expect(shareTagFor(h84, [priv('p', 3, 45, { holes: 9, counts: false }), ...before, h84])).toBe('Course best')
-    // a private hero: only what its score says
-    expect(shareTagFor({ ...hero, private: true }, [...before, { ...hero, private: true }])).toBe('Broke 80')
-  })
 
   test('a tied private best round gives way to the latest public round with the same holes and score', () => {
     const p = priv('p', 6, 79)

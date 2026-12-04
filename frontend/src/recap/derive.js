@@ -164,45 +164,6 @@ export function tagFor(hero, earlier) {
   return null
 }
 
-// The tag a PUBLIC best round gets in the shared film (audience.js
-// shareBest), read only from what the shared film shows of the other rounds,
-// so it never depends on the day or the course of a private round (final
-// pass round 3):
-// - the 5 rounds a milestone needs before it are counted in the shared
-//   film's order (shareOrder: a month's private rounds after its public
-//   ones), never by date: a private round earlier in the same month made
-//   the count;
-// - the badges were worked out when the round was posted, from every round
-//   played before it, private ones included, and a private round's day is
-//   not shown:
-//   - a private 18 in the same month that scored under the next of
-//     70/80/90/100 above the hero's score took "First time under N" from
-//     it when it came first;
-//   - any private 18 in the same month could give or take "Personal best":
-//     on a tie, and also when it scored above the hero but was the only
-//     earlier 18 there was (the engine gives "Personal best" only over an
-//     earlier 18, so a beginner whose earlier rounds were all nines got it
-//     only when the private 18 came first; final pass round 4);
-//   - any private 18 up to the hero's month could give or take "Course
-//     best" (a first round at that course), and its course is not shown.
-//   Those badges are left out then, and the tag says only what the score
-//   says.
-// A private best round's shared tag is only what its score says.
-export function shareTagFor(hero, rounds, roundsBefore = 0) {
-  if (!hero || hero.private) return scoreTag(hero)
-  const at = rounds.indexOf(hero)
-  const earlier = roundsBefore + rounds.filter((r, i) => r.month < hero.month
-    || (r.month === hero.month && !r.private && i < at)).length
-  const next = BREAKS.find((b) => b > hero.score) ?? hero.score + 1
-  const priv = rounds.filter((r) => r !== hero && r.private && (r.holes === 18 || r.counts) && r.month <= hero.month)
-  const sameMonth = priv.filter((r) => r.month === hero.month)
-  const noFirstUnder = sameMonth.some((r) => isInt(r.score) && r.score < next)
-  const badges = (hero.badges || []).filter((b) => !(noFirstUnder && b.startsWith('broke_'))
-    && !(sameMonth.length > 0 && b === 'personal_best')
-    && !(priv.length > 0 && b === 'course_pr'))
-  return tagFor({ ...hero, badges }, earlier)
-}
-
 function bestOf(hero, eyebrow, rounds, roundsBefore) {
   const toPar = toParFor(hero)
   return {
@@ -212,7 +173,6 @@ function bestOf(hero, eyebrow, rounds, roundsBefore) {
     toPar,
     notation: hero.pars ? (toPar !== null ? 'full' : 'circles') : 'none',
     tag: tagFor(hero, roundsBefore + rounds.indexOf(hero)),
-    shareTag: shareTagFor(hero, rounds, roundsBefore),
     dogChip: dogChip(hero.dog),
     outIn: isInt(hero.f9) && isInt(hero.b9),
   }
@@ -297,15 +257,21 @@ function v1Hero(raw, { holesKey }) {
 function bestFromV1(recap) {
   let hero = null
   let eyebrow = EYEBROW_MINE
+  let source = null
   if (recap.best_round && Number.isFinite(Number(recap.best_round.total_score))) {
     hero = v1Hero(recap.best_round, { holesKey: 'holes' })
     if (hero.holes === null) hero.holes = 18
     eyebrow = recap.rounds === 1 ? EYEBROW_MINE : EYEBROW_BEST
+    source = 'best_round'
   } else if (recap.best_dogleg_round && Number.isFinite(Number(recap.best_dogleg_round.total_score))) {
+    // (the app film only: best_dogleg_round is picked by Dogleg Score, which
+    // a private round's day or course moves, so it is never shared;
+    // shareSafe.js)
     hero = v1Hero(recap.best_dogleg_round, { holesKey: 'holes_played' })
+    source = 'best_dogleg_round'
   }
   if (!hero) return null
-  return { hero, eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null, shareTag: null, shareTwin: null, dogChip: null, outIn: false }
+  return { hero, eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null, shareTwin: null, dogChip: null, outIn: false, source }
 }
 
 // ---- Best-ball card (A8) -------------------------------------------------------
@@ -799,6 +765,10 @@ export function buildFilmData({ recap, wrap = null, username = null, today = nul
   const clubs = deriveClubs(wrap)
   const datesReliable = datesReliableFor(rounds)
   const joined = wrap.tenure?.joined_on
+  // More than 150 rounds: get_year_wrap keeps the newest 150, and which
+  // ones moves with a private round's day, so the shared film is the lite
+  // film made from v1's numbers (shareSafe.js)
+  const liteTwin = wrap.truncated === true ? buildFilmData({ recap, wrap: null, username, today: day }) : undefined
 
   return {
     year,
@@ -824,6 +794,7 @@ export function buildFilmData({ recap, wrap = null, username = null, today = nul
     audience: 'app',
     toggles: null,
     courses: Object.fromEntries(courses),
+    ...(liteTwin ? { liteTwin } : {}),
   }
 }
 

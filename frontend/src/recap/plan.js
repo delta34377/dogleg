@@ -761,7 +761,9 @@ export function endCells(film, beats) {
     if (film.totals.shots > 0) add(CELL.SHOTS, formatCount(film.totals.shots))
   }
   if (rounds >= 3 && cells.length < 4) add(CELL.ROUNDS, formatCount(rounds))
-  if (cells.length < 2 && best && best.data.chip) {
+  // (the golfer's own film only: a Dogleg Score moves with a private
+  // round's day or course, so the shared film has none; shareSafe.js)
+  if (film.audience !== 'share' && cells.length < 2 && best && best.data.chip) {
     const dog = film.best.hero.dog
     if (Number.isFinite(dog)) add(CELL.DOGLEG_SCORE, dog.toFixed(1))
   }
@@ -916,13 +918,21 @@ const handicapSays = (b) => JSON.stringify([
 
 // What the end card says: its cells (label, number, the small ↓ change).
 // The shared one can differ: a first handicap without the app film's
-// "↓7.0", no HANDICAP cell with "Your handicap" off, no Dogleg Score for a
-// private best round (final pass round 5)
+// "↓7.0", no HANDICAP cell with "Your handicap" off, no Dogleg Score
+// (final pass round 5; since the share-safe rule, never one), only the
+// courses with public rounds
 const endSays = (b) => JSON.stringify((b.data.cells || []).map((c) => [c.label, c.value, c.extra ?? null]))
+
+// What the best round says: its eyebrow, score, to-par and milestone tag.
+// The shared one's tag is only what its score says (shareSafe.js: never a
+// badge's "First time under 80", "Personal best" or "Course best"), so the
+// golfer is told when the video says another one; the Dogleg Score chip the
+// video simply leaves out doesn't count
+const bestSays = (b) => JSON.stringify([b.data.eyebrow, b.data.score, b.data.toPar, b.data.tag])
 
 // App beats the golfer won't see in the video, or will see differently:
 // app-only, a private detail, not in the share plan at all, or a handicap
-// beat or an end card that says something else there
+// beat, a best round or an end card that says something else there
 export function notInVideo(appPlan, sharePlan) {
   const shared = new Map((sharePlan?.beats || []).map((b) => [b.id, b]))
   const out = new Set()
@@ -930,6 +940,7 @@ export function notInVideo(appPlan, sharePlan) {
     const s = shared.get(b.id)
     if (b.appOnly || b.private || !s) out.add(b.id)
     else if (b.id === 'handicap' && handicapSays(b) !== handicapSays(s)) out.add(b.id)
+    else if (b.id === 'best' && bestSays(b) !== bestSays(s)) out.add(b.id)
     else if (b.id === 'end' && endSays(b) !== endSays(s)) out.add(b.id)
   }
   return out

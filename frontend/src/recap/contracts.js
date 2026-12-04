@@ -241,13 +241,13 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {string|null} toPar         '+8' | 'E' | '-2', only from a real par and <= T (9 / 5 for nines)
  * @property {('full'|'circles'|'none')} notation
  * @property {string|null} tag           'First time under 90' | 'Personal best' | 'Broke 90' | 'Course best'
- * @property {string|null} shareTag      the shared film's tag (derive.js shareTagFor): a public hero's, counted in
- *                                       the share order and without a badge a private round's day or course could
- *                                       give or take; a private hero's is what its score says (audience.js uses it)
+ *                                       (in share only what the score says, 'Broke 90': shareSafe.js)
  * @property {BestInfo|null} shareTwin   a private hero tied by a public round (same holes, score, records flag):
  *                                       the latest such round's BestInfo, shown in the shared film instead
  * @property {string|null} dogChip       'Dogleg Score 7.4' (+ ' · Heater' / ' · Career Day'), hero's own dog >= 6.5
  * @property {boolean} outIn             both nines known (no-card OUT/IN line)
+ * @property {('best_round'|'best_dogleg_round')} [source]  lite only: the v1 key the hero came from (only
+ *                                       best_round's score is ever shared; shareSafe.js)
  */
 
 /**
@@ -365,18 +365,24 @@ export const EXPORT_ERRORS = Object.freeze(['NotSharePlan', 'NoVideo', 'AbortErr
  * @property {BestBall|null} bestBall
  * @property {HolesInfo} holes
  * @property {FilmClub[]} clubs          most played first (in share: tiles exclude privateOnly)
- * @property {number} clubsTotal         clubs, not courses (lite: v1 courses)
+ * @property {number} clubsTotal         clubs, not courses (lite: v1 courses; in share: the clubs with public
+ *                                       rounds, 0 in a lite share: shareSafe.js)
  * @property {{count: number, onlyCode: (string|null), onlyName: (string|null), abroad: number}} states
  * @property {HandicapInfo} handicap
  * @property {MapInfo|null} map
  * @property {boolean} datesReliable     false when >= 25% of rounds have sameDay >= 3
+ * @property {FilmData} [liteTwin]       truncated only (over 150 rounds): the lite film from the v1 keys, which the
+ *                                       shared film is made from (shareSafe.js shareSafeFilm)
  */
 
 // ---- 5. forAudience(film, 'app' | 'share', toggles) -> FilmData ----------
 //
 // recap/audience.js. 'app' returns the film unchanged. 'share' is the privacy
-// boundary: drawing never sees what it must not draw. Also exports
-// listShareToggles(film) -> ShareToggles (which switches the end screen lists).
+// boundary: drawing never sees what it must not draw. It starts from
+// shareSafeFilm(film) (recap/shareSafe.js, the share-safe rule: nothing a
+// private round's day within its month, or its course, could change; the
+// handicap excepted). Also exports listShareToggles(film) -> ShareToggles
+// (which switches the end screen lists).
 
 /**
  * @typedef {Object} ShareToggles

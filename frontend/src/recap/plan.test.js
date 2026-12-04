@@ -363,7 +363,10 @@ describe('captions', () => {
     expect(cap('typical', 'map', 'share', OFF('courseNames'))).toBe('A map of my courses in Arizona.')
     expect(cap('rich', 'map')).toBe('A map of my courses across 3 states. Farthest from Kierland: Winter Park, 1,835 miles.')
     // shared: no club is the centre of the map (that reads as "home")
-    expect(cap('mapMixed', 'map', 'share')).toBe('A map of my courses. Farthest apart: Papago and Starr Pass, 101 miles.')
+    // (the share-safe rule: the states of the clubs with public rounds, which
+    // are all the shared film counts; the private-only club in California
+    // isn't one)
+    expect(cap('mapMixed', 'map', 'share')).toBe('A map of my courses in Arizona. Farthest apart: Papago and Starr Pass, 101 miles.')
     expect(cap('typical', 'map', 'share')).toBe('A map of my courses in Arizona. Farthest apart: Grayhawk and Ken McDonald, 22 miles.')
   })
 
@@ -468,8 +471,9 @@ describe('private beats and notInVideo', () => {
     const app = planOf('mapMixed')
     const share = planOf('mapMixed', 'share')
     expect(app.beats.find((b) => b.id === 'map').private).toBe(true)
-    // the courses tiles show the private-only club's tile in the app too
-    expect(notInVideo(app, share)).toEqual(new Set(['courses', 'map']))
+    // the courses tiles show the private-only club's tile in the app too,
+    // and the app's end card counts it (4 courses; the video's 3)
+    expect(notInVideo(app, share)).toEqual(new Set(['courses', 'map', 'end']))
   })
 
   test('lateRise with the handicap switch off', () => {
@@ -527,16 +531,24 @@ describe('private beats and notInVideo', () => {
     expect(endOf(planOf('typical'))).toContainEqual(['HANDICAP', '14.0', '↓2.1'])
     expect(endOf(planOf('typical', 'share'))).toContainEqual(['HANDICAP', '14.0', null])
     // every persona with its default switches: the chip exactly where a cell
-    // differs, and only typical's no-1-January "↓2.1" (and its copy) differs
+    // differs: typical's no-1-January "↓2.1" (and its copy), and since the
+    // share-safe rule the COURSES cell of a year with a private-only club
+    // (the video counts the clubs with public rounds; none in a lite film),
+    // a year of more than 150 rounds (big: the lite film's numbers) and a
+    // lite film whose best round comes from best_dogleg_round (v1NoBest)
     const flagged = PERSONA_IDS.filter((id) => notInVideo(planOf(id), planOf(id, 'share')).has('end'))
-    expect(flagged).toEqual(['typical', 'noUsername'])
+    expect(flagged).toEqual(['typical', 'noUsername', 'richPrivate', 'mapMixed', 'allPrivate', 'big', 'v1Only', 'v1NoBest', 'v1Up'])
     for (const id of PERSONA_IDS) {
       const same = JSON.stringify(endOf(planOf(id))) === JSON.stringify(endOf(planOf(id, 'share')))
       expect([id, notInVideo(planOf(id), planOf(id, 'share')).has('end')]).toEqual([id, !same])
     }
     // the share order of the rounds (private rounds as tallies) is no chip
-    // on its own: the end card draws no round (it had a season print)
-    expect(notInVideo(planOf('richPrivate'), planOf('richPrivate', 'share')).has('end')).toBe(false)
+    // on its own: the end card draws no round (it had a season print); its
+    // only difference is the COURSES cell
+    const cellsBut = (p) => endOf(p).filter((c) => c[0] !== 'COURSES')
+    expect(cellsBut(planOf('richPrivate', 'share'))).toEqual(cellsBut(planOf('richPrivate')))
+    expect(endOf(planOf('richPrivate'))).toContainEqual(['COURSES', '10', null])
+    expect(endOf(planOf('richPrivate', 'share'))).toContainEqual(['COURSES', '9', null])
     // a value or the small change that differs is one
     const edited = (edit) => {
       const s = JSON.parse(JSON.stringify(planOf('upIndex', 'share')))
@@ -552,9 +564,10 @@ describe('private beats and notInVideo', () => {
   test('allPrivate: every beat that shows a private detail', () => {
     const app = planOf('allPrivate')
     const set = notInVideo(app, planOf('allPrivate', 'share'))
-    expect(set).toEqual(new Set(['best', 'bestball', 'birdies', 'courses', 'map']))
+    // (and the end card: the video counts no course, every club being
+    // private-only)
+    expect(set).toEqual(new Set(['best', 'bestball', 'birdies', 'courses', 'map', 'end']))
     expect(set.has('cover')).toBe(false)
-    expect(set.has('end')).toBe(false)
   })
 
   test('allPrivate: no courses part in the share film when every club is private-only', () => {

@@ -4,6 +4,9 @@ import { useAuth } from '../context/AuthContext'
 import InviteButton from './InviteButton'
 import { recapYearFor, parseRecapYear } from '../services/recapService'
 import { getYearWrap } from '../recap/wrapService'
+import { buildFilmData } from '../recap/derive'
+import { localDateString } from '../recap/format'
+import { shareSafeRecap } from '../recap/shareSafe'
 import { filmSupport } from '../recap/film/support'
 import { lockBodyScroll } from '../utils/scrollLock'
 import { trackEvent } from '../utils/track'
@@ -88,6 +91,22 @@ function RecapFrame({ year, onClose, children }) {
   )
 }
 
+// The simpler version's picture, on a phone that can't play the film: only
+// what shareSafeRecap allows (recap/shareSafe.js: nothing a private round's
+// day or course could change, the handicap excepted). With the year's
+// rounds (get_year_wrap) it can tell whether a private round ties the best
+// round, so print its to-par, and count the courses with public rounds;
+// without them (the lite reply, or the film data can't be built), neither
+export function simplerPicture(recap, wrap, username) {
+  let film = null
+  try {
+    film = wrap ? buildFilmData({ recap, wrap, username, today: localDateString(new Date()) }) : null
+  } catch {
+    film = null
+  }
+  return shareSafeRecap(recap, { film })
+}
+
 // How long the film waits for the golfer's profile (their @username and
 // personal link go into the cover, the end card, the poster and the video)
 const PROFILE_WAIT_MS = 4000
@@ -107,6 +126,11 @@ function YearRecap() {
 
   const username = profile?.username || null
   const recap = load.recap
+  // (only on a phone that can't play the film)
+  const picture = useMemo(
+    () => (!canPlayFilm && load.status === 'ready' && recap ? simplerPicture(recap, load.wrap, username) : null),
+    [canPlayFilm, load.status, load.wrap, recap, username],
+  )
 
   // The film is built once, with the username it has then: on a cold load
   // straight onto /recap the profile can come after the year's data, so
@@ -158,7 +182,7 @@ function YearRecap() {
   if (load.status === 'ready' && recap?.rounds > 0 && !waitingForProfile) {
     return canPlayFilm
       ? <FilmView key={username || 'no-username'} recap={recap} wrap={load.wrap} year={year} username={username} onClose={close} playOnceRef={filmPlayedRef} />
-      : <StoryFallback recap={recap} year={year} username={username} onClose={close} />
+      : <StoryFallback recap={recap} year={year} username={username} onClose={close} share={picture} />
   }
 
   let body

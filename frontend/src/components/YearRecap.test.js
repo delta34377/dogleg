@@ -297,7 +297,7 @@ describe('the story', () => {
     const land = (el) => sized(el, SIDE)
     for (let i = 0; i < 6; i++) {
       const card = screen.getByTestId('recap-card')
-      expect(land(card)).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'max-w-2xl']))
+      expect(land(card)).toEqual(expect.arrayContaining(['grid', 'grid-cols-2', 'max-w-[calc(42rem/var(--fit,1))]']))
       expect(within(card).getByTestId('recap-card-head')).toContainElement(within(card).getByTestId('recap-card-big'))
       const big = within(card).getByTestId('recap-card-big')
       expect(land(big)).toContain('text-6xl')
@@ -361,6 +361,96 @@ describe('the story', () => {
     expect(stage.className).toMatch(/\bflex-col\b/)
     expect(stage.className).not.toMatch(/\b(items-center|justify-center)\b/)
     expect(screen.getByTestId('recap-card').className).toMatch(/\bmy-auto\b/)
+  })
+
+  // Review of the share-safe rule, round 6: breakpoints alone left cards
+  // past the box at sizes between the ones checked (browser tabs, a busy
+  // year's Highlights). The story measures each card against the room in
+  // its box (cardFit.js; the harness sweeps every size) and draws a taller
+  // one smaller, laid out for that scale; a card that fits has no style
+  // at all, and only below the floor does the box scroll, with a cue.
+  describe('every card fits its box', () => {
+    // A box of 300 x 400 px less 8 px of padding over and under (room 384),
+    // and a card whose height the test sets, laid out for each scale
+    let cardHeight
+    beforeEach(() => {
+      const realRect = HTMLElement.prototype.getBoundingClientRect
+      jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+        if (this.dataset?.testid === 'recap-stage') return { top: 68, bottom: 468, height: 400, left: 0, right: 300, width: 300 }
+        return realRect.call(this)
+      })
+      const realStyle = window.getComputedStyle
+      jest.spyOn(window, 'getComputedStyle').mockImplementation(function style(el, ...rest) {
+        if (el?.dataset?.testid === 'recap-stage') return { paddingTop: '8px', paddingBottom: '8px', paddingLeft: '24px', paddingRight: '24px' }
+        if (el?.dataset?.testid === 'recap-fit') return { height: `${cardHeight(Number(el.style.getPropertyValue('--fit')) || 1)}px` }
+        return realStyle.call(window, el, ...rest)
+      })
+    })
+
+    test('a card that fits: no style, centred by its wrapper\'s auto margins', async () => {
+      cardHeight = () => 300
+      supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+      renderRecap()
+      await screen.findByText('rounds posted')
+      const wrapper = screen.getByTestId('recap-fit')
+      expect(wrapper).toContainElement(screen.getByTestId('recap-card'))
+      expect(wrapper.className).toMatch(/\bmy-auto\b/)
+      expect(wrapper.getAttribute('style')).toBeNull()
+      expect(wrapper).toHaveAttribute('data-fit-scale', '1')
+      expect(screen.queryByTestId('recap-scroll-cue')).not.toBeInTheDocument()
+    })
+
+    test('a taller card is laid out for the largest scale that fits, then drawn at it', async () => {
+      // 480 px as it is; laid out wider, 440 px
+      cardHeight = (scale) => (scale < 1 ? 440 : 480)
+      supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+      renderRecap()
+      await screen.findByText('rounds posted')
+      const wrapper = screen.getByTestId('recap-fit')
+      // 384 / 440 = 0.8727...: 0.872, laid out 252 / 0.872 wide
+      expect(wrapper).toHaveAttribute('data-fit-scale', '0.872')
+      expect(wrapper.style.transform).toBe('scale(0.872)')
+      expect(wrapper.style.transformOrigin).toBe('50% 0')
+      expect(wrapper.style.getPropertyValue('--fit')).toBe('0.872')
+      expect(parseFloat(wrapper.style.width)).toBeCloseTo(252 / 0.872, 3)
+      expect(parseFloat(wrapper.style.marginLeft)).toBeCloseTo((252 - 252 / 0.872) / 2, 3)
+      // in the middle of the room: what it leaves, half over and half under
+      const spare = (384 - 0.872 * 440) / 2
+      expect(parseFloat(wrapper.style.marginTop)).toBeCloseTo(spare, 3)
+      expect(parseFloat(wrapper.style.marginBottom)).toBeCloseTo(spare - 440 * (1 - 0.872), 3)
+      // the card's own max width follows the scale
+      expect(screen.getByTestId('recap-card').className).toMatch(/(^|\s)max-w-\[calc\(24rem\/var\(--fit,1\)\)\]/)
+      expect(screen.queryByTestId('recap-scroll-cue')).not.toBeInTheDocument()
+      // the next card that fits is drawn as it is again (jsdom keeps an
+      // emptied margin in the attribute; the harness checks the page)
+      cardHeight = () => 200
+      next()
+      expect(screen.getByText('different courses')).toBeInTheDocument()
+      const after = screen.getByTestId('recap-fit')
+      expect(after).toHaveAttribute('data-fit-scale', '1')
+      expect(after.style.transform).toBe('')
+      expect(after.style.width).toBe('')
+      expect(after.style.getPropertyValue('--fit')).toBe('')
+    })
+
+    test('too tall even at the floor: drawn at the floor, the box scrolls, with a cue until its end', async () => {
+      cardHeight = () => 1000
+      supabase.rpc.mockResolvedValue({ data: FULL, error: null })
+      renderRecap()
+      await screen.findByText('rounds posted')
+      const wrapper = screen.getByTestId('recap-fit')
+      expect(wrapper).toHaveAttribute('data-fit-scale', '0.6')
+      expect(screen.getByTestId('recap-scroll-cue')).toHaveTextContent('Scroll for more')
+      // scrolled to its end, the cue goes
+      const stage = screen.getByTestId('recap-stage')
+      Object.defineProperty(stage, 'scrollHeight', { value: 616, configurable: true })
+      Object.defineProperty(stage, 'clientHeight', { value: 400, configurable: true })
+      stage.scrollTop = 216
+      fireEvent.scroll(stage)
+      expect(screen.queryByTestId('recap-scroll-cue')).not.toBeInTheDocument()
+      // the box never scrolls sideways
+      expect(stage.className).toMatch(/\boverflow-x-hidden\b/)
+    })
   })
 
   test('tapping the screen moves on; its left side, Back and the left arrow go back', async () => {
@@ -1007,6 +1097,23 @@ describe('buildStoryCards', () => {
     expect(social).toMatchObject({ big: '4', unit: 'comments on your rounds', more: null })
     expect(social.lines).toContain('Biggest fan: @bob (4 comments)')
     expect(social.lines.join(' ')).not.toMatch(/0 reactions/)
+  })
+
+  // Review of the share-safe rule, round 6: a narrow card wrapped "...
+  // Golf Resort · Nov" over "22", and on its side opened a line with
+  // "· Apr 12". The day and the dot are held to their words.
+  test('the best round\'s place and day never break inside the day or before the dot', () => {
+    const NB = '\u00a0'
+    const cards = buildStoryCards(normalizeRecap(FULL))
+    expect(cards.find((c) => c.key === 'best').lines).toEqual([`Balboa Park Golf Course${NB}·${NB}Jul${NB}4`])
+    // no place: the day alone; no day: the place alone
+    const noPlace = buildStoryCards(normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, course_name: null, club_name: null, played_at: '2026-11-22' } }))
+    expect(noPlace.find((c) => c.key === 'best').lines).toEqual([`Nov${NB}22`])
+    const noDay = buildStoryCards(normalizeRecap({ ...FULL, best_round: { ...FULL.best_round, played_at: null } }))
+    expect(noDay.find((c) => c.key === 'best').lines).toEqual(['Balboa Park Golf Course'])
+    // the best day (no best round) too
+    const dog = buildStoryCards(normalizeRecap({ ...FULL, best_round: null }))
+    expect(dog.find((c) => c.key === 'best').lines).toEqual([`Torrey Pines Golf Course${NB}·${NB}Aug${NB}2`])
   })
 
   test('no rounds: no story cards', () => {

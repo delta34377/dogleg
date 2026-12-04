@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import InviteButton from '../InviteButton'
 import SaveSheet, { needsSaveSheet } from './SaveSheet'
 import {
@@ -12,6 +12,7 @@ import { buildShortInviteUrl, printedInviteLink } from '../../utils/invite'
 import { PRINTED_SITE, SITE_ORIGIN } from '../../utils/siteUrl'
 import { trackEvent } from '../../utils/track'
 import { shareSafeRecap } from '../../recap/shareSafe'
+import { FITS, fitStyle, readFit, sameFit } from './cardFit'
 
 // The v1 year in review (/recap) as a full-screen story: tap the right of
 // the screen (or Next) for the next card, the left (or Back) for the one
@@ -63,6 +64,17 @@ function placeName(round) {
 function shortDate(value) {
   const date = parseLocalDate(value)
   return date ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null
+}
+
+// "Balboa Park · Jul 4": where and when, with non-breaking spaces in the
+// day and around the dot, so a line never breaks inside the day or opens
+// with the dot (a narrow card wrapped "... Golf Resort · Nov" over "22",
+// and on its side opened a line with "· Apr 12"; review of the share-safe
+// rule, round 6)
+const NBSP = '\u00a0'
+function placeAndDay(round) {
+  const day = shortDate(round?.played_at)
+  return [placeName(round), day && day.replace(/\s+/g, NBSP)].filter(Boolean).join(`${NBSP}·${NBSP}`)
 }
 
 // 8 -> "+8", -2 -> "-2", 0 -> "E" (even par)
@@ -157,7 +169,7 @@ export function buildStoryCards(recap) {
       eyebrow: recap.rounds === 1 ? 'Your round' : 'Your best round',
       big: String(best.total_score),
       unit: null,
-      lines: [[placeName(best), shortDate(best.played_at)].filter(Boolean).join(' · ')].filter(Boolean),
+      lines: [placeAndDay(best)].filter(Boolean),
       chips,
     })
   } else if (bestDog) {
@@ -167,7 +179,7 @@ export function buildStoryCards(recap) {
       eyebrow: 'Your best day',
       big: Number(bestDog.dogleg_score).toFixed(1),
       unit: 'out of 10 on the Dogleg Score',
-      lines: [[placeName(bestDog), shortDate(bestDog.played_at)].filter(Boolean).join(' · ')].filter(Boolean),
+      lines: [placeAndDay(bestDog)].filter(Boolean),
     })
   }
 
@@ -612,9 +624,15 @@ function canShareExactly(payload) {
 
 // ---- The page -------------------------------------------------------------
 
-// Every card fits the box between the bars, at every phone size (the box
-// is the screen less 128 px of bars; a tap moves on, so a line below the
-// box went unseen, and a button cut by its edge looked broken). Tailwind
+// Every card fits the box between the bars (the screen less 128 px of
+// bars; a tap moves on, so a line below the box went unseen, and a button
+// cut by its edge looked broken). Two steps: the size classes below lay a
+// card out for the kind of screen, and then the story measures the card
+// against the room in its box and, when it is still taller, draws the
+// whole card smaller until it fits (cardFit.js, on the card's wrapper; a
+// card that fits is drawn as it always was). Breakpoints alone left cards
+// past the box at sizes between the ones checked (browser tabs, a busy
+// year's Highlights; review of the share-safe rule, round 6). Tailwind
 // only sees whole class names, so each size's classes are spelled out
 // with arbitrary media variants (a `screens` entry would break the app's
 // min-[...] and max-[...] variants):
@@ -652,9 +670,9 @@ function StoryCard({ card }) {
   return (
     <div
       className={rest
-        ? cx('w-full max-w-sm mx-auto my-auto text-center animate-fade-up',
-          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:500px)]:items-center [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')
-        : 'w-full max-w-sm mx-auto my-auto text-center animate-fade-up'}
+        ? cx('w-full max-w-[calc(24rem/var(--fit,1))] mx-auto my-auto text-center animate-fade-up',
+          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-[calc(42rem/var(--fit,1))] [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:500px)]:items-center [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')
+        : 'w-full max-w-[calc(24rem/var(--fit,1))] mx-auto my-auto text-center animate-fade-up'}
       data-testid="recap-card"
     >
       <div data-testid="recap-card-head">
@@ -739,10 +757,11 @@ function StoryCard({ card }) {
 // shareOptionsRef (FilmView, whenever the film fell back, on a phone that
 // can play it) holds the one that follows the film: the golfer's switches
 // (no HANDICAP tile after "Your handicap" was switched off), the film's
-// reading of the handicap, the courses with public rounds and the to-par
-// where no private round ties the best. `share` (YearRecap, on a phone that
-// can't play the film) is the simpler version's own, from the year's rounds
-// when it has them. Without either, v1's numbers made share-safe.
+// reading of the handicap, the courses with public rounds and the shared
+// best round (pickShareHero: a tie goes to the latest public round) with
+// its to-par only when it isn't private. `share` (YearRecap, on a phone
+// that can't play the film) is the simpler version's own, from the year's
+// rounds when it has them. Without either, v1's numbers made share-safe.
 export default function StoryFallback({ recap, year, username, onClose, shareOptionsRef = null, share = null }) {
   const [index, setIndex] = useState(0)
   const [image, setImage] = useState({ status: 'idle', preview: null, blob: null })
@@ -750,6 +769,10 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
   const [shareNote, setShareNote] = useState('')
   const [sheetUrl, setSheetUrl] = useState(null)
   const frameRef = useRef(null)
+  const stageRef = useRef(null)
+  const fitRef = useRef(null)
+  const [fit, setFit] = useState(FITS)
+  const [atEnd, setAtEnd] = useState(false)
   const mountedRef = useRef(true)
   const finishedRef = useRef(false)
   const sharingRef = useRef(false)
@@ -772,6 +795,40 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
   useEffect(() => {
     frameRef.current?.focus()
   }, [])
+
+  // The card against the room in its box (cardFit.js): each card measured
+  // before it is painted, and again whenever the box or the card changes
+  // size (the screen turns or is resized, a note under Share)
+  const measureFit = useCallback(() => {
+    const next = readFit(stageRef.current, fitRef.current)
+    setFit((prev) => (sameFit(prev, next) ? prev : next))
+  }, [])
+  useLayoutEffect(() => {
+    setAtEnd(false)
+    measureFit()
+  }, [measureFit, index])
+  useLayoutEffect(() => {
+    const stage = stageRef.current
+    const wrapper = fitRef.current
+    let observer = null
+    if (typeof ResizeObserver === 'function' && stage && wrapper) {
+      observer = new ResizeObserver(() => measureFit())
+      observer.observe(stage)
+      observer.observe(wrapper)
+    }
+    window.addEventListener('resize', measureFit)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measureFit)
+    }
+  }, [measureFit])
+  // (only a card too tall even at the floor scrolls: its cue goes once the
+  // stage is scrolled to the end)
+  const onStageScroll = (event) => {
+    const stage = event.currentTarget
+    const end = stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4
+    setAtEnd((prev) => (prev === end ? prev : end))
+  }
 
   // Draw the share image as soon as the numbers arrive, so it's ready by
   // the last card: a small one for the preview, the full size for sharing
@@ -907,8 +964,8 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
       //    "That's a wrap" (Share fits at 375x553 since round 2, Invite
       //    friends now too). Review of the rule, round 5.
       <div
-        className={cx('w-full max-w-sm mx-auto my-auto text-center animate-fade-up',
-          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-2xl [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-[auto_minmax(0,1fr)] [@media(orientation:landscape)_and_(max-height:500px)]:grid-rows-[repeat(5,auto)_1fr] [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')}
+        className={cx('w-full max-w-[calc(24rem/var(--fit,1))] mx-auto my-auto text-center animate-fade-up',
+          '[@media(orientation:landscape)_and_(max-height:500px)]:max-w-[calc(42rem/var(--fit,1))] [@media(orientation:landscape)_and_(max-height:500px)]:grid [@media(orientation:landscape)_and_(max-height:500px)]:grid-cols-[auto_minmax(0,1fr)] [@media(orientation:landscape)_and_(max-height:500px)]:grid-rows-[repeat(5,auto)_1fr] [@media(orientation:landscape)_and_(max-height:500px)]:gap-x-8')}
         data-testid="recap-card"
       >
         <p
@@ -1010,18 +1067,42 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
       </div>
 
       {/* The card. Tapping anywhere on a story card moves through the story.
-          The card is centred by its own auto margins (my-auto), not by the
-          box: a card taller than the box then starts at its top and
-          scrolls, where centring pushed its heading above the top edge,
+          The card is centred by its wrapper's own auto margins (my-auto),
+          not by the box: a card taller than the box then starts at its top
+          and scrolls, where centring pushed its heading above the top edge,
           out of reach (the last card at 375x553; review of the share-safe
           rule, round 1). On a screen 700 px tall or less, 8 px over and
-          under it rather than 16 (round 5). */}
+          under it rather than 16 (round 5). The wrapper draws a card
+          that is taller than the room smaller, so it fits (cardFit.js;
+          round 6), and only below the floor does it scroll, with a cue;
+          laid out wider than the box for that, the wrapper never scrolls
+          the box sideways (overflow-x-hidden). */}
       <div
-        className={`flex-1 min-h-0 overflow-y-auto flex flex-col px-6 py-4 [@media(max-height:700px)]:py-2 ${onShareCard ? '' : 'cursor-pointer select-none'}`}
+        ref={stageRef}
+        className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-6 py-4 [@media(max-height:700px)]:py-2 ${onShareCard ? '' : 'cursor-pointer select-none'}`}
         onClick={onShareCard ? undefined : handleTap}
+        onScroll={fit.scrolls ? onStageScroll : undefined}
         data-testid="recap-stage"
       >
-        {body}
+        <div
+          ref={fitRef}
+          className="w-full my-auto flex flex-col"
+          style={fitStyle(fit)}
+          data-testid="recap-fit"
+          data-fit-scale={fit.scale}
+        >
+          {body}
+        </div>
+        {fit.scrolls && !atEnd && (
+          <div
+            className="sticky bottom-0 -mt-8 h-8 shrink-0 flex items-end justify-center pb-1 pointer-events-none"
+            data-testid="recap-scroll-cue"
+          >
+            <span className="px-3 py-1 rounded-full bg-green-950/90 shadow-lg ring-1 ring-white/20 text-xs font-semibold text-white">
+              Scroll for more ↓
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Back / Next, for keyboards and anyone who doesn't think to tap */}

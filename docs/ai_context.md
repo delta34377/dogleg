@@ -1621,11 +1621,10 @@ DOGLEG SCORE; at most four tiles, two to a row, an odd last one across
 the row, one row 170 u tall and the block in the middle of the band, the
 label, number and line of a tile one block in its middle
 (`pictureTiles`, `tileBlock`); the tap-through cards' box never centres
-a card (the card's own `my-auto` does), so a card taller than its box
-scrolls from its top; every card is sized to be wholly in its box (the
-screen less 128 px of bars) for the test seasons the harness renders, at
-11 upright sizes from 320x568 to 414x896 and 6 on its side from 568x320
-to 932x430 (round 5 of the share-safe rule's review; before, a falling
+a card (the card's wrapper's own `my-auto` does), so a card taller than its box
+would scroll from its top; every card fits its box (the screen less 128
+px of bars) in two steps. First the size classes lay it out for the kind
+of screen (round 5 of the share-safe rule's review; before, a falling
 handicap's two-line unit, the crew card and the last card's Invite
 friends ran past it at 568x320, 740x360, 375x667 and 360x640), with
 arbitrary media variants,
@@ -1649,7 +1648,32 @@ step smaller, the spaces between lines too, and the last card's preview
 variants in the order of their names, so where a short-screen class and
 a phone-on-its-side one set the same thing the second wins; two
 phone-on-its-side sizes set a thing only from their own exclusive
-variants. The crew card's "and N comments, from N golfers" is the
+variants. Then the story measures the card against the room in its box
+(`components/recap/cardFit.js`, in a layout effect and a
+`ResizeObserver` on the stage and the card's wrapper, `recap-fit`): a
+card that fits has no style at all, and is measured without one (even
+setting `--fit` to 1 and taking it away moved some edges by a fraction of
+a pixel), so a card that fitted before is drawn as before (upright over
+700 px pixel for pixel, but for the best round's line, below); a taller
+one is laid out for the
+largest scale, in thousandths, at which it fits (its wrapper box / scale
+wide, and its own max width, `max-w-[calc(24rem/var(--fit,1))]` and the
+phone-on-its-side `42rem` twin, divided by the scale through `--fit`, so
+its lines wrap as little as they can) and drawn at that scale from its
+top centre, centred in the room, its margins giving back the height it
+no longer shows (the stage `overflow-x-hidden`, as the wrapper is wider
+than the box before the scale). Below `FIT_FLOOR` (0.6) the card stays
+at the floor, the stage scrolls, and a "Scroll for more" cue shows until
+its end; every test season (among them `rich` with every Highlights
+chip, three of the longest badge labels `stats_layer.sql` stamps and a
+full crew card) fits above the floor from 320x440
+upright and from 560x280 on its side (round 6: the harness swept every
+card at every 4 px of height, upright and on its side, in both stories:
+before, browser tabs, which are 50 to 110 px shorter than the phone's
+screen, cut the last card's Invite friends at 375x601 to 614, the crew
+card at 360x512 and 640x290, and a busy Highlights card ran 36 px past
+its box at 568x320). The best round's place and day are joined with
+non-breaking spaces ("Jul 4" and the dot never split). The crew card's "and N comments, from N golfers" is the
 card's `more`, drawn under its unit, never the first of its lines (on
 its side it opened the right-hand column, above the phrase it ends);
 "Watch again" sits in the bottom bar next to Done, outside the box that
@@ -1723,9 +1747,12 @@ exception. `shareSafeFilm` is the first
 step of `forAudience(film, 'share')`; `shareSafeRecap` is the only input
 of `drawRecapImage` / `recapShareTiles` (anything else passed is made
 share-safe first). A new shared number must be classified against the
-rule first (the inventory and the real-engine probes behind it: SQL in
-`database/social_growth.sql` `get_year_recap` and `database/year_wrap.sql`),
-and `recap/shareSafe.invariance.test.js` must keep passing:
+rule first: `docs/share_safe_inventory.md` lists every field a shared
+output reads (v1's and `get_year_wrap`'s, SAFE, UNSAFE or the handicap's
+exception, and why, from the SQL in `database/social_growth.sql`
+`get_year_recap` and `database/year_wrap.sql`) and the steps to classify
+a new one; add its row there. And `recap/shareSafe.invariance.test.js`
+must keep passing:
 52 seeded synthetic seasons built the way the SQL builds them
 (`buildPersona`: v1's hole counts from cards of 18 pars only, a nine-hole
 course's card read twice in the wrap, v1's best round the lowest counting

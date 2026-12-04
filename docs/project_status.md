@@ -686,7 +686,9 @@ private round only):
   clubs). A club played only in private rounds is left out of the shared
   film altogether (its tile, its count, and the gate that left out the
   states line). The pictures say "N courses" only when they have the
-  year's rounds to count them from; the lite film has no courses part.
+  year's rounds to count them from; the lite film's share has no courses
+  part (the golfer's own lite film keeps its "N courses" part, from v1's
+  count, marked "Not in your video").
 - The best round: a private one shows only its score, and a tie always
   goes to the latest public round of the tie (with no public round in
   it, to the tied private round with the lowest score, never by day:
@@ -770,8 +772,14 @@ shared, and the fixes keep the rule whole rather than narrowing it:
   built) loses its BEST ROUND and BIRDIES tiles.
 - The lite film's share now keeps only the rounds by month, the totals of
   rounds, holes and shots, and the handicap; the golfer's lite film marks
-  its best round and birdies parts "Not in your video". A best round part
-  whose video shows another date now says "Different in your video" too.
+  its best round, birdies and courses parts "Not in your video" and its
+  end card "Different in your video" (its video's end card has no BEST
+  ROUND, BIRDIES or COURSES cell). A year of more than 150 rounds shares
+  the same lite film: its own film marks the best round, courses and map
+  parts (and a birdies part, where it has one) "Not in your video", and
+  its shots, handicap and end parts "Different in your video" (corrected
+  in round 6). A best round part whose video shows another date now says
+  "Different in your video" too.
 - A year of more than 150 rounds without its lite twin (which
   `buildFilmData` always makes) shares nothing from `get_year_wrap`'s
   newest 150 rounds (`shareSafe.js` `bareLite`; it kept their month counts
@@ -1289,7 +1297,11 @@ the stand-in story, which only the golfer sees), a stray number and
 wording:
 - Every tap-through card is now wholly in its box (the screen less 128
   px of bars), with nothing to scroll, at 11 upright sizes from 320x568
-  to 414x896 and 6 on its side from 568x320 to 932x430. Before, at
+  to 414x896 and 6 on its side from 568x320 to 932x430, for the test
+  seasons the harness rendered (corrected in round 6: a busier
+  Highlights card ran 36 px past its box at 568x320, and browser-tab
+  sizes between those cut cards; since round 6 every card is measured
+  and fitted to its box, below). Before, at
   568x320 the handicap card of a falling index had its unit on two lines
   and "January" cut through by the box's edge (28 px over), the crew card
   ran 32 to 64 px over and the last card 74 px (its invite line and
@@ -1356,8 +1368,115 @@ and CSS files); on the last card Share, Invite friends
 and "Watch again" each tapped where they are drawn, with no scroll, at
 nine sizes (the picture and the invite link shared, the first card
 back); 390x844 and 414x896 the same pixel for pixel as `6e68bc7`'s
-build. No page errors. Founder renders stay outside the repo. Not
-reviewed yet.
+build. No page errors. Founder renders stay outside the repo.
+Reviewed (round 6, below).
+
+**Fixes from the rule's seventh review (round 6, 2026-12-04).** It
+checked `39d87d8` (round 5's fixes). No new leak and no broken film; the
+tap-through cards' fit, a stale comment, the field inventory and wording:
+- The tap-through cards (the simpler version and the stand-in story,
+  which only the golfer sees) still ran past their box at sizes between
+  the ones round 5 checked: a browser tab is 50 to 110 px shorter than
+  the phone's screen. The last card's Invite friends was cut by the box's
+  edge at 375x601 to 614 (13 px of it below the edge at 601) and at
+  360x512; the crew card ran past the box at 360x512, 360x480 and
+  320x460 and, on its side, at 640x290, 568x300 and 667x300 (its new
+  "and 6 comments, from 3 golfers" line cut through); the handicap card's
+  "January" was cut in half at 640x290; Highlights' "First round" badge
+  ran 16 px over at 320x460; the last card's preview ran 3 px past the box at
+  740x304 and 800x304; and a busier Highlights card (an eagle, four
+  birdies in a round, 120 pars, three badges) ran 36 px over at 568x320.
+  More size classes would only move the edge, so the story now measures
+  each card against the room in its box and fits it
+  (`components/recap/cardFit.js`, a pure helper with its own tests; a
+  layout effect and a `ResizeObserver` in `StoryFallback`): a card that
+  fits has no style at all and is measured without being touched, so it
+  is drawn exactly as before; a taller one is laid out for the
+  largest scale, in thousandths, at which it fits (its wrapper box /
+  scale wide and its own max width divided by the scale through `--fit`,
+  so the drawn card is as wide as before and its lines and chips wrap as
+  little as they can) and drawn at that scale from its top centre, in
+  the middle of the room. Below a floor of 0.6 it would stay at the floor
+  and the box would scroll, with a "Scroll for more" cue until its end;
+  no test season comes near it. The size classes stay: they lay the card
+  out for the kind of screen first. The stage no longer scrolls sideways
+  (`overflow-x-hidden`: the wrapper is wider than the box before its
+  scale).
+- The best round's line ("Balboa Park · Jul 4") broke inside the date
+  ("... Golf Resort · Nov" over "22", for the one-round test season at
+  390x844, 375x667 and 375x553) or opened a line with "· Apr 12" (on its
+  side). The place, the dot and the day are now joined with non-breaking
+  spaces (`placeAndDay`).
+- `StoryFallback`'s comment over its default export said the picture
+  leaves out the to-par wherever a private round ties the best; since
+  round 0 a tie goes to the latest public round and its to-par is shown
+  (`pickShareHero`, `pictureBest`). It now says so.
+- `docs/ai_context.md` sent a new shared number to an inventory that was
+  not in the repo and had gone stale (it marked v1's `avg_score_18`,
+  `aces`, `pars` and `most_birdies_in_a_round` SAFE, listed the pictures'
+  BIRDIES and BEST ROUND as v1's, the lite share's best round and birdies
+  as shown, and named code that is gone). Nothing shared read those
+  keys. The inventory is now in the repo,
+  [`docs/share_safe_inventory.md`](share_safe_inventory.md): every field
+  a shared output reads (and every v1 and `get_year_wrap` field none
+  does), SAFE, UNSAFE or the handicap's exception and why, from the SQL,
+  and how to classify a new one. `ai_context.md` points there.
+- Wording: round 5's "every tap-through card is wholly in its box" (here,
+  in the PR and in `39d87d8`'s message, which is pushed and stays as it
+  is) held for the seasons it rendered at the sizes it checked; the PR
+  said the emoji and big number shrink on short screens (only at 600 px
+  tall or less, or on its side) and that the film's smallest text is 13
+  px or more upright (from 360 px wide; about 11.6 px at 320); and the
+  lite share's marks left out its courses part and its end card (above,
+  in the share-safe rule's section, and in the PR).
+
+**Checks** (round 6 fixes, 2026-12-04): Jest 158 suites, 2,944 tests
+passed, 1 todo (the invariance test's 66 unchanged and passing;
+`cardFit.test.js` new; five new or changed tap-through card tests in
+`YearRecap.test.js` fail on `39d87d8`'s `StoryFallback.js`); ESLint 0
+errors (the 2 known AuthContext warnings); API tests 76 of 76;
+production build OK (built from clean copies of `39d87d8` and this round
+the same way: main bundle 252.09 kB gzip, 7 B more; CSS 11.64 kB, 122 B
+more; the `/recap` chunk 69.00 kB gzip, 1.27 kB more; the service worker
+precaches 37 files, about 719 kB). No shared output changes: every one of
+the 24 test seasons and the founder's year (`__fixtures__/sharedOutputs.js`:
+the 8 share plans, posters and end cards, the stand-ins with and without
+the film's data and "Your handicap" on and off, the simpler picture, the
+share text and file names; 725 in all) is byte for byte the same as at
+`39d87d8`, and from the production builds the pictures and share payloads
+(the simpler version, the stand-in story and the poster's fallback with
+"Your handicap" on and off, nine seasons: 36 pictures as the share sheet
+gets them, and the text and file name with each) are too. The sweep (the
+harness, outside the repo): every tap-through card of `rich`,
+`richPrivate`, `typical`, `thinTotal`, `allPrivate`, `v1Only`, the
+founder's year and two busier versions of `rich` (the review's busier
+Highlights, and one with every Highlights chip, three long badge labels
+and a full crew card), in the simpler version and the stand-in story,
+resized through every 4 px of height from 440 to 940 at widths 320, 360,
+375, 390, 412 and 430 upright and from 280 to 430 at 568, 640, 667, 740,
+800, 844 and 932 on its side, CSS animations off: 124,684 card views,
+none cut by the box or the screen's sides, none with anything to scroll,
+the stage never scrolling sideways, and the scale drawn always the one
+the page's layout asks for; 9,310 drawn smaller, exactly the views that
+on `39d87d8`'s build were cut (7,322) or needed a scroll (1,988, among
+them the last card at 704 px tall, by 2 px). The smallest scale 0.769
+upright (the last card at 320x440) and 0.796 on its side (568x280) for the test
+seasons and the founder's year, 0.724 and 0.664 for the busiest (its
+Highlights card; 0.653 at 560x280, where every card of the nine
+seasons was swept the same way: 4,636 more views, none cut or
+scrolled). Every card of the nine seasons at 390x844, 414x896, 360x740, 320x720 and 375x701, in both stories (610
+shots): 556 the same pixel for pixel as `39d87d8`'s build; the others are
+the best round's card, whose line now keeps the dot and the day with the
+place's last word (32), the last card at 375x701, which ran
+5 px past its box on `39d87d8`'s build and is now drawn at 0.99 (18), and
+the busiest season's crew card at 320x720 and 360x740, whose 20-letter
+name let the box scroll sideways before (4; its bar's Next button differs
+by at most 3 of 765 in a few pixels). Looked at: the
+review's sizes (375x601, 390x605, 360x512, 360x480, 320x460, 640x290,
+568x300, 667x300, 740x304, 800x304, the busier Highlights at 568x320),
+the date line at 390x844, 375x667, 375x553 and 844x390, the busiest year
+at 320x440 and 560x280, and the "Scroll for more" sign at 320x340. No
+page errors. Founder renders stay outside the repo. Not reviewed yet.
 
 **Privacy 3.6: proposed wording (not edited until the founder approves
 it).** The policy should name everything that is shown. Since the rule
@@ -2381,6 +2500,14 @@ The known limits below cover both.
   667x375, 6.5 px at 568x320; 13 px or more upright from 360 px wide).
   Nothing is cut off or under the bars. The tap-through cards, their last
   card and the film's end screen use the width (two columns).
+- A tap-through card taller than its box (short screens and browser tabs)
+  is drawn smaller to fit (round 6): in the sweep down to 0.77 of its size
+  upright (320x440) and 0.80 on its side (568x280), its smallest words
+  about 9 px, and for a very full year 0.72 and 0.65 (560x280; about 8
+  px). Below
+  0.6 (a screen smaller than any the sweep checked) it would stay at 0.6
+  and scroll, with a "Scroll for more" sign; the sign was only seen in a
+  render made for it (320x340).
 - **No iPhone yet.** Encode speed on a phone, the share sheet with an MP4,
   press-and-hold save and the installed app are only tested in Chromium.
   That is the founder's post-launch check; the kill switch is the answer

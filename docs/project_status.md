@@ -3471,7 +3471,13 @@ These come from the branch's commit messages (`git log 76adfc1..`):
   to check by hand in production"):
   - whether `get_my_rounds_with_everything` is `SECURITY DEFINER`;
   - that each admin analytics RPC checks `is_admin()`;
-  - the storage bucket policies.
+  - the storage bucket policies (SECURITY-9): fixed by
+    `database/storage_policies.sql`, applied on 2026-12-04 (self-test 22
+    checks ok, check file PASS, upload limits 5 MB / 1 MB set). Still to
+    do: the app check with the file counts, deleting the 28 unused files,
+    and checking anonymous sign-ins and S3 keys. Hiding a round in the
+    admin tools doesn't remove its
+    photo (database/README.md, "Taking down a reported photo").
 - **Moderation:** whether there's an audit trail is unknown (see above).
   Banned users' comments still show inside the signed-in app; "Delete All
   Content" removes them.
@@ -3483,9 +3489,10 @@ These come from the branch's commit messages (`git log 76adfc1..`):
 - **Partner tags by name** (friends not on Dogleg) stay names after the
   friend joins; claim links are on the roadmap.
 - **Production-only checks for the social release:** the "update own rounds"
-  policy (adding a photo or caption after posting) and the round-photos
-  storage policy for `{userId}/{roundId}-{tag}.jpg` (database/README.md,
-  "Things only production can answer").
+  policy (adding a photo or caption after posting) (database/README.md,
+  "Things only production can answer"). The round-photos storage rule allows
+  any name in the golfer's own folder (read on 2026-12-04, and kept by
+  `storage_policies.sql`).
 - **No in-app account deletion.** The Privacy Policy describes the manual
   request.
 - **Google Ads:** the Search account still needs its stats-first restructure

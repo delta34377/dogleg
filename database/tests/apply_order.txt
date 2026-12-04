@@ -77,3 +77,12 @@ database/first_round_notes.sql
 # (get_year_recap) and stats_layer.sql; it changes nothing else, and it
 # doesn't depend on first_round_notes.sql (either order works).
 database/year_wrap.sql
+
+# Photo storage rules (SECURITY-9): round-photos becomes "signed-in golfers,
+# own folder only" (upload, see, replace, delete), visitors get no rule, and
+# nobody can list another golfer's profile pictures. Policies on
+# storage.objects only (the storage schema is stubbed in supabase_shim.sql,
+# production's old rules are in mock_schema.sql section 9). It doesn't
+# depend on any other file; any order works. Its own self-test runs on
+# every paste.
+database/storage_policies.sql

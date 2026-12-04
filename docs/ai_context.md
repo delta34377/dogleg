@@ -280,7 +280,13 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   has no limit), so an oversized comment can't slow every card that reads it.
 - **Storage:** `round-photos` (public; files at `{userId}/{roundId}.jpg` when
   posted with the round, `{userId}/{roundId}-{tag}.jpg` when added or changed
-  later through `roundsService.setRoundPhoto`) and `profile-pictures`.
+  later through `roundsService.setRoundPhoto`) and `profile-pictures`. The
+  storage rules (`database/storage_policies.sql`, SECURITY-9) let a signed-in
+  golfer upload, replace, see and delete files only in their own folder
+  (`{userId}/...`) of either bucket; visitors have no rule, and pictures are
+  public by URL only. A new upload path must stay inside `{userId}/`, and the
+  app must never list a bucket or remove another golfer's file (a blocked
+  remove returns 200 with an empty list, not an error).
 - **Deleting:** a user's own rounds and comments are **hard-deleted**
   (`roundsService.deleteRound` also removes the round's photo).
   `deleteComment` hard-deletes too. Moderators **hide** rounds and comments

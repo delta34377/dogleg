@@ -1,6 +1,7 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import YearRecap, { buildStoryCards, recapShareTiles, drawRecapImage } from './YearRecap'
+import { standInDogleg } from './recap/StoryFallback'
 import { normalizeRecap, recapYearFor } from '../services/recapService'
 import { supabase } from '../services/supabase'
 import { trackEvent } from '../utils/track'
@@ -470,6 +471,29 @@ describe('the share image', () => {
     drawnText.length = 0
     await drawRecapImage({ recap: few, username: 'alex_fairway', inviteUrl: null, scale: 1 })
     expect(drawnText).toContain('WEEK STREAK')
+  })
+
+  // Review round 6: the year's best Dogleg Score can be a private round's,
+  // a number that moves with that round's day (its baseline is the rounds
+  // before it) and course (rating and slope); the film never shows a
+  // private round's Dogleg Score. Standing in for the film's picture
+  // (dogleg: standInDogleg) the tile is left out then; v1's own keeps it
+  test('standing in for the film\'s picture: no BEST DOGLEG SCORE tile when that round is private', async () => {
+    const mine = normalizeRecap({ ...FULL, best_dogleg_round: { ...FULL.best_dogleg_round, is_private: true } })
+    expect(standInDogleg(mine)).toBe(false)
+    expect(standInDogleg(normalizeRecap(FULL))).toBe(true)
+    expect(standInDogleg(normalizeRecap({ ...FULL, best_dogleg_round: null }))).toBe(true)
+    expect(recapShareTiles(mine).map((t) => t.label)).toContain('BEST DOGLEG SCORE')
+    // the private round's score on May 3 or May 28: the same picture
+    const day = (score) => recapShareTiles(normalizeRecap({ ...FULL, best_dogleg_round: { ...FULL.best_dogleg_round, dogleg_score: score, is_private: true } }), { streak: false, dogleg: false })
+    expect(day(9.5)).toEqual(day(8.4))
+    expect(day(9.5).map((t) => t.label)).toEqual(['BEST ROUND', 'HANDICAP', 'BIRDIES', 'REACTIONS', 'BADGES'])
+    drawnText.length = 0
+    await drawRecapImage({ recap: mine, username: 'alex_fairway', inviteUrl: null, scale: 1, streak: false, dogleg: standInDogleg(mine) })
+    expect(drawnText.join(' ')).not.toMatch(/DOGLEG SCORE|out of 10/)
+    drawnText.length = 0
+    await drawRecapImage({ recap: normalizeRecap(FULL), username: 'alex_fairway', inviteUrl: null, scale: 1, streak: false, dogleg: standInDogleg(normalizeRecap(FULL)) })
+    expect(drawnText).toContain('BEST DOGLEG SCORE')
   })
 })
 

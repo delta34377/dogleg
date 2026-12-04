@@ -231,7 +231,7 @@ describe('when the engine fails, the v1 story', () => {
       global.__breakPlayer = true
       jest.spyOn(console, 'warn').mockImplementation(() => {})
     }],
-  ])('%s: its picture has no WEEK STREAK tile, nor a private best round\'s to-par', async (_, fail) => {
+  ])('%s: its picture has no WEEK STREAK tile, nor a private best round\'s to-par or Dogleg Score', async (_, fail) => {
     withRadialGradient()
     fail()
     const p = persona('upIndex')
@@ -241,10 +241,12 @@ describe('when the engine fails, the v1 story', () => {
       reactions_received: 0,
       achievements_count: 0,
       best_round: { ...p.recap.best_round, total_score: 79, vs_par: 7, is_private: true },
+      // (review round 6: the year's best Dogleg Score, a private round's)
+      best_dogleg_round: { ...p.recap.best_round, holes_played: 18, dogleg_score: 9.5, strokes_vs_usual: 8, is_private: true },
     }
-    // (v1's own tiles for this year have both)
+    // (v1's own tiles for this year have all three)
     const own = recapShareTiles(recap)
-    expect(own.map((x) => x.label)).toContain('WEEK STREAK')
+    expect(own.map((x) => x.label)).toEqual(expect.arrayContaining(['WEEK STREAK', 'BEST DOGLEG SCORE']))
     expect(own[0]).toEqual(expect.objectContaining({ label: 'BEST ROUND', sub: '+7 vs par' }))
     render(
       <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -258,6 +260,7 @@ describe('when the engine fails, the v1 story', () => {
     const drew = (ctx, re) => ctx.__log.some((e) => e[0] === 'fillText' && re.test(String(e[1])))
     expect(v1Cards().some(drewStreak)).toBe(false)
     expect(v1Cards().some((ctx) => drew(ctx, /vs par/))).toBe(false)
+    expect(v1Cards().some((ctx) => drew(ctx, /DOGLEG SCORE|out of 10/))).toBe(false)
     expect(v1Cards().every((ctx) => drew(ctx, /^79$/) && drew(ctx, /^BIRDIES$/))).toBe(true)
   })
 })
@@ -370,14 +373,22 @@ describe('the poster', () => {
   // The weeks in a row count private rounds, so the tile told a private
   // round's week (public rounds on May 4, 11 and 25: 4 with a private one
   // on May 18, 2 with it on May 29); the film's picture never tells its day
-  test('the v1 card as the poster has no WEEK STREAK tile, whatever the streak', async () => {
+  // Review round 6: nor a private round's BEST DOGLEG SCORE (it moves with
+  // the round's day and course; the film never shows it)
+  test('the v1 card as the poster has no WEEK STREAK tile, whatever the streak, nor a private Dogleg Score', async () => {
     renderPoster.mockRejectedValue(new Error('toBlob gave nothing'))
     withRadialGradient()
     const v1Cards = () => canvasMock.contexts.filter((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && e[1] === 'MY 2026 ON DOGLEG'))
     const p = persona('upIndex')
-    const recap = { ...p.recap, longest_streak_weeks: 4, reactions_received: 0, achievements_count: 0 }
-    // (v1's own tiles for this year do have it)
-    expect(recapShareTiles(recap).map((x) => x.label)).toContain('WEEK STREAK')
+    const recap = {
+      ...p.recap,
+      longest_streak_weeks: 4,
+      reactions_received: 0,
+      achievements_count: 0,
+      best_dogleg_round: { ...p.recap.best_round, holes_played: 18, dogleg_score: 9.5, strokes_vs_usual: 8, is_private: true },
+    }
+    // (v1's own tiles for this year do have them)
+    expect(recapShareTiles(recap).map((x) => x.label)).toEqual(expect.arrayContaining(['WEEK STREAK', 'BEST DOGLEG SCORE']))
     render(
       <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <FilmView recap={recap} wrap={p.wrap} year={2026} username={p.username} onClose={jest.fn()} />
@@ -387,6 +398,7 @@ describe('the poster', () => {
     await screen.findByRole('img', { name: /^The end of your 2026 film/ })
     await waitFor(() => expect(v1Cards().length).toBeGreaterThan(0))
     expect(v1Cards().some(drewStreak)).toBe(false)
+    expect(v1Cards().some((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && /DOGLEG SCORE|out of 10/.test(String(e[1]))))).toBe(false)
     expect(v1Cards().some((ctx) => ctx.__log.some((e) => e[0] === 'fillText' && e[1] === 'BIRDIES'))).toBe(true)
   })
 
@@ -457,6 +469,43 @@ describe('the poster', () => {
     expect(fallbackVsPar({ ...film, best: null }, recap)).toBe(false)
     expect(fallbackVsPar({ ...film, rounds: [] }, recap)).toBe(false)
     expect(fallbackVsPar(null, { ...recap, best_round: null })).toBe(true)
+    // nor when the film's rounds are truncated (review round 6)
+    expect(fallbackVsPar({ ...film, truncated: true }, recap)).toBe(false)
+  })
+
+  // Review round 6: in a year of more than 150 rounds the film has the
+  // newest 150, so a private round that ties the public best but was
+  // played earlier isn't among them: the picture printed the to-par when
+  // the private round fell outside the 150 and left it out when it fell
+  // inside, so it told where in the month the private round was played
+  test('fallbackVsPar: in a truncated year a private tie gives the same picture, wherever it falls', () => {
+    const pad = (n) => String(n).padStart(2, '0')
+    const year = (privOn) => {
+      const specs = []
+      // 14 rounds in January (Jan 2, 4, ... 28), then every other day to December
+      for (let m = 1; m <= 12 && specs.length < 158; m++) {
+        for (let d = 2; d <= 28 && specs.length < 158; d += 2) {
+          if (m !== 11 || d !== 2) specs.push({ c: ['papago', 'encanto', 'grayhawk'][specs.length % 3], on: `2026-${pad(m)}-${pad(d)}`, score: 84 + (specs.length % 15) })
+        }
+      }
+      specs.push({ c: 'papago', on: '2026-11-02', score: 79, hbh: true })
+      specs.push({ c: 'kenmac', on: privOn, score: 79, private: true })
+      const p = buildPersona('7e57a1e7', specs, { tenure: { joined_on: '2024-04-01', rounds_before_year: 30 } })
+      const raw = JSON.parse(JSON.stringify(p.raw))
+      const recap = normalizeRecap(raw, 2026)
+      return { film: buildFilmData({ recap, wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today }), recap }
+    }
+    const tile = ({ film, recap }) => recapShareTiles(recap, { vsPar: fallbackVsPar(film, recap), streak: false }).find((x) => x.label === 'BEST ROUND')
+    const outside = year('2026-01-01')
+    const inside = year('2026-01-27')
+    expect([outside.film.truncated, inside.film.truncated]).toEqual([true, true])
+    // (outside the 150 the film can't see the tie; inside it can)
+    expect(outside.film.rounds.some((r) => r.private)).toBe(false)
+    expect(inside.film.rounds.some((r) => r.private)).toBe(true)
+    // (v1 gives the tie to the later round: the public one, both times)
+    expect([outside.recap.best_round.is_private, inside.recap.best_round.is_private]).toEqual([false, false])
+    expect(tile(outside)).toEqual({ label: 'BEST ROUND', value: '79', sub: null })
+    expect(tile(inside)).toEqual(tile(outside))
   })
 
   // Final pass round 5: a private round that ties the film's public best

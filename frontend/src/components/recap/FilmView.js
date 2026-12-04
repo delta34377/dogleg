@@ -17,7 +17,7 @@ import { reportError } from '../../utils/monitoring'
 import { trackEvent } from '../../utils/track'
 import FilmPlayer from './FilmPlayer'
 import EndScreen from './EndScreen'
-import StoryFallback, { drawRecapImage, canvasToBlob } from './StoryFallback'
+import StoryFallback, { drawRecapImage, canvasToBlob, standInDogleg } from './StoryFallback'
 
 // The year film's conductor (SPEC 5.2-5.8, build plan 3.8 and 3.9).
 //
@@ -120,14 +120,17 @@ export function shareHandicapTile(film, on) {
 // told the order of the two (final pass round 5). Either order now prints
 // the score alone.
 // With no film data (buildFilmData threw, or the film has no best round or
-// no rounds), a tie can't be seen: never the to-par then (review round 5:
-// with the film's data failing, v1's picture printed the to-par when the
-// tied private round came first and left it out when it came later)
+// no rounds: the lite film, made without the year's rounds), a tie can't be
+// seen: never the to-par then (review round 5: with the film's data
+// failing, v1's picture printed the to-par when the tied private round came
+// first and left it out when it came later). Nor when the film's rounds
+// are truncated (over 150, get_year_wrap keeps the newest): a tied private
+// round may be among the ones left out (review round 6)
 export function fallbackVsPar(film, recap) {
   const hero = film?.best?.hero
   if (hero?.private === true || recap?.best_round?.is_private === true) return false
   const rounds = Array.isArray(film?.rounds) ? film.rounds : []
-  if (!hero || !rounds.length) return !recap?.best_round
+  if (!hero || !rounds.length || film?.truncated === true) return !recap?.best_round
   const ties = tiesBest(hero, rounds)
   return !rounds.some((r) => r.private === true && r.id !== hero.id && ties(r))
 }
@@ -533,6 +536,8 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
             // the weeks in a row count private rounds, so they could tell
             // a private round's week (StoryFallback recapShareTiles)
             streak: false,
+            // the film never shows a private round's Dogleg Score
+            dogleg: standInDogleg(recap),
           })
           blob = await canvasToBlob(canvas)
           canvas.width = 0
@@ -637,6 +642,7 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
       handicap: shareHandicapTile(filmRef.current, togglesRef.current.handicap !== false),
       vsPar: fallbackVsPar(filmRef.current, recap),
       streak: false,
+      dogleg: standInDogleg(recap),
     }
   }, [storyShareRef, recap])
 
@@ -852,13 +858,14 @@ export default function FilmView(props) {
   const onFallback = useCallback(() => setFallback(true), [])
   // The v1 story here always stands in for the film's picture: no WEEK
   // STREAK tile (it counts private rounds, so it can tell a private round's
-  // week), and, before the film's data is built, no to-par at all (a
+  // week), no private round's BEST DOGLEG SCORE (the film never shows it),
+  // and, before the film's data is built, no to-par at all (a
   // private round that ties the best can't be seen yet; fallbackVsPar).
   // FilmViewInner fills in the rest (the switches, the film's own reading
   // of the handicap, the to-par where no private round ties it) once it
   // has that data
   const storyShareRef = useRef(null)
-  if (storyShareRef.current === null) storyShareRef.current = { streak: false, vsPar: fallbackVsPar(null, recap) }
+  if (storyShareRef.current === null) storyShareRef.current = { streak: false, vsPar: fallbackVsPar(null, recap), dogleg: standInDogleg(recap) }
   const story = <StoryFallback recap={recap} year={year} username={username} onClose={onClose} shareOptionsRef={storyShareRef} />
   if (fallback) return story
   return (

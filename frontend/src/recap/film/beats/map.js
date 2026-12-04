@@ -75,10 +75,14 @@ export const crossings = (box, lines) => lines.filter((pts) => crossesLine(box, 
 //    every place next to its pin lies over a line of its own it takes the
 //    one fewest of them cross, on a tag. Only where no place is next to its
 //    own pin (rule 1) is it left out.
-// 3. While a replay caption is on, the names on its club's spot (pins
-//    within 10 u, which share one name) are the caption's club's or none
-//    (`focusLabels` in prepare, never a re-placed view: the other names
-//    stay as they are).
+// 3. While a replay stop's ring is on (its caption up, until the replay
+//    ends), the names on its club's spot (pins within 10 u, which share
+//    one name) are the caption's club's or none (`focusLabels` in prepare,
+//    never a re-placed view: the other names stay as they are), and a ring
+//    left bare has no other club's name over or under it (`besideRing`:
+//    that name read as the ringed pin's; review round 6). The most played
+//    club's name on the whole map stays (rule 2). The names change with
+//    the ring: in as it fades in, back as it fades out (`focusAt`).
 // 4. No other name covers a line to or from its own pin (review round 4:
 //    the year's last trip ran into its club's name, on a tag, and only a
 //    3 u stub reached the pin).
@@ -123,6 +127,13 @@ export function labelPlaces([x, y], w, big = false) {
     { x: x - d, y: y + d + 11, align: 'right', box: [x - d - w, y + d, x - d, y + d + 13] },
   ]
 }
+// Rule 3 for a bare ring: another club's name over or under it, within
+// RING_NAME_AIR of its pin and across the ring's column (r 7.5), reads as
+// the ringed pin's name (review round 6: in a close-up the ringed pin had
+// no name and its neighbour's sat 25 u above it, the ring under the
+// middle of its text)
+export const RING_NAME_AIR = 30
+export const besideRing = (box, xy) => pinToBox(xy, box) < RING_NAME_AIR && box[0] < xy[0] + 7.5 && box[2] > xy[0] - 7.5
 // Rule 1 for a box: nearer the pin at xy than any pin of `pins` off its
 // spot, and level with none of them
 const nextToOwnPin = (xy, box, pins) => pins.every((q) => Math.hypot(q.xy[0] - xy[0], q.xy[1] - xy[1]) < SAME_SPOT
@@ -397,6 +408,46 @@ export function regionLabel(statesInView, measureW, taken) {
   return null
 }
 
+// Rule 3 over time: whose names are in force at t (`now`, the current
+// stop's club while its ring is on, else null: the view's own names), the
+// ones before (`was`) and how far the change is in (k). A stop's names
+// come in with its caption and ring (CAPTION_IN) and the view's own come
+// back as the last ring fades at the replay's end (RING_OUT). (Review
+// round 6: a stop's set swapped in in one frame, and the last stop's set
+// stayed through the end line, after its ring had gone, leaving a club the
+// end line names unnamed.) captioned[i]: stop i's club key when it has a
+// caption, else null
+export const CAPTION_IN = 0.15
+export const RING_OUT = 0.2
+export function focusAt(tour, captioned, t) {
+  let i = -1
+  ;(tour.stopAt || []).forEach((at, j) => { if (t >= at) i = j })
+  if (i < 0) return { now: null, was: null, k: 1, at: null }
+  const key = (j) => (j >= 0 ? captioned[j] || null : null)
+  if (tour.replayEnd != null && t >= tour.replayEnd) return { now: null, was: key(i), k: seg(t, tour.replayEnd, tour.replayEnd + RING_OUT), at: tour.replayEnd }
+  return { now: key(i), was: key(i - 1), k: seg(t, tour.stopAt[i], tour.stopAt[i] + CAPTION_IN), at: tour.stopAt[i] }
+}
+
+// The names drawn in a view at t, each with how far in it is: those of
+// the set in force, and, while it comes in, those of the one before that
+// it doesn't keep, fading out. (No fade from the set before when the
+// camera came to rest on this view as the change began: none of its names
+// were on screen.) sets(key): the view's set for a club's stop (key null:
+// its own names)
+export function namesAt(tour, captioned, t, sets) {
+  const fz = focusAt(tour, captioned, t)
+  const now = sets(fz.now)
+  let arrived = null
+  for (const m of tour.moves || []) if (m.t1 <= t) arrived = m.t1
+  const was = fz.k >= 1 || (arrived !== null && arrived >= fz.at - 1e-6) ? now : sets(fz.was)
+  if (was === now) return now.map((l) => ({ l, a: 1 }))
+  const same = (a, b) => a === b || (a.clubKey === b.clubKey && a.dx === b.dx && a.dy === b.dy && a.text === b.text)
+  return [
+    ...now.map((l) => ({ l, a: was.some((m) => same(l, m)) ? 1 : fz.k })),
+    ...was.filter((m) => !now.some((l) => same(l, m))).map((l) => ({ l, a: 1 - fz.k })),
+  ]
+}
+
 // Arc i at t: null before it starts, else how much of it is drawn (k) and
 // how far it has settled from orange (the replay's newest arc, until the
 // next one starts or the replay ends) to green
@@ -487,9 +538,14 @@ const mapBeat = {
     // name it). Every other name stays where it is (review round 5: a view
     // placed again round the caption's club dropped the most played club's
     // name for that stop, and the strict rules could leave the caption's
-    // club unnamed so the ring wore its neighbour's name). Only where that
-    // changes what the view shows
+    // club unnamed so the ring wore its neighbour's name). Where the
+    // caption's club gets no name, a name over or under its ring
+    // (`besideRing`) gives way too, except the most played club's on the
+    // whole map (rule 2; review round 6: the bare ring sat under a
+    // neighbour's name, which read as its own). Only where that changes
+    // what the view shows
     const focusLabels = new Map()
+    const lead = pins.find((pin) => pin.label)
     d.stops.forEach((st) => {
       if (!st.caption) return
       tour.views.forEach((v, k) => {
@@ -499,8 +555,9 @@ const mapBeat = {
         const me = shown.find((pin) => pin.clubKey === st.clubKey)
         if (!me) return
         const spot = new Set(shown.filter((pin) => Math.hypot(pin.xy[0] - me.xy[0], pin.xy[1] - me.xy[1]) < SAME_SPOT).map((pin) => pin.clubKey))
-        const stay = labels[k].filter((l) => !spot.has(l.clubKey))
+        let stay = labels[k].filter((l) => !spot.has(l.clubKey))
         const mine = placeIn(k, shown.map((pin) => (pin === me ? pin : { ...pin, label: null })), { fixed: stay })
+        if (!mine.length) stay = stay.filter((l) => (k === 0 && l.clubKey === lead?.clubKey) || !besideRing(l.box, me.xy))
         if (mine.length || stay.length < labels[k].length) focusLabels.set(id, [...stay, ...mine])
       })
     })
@@ -604,17 +661,17 @@ const mapBeat = {
         }
       })
       // Labels of the view the camera rests on (or is leaving); while a
-      // captioned stop is on, its spot wears the caption's club's name or
-      // none (its focus set, rule 3)
+      // captioned stop's ring is on, its spot wears the caption's club's
+      // name or none (its focus set, rule 3), faded in and out with it
       const ls = labelsAt(tour, t, cam)
       if (ls.set !== null && ls.alpha > 0) {
-        const focus = active >= 0 && p.captions && p.captions[active] ? p.stops[active].clubKey : null
-        const set = (focus && p.focusLabels && p.focusLabels.get(`${ls.set}:${focus}`)) || p.labels[ls.set] || []
-        for (const l of set) {
+        const captioned = p.stops.map((st, i) => (p.captions && p.captions[i] ? st.clubKey : null))
+        const sets = (key) => (key && p.focusLabels && p.focusLabels.get(`${ls.set}:${key}`)) || p.labels[ls.set] || []
+        for (const { l, a: k } of namesAt(tour, captioned, t, sets)) {
           const pin = p.byKey.get(l.clubKey)
           const [a, b] = labelFadeIn(p.pins.indexOf(pin), p.pins.length, tour.intro)
           const [x, y] = toScreen(pin.base, view)
-          faded(ctx, base, ls.alpha * seg(t, a, b), () => haloText(ctx, l.text, x + l.dx, y + l.dy, { px: 13, family: f, color: COLORS.ink, align: l.align, tag: l.crossed, w: l.w }))
+          faded(ctx, base, ls.alpha * k * seg(t, a, b), () => haloText(ctx, l.text, x + l.dx, y + l.dy, { px: 13, family: f, color: COLORS.ink, align: l.align, tag: l.crossed, w: l.w }))
         }
         // Where a close-up is, in its corner, as the land fades
         const region = p.regions && p.regions[ls.set]
@@ -627,7 +684,7 @@ const mapBeat = {
         const stop = p.stops[active]
         const s = tour.stopAt[active]
         const end = tour.replayEnd ?? s
-        faded(ctx, base, seg(t, s, s + 0.15) * (1 - seg(t, end, end + 0.2)), () => {
+        faded(ctx, base, seg(t, s, s + CAPTION_IN) * (1 - seg(t, end, end + RING_OUT)), () => {
           const [x, y] = toScreen(stop.base, view)
           ctx.strokeStyle = COLORS.flag
           ctx.lineWidth = 2
@@ -643,7 +700,7 @@ const mapBeat = {
     if (active >= 0 && n >= 2) {
       const s = tour.stopAt[active]
       const cap = p.captions && p.captions[active]
-      if (cap) faded(ctx, base, seg(t, s, s + 0.15), () => paint(ctx, cap.text, X0, 158, { px: cap.px, family: f, weight: LINE_WEIGHT, color: COLORS.ink2 }))
+      if (cap) faded(ctx, base, seg(t, s, s + CAPTION_IN), () => paint(ctx, cap.text, X0, 158, { px: cap.px, family: f, weight: LINE_WEIGHT, color: COLORS.ink2 }))
     }
     // The end line is fully in from tour.endAt + 0.4 to the next beat's
     // cross-fade (1.65 s; beats.test.js checks >= 1.5 s)

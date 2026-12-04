@@ -305,7 +305,13 @@ const font = (weight, size) => `${weight} ${size}px ${FONT_STACK}`
 // one on May 18, 2 with it on May 29), which the film's picture never
 // tells. v1's own picture (YearRecap, on a phone that can't play the
 // film) keeps the tile
-export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true, streak = true } = {}) {
+// dogleg false (FilmView, whenever this picture stands in for the film's
+// picture and the year's best Dogleg Score is a private round's,
+// `standInDogleg`): no BEST DOGLEG SCORE tile, as the film never shows a
+// private round's Dogleg Score (audience.js). That number moves with the
+// round's day (its baseline is the rounds before it) and its course (rating
+// and slope)
+export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true, streak = true, dogleg = true } = {}) {
   const tiles = []
   if (recap.best_round) {
     const vsPar = withVsPar === false ? null : shownVsPar(recap.best_round.vs_par)
@@ -328,7 +334,7 @@ export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true, stre
   if (recap.holes_with_scores > 0) {
     tiles.push({ label: 'BIRDIES', value: formatCount(recap.birdies), sub: recap.eagles > 0 ? `+ ${plural(recap.eagles, 'eagle')}` : null })
   }
-  if (recap.best_dogleg_round) {
+  if (recap.best_dogleg_round && dogleg !== false) {
     tiles.push({ label: 'BEST DOGLEG SCORE', value: `${Number(recap.best_dogleg_round.dogleg_score).toFixed(1)}`, sub: 'out of 10' })
   }
   if (recap.reactions_received > 0) tiles.push({ label: 'REACTIONS', value: formatCount(recap.reactions_received), sub: 'from friends' })
@@ -336,6 +342,10 @@ export function recapShareTiles(recap, { handicap, vsPar: withVsPar = true, stre
   if (streak !== false && recap.longest_streak_weeks >= 2) tiles.push({ label: 'WEEK STREAK', value: String(recap.longest_streak_weeks), sub: 'weeks in a row' })
   return tiles.slice(0, 6)
 }
+
+// The `dogleg` option for a picture that stands in for the film's: the
+// BEST DOGLEG SCORE tile only when that round is public
+export const standInDogleg = (recap) => recap?.best_dogleg_round?.is_private !== true
 
 // The logo, or null if it can't load (never waits more than a few seconds)
 function loadImage(src, timeoutMs = 3000) {
@@ -367,8 +377,8 @@ function loadImage(src, timeoutMs = 3000) {
 // keeps the channel in the path (utils/invite.js). (FilmView also uses this
 // image as the poster when the film's own poster can't be drawn, passing
 // `handicap` so the image follows the "Your handicap" switch and says what
-// the film says, and `streak: false`; see recapShareTiles.)
-export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, handicap, vsPar = true, streak = true }) {
+// the film says, `streak: false` and `dogleg`; see recapShareTiles.)
+export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, handicap, vsPar = true, streak = true, dogleg = true }) {
   const canvas = document.createElement('canvas')
   canvas.width = IMG_W * scale
   canvas.height = IMG_H * scale
@@ -458,7 +468,7 @@ export async function drawRecapImage({ recap, username, inviteUrl, scale = 3, ha
   // Stat tiles, two to a row; an odd last one in the middle of its row
   // (review round 5: with the WEEK STREAK tile left out, five tiles left
   // BADGES alone on the left of the third row)
-  const tiles = recapShareTiles(recap, { handicap, vsPar, streak })
+  const tiles = recapShareTiles(recap, { handicap, vsPar, streak, dogleg })
   const tileW = 154
   const tileH = 78
   const gap = 12
@@ -550,10 +560,11 @@ function StoryCard({ card }) {
 }
 
 // shareOptionsRef (FilmView, whenever the film fell back, on a phone that
-// can play it): { handicap, vsPar, streak } for the share picture, so it
-// keeps the golfer's switches (no HANDICAP tile after "Your handicap" was
-// switched off), a private best round's score without its to-par, and no
-// WEEK STREAK tile (it stands in for the film's picture). Only a phone that
+// can play it): { handicap, vsPar, streak, dogleg } for the share picture,
+// so it keeps the golfer's switches (no HANDICAP tile after "Your handicap"
+// was switched off), a private best round's score without its to-par, no
+// WEEK STREAK tile and no private round's BEST DOGLEG SCORE (it stands in
+// for the film's picture). Only a phone that
 // can't play the film (YearRecap, no ref) gets v1's own picture
 export default function StoryFallback({ recap, year, username, onClose, shareOptionsRef = null }) {
   const [index, setIndex] = useState(0)
@@ -591,10 +602,16 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
     let cancelled = false
     setImage({ status: 'drawing', preview: null, blob: null })
     // (FilmView's story is a stand-in for the film's picture: no WEEK
-    // STREAK unless asked for, even before FilmView has said more)
+    // STREAK unless asked for, and no private round's BEST DOGLEG SCORE,
+    // even before FilmView has said more)
     const shareOptions = shareOptionsRef ? shareOptionsRef.current || {} : null
     const options = shareOptions
-      ? { handicap: shareOptions.handicap, vsPar: shareOptions.vsPar !== false, streak: shareOptions.streak === true }
+      ? {
+        handicap: shareOptions.handicap,
+        vsPar: shareOptions.vsPar !== false,
+        streak: shareOptions.streak === true,
+        dogleg: shareOptions.dogleg === undefined ? standInDogleg(recap) : shareOptions.dogleg !== false,
+      }
       : {}
     ;(async () => {
       try {

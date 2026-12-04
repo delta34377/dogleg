@@ -1463,10 +1463,18 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   2. the most played club (the first pin) is placed first on the whole
   map, and where every place next to its pin lies over a line of its own
   it takes one of those (fewest crossings, on a tag); 3. while a replay
-  caption is on, its club's spot wears that club's name, placed round the
-  names that stay, or none (`focusLabels`; no other name moves); 4. no
-  other name over a line to or from its own pin; 5. the end line's clubs
-  (`endKeys`) placed right after the most played. Then: never touching
+  stop's ring is on, its club's spot wears that club's name, placed round
+  the names that stay, or none (`focusLabels`; no other name moves), and
+  a ring left without a name has no other club's name over or under it
+  (`besideRing`: within 30 u of its pin, across the ring's column; that
+  name gives way for the stop), the most played club's on the whole map
+  excepted; a stop's names fade in with its caption and ring (0.15 s) and
+  the view's own come back as the last ring fades at the replay's end
+  (0.2 s), so the end line's clubs named on the whole map are named
+  under it (`focusAt`, `namesAt`); the last caption stays to the end of
+  the map; 4. no other name over a line to or from its own pin; 5. the
+  end line's clubs (`endKeys`) placed right after the most played. Then:
+  never touching
   another name, a pin's ring or the map's edge; on the land map 10 u from
   other names (`LABEL_GAP`; a close-up's card may go nearer rather than
   leave a club out); 16 u from other pins where it can (`PIN_AIR`); a
@@ -1537,10 +1545,14 @@ picks, its handicap series one point per rated day, and the badges as
 `stats_layer.sql` gives them); when the poster's fallback picture stands in for
 a private best round (the film's hero, or v1's `best_round` with
 `is_private`), or for a public one that a private round ties (`derive.js`
-`tiesBest`, so the picture never tells which came first), it shows the
-score without its to-par (`fallbackVsPar`), and never the WEEK STREAK
-tile (`recapShareTiles` `streak: false`: `get_year_recap`'s streak counts
-private rounds, so it moved with a private round's week); the v1 story's
+`tiesBest`, so the picture never tells which came first), or when the
+film's rounds can't show such a tie (none: the lite film; or truncated,
+over 150 rounds), it shows the score without its to-par
+(`fallbackVsPar`), and never the WEEK STREAK tile (`recapShareTiles`
+`streak: false`: `get_year_recap`'s streak counts private rounds, so it
+moved with a private round's week), nor a BEST DOGLEG SCORE tile when
+that round is private (`dogleg`, `standInDogleg`: it moves with the
+round's day and course, and the film never shows it); the v1 story's
 picture after any engine failure inside `FilmView` (before or after the
 end screen) follows the same rules and the switches (`shareOptionsRef`,
 filled once the film's data is built; with no data yet, no streak and no

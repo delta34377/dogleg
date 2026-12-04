@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-03
+Last updated: 2026-12-04
 
 ## Where things stand
 
@@ -98,7 +98,8 @@ Last updated: 2026-12-03
   landing card, the new preview picture, the Feed banner and button
   colours; same URLs, no flow, conversion or tracking change). Still open,
   the founder's call: the Privacy 3.6 wording for the stand-in picture's
-  weeks in a row (proposed in the film's Known limits).
+  weeks in a row and best Dogleg Score (proposed in the film's Known
+  limits).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
@@ -106,7 +107,7 @@ Last updated: 2026-12-03
 ## Year film: founder feedback round 1 and the Daylight look (built 2026-12-03, not live yet)
 
 Built on 2026-12-03 on `claude/sleepy-carson-xx3ek6` (code as of the
-fifth review's fixes, two commits after `4089451`), on top of the live
+sixth review's fixes, three commits after `4089451`), on top of the live
 film (PR #26: `origin/master`, `fe3bf07`; the local `master` branch is an
 old copy at PR #11, so compare with `origin/master`). **Not live yet: it waits for the founder's "merge it".**
 There is no SQL to paste (`year_wrap.sql` is unchanged) and the video
@@ -145,17 +146,21 @@ the restyled `/j/{username}/r` landing card, the new preview picture's file
 name (`og-recap-v2.png`; `og-recap.png` kept), and the Feed banner and
 "Watch my 2026 film" button colours (signed-in screens only). No URL,
 route, redirect, gclid, gtag, conversion, `trackSignUpIfNew` or sign-up
-change, and no new tracking. Nothing in the fourth or fifth review's
-fixes touches those, so no second message is needed.
+change, and no new tracking. Nothing in the fourth, fifth or sixth
+review's fixes touches those, so no second message is needed.
 
 **Still open for the founder (their call, any time):** Privacy 3.6's third
-paragraph lists "weeks in a row" on the stand-in picture, which no longer
-shows it when it stands in for the film's picture (its poster can't be
-drawn, or the film fails on a phone that can play it); only a phone that
-can't play the film at all still shows it. The policy says more than the
-picture shows, never less. The proposed wording is in the film's Known
-limits (below); the policy text is not edited until the founder approves
-it.
+paragraph lists "weeks in a row" and "your best Dogleg Score" on the
+stand-in picture, which, when it stands in for the film's picture (its
+poster can't be drawn, or the film fails on a phone that can play it),
+no longer shows the first and leaves out the second when it is a private
+round's; only a phone that can't play the film at all still shows both.
+The policy says more than the picture shows, never less. The proposed
+wording is in the film's Known limits (below); the policy text is not
+edited until the founder approves it. Also for that sign-off: the
+stand-in's BEST DOGLEG SCORE, when shown, is a public round's, whose value
+still depends on the rounds before it, private ones included (Known
+limits).
 
 
 **What changed.** From the founder's notes on their own film: the
@@ -288,7 +293,9 @@ docs commit `4089451`, which no review had seen):
   whole map a name never takes a place a line to or from its own pin runs
   through; with no other place it is left out (on their film the last
   stop's caption, on screen to the end of the map, names it). In a
-  close-up such a place comes last among the places that fit.
+  close-up such a place comes last among the places that fit (replaced in
+  the fifth review: in a close-up too, such a place is never used; the
+  club goes unnamed there).
 - The whole map's names: `PIN_AIR` (16 u from other pins) is a preference
   again; the hard rules are no other club's row, 10 u from other names,
   nearer its own pin than any other, and no line of its own under it. The
@@ -324,14 +331,18 @@ review had seen):
   came after (v1 gives a tie to the later round), so it told where the
   private round fell in the season. With no film data the tie can't be
   checked, so that picture never has the to-par now (`fallbackVsPar`).
-  Every other failure path already printed the score alone for a tie.
+  The lite film's stand-in had the same gap (no rounds to check a tie
+  against); it now prints the score alone too (the same check: a film
+  with no rounds). (The sixth review found one more: a year of more than
+  150 rounds; see below.)
 - The map's names keep five rules, in this order, in every view and
   under every caption (`placeLabels`, the lead's rules after four rounds
   of patched edge cases):
   1. a name is only next to its own pin: nearer it than any other pin
      (pins within 10 u are one spot and share one name), on no other
-     club's row; with no such place it is left out (the caption or the
-     end line names the club);
+     club's row; with no such place it is left out of that view (if it
+     is a replay stop or in the end line, the caption or the end line
+     names it);
   2. the most played club is named on the whole map: it is placed first,
      so other names give way to it, and only where every place next to
      its pin lies over a line of its own does it take one of those (on a
@@ -345,8 +356,9 @@ review had seen):
      too;
   5. the end line's clubs are placed right after the most played, so they
      are named wherever 1 to 4 allow.
-  Effect, over the 23 test seasons with 12 shuffled copies each and their
-  own film (327 maps): the whole map names as many clubs as before (3.2 a
+  Effect, over 19 test seasons with a season's rounds (13 of them with a
+  map), 12 shuffled copies of each, and the founder's own film (327 maps,
+  app and share): the whole map names as many clubs as before (3.2 a
   film); rings wearing another club's name 11 to 0; the most played name
   dropped under a caption 3 to 0; close-ups name a little less (3.48 to
   3.24 names a view: names over their own line, or beside another pin,
@@ -366,32 +378,103 @@ review had seen):
   share, every view and caption, and as drawn; the derive-failure tie
   pair; the centred tile.
 
-**Final checks** (2026-12-04, on the code of the fifth review's fixes):
-- Jest: 156 suites, 2,837 tests passed, 1 todo. (The fourth review's
+Fixes from the sixth review (same branch; it checked `5b280dd`, which no
+review had seen):
+- The stand-in picture's BEST DOGLEG SCORE: when the year's best Dogleg
+  Score is a private round's, the stand-in picture (whenever it stands in
+  for the film's picture: the poster's fallback and the v1 story after
+  any engine failure) leaves that tile out (`recapShareTiles` `dogleg`,
+  `standInDogleg`), as the film never shows a private round's Dogleg
+  Score. That number moves with the round's day (its baseline is the
+  median of the 20 differentials before it) and its course (rating and
+  slope): a private 85 read 9.5 on May 3 and 8.4 on May 28, the same
+  month. Privacy 3.6 lists "your best Dogleg Score" for that picture, so
+  this was allowed as written, but the founder's sign-off named only the
+  weeks in a row and the badges; what is left is in Known limits.
+  (`origin/master` has the same tile.)
+- The stand-in picture's to-par in a year of more than 150 rounds:
+  `get_year_wrap` keeps the newest 150, so a private round that ties the
+  public best but falls outside them can't be seen; the picture printed
+  the to-par when it fell outside (Jan 1) and not when it fell inside (Jan
+  27). With the film's rounds truncated it never has the to-par now
+  (`fallbackVsPar`), and that clause is gone from Known limits.
+- The map's names while a replay stop's ring is on (rule 3 now reads
+  "while its ring is on"; the caption itself stays to the end of the map):
+  - a ring left without a name has no other club's name over or under it
+    (within 30 u of its pin, across the ring's column, `besideRing`): that
+    name gives way for the stop, except the most played club's on the
+    whole map (rule 2). On the founder's film the fifth review's fixes had
+    left two stops so: the close-up's second stop (its neighbour's name
+    26 u above the ring, the ring under the middle of its text) and the
+    last stop (the next spot's name 22.5 u under the ring); `rich` had one
+    (24 u).
+  - names that change for a stop fade in with its caption and ring (0.15
+    s), and the view's own names come back as the last ring fades at the
+    replay's end (0.2 s), instead of switching in one frame ("Kierland" at
+    full strength in one frame and gone in the next); the stop's set no
+    longer outlives its ring, so a club the end line names that has a
+    name on the whole map is named under the end line (when the season's
+    last stop was on that club's spot, its name had been swapped out or
+    blanked to the end of the map) (`focusAt`, `namesAt`).
+  Effect, drawn at 40 frames a second over 727 maps (the 19 test seasons
+  with 12 shuffled copies each, the founder's film and 200 seeded
+  synthetic seasons, app and share): names in or out in one frame 1,364
+  (in 310 maps) to 0; stops whose bare ring had another club's name over
+  or under it 49 to 0 (5 to 2 where that name is the most played club's on
+  the whole map); end-line clubs named on the whole map but not drawn
+  under the end line 81 to 0. The names each view places are unchanged
+  (3.2 a whole map, 3.24 a close-up). On the founder's film: during the
+  close-up's second stop (0.85 s) the ringed club and its neighbour have
+  no name and the first stop's club keeps its; at the last stop the next
+  spot's name is out for its 0.65 s and back as the end line comes in.
+- Docs: the fifth review's stand-in note (the lite film had the same gap,
+  closed by the same change), its effect numbers' test seasons (19 with a
+  season's rounds, not 23), two stale name-rule sentences, the opening
+  map's hold (0.35 s, not about 0.4 s), the date at the top.
+- Tests: `map.labels.test.js` adds the bare ring to rule 3's audit of
+  every planned map, and checks every map as drawn, 30 frames a second
+  (the personas with a map, the real-shaped and three-club seasons and 40
+  seeded seasons, app and share): no name in or out in one frame, no other
+  club's name over or under a bare ring, the end line's clubs drawn under
+  it; and the Kierland fade. `FilmView.test.js` and `YearRecap.test.js`:
+  the private Dogleg Score tile on both stand-in paths, the 160-round tie
+  pair. Each new test fails on `5b280dd`.
+
+**Final checks** (2026-12-04, on the code of the sixth review's fixes):
+- Jest: 156 suites, 2,841 tests passed, 1 todo. (The fourth review's
   code also passed with the clock moved to 2027-02-10, a setup file kept
-  outside the repo; not run again for the fifth.)
+  outside the repo; not run again since.)
 - ESLint: 0 errors, the 2 known AuthContext warnings. Production build OK.
   API tests (`node --test`): 76 of 76.
 - Against a build of the live code: main bundle 66 B gzip smaller, CSS
-  284 B gzip smaller, the `/recap` chunk 64.9 kB gzip (was 55.9 kB; 64.7
-  kB before the fifth review's fixes). The service worker precaches 37
+  284 B gzip smaller, the `/recap` chunk 65.3 kB gzip (was 55.9 kB; 64.9
+  kB before the sixth review's fixes). The service worker precaches 37
   files, about 715 kB to download with default gzip (was 36 files and
   687 kB): Outfit (14 kB) and the dog (25 kB) in place of Instrument
   Serif (21 kB).
 - The MP4 in headless Chromium through the app's own encoder, for the
-  40-round persona `rich` (made at `0b05414`; the fourth and fifth
+  40-round persona `rich` (made at `0b05414`; the fourth, fifth and sixth
   reviews' fixes change no part's length): H.264 High, 1080 x 1920, 30
   fps, 56.0 s (the plan), moov before mdat, no audio, 7.0 MB, about 11 s
   to make; with no WebCodecs the button shares the 1080 x 1920 poster
   instead.
 - The founder's own film was rendered the same way for their preview
   (files kept outside the repo, never committed); its map was rendered
-  again after the fourth and the fifth review's fixes (app and share,
+  again after the fourth, fifth and sixth review's fixes (app and share,
   390 x 844 and 375 x 553): the last trip's line reaches its pin, the
-  opening map's three names hold about 0.4 s before the camera moves,
+  opening map's three names hold 0.35 s before the camera moves,
   the whole map's names are as after the fourth review, and one club in
   one close-up has no name now (its incoming line reaches its pin; its
-  caption names it while its stop is on).
+  caption names it while its stop is on); after the sixth, no name sits
+  over or under a bare ring at its two such stops (the close-up's
+  second stop and the last stop: that name fades out with the ring and
+  back after it). With `rich`, `richPrivate`, `roadTrip`, `mapMixed`,
+  `typical` and two synthetic seasons (390 x 844 and 375 x 553, app and
+  some share), every map frame where names change was compared before and
+  after: of the personas with a map only `rich`, `richPrivate` and the
+  founder's film draw other names (the rest draw the same names at every
+  frame); in the synthetic seasons the end line's most played club is
+  named under it and no name pops.
 
 ## Loop 2 and the share picture (2026-12-02, live since 2026-12-03)
 
@@ -1240,10 +1323,11 @@ The known limits below cover both.
 **Known limits**
 - One leftover in the shared film's privacy, rare: with more than 40
   clubs (or 150 rounds) the clubs and rounds `get_year_wrap` returns are
-  its own pick, private rounds counted (and the stand-in picture can't
-  see a tie with a private best round that isn't among those rounds).
-  (The tie with a private best round is fixed, for nines on their score
-  against par too, and on the stand-in picture's to-par: see above.)
+  its own pick, private rounds counted. (The tie with a private best
+  round is fixed, for nines on their score against par too, and on the
+  stand-in picture's to-par: see above; with more than 150 rounds that
+  picture never has the to-par, since a tie outside the rounds returned
+  can't be seen, sixth review.)
 - The handicap index counts the last 20 rated rounds, so when 20 or more
   rated rounds follow a private one before a later month ends, that
   month's shared point (and, with more than 20 in one month, the year's
@@ -1271,14 +1355,25 @@ The known limits below cover both.
   it on May 29), and across a month's edge could give its day. (Until the
   fourth review, a failure before the end screen still drew the tile.)
   v1's own picture, on a phone that can't play the film (`YearRecap`,
-  `filmSupport()` false), keeps the tile, as 3.6 says. Privacy 3.6's
-  third paragraph still lists "weeks in a row" for the stand-in too;
-  proposed wording, for the founder: begin the paragraph "On a phone that
-  can't play the film, or when the film can't be made, you get a simpler
-  version of your year instead, ..." and replace its last sentence with
-  "When it stands in for the film's picture (whenever your phone can play
-  the film), it leaves out how many weeks in a row you had, and your
-  handicap if you switched your handicap off." (not edited until
+  `filmSupport()` false), keeps the tile, as 3.6 says. Its BEST DOGLEG
+  SCORE tile: standing in for the film's picture, it is left out when the
+  year's best Dogleg Score is a private round's (`dogleg: false`, sixth
+  review; that number moves with the round's day and course, and the
+  film never shows it). When shown it is a public round's, and a round's
+  Dogleg Score compares it with the median of the 20 rounds before it,
+  private ones included, so its value (and whether the year's best is a
+  public round's, so whether the tile shows) can still move with a
+  private round's day or course: a value only, with no dates or names on
+  that picture, like the handicap index above; for the founder at the 3.6
+  sign-off (on `origin/master` the tile also shows a private round's).
+  Privacy 3.6's third paragraph still lists "weeks in a row" for the
+  stand-in too; proposed wording, for the founder: begin the paragraph
+  "On a phone that can't play the film, or when the film can't be made,
+  you get a simpler version of your year instead, ..." and replace its
+  last sentence with "When it stands in for the film's picture (whenever
+  your phone can play the film), it leaves out how many weeks in a row you
+  had, your best Dogleg Score when it comes from a private round, and
+  your handicap if you switched your handicap off." (not edited until
   approved; the policy now says more than the picture shows, not less).
 - The Feed banner ("Your 2026 film is ready") asks again only when it
   mounts: after a new golfer's first saved rounds it shows on the next
@@ -1325,12 +1420,19 @@ The known limits below cover both.
   "Farthest apart: (club) and (club), 2,207 miles" with neither named on
   the map (before the fourth review both sat on tags over their lines'
   ends). The most played club is named on the whole map except where no
-  place next to its pin exists, and while a caption names a club on its
-  spot (that spot then wears the caption's club's name, or none: in the
-  test season its name gives way for about 0.65 s at one stop). In a
+  place next to its pin exists, and while a stop's ring is on a club on
+  its spot (that spot then wears the stop's club's name, or none: in the
+  test season its name gives way for about 0.65 s at one stop, and comes
+  back as the ring goes). While a ring has no name, another club's name
+  over or under it gives way too (sixth review; on the founder's film at
+  two stops: the close-up's second stop, when two of its three clubs then
+  have no name for 0.85 s, and the last stop, for 0.65 s), except the
+  most played club's on the whole map (in 2 of 727 maps drawn, one
+  synthetic season, its name stays 24 u under a bare ring). In a
   close-up, too, a club can go unnamed (on the founder's film, one club
   of three in one close-up). The caption names a club while its stop is
-  on, and the last stop's caption stays up to the end of the map.
+  on, and the last stop's caption stays up to the end of the map; its
+  ring fades as the replay ends, and the names it hid come back then.
 - A regional map shows at least 0.25° around the courses (the spec said
   0.6°), so a one-metro year fills the frame; the camera's close-ups of a
   group of nearby courses go in to 0.1° either way (about 7 miles;

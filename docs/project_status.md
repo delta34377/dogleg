@@ -115,29 +115,23 @@ Last updated: 2026-12-05
   (report: self-test ok, video switch true, get_year_wrap ok; the live
   function's body hashes to `4211d62fea7d9342a6176e6f77258788`).
   [Below](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-live-2026-12-04).
-- **Year film: founder feedback on film v2 (2026-12-05), NOT live
-  yet:** one film (what the golfer watches is what the video and the
-  poster show, private rounds included), the share button's new label
-  ("Save or share your video") and a faster start. Built and reviewed on
-  `claude/sleepy-carson-xx3ek6`; it ships only together with the
-  rewritten Privacy Policy 3.6, after **the founder approves its wording
-  and says "merge it"**.
-  [Below](#year-film-founder-feedback-on-film-v2-one-film-button-label-faster-start-2026-12-05-not-live-yet).
+- **Year film: founder feedback on film v2 (2026-12-05), approved:**
+  one film (what the golfer watches is what the video and the poster
+  show, private rounds included), the share button's new label ("Save or
+  share your video") and a faster start, with the rewritten Privacy
+  Policy 3.6. The founder approved the wording, with the words on the
+  smaller photo copies added ("Add it. Merge it").
+  [Below](#year-film-founder-feedback-on-film-v2-one-film-button-label-faster-start-2026-12-05).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
 
-## Year film: founder feedback on film v2, one film, button label, faster start (2026-12-05, not live yet)
+## Year film: founder feedback on film v2, one film, button label, faster start (2026-12-05)
 
-**Status: built and reviewed on `claude/sleepy-carson-xx3ek6`, not
-merged, not live.** It ships only together with the rewritten Privacy
-Policy 3.6 (already on the branch, `PrivacyPolicy.js`, "Last updated"
-to be set to the day it ships), and only after the founder has approved
-that wording and said "merge it". The four commits before this round's
-(the label, the faster start and one film, through `ce99314`) were
-pushed to the branch on GitHub earlier that day (the repository is
-public, so that code is visible there; `master` and production are not
-affected); nothing merges or deploys from it before the approval.
+**Status: approved by the founder on 2026-12-05** ("Add it. Merge it"):
+the Privacy Policy 3.6 wording as drafted, plus the words on the smaller
+photo copies in paragraph 1. It ships together with that 3.6, "Last
+updated: December 5, 2026".
 
 The founder's feedback on the live film (2026-12-05), in their words:
 
@@ -212,27 +206,26 @@ What was built (`git log 2d6aa3b..HEAD` on the branch):
     test rewritten; `docs/share_safe_inventory.md` is now the one-film
     inventory; `docs/ai_context.md` and `database/README.md` updated.
 
-**For the founder:**
+**The founder's decisions (2026-12-05):**
 
-1. Read the new 3.6 (on the branch, Privacy Policy section 3.6) and
-   approve or edit it. Points to decide while reading:
-   - since the faster start, the app asks the photo storage's image
-     service for smaller copies of the photos, which it may cache for
-     about an hour; paragraph 1 still says "nothing new is collected or
-     stored to make it" (the originals are already stored with the same
-     provider). Add a sentence if you want it spelled out;
-   - the video now carries the handicap chart with a point per rated day
-     (before, the video had one point per month);
-   - the simpler version's in-app cards still show more than its picture
-     (course names, the best round's day, your biggest fan and playing
-     partner). The policy stays true (the cards are in the app only); if
-     you want them to match exactly, that is a code change;
-   - "Anyone you send the video or picture to sees what they show": the
-     picture is the end card (numbers only), so private rounds' details
-     are said to be in the video.
-2. Say "merge it". Then set "Last updated" to that day, merge, and run
-   the phone checks in `database/README.md` ("Year wrap v2", the checks
-   by hand). No SQL to paste: `year_wrap.sql` changed only in a comment.
+1. The new 3.6 is approved as drafted. On the smaller photo copies (since
+   the faster start, the app asks the photo storage's image service for
+   720 px copies, which it may cache for about an hour) the founder chose
+   to say it ("Add it"): paragraph 1 now reads "nothing new is collected
+   to make it (our photo storage may keep smaller copies of your photos
+   for a short time, so the film loads faster), and only you see it in
+   the app". Keep that sentence while `photoLoader.js` `filmSizedUrl`
+   asks for copies.
+2. "Merge it". After the merge: the phone checks in `database/README.md`
+   ("Year wrap v2", the checks by hand). No SQL to paste: `year_wrap.sql`
+   changed only in a comment.
+
+Not raised as decisions, and true as the policy reads: the video's
+handicap chart has a point per rated day (before, one per month); the
+simpler version's in-app cards show more than its picture (course names,
+the best round's day, your biggest fan and playing partner; the cards
+are in the app only); the picture is the end card (numbers only), so
+private rounds' details are said to be in the video.
 
 Left as they are (not one-film mismatches; noted for later): on a short
 phone the player moves the cover's and end card's art into its visible

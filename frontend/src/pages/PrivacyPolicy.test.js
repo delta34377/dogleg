@@ -188,7 +188,10 @@ it('covers the year film, its video and poster, and the /j/(username)/r preview 
   // a picture always, a video when the phone can make one
   expect(text).toMatch(/your phone makes a picture of it and, when it can, a video\. They stay on your phone: we never receive them\./)
   expect(text).toMatch(/Nothing is posted for you\. If you save or share them, you choose where they go\./)
-  expect(text).toMatch(/nothing new is collected or stored to make it, and only you see it in the app/)
+  // founder, 2026-12-05 ("Add it"): the film-sized photo copies
+  // (recap/film/photoLoader.js filmSizedUrl) are said out loud
+  expect(text).toMatch(/nothing new is collected to make it \(our photo storage may keep smaller copies of your photos for a short time, so the film loads faster\), and only you see it in the app/)
+  expect(text).not.toMatch(/nothing new is collected or stored to make it/)
   // ONE FILM (founder, 2026-12-05): what the golfer watches is what the
   // video and the picture show (recap/switches.js, FilmView.js)
   expect(text).toMatch(/There is one film: the video is that film, and the picture is its last frame\./)

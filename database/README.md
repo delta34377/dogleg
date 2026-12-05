@@ -1426,7 +1426,7 @@ including one that fails halfway.
 ### After launch: the founder's phone check
 
 Right after the release, on your own iPhone, **in the installed Dogleg app
-and in Safari**. (Since the one-film release, not live yet on 2026-12-05:
+and in Safari**. (Since the one-film release of 2026-12-05:
 the button that used to say "Send to my golf group" says **Save or share
 your video**, and the video is exactly the film you watched.)
 

@@ -1274,11 +1274,11 @@ the "My year in photos" page, the best round's marks for bogeys too, and
 no best-ball card. The new `year_wrap.sql` (each round's `photo`) was
 applied right after the release.
 
-**One film** (the founder's feedback round of 2026-12-05, on
-`claude/sleepy-carson-xx3ek6`, **not live yet**: it ships only together
-with the rewritten Privacy Policy 3.6, once the founder has approved its
-wording; status:
-[project_status.md](project_status.md#year-film-founder-feedback-on-film-v2-one-film-button-label-faster-start-2026-12-05-not-live-yet)).
+**One film** (the founder's feedback round of 2026-12-05, approved that
+day with the rewritten Privacy Policy 3.6, whose paragraph 1 also says
+the photo storage may keep smaller copies of the photos for a short
+time; status:
+[project_status.md](project_status.md#year-film-founder-feedback-on-film-v2-one-film-button-label-faster-start-2026-12-05)).
 The founder lifted the share-safe rule ("No one's video should be
 different from what they see"; for private rounds, "Show everything"):
 what the golfer watches in the app is exactly what the video and the

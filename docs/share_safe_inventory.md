@@ -14,9 +14,8 @@ data), `plan.js` (the plan), `components/recap/FilmView.js`
 (`storyPicture`, the simpler version), the SQL
 (`database/social_growth.sql` `get_year_recap`, `database/year_wrap.sql`
 `get_year_wrap`) and Privacy Policy 3.6. Current as of 2026-12-05 (the
-founder's feedback round on film v2). **Not live yet**: it ships only
-together with the rewritten Privacy Policy 3.6, once the founder has
-approved its wording ([project_status.md](project_status.md)).
+founder's feedback round on film v2), approved by the founder that day
+with the rewritten Privacy Policy 3.6 ([project_status.md](project_status.md)).
 
 ## The rule: one film
 

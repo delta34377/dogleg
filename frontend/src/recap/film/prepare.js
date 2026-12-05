@@ -3,7 +3,8 @@
 // Runs once per plan, after loadFilmAssets(): measures text with the chosen
 // fonts on a 1x1 canvas and runs each beat's prepare (geometry, fitted text,
 // the map's projection). The state basemap (film/usStates.json) is loaded by
-// dynamic import only when the plan has a map.
+// dynamic import (loadBasemap: the page starts it as it opens, and a plan
+// with a map waits for that same load; a plan without one never waits).
 //
 // A beat whose prepare throws doesn't sink the film: its id goes in
 // prep.failed and validatePlan reports it, so the shell re-plans without it.
@@ -28,13 +29,20 @@ function measuringContext() {
   return { canvas, ctx }
 }
 
-export async function loadBasemap() {
-  try {
-    const mod = await import('./usStates.json')
-    return mod && (mod.default || mod)
-  } catch {
-    return null
-  }
+// The basemap's promise: while it loads, and once it has loaded
+let basemapLoad = null
+
+// The state outlines (null when the chunk can't load); never rejects. The
+// page starts it as it opens (FilmView warmFilmAssets), and every call
+// while it loads or after it loaded shares it; one that failed is not kept
+export function loadBasemap() {
+  if (basemapLoad) return basemapLoad
+  const loading = import('./usStates.json').then((mod) => (mod && (mod.default || mod)) || null, () => null).then((value) => {
+    if (!value && basemapLoad === loading) basemapLoad = null
+    return value
+  })
+  basemapLoad = loading
+  return loading
 }
 
 export async function prepareFilm(plan, { fonts = DEFAULT_FONTS, logo = null, layers = sharedLayers, basemap, photoOptions = null } = {}) {

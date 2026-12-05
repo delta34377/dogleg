@@ -108,13 +108,18 @@ export function dogChip(dog) {
 export const OUT = 'OUT'
 export const IN = 'IN'
 
-export function captionBest({ eyebrow, score, toPar, tag, course, dateLong }) {
+// (`chip`: the Dogleg Score pill the part draws, dogChip; said after the
+// round, "Dogleg Score 8.2, Heater.", so "Show as text" and a screen reader
+// get what the film shows; review of the one film)
+export function captionBest({ eyebrow, score, toPar, tag, course, dateLong, chip = null }) {
   let s = `${eyebrow}: ${score}`
   if (toPar) s += `, ${toPar} to par`
   if (tag) s += ` (${tag})`
   if (course) s += ` at ${course}`
   if (dateLong) s += ` on ${dateLong}`
-  return `${s}.`
+  s += '.'
+  if (chip) s += ` ${chip.replace(' · ', ', ')}.`
+  return s
 }
 
 // ---- B4 Birdies / Pars ------------------------------------------------------------
@@ -155,15 +160,6 @@ export function holeOfYearLine(h) {
   }
   if (Number.isFinite(h.yards)) return `Birdie on a ${h.yards}-yard par ${h.par}`
   return `Birdie on a par ${h.par}`
-}
-
-// A private hole of the year in the shared film: what it was, never its par
-// (Privacy 3.6: a private round's birdies show by hole number only)
-export function privateHoleLine(h) {
-  if (!h) return null
-  if (h.kind === 'ace') return 'Hole in one'
-  if (h.kind === 'eagle') return h.albatross ? 'Albatross' : 'Eagle'
-  return 'Birdie'
 }
 
 // 'HOLE 6 · PAPAGO' (or 'HOLE 6')
@@ -223,17 +219,14 @@ export const captionCoursesLite = (n) => `${coursesTitle(n)}.`
 
 export const replayCaption = (dayText, short) => `${dayText} · ${short}`
 export const farthestLine = (from, to, miles) => `Farthest from ${from}: ${to}, ${formatCount(miles)} miles`
-// The shared film's line: no club is the centre ("Farthest from X" reads as home)
-export const farthestApartLine = (a, b, miles) => `Farthest apart: ${a} and ${b}, ${formatCount(miles)} miles`
 export const within25Line = (k, of) => `${k} of them within 25 miles of ${of}`
 
 // The map's end line, whole and in two parts (the map wraps it after the
 // colon when it doesn't fit one line, so the miles are never cut off)
 export function farthestParts(f) {
-  if (f.apart) return [`Farthest apart:`, `${f.fromShort} and ${f.toShort}, ${formatCount(f.miles)} miles`]
   return [`Farthest from ${f.fromShort}:`, `${f.toShort}, ${formatCount(f.miles)} miles`]
 }
-export const farthestText = (f) => (f.apart ? farthestApartLine(f.fromShort, f.toShort, f.miles) : farthestLine(f.fromShort, f.toShort, f.miles))
+export const farthestText = (f) => farthestLine(f.fromShort, f.toShort, f.miles)
 
 export function captionMap({ states, farthest, within25 }) {
   let s = `A map of my courses${statesPart(states)}.`

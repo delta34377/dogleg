@@ -2,23 +2,39 @@
 //
 // A round's photo is a public URL in the project's round-photos bucket
 // (normalizeWrap keeps no other), often a phone camera JPEG of 3000-6000 px
-// and about 4 MB. The film never keeps one at full size: each is decoded
-// once, drawn into a small canvas (its long side at most `maxPx`: 720 for
-// the big print, 480 for the small ones, enough at the video's x3) and the
-// full-size picture is let go at once. Two load at a time (a 24 MP photo is
-// about 96 MB while it decodes; nine at once would be near a gigabyte on a
-// phone), each with its own time limit; one that fails or is late is left
-// out (the part then has fewer photos, or none under 3).
+// and about 4 MB. The film asks storage's image service for a film-sized
+// copy instead (filmSizedUrl: the same object under
+// /storage/v1/render/image/public/, at most FILM_PX on its long side, about
+// 30-90 KB instead of 4 MB; its EXIF orientation applied and its metadata
+// stripped). One size for every print, so the same photo is never resized
+// twice. These are small, so they all load at once. One that fails or is
+// late falls back to the original full-size photo; those load two at a
+// time (a 24 MP photo is about 96 MB while it decodes; nine at once would
+// be near a gigabyte on a phone), and a full-size download's slot is free
+// as soon as it has decoded, so the next one starts while it is shrunk.
+// Every photo, film-sized or not, is then drawn into a small canvas of its
+// own (its long side at most `maxPx`: 720 for the big print, 480 for the
+// small ones, enough at the video's x3) and the picture itself is let go
+// at once. Each request has its own time limit; a photo whose film-sized
+// copy and original both fail or are late is left out (the part then has
+// fewer photos, or none under 3). The film-sized copy's limit is the
+// shorter (FILM_SIZED_TIMEOUT_MS): it is about 50 KB and comes in well
+// under a second, so one that hasn't come by then is stuck (the image
+// service stalling), and its original still has time to load within the
+// photos' 5 s budget (review of the faster start: with the original asked
+// for only after 4 s, a stalled service started the film later than
+// before film-sized copies, and lost its photos part on a phone).
 //
-// Upright photos: an <img> draws with its EXIF orientation applied in every
-// browser the film runs on (CSS image-orientation: from-image is the default
-// since Safari 13.1 and Chrome 81, and drawImage follows it), so a photo
-// taken with the phone on its side comes out upright. (createImageBitmap's
-// imageOrientation default changed across versions: not used.)
+// Upright photos: the image service turns the film-sized copy upright. An
+// original (the fallback) is drawn with its EXIF orientation applied in
+// every browser the film runs on (CSS image-orientation: from-image is the
+// default since Safari 13.1 and Chrome 81, and drawImage follows it).
+// (createImageBitmap's imageOrientation default changed across versions:
+// not used.)
 //
 // As utils/roundShareImage.js loadImage: crossOrigin 'anonymous' (storage
-// sends CORS headers, so the canvas stays exportable), a timer, onload /
-// onerror, never throws.
+// and its image service send CORS headers, so the canvas stays exportable),
+// a timer, onload / onerror, never throws.
 //
 // The page starts the downloads as soon as the year's data is there
 // (warmPhotos, from YearRecap and FilmView), so they are usually ready
@@ -30,22 +46,68 @@
 // the film closes, and YearRecap when the page closes, even if no film was
 // shown (releasePhotos).
 
+import { photoBase, photoUrlOf } from '../normalizeWrap'
+
 export const PHOTO_TIMEOUT_MS = 4000
+export const FILM_SIZED_TIMEOUT_MS = 2500
 export const PHOTOS_BUDGET_MS = 5000
 export const BIG_PX = 720
 export const SMALL_PX = 480
-const CONCURRENCY = 2
+// The film-sized copy: one size for every print (the big one's)
+export const FILM_PX = BIG_PX
+const FILM_QUALITY = 80
+// Full-size originals (the fallback) decoding at once
+const FULL_SIZE_AT_ONCE = 2
+
+const OBJECT_PATH = '/storage/v1/object/public/'
+const RENDER_PATH = '/storage/v1/render/image/public/'
+// (the film's parameters for the image service: any of the same name
+// already in the object URL's query give way to them)
+const SIZE_PARAMS = ['width', 'height', 'resize', 'quality']
 
 // url -> { maxPx, promise, value }: value is the shrunk photo once loaded
-// (undefined while loading), shared by the app film and the share film
+// (undefined while loading), shared by every prepare of the film (a switch
+// or a dropped part makes it again)
 const cache = new Map()
+// the full-size downloads waiting for a slot
 const queue = []
 let running = 0
 let generation = 0
+// how to stop each download under way (releasePhotos)
+const open = new Set()
+
+const paramName = (part) => {
+  const name = part.split('=')[0]
+  try {
+    return decodeURIComponent(name).toLowerCase()
+  } catch {
+    return name.toLowerCase()
+  }
+}
+
+// The film-sized copy of a round photo: the same object from storage's
+// image service, inside FILM_PX x FILM_PX (both sides, or the service
+// crops), any query the object URL has kept. Only for the project's own
+// round photos (normalizeWrap photoUrlOf): null for any other URL, which
+// then loads as it is
+export function filmSizedUrl(url) {
+  const base = photoBase()
+  if (typeof url !== 'string' || !base || photoUrlOf(url) !== url) return null
+  const at = url.indexOf('?')
+  const path = at < 0 ? url : url.slice(0, at)
+  const query = at < 0 ? '' : url.slice(at + 1)
+  // (photoBase is the bare origin, then OBJECT_PATH: the first match is it)
+  const renderBase = base.replace(OBJECT_PATH, RENDER_PATH)
+  if (renderBase === base || !path.startsWith(base)) return null
+  const kept = query.split('&').filter((part) => part && !SIZE_PARAMS.includes(paramName(part)))
+  const size = [`width=${FILM_PX}`, `height=${FILM_PX}`, 'resize=contain', `quality=${FILM_QUALITY}`]
+  return `${renderBase}${path.slice(base.length)}?${[...kept, ...size].join('&')}`
+}
 
 function loadImg(src, timeoutMs) {
   return new Promise((resolve) => {
     let timer = null
+    let cancel = null
     try {
       if (typeof Image !== 'function') {
         resolve(null)
@@ -57,15 +119,19 @@ function loadImg(src, timeoutMs) {
         if (done) return
         done = true
         clearTimeout(timer)
+        open.delete(stop)
         img.onload = null
         img.onerror = null
         resolve(value)
       }
-      timer = setTimeout(() => {
-        // late: stop the download and leave it out
-        try { img.src = '' } catch { /* gone */ }
+      // late, or the film closed: stop the download and leave it out
+      const stop = () => {
+        letGo(img)
         finish(null)
-      }, timeoutMs)
+      }
+      cancel = stop
+      open.add(stop)
+      timer = setTimeout(stop, timeoutMs)
       img.crossOrigin = 'anonymous'
       img.decoding = 'async'
       img.onload = () => {
@@ -76,9 +142,14 @@ function loadImg(src, timeoutMs) {
       img.src = src
     } catch {
       clearTimeout(timer)
+      open.delete(cancel)
       resolve(null)
     }
   })
+}
+
+function letGo(img) {
+  try { img.src = '' } catch { /* gone */ }
 }
 
 // The photo, its long side at most maxPx, on a canvas of its own (two steps
@@ -113,46 +184,66 @@ export function shrink(img, maxPx) {
   }
 }
 
-function jobDone() {
-  running -= 1
-  pump()
-}
-
 function pump() {
-  while (running < CONCURRENCY && queue.length) {
+  while (running < FULL_SIZE_AT_ONCE && queue.length) {
     const job = queue.shift()
     running += 1
-    job().finally(jobDone)
+    job()
   }
 }
 
+// A full-size original, downloaded and decoded in one of the
+// FULL_SIZE_AT_ONCE slots. The slot is given back as soon as the picture
+// has decoded (or failed), before anyone shrinks it, so the next download
+// is already under way while it is shrunk. (A film closed while this
+// waited its turn: no download at all)
+function loadFullSize(url, timeoutMs, gen) {
+  return new Promise((resolve) => {
+    queue.push(() => {
+      const load = gen !== generation ? Promise.resolve(null) : loadImg(url, timeoutMs)
+      load.then((img) => img, () => null).then((img) => {
+        running -= 1
+        pump()
+        resolve(img)
+      })
+    })
+    pump()
+  })
+}
+
 // One photo, decoded once and shrunk: a promise of { canvas, w, h } or null
-// (failed or late). A failure is not remembered: the next film tries again
-export function loadPhoto(url, { maxPx = SMALL_PX, timeoutMs = PHOTO_TIMEOUT_MS } = {}) {
+// (failed or late). The film-sized copy first (no queue; its time limit at
+// most FILM_SIZED_TIMEOUT_MS), then the original (two at a time). A failure
+// is not remembered: the next film tries again
+export function loadPhoto(url, { maxPx = SMALL_PX, timeoutMs = PHOTO_TIMEOUT_MS, sizedTimeoutMs = FILM_SIZED_TIMEOUT_MS } = {}) {
   if (typeof url !== 'string' || !url) return Promise.resolve(null)
   const had = cache.get(url)
   if (had && had.maxPx >= maxPx) return had.promise
   const gen = generation
   const entry = { maxPx, value: undefined, promise: null }
-  entry.promise = new Promise((resolve) => {
-    // (a film closed while this waited its turn: no download at all)
-    queue.push(() => (gen !== generation ? Promise.resolve(null) : loadImg(url, timeoutMs)).then((img) => {
-      if (!img || gen !== generation) return null
+  const small = filmSizedUrl(url)
+  entry.promise = (small ? loadImg(small, Math.min(timeoutMs, sizedTimeoutMs)) : Promise.resolve(null))
+    .then((img) => {
+      if (img || gen !== generation) return img
+      // no film-sized copy (any other URL), or it failed or was late
+      return loadFullSize(url, timeoutMs, gen)
+    })
+    .then((img) => {
+      if (!img) return null
       try {
-        return shrink(img, maxPx)
+        return gen !== generation ? null : shrink(img, maxPx)
       } catch {
         return null
       } finally {
-        // let the full-size picture go
-        try { img.src = '' } catch { /* gone */ }
+        // let the downloaded picture go
+        letGo(img)
       }
-    }).then((value) => {
+    })
+    .then((value) => {
       entry.value = value
       if (!value && cache.get(url) === entry) cache.delete(url)
-      resolve(value)
-    }))
-    pump()
-  })
+      return value
+    })
   cache.set(url, entry)
   return entry.promise
 }
@@ -185,7 +276,9 @@ export function photoWaitMs(budgetMs = PHOTOS_BUDGET_MS, deadline = null) {
 // `items`: whatever has loaded within photoWaitMs(budgetMs, deadline) (the
 // film's whole prepare is capped at 8 s, FilmView PREPARE_CAP_MS, and a
 // late photo must never send the golfer to the v1 story: FilmView's
-// deadline leaves the rest of preparing its time)
+// deadline leaves the rest of preparing its time). A film-sized copy that
+// is late and an original after it still count only if they come within
+// that wait
 export async function loadPhotos(items, { budgetMs = PHOTOS_BUDGET_MS, timeoutMs = PHOTO_TIMEOUT_MS, deadline = null } = {}) {
   const wait = photoWaitMs(budgetMs, deadline)
   const reqs = photoRequests(items)
@@ -199,16 +292,18 @@ export async function loadPhotos(items, { budgetMs = PHOTOS_BUDGET_MS, timeoutMs
     new Promise((resolve) => { timer = setTimeout(resolve, wait) }),
   ])
   clearTimeout(timer)
-  // (one still loading is left out here; it goes on loading, for the
-  // share film's prepare a moment later)
+  // (one still loading is left out here; it goes on loading, for a later
+  // prepare of the film)
   return (items || []).map((it) => (it && got.get(it.url)) || null)
 }
 
 // Free every photo (FilmView, when the film closes; YearRecap, when the
-// page closes): their canvases are emptied, a load waiting its turn never
-// starts and one running is dropped when it finishes
+// page closes): their canvases are emptied, every download under way is
+// stopped (its slot free at once) and a full-size load waiting its turn
+// never starts
 export function releasePhotos() {
   generation += 1
+  ;[...open].forEach((stop) => stop())
   cache.forEach((entry) => {
     const v = entry.value
     if (v && v.canvas) {

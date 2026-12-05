@@ -5,21 +5,39 @@ import { isRecapSeason, recapYearFor } from '../../services/recapService'
 import { trackEvent } from '../../utils/track'
 
 // The end of the film (SPEC 5.8, build plan 3.8, O5): the real poster, the
-// share switches and the share buttons.
+// switches and the share buttons. There is one film (FilmView): the poster
+// and the video are the film the golfer just watched, and a switch changes
+// that one film ("Watch again" plays it as it will be sent).
 //
 // What is shared is the golfer's own: the video (or the poster) and their
 // short invite link, www.dogleg.io/j/<username>/r, and nothing else. No
 // text is written for them, nothing is posted for them, and nothing leaves
 // the phone until they tap.
 //
-//   primary   "Send to my golf group": the video once it's ready (and this
-//             phone can share it), else the poster. While the video is
+//   primary   says what it hands over, which the share sheet (or the save
+//             sheet, or a download) lets the golfer save or send:
+//             "Save or share your video" once the video is ready (and this
+//             phone can share it), else "Save or share the poster" (else,
+//             with no poster at all, "Send my link"). While the video is
 //             being made it says so, and "Share the poster" works at once.
 //   secondary "Share the poster" (while the video is the primary),
-//             "Send my link", "Preview what friends see"
+//             "Send my link"
 // Order on screen: the poster, the primary (and "Share the poster") right
 // under it so it's above the fold on a small phone, then the switches, then
-// "Send my link" and the preview.
+// "Send my link".
+//
+// Where no video can be made (the video setting off, the lite film, a
+// phone that can't make or share one, or one that failed: `videoPossible`
+// false, or the status 'unsupported' or 'failed'), what is shared is the
+// poster alone, the film's last frame: the switches' legend, the note
+// under them and the Instagram line say so, and never promise a video
+// (review of the one film: they read "In your video and poster" on a
+// poster-only phone).
+//
+// "Watch again" plays the film as it stands; after a switch it waits for
+// the film made again (FilmView), and says so while it waits
+// (`replayWaiting`: busy, "Getting your film ready…", and a polite line for
+// screen readers; review of the one film: the tap looked dead for seconds).
 //
 // One share at a time: iOS rejects a second share() while its sheet is
 // open, so every share button (and Copy link) waits for the one in flight.
@@ -29,23 +47,44 @@ import { trackEvent } from '../../utils/track'
 // download elsewhere. A video is never downloaded.
 
 // (Photos: the photos part, "My year in photos", on by default; listed when
-// the shared film has 3 photos of rounds that aren't private, and not once
-// the shared film has had to leave the part out (FilmView). Its line under
-// it: the photos are in the video only, never the poster, and "Course
-// names" can't take a place or people off a photo (review of the photos
-// part, round 1; "or who with", as Privacy Policy 3.6 says, since film v2's
-// final check). A switch's name is its label alone.)
+// the film has 3 photos, and not once the film has had to leave the part
+// out (FilmView). Its line under it: the photos are in the video only,
+// never the poster, and "Course names" can't take a place or people off a
+// photo (review of the photos part, round 1; "or who with", as Privacy
+// Policy 3.6 says, since film v2's final check). A switch's name is its
+// label alone.)
 const SWITCHES = [
   { key: 'courseNames', label: 'Course names', item: 'course_names' },
   { key: 'map', label: 'Map', item: 'map' },
   { key: 'handicap', label: 'Your handicap', item: 'handicap' },
   { key: 'photos', label: 'Photos', item: 'photos', hint: 'Video only. A photo can show where you played, or who with.' },
 ]
+// (the Photos line where only the poster is shared: the photos are in the
+// film, never in the poster)
+const PHOTOS_HINT_POSTER_ONLY = 'In the film only, never the poster. A photo can show where you played, or who with.'
+
+// The note under the switches: what is shared, and that Watch again shows it
+const SHARE_NOTE = {
+  video: 'What you share is this film as you set it here, private rounds included: their course, day, scorecard, photo and map pin. Watch again to see it. Apart from what your photos show, it never shows other golfers. Nothing is posted unless you share it.',
+  poster: 'What you share is the poster, the last frame of this film as you set it here: your numbers, private rounds included, never a course, a day or a photo. Watch again to see the film. It never shows other golfers. Nothing is posted unless you share it.',
+}
+const INSTAGRAM = {
+  video: 'Posting to Instagram? Save the video (or the poster), then post it from Instagram, and add your link with the Link sticker.',
+  poster: 'Posting to Instagram? Save the poster, then post it from Instagram, and add your link with the Link sticker.',
+}
 
 // The poster never pushes the share button below the fold: at most 58% of
 // the screen, and never more than the screen less the heading and the two
 // share buttons (100dvh where the phone knows it, else 58vh alone)
 const POSTER_MAX_H = 'max-h-[58vh] supports-[height:100dvh]:max-h-[min(58vh,calc(100dvh-260px))]'
+
+// The primary button names what the tap gives: never "your video" when it
+// is the poster (a phone or computer that can't make or share the video)
+const PRIMARY_LABELS = {
+  video: 'Save or share your video',
+  poster: 'Save or share the poster',
+  link: 'Send my link',
+}
 
 const NOTES = {
   failed: "Your phone couldn't make the video. The poster has the same ending.",
@@ -82,9 +121,10 @@ export default function EndScreen({
   endCaption = '',
   onWatchAgain,
   onDone,
-  onPreview,
   onMakeAgain,
   onTryVideoAgain,
+  videoPossible = true,
+  replayWaiting = false,
 }) {
   const navigate = useNavigate()
   const sectionRef = useRef(null)
@@ -255,11 +295,6 @@ export default function EndScreen({
     else sharePoster()
   }
 
-  const preview = () => {
-    trackEvent('recap_preview_friends', { year })
-    onPreview?.()
-  }
-
   const toggle = (sw, on) => {
     trackEvent('recap_toggle', { year, item: sw.item, on })
     onToggle?.(sw.key, on)
@@ -284,6 +319,9 @@ export default function EndScreen({
   const busy = sharing ? 'true' : undefined
   const posterReady = !!poster.url
   const statusNote = NOTES[video.status] || ''
+  // Only the poster can be shared here (see the top of this file)
+  const posterOnly = videoPossible === false || video.status === 'unsupported' || video.status === 'failed'
+  const shares = posterOnly ? 'poster' : 'video'
 
   const primaryClass = 'w-full min-h-[48px] rounded-xl bg-green-700 text-white font-semibold aria-disabled:opacity-70 disabled:opacity-70'
   const secondaryClass = 'w-full min-h-[44px] rounded-xl border border-gray-300 text-gray-900 font-semibold aria-disabled:opacity-60'
@@ -330,7 +368,7 @@ export default function EndScreen({
             aria-disabled={primary === 'busy' || (primary === 'poster' && !posterPayload) ? 'true' : busy}
             className={primaryClass}
           >
-            {primary === 'busy' ? `Getting your video ready… ${percent}%` : 'Send to my golf group'}
+            {primary === 'busy' ? `Getting your video ready… ${percent}%` : PRIMARY_LABELS[primary]}
           </button>
           {(making || primary === 'video') && (
             <button type="button" onClick={sharePoster} disabled={!posterPayload} aria-disabled={busy} className={secondaryClass}>
@@ -361,17 +399,18 @@ export default function EndScreen({
 
         {shown.length > 0 && (
           <fieldset className="mt-4">
-            <legend className="text-sm font-semibold">In your video and poster</legend>
+            <legend className="text-sm font-semibold">{posterOnly ? 'In your film' : 'In your video and poster'}</legend>
             <div className="mt-2 divide-y divide-gray-200 rounded-xl border border-gray-200">
               {shown.map((sw) => {
                 const on = toggles[sw.key] !== false
-                const hintId = sw.hint ? `film-switch-hint-${sw.key}` : undefined
+                const hint = sw.hint && posterOnly && sw.key === 'photos' ? PHOTOS_HINT_POSTER_ONLY : sw.hint
+                const hintId = hint ? `film-switch-hint-${sw.key}` : undefined
                 return (
                   <label key={sw.key} className="flex items-center justify-between gap-3 px-3 py-1.5 min-h-[44px] cursor-pointer">
-                    {sw.hint ? (
+                    {hint ? (
                       <span className="flex flex-col">
                         <span className="text-[15px]">{sw.label}</span>
-                        <span id={hintId} className="text-xs text-gray-500">{sw.hint}</span>
+                        <span id={hintId} className="text-xs text-gray-500">{hint}</span>
                       </span>
                     ) : (
                       <span className="text-[15px]">{sw.label}</span>
@@ -380,7 +419,7 @@ export default function EndScreen({
                       <input
                         type="checkbox"
                         role="switch"
-                        aria-label={sw.hint ? sw.label : undefined}
+                        aria-label={hint ? sw.label : undefined}
                         aria-describedby={hintId}
                         checked={on}
                         aria-checked={on}
@@ -404,12 +443,12 @@ export default function EndScreen({
         )}
 
         <div className="mt-4 flex flex-col gap-2">
-          <button type="button" onClick={shareLink} aria-disabled={busy} className={secondaryClass}>
-            Send my link
-          </button>
-          <button type="button" onClick={preview} className="min-h-[44px] text-sm font-semibold underline underline-offset-4 text-green-700">
-            Preview what friends see
-          </button>
+          {/* (with no poster the primary is already "Send my link") */}
+          {primary !== 'link' && (
+            <button type="button" onClick={shareLink} aria-disabled={busy} className={secondaryClass}>
+              Send my link
+            </button>
+          )}
         </div>
 
         {linkBox && (
@@ -427,14 +466,14 @@ export default function EndScreen({
         )}
 
         <p className="mt-4 text-[13px] leading-snug text-gray-600">
-          Posting to Instagram? Save the video (or the poster), then post it from Instagram, and add your link with the Link sticker.{' '}
+          {INSTAGRAM[shares]}{' '}
           <button type="button" onClick={copyLink} aria-disabled={busy} className="inline underline underline-offset-2 text-green-700 font-medium min-h-[24px]">
             Copy link
           </button>
         </p>
 
         <p className="mt-3 text-[13px] leading-snug text-gray-600">
-          What you share shows your own golf: no friends' names, and from a private round only its numbers and its month. Nothing is posted unless you share it.
+          {SHARE_NOTE[shares]}
         </p>
 
         {addRounds && (
@@ -452,13 +491,23 @@ export default function EndScreen({
         )}
 
         <div className="mt-6 flex gap-2">
-          <button type="button" onClick={() => onWatchAgain?.()} className={secondaryClass}>
-            Watch again
+          {/* (tapped while the film is made again after a switch: it plays
+              as soon as it is ready, and says so meanwhile) */}
+          <button
+            type="button"
+            onClick={() => onWatchAgain?.()}
+            aria-busy={replayWaiting ? 'true' : undefined}
+            className={secondaryClass}
+          >
+            {replayWaiting ? 'Getting your film ready…' : 'Watch again'}
           </button>
           <button type="button" onClick={() => onDone?.()} className={secondaryClass}>
             Done
           </button>
         </div>
+        <p className="sr-only" aria-live="polite">
+          {replayWaiting ? 'Getting your film ready. It plays as soon as it is ready.' : ''}
+        </p>
       </div>
 
       {sheetOpen && poster.url && (

@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 ## Where things stand
 
@@ -105,25 +105,149 @@ Last updated: 2026-12-04
   [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04)).
   The fixes from its seventh, eighth and ninth reviews (rounds 6 to 8:
   the tap-through cards only the golfer sees, the field inventory and
-  wording; nothing that can be shared changes) are on
-  `claude/sleepy-carson-xx3ek6` for a follow-up PR, **not live yet**.
-- **Year film v2 (2026-12-04, not live):** the "My year in photos" page,
+  wording; nothing that can be shared changes) shipped with film v2 in
+  PR #28 (`861bd90`), **live since 2026-12-04** (Pacific time).
+- **Year film v2 (live since 2026-12-04):** the "My year in photos" page,
   the best round's marks for bogeys too, and no best-ball card. Approved
-  by the founder; on `claude/sleepy-carson-xx3ek6` with the round 6 to 8
-  fixes, for one PR. The new `year_wrap.sql` is pasted after the release
-  is live (either order works).
-  [Below](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live).
+  by the founder; merged as PR #28 (`861bd90`) with the round 6 to 8
+  fixes, the Claude Code setting and the photo storage fix's files. The
+  new `year_wrap.sql` was applied right after the release was live
+  (report: self-test ok, video switch true, get_year_wrap ok; the live
+  function's body hashes to `4211d62fea7d9342a6176e6f77258788`).
+  [Below](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-live-2026-12-04).
+- **Year film: founder feedback on film v2 (2026-12-05), approved:**
+  one film (what the golfer watches is what the video and the poster
+  show, private rounds included), the share button's new label ("Save or
+  share your video") and a faster start, with the rewritten Privacy
+  Policy 3.6. The founder approved the wording, with the words on the
+  smaller photo copies added ("Add it. Merge it").
+  [Below](#year-film-founder-feedback-on-film-v2-one-film-button-label-faster-start-2026-12-05).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
 
-## Year film v2: photos page, scorecard marks and no best-ball card (2026-12-04, not live)
+## Year film: founder feedback on film v2, one film, button label, faster start (2026-12-05)
+
+**Status: approved by the founder on 2026-12-05** ("Add it. Merge it"):
+the Privacy Policy 3.6 wording as drafted, plus the words on the smaller
+photo copies in paragraph 1. It ships together with that 3.6, "Last
+updated: December 5, 2026".
+
+The founder's feedback on the live film (2026-12-05), in their words:
+
+1. "Send to my golf group should instead say save/share your video or
+   something like that"
+2. On the "Different in your video" chip under the best round's
+   scorecard: "No one's video should say different in tube video on the
+   bottom. That's stupid and unclear", "No one's video should be
+   different from what they see. What is the point of that" and "No -
+   the video showing locations is fine". Asked what one film should show
+   for private rounds, they chose **"Show everything"**: private rounds
+   appear like any other round (course, date, scorecard, photo and map
+   pin) in the film and in the video and poster.
+3. "It takes a while to load the video to start"
+4. "Do the birdies load faster on individual basis if there are more to
+   load" (answered: they already land faster when there are more; no
+   pacing change).
+
+What was built (`git log 2d6aa3b..HEAD` on the branch):
+
+- **The label** (`58ecf50`): the primary button says what it gives:
+  "Save or share your video", else "Save or share the poster", else
+  "Send my link"; "Getting your video ready… N%" while it is made.
+- **A faster start** (`23c8f71`, with a review fix in this round): the
+  photos part loads a film-sized copy of each photo from Supabase
+  Storage's image service (about 50 KB instead of about 4 MB), all at
+  once; the film's font, the dog and the map's outlines start loading as
+  the page opens; the year's data is asked for during the first render.
+  In the lab, on a phone-like setup, the film starts about twice as fast,
+  keeps all its photos and almost stops stuttering.
+- **One film** (`18e0b47`, `ce99314`): the share-safe rule
+  (`recap/shareSafe.js`, `audience.js` and their tests) is gone. One plan
+  is played, drawn as the poster (its last frame) and encoded as the
+  video. No "Different in your video", "Not in your video" or "What
+  friends see" chips and no "Preview what friends see". The four switches
+  (Course names, Map, Your handicap, Photos) change that one film, and
+  "Watch again" plays it as it will be sent. Private rounds, Dogleg
+  Scores, badge milestones and the handicap chart by rated day are in it.
+- **Review fixes, Privacy Policy 3.6 draft and docs** (this round's
+  commit): four verifiers (code review, one-film check with pixels and
+  the real app, speed lab, full checks) found no code mismatch between
+  what plays and what is sent. Fixed:
+  - the year's data was asked for up to 4 times on a cold open (React
+    throws away renders of a page it can't show yet): now one request
+    per opening, kept outside React (`wrapService.js`
+    `yearWrapRequest`), with a StrictMode test;
+  - a stalled image service made the start slower than before: a
+    film-sized copy now has 2.5 s of its own, so the original still
+    loads within the photos' 5 s;
+  - "Watch again" after a switch looked dead for seconds (up to about
+    8 s with one photo that never answers): the film made again keeps
+    the photos it had and waits only 300 ms for a missing one, and the
+    button says "Getting your film ready…" (busy) while it waits;
+  - where no video can be made (video setting off, the lite film, a
+    phone that can't, a failed video), the end screen says "In your
+    film" and that what is shared is the poster, instead of promising a
+    video;
+  - the stand-in poster (only when the poster itself can't be drawn)
+    now shows the end card's under-par cell as it is (e.g. BIRDIES &
+    EAGLES with "including N holes in one"), never a split count the film
+    doesn't show;
+  - the simpler version's highlights card counted a hole in one as an
+    eagle too ("2 eagles" for one eagle and one ace) while its picture
+    named them apart: the card now names them apart as well (and the
+    test fixture counts v1 eagles as the SQL does);
+  - after "Your handicap" was switched off and the film then failed, the
+    simpler version showed a handicap card its picture left out: the card
+    is gone too;
+  - the best round's caption ("Show as text", screen readers) now says
+    its Dogleg Score pill, as the film shows it.
+  - Privacy Policy 3.6 rewritten for one film (paragraphs 1 to 3) and its
+    test rewritten; `docs/share_safe_inventory.md` is now the one-film
+    inventory; `docs/ai_context.md` and `database/README.md` updated.
+
+**The founder's decisions (2026-12-05):**
+
+1. The new 3.6 is approved as drafted. On the smaller photo copies (since
+   the faster start, the app asks the photo storage's image service for
+   720 px copies, which it may cache for about an hour) the founder chose
+   to say it ("Add it"): paragraph 1 now reads "nothing new is collected
+   to make it (our photo storage may keep smaller copies of your photos
+   for a short time, so the film loads faster), and only you see it in
+   the app". Keep that sentence while `photoLoader.js` `filmSizedUrl`
+   asks for copies.
+2. "Merge it". After the merge: the phone checks in `database/README.md`
+   ("Year wrap v2", the checks by hand). No SQL to paste: `year_wrap.sql`
+   changed only in a comment.
+
+Not raised as decisions, and true as the policy reads: the video's
+handicap chart has a point per rated day (before, one per month); the
+simpler version's in-app cards show more than its picture (course names,
+the best round's day, your biggest fan and playing partner; the cards
+are in the app only); the picture is the end card (numbers only), so
+private rounds' details are said to be in the video.
+
+Left as they are (not one-film mismatches; noted for later): on a short
+phone the player moves the cover's and end card's art into its visible
+band (the facts are the same as the video's); turning "Your handicap" off
+can refill the end card with another cell (ROUNDS, or the best round's
+DOGLEG SCORE in a nearly empty card); with Course names off, a one-club
+year whose club has no US state has no courses part; a year of more than
+150 rounds mixes v1's totals with counts from its newest 150 rounds.
+
+## Year film v2: photos page, scorecard marks and no best-ball card (live, 2026-12-04)
 
 Built in a scratch copy of the app on 2026-12-04, after the photos page
 mock. The founder watched renders of their own film and approved it:
 "push it live and merge it". Ported
 the same day onto `claude/sleepy-carson-xx3ek6`, on top of the round 6 to
-8 fixes, to ship with them in one PR. **Not live yet.**
+8 fixes, and shipped with them in PR #28 (`861bd90`), **live since
+2026-12-04** (Pacific time; the merge was at 00:01 UTC on 2026-12-05).
+`year_wrap.sql` was applied straight after Vercel's production release
+was Ready. The read-only check afterwards: the function is this file's
+version and sends photos, only signed-in golfers can call it, the video
+switch is on, and no round photo in production would be skipped by the
+app's address rule.
 
 The founder's feedback on the photos mock: "Why only 5 photos? Also the
 best scorecard should do something showing birdies and bogeys etc - either
@@ -273,11 +397,11 @@ top of the film of PR #26 (`fe3bf07`). **Merged as PR #27 (`7b8eff8`, with the
 approved Privacy 3.6 wording, `2bebcc4`) and live since 2026-12-04**
 (the local `master` branch is an old copy at PR #11, so compare with
 `origin/master`). The fixes from the rule's seventh, eighth and ninth
-reviews (rounds 6 to 8, below) came after the merge: they are on
-`claude/sleepy-carson-xx3ek6` for a follow-up PR, not live yet.
+reviews (rounds 6 to 8, below) came after the merge and shipped in
+PR #28 (`861bd90`), live since 2026-12-04.
 There is no SQL to paste for these (`year_wrap.sql` is unchanged; film
 v2, which ships with them, changes it:
-[its section](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live))
+[its section](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-live-2026-12-04))
 and the video kill switch works as before. The film's code map
 and rules: [ai_context.md](ai_context.md#year-in-review-the-film); its
 known limits: in the film's section

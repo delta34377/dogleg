@@ -3,29 +3,31 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import InviteButton from './InviteButton'
 import { recapYearFor, parseRecapYear } from '../services/recapService'
-import { getYearWrap } from '../recap/wrapService'
+import { forgetYearWrapRequest, yearWrapRequest } from '../recap/wrapService'
 import { buildFilmData } from '../recap/derive'
 import { localDateString } from '../recap/format'
-import { shareSafeRecap } from '../recap/shareSafe'
 import { filmSupport } from '../recap/film/support'
 import { lockBodyScroll } from '../utils/scrollLock'
 import { trackEvent } from '../utils/track'
 import StoryFallback from './recap/StoryFallback'
-import FilmView, { warmFilmPhotos } from './recap/FilmView'
+import FilmView, { warmFilmAssets, warmFilmPhotos } from './recap/FilmView'
 import { planFilm } from '../recap/plan'
 import { releasePhotos } from '../recap/film/photoLoader'
 
 // "Your 2026 film" (/recap): the golfer's year as a short silent film,
 // drawn on a canvas, that ends on a poster they can share as a video or a
-// picture with their invite link. This file is the route shell; the film is
-// components/recap/FilmView.js (player, end screen, sharing) on top of the
-// engine in src/recap/ (data, plan, drawing, export).
+// picture with their invite link. There is one film: what the golfer watches
+// is what the video and the poster show (recap/switches.js). This file is
+// the route shell; the film is components/recap/FilmView.js (player, end
+// screen, sharing) on top of the engine in src/recap/ (data, plan, drawing,
+// export).
 //
 // What renders (SPEC 5.4):
 //   loading                       a spinner, "Adding up your year…"
 //   the data is there, rounds > 0 the film (FilmView) when this browser can
 //                                 play it (recap/film/support.js), else the
-//                                 v1 story (StoryFallback)
+//                                 v1 story (StoryFallback), whose picture
+//                                 says what its own cards say (storyPicture)
 //   no rounds that year           one card pointing at Add Round
 //   get_year_wrap and get_year_recap both missing   "almost ready"
 //   signed out, or both calls fail                  "Couldn't load", Retry
@@ -35,6 +37,14 @@ import { releasePhotos } from '../recap/film/photoLoader'
 // The whole page is lazy (App.js lazyPage), so all of this, the film
 // engine included, stays out of the main bundle. Mediabunny (the MP4
 // encoder) is a further lazy chunk, loaded only when a video is made.
+//
+// What starts when (the film starts sooner, review of the slow start):
+//   first render      get_year_wrap (for this golfer, year and Retry), and,
+//                     when this browser can play the film, its font, the
+//                     dog and the map's outlines (FilmView warmFilmAssets;
+//                     the film's own calls wait for the same loads)
+//   the data is in    the photos part's photos (warmYearPhotos), before
+//                     the film is built and before a late profile
 
 // Kept for YearRecap.test.js and anyone else who imported them from here
 export { buildStoryCards, recapShareTiles, drawRecapImage } from './recap/StoryFallback'
@@ -93,34 +103,16 @@ function RecapFrame({ year, onClose, children }) {
   )
 }
 
-// The simpler version's picture, on a phone that can't play the film: only
-// what shareSafeRecap allows (recap/shareSafe.js: nothing a private round's
-// day or course could change, the handicap excepted). With the year's
-// rounds (get_year_wrap) it shows the best round (its to-par when it isn't
-// private), the birdies and eagles, and the courses with public rounds;
-// without them (the lite reply, or the film data can't be built), none of
-// those: v1's best round, hole counts and course count each move with a
-// private round's course
-export function simplerPicture(recap, wrap, username) {
-  let film = null
-  try {
-    film = wrap ? buildFilmData({ recap, wrap, username, today: localDateString(new Date()) }) : null
-  } catch {
-    film = null
-  }
-  return shareSafeRecap(recap, { film })
-}
-
 // How long the film waits for the golfer's profile (their @username and
 // personal link go into the cover, the end card, the poster and the video)
 const PROFILE_WAIT_MS = 4000
 
-// The photos the golfer's own film's photos part will load (FilmView
-// prepares it the same way); never throws
+// The photos the film's photos part will load (FilmView prepares it the
+// same way); never throws
 function warmYearPhotos(recap, wrap) {
   try {
     const film = buildFilmData({ recap, wrap, username: null, today: localDateString(new Date()) })
-    warmFilmPhotos(() => planFilm(film, { audience: 'app' }))
+    warmFilmPhotos(() => planFilm(film))
   } catch {
     // the film itself reports it
   }
@@ -136,16 +128,27 @@ function YearRecap() {
   // status: loading | ready | missing (the database doesn't have it yet) | error
   const [load, setLoad] = useState({ status: 'loading', recap: null, wrap: null })
   const [attempt, setAttempt] = useState(0)
-  // Checked once: can this browser play the canvas film?
-  const [canPlayFilm] = useState(() => filmSupport())
+  // Checked once: can this browser play the canvas film? If it can, the
+  // film's fixed assets start loading now, while the year's data does
+  const [canPlayFilm] = useState(() => {
+    const can = filmSupport()
+    if (can) warmFilmAssets()
+    return can
+  })
+
+  // The year's data, asked for during this render, not after it (React
+  // holds a lazy page's first paint for up to 300 ms, and the effect only
+  // runs after that). One request per signed-in golfer, year and Retry
+  // (`key`): another golfer signing in, signing out or Retry makes a new
+  // one, and the effect below never uses an old one's answer. The request
+  // itself is kept outside React (wrapService yearWrapRequest), so a render
+  // React throws away before it shows the page doesn't ask again; the
+  // effect drops it from there once this page has it
+  const requestKey = `${user?.id || ''}|${year}|${attempt}`
+  const wrapRequest = useMemo(() => yearWrapRequest(requestKey, year), [requestKey, year])
 
   const username = profile?.username || null
   const recap = load.recap
-  // (only on a phone that can't play the film)
-  const picture = useMemo(
-    () => (!canPlayFilm && load.status === 'ready' && recap ? simplerPicture(recap, load.wrap, username) : null),
-    [canPlayFilm, load.status, load.wrap, recap, username],
-  )
 
   // The film is built once, with the username it has then: on a cold load
   // straight onto /recap the profile can come after the year's data, so
@@ -164,8 +167,10 @@ function YearRecap() {
 
   useEffect(() => {
     let cancelled = false
+    // (this page has it: the next visit asks again)
+    forgetYearWrapRequest(wrapRequest)
     setLoad({ status: 'loading', recap: null, wrap: null })
-    getYearWrap(year).then(({ data, error }) => {
+    wrapRequest.answer.then(({ data, error }) => {
       if (cancelled) return
       if (error || !data) {
         setLoad({ status: error?.missing ? 'missing' : 'error', recap: null, wrap: null })
@@ -186,7 +191,7 @@ function YearRecap() {
       })
     })
     return () => { cancelled = true }
-  }, [year, attempt, user?.id, canPlayFilm])
+  }, [wrapRequest, year, canPlayFilm])
 
   // The page sits over the app: the page under it must not scroll
   useEffect(() => lockBodyScroll(), [])
@@ -207,7 +212,7 @@ function YearRecap() {
   if (load.status === 'ready' && recap?.rounds > 0 && !waitingForProfile) {
     return canPlayFilm
       ? <FilmView key={username || 'no-username'} recap={recap} wrap={load.wrap} year={year} username={username} onClose={close} playOnceRef={filmPlayedRef} />
-      : <StoryFallback recap={recap} year={year} username={username} onClose={close} share={picture} />
+      : <StoryFallback recap={recap} year={year} username={username} onClose={close} />
   }
 
   let body

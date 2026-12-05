@@ -28,9 +28,9 @@ import TextView from './TextView'
 //
 // Screen readers get the current part's caption in a polite live region and
 // every caption in a hidden list; the canvas itself is aria-hidden.
-// "Not in your video" (mode 'app') marks parts the shared video leaves out,
-// "Different in your video" parts it shows differently (`inVideo`: the share
-// plan's beat ids); "What friends see" marks the share preview.
+// The plan is the one film (FilmView): what plays here is exactly what the
+// video and the poster show, so nothing under the film marks a part as
+// different there.
 //
 // A part whose drawing throws is reported once (onBeatError) and skipped:
 // the film moves on to the next part, never freezing on a broken frame.
@@ -45,7 +45,6 @@ const BAR_BG_SOLID = COLORS.bg
 const MAX_SCALE = 4 / 3
 const HOLD_MS = 250
 const FALLBACK_STAGE = { width: 390, height: 763 }
-const NO_BEATS = new Set()
 
 const now = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now())
 const raf = (cb) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(cb) : setTimeout(() => cb(now()), 16))
@@ -113,9 +112,6 @@ export default function FilmPlayer({
   plan,
   prep,
   year,
-  mode = 'app',
-  notInVideo = NO_BEATS,
-  inVideo = NO_BEATS,
   reducedMotion = false,
   startAt = 0,
   onEnd,
@@ -157,7 +153,7 @@ export default function FilmPlayer({
 
   // The latest props for the animation loop (it outlives renders)
   const live = useRef({})
-  live.current = { plan, prep, onEnd, onBeatError, reducedMotion, mode }
+  live.current = { plan, prep, onEnd, onBeatError, reducedMotion }
 
   const currentT = useCallback(() => {
     const c = clockRef.current
@@ -394,7 +390,7 @@ export default function FilmPlayer({
 
   // Unmount: give the canvas's memory back at once. iOS Safari has a total
   // canvas budget, the frame can be 1080 x 1920, and a player is mounted
-  // again for every replay and "Preview what friends see" (verify round 3)
+  // again for every replay (verify round 3)
   useEffect(() => {
     const canvas = canvasRef.current
     return () => releaseCanvas(canvas)
@@ -502,11 +498,6 @@ export default function FilmPlayer({
   }
 
   const beat = beats[Math.min(index, lastIndex)] || null
-  // (a part the video still has, shown differently: the map with fewer
-  // pins, a private hero with its score only; verify round 3)
-  const chip = mode === 'preview'
-    ? 'What friends see'
-    : (beat && notInVideo?.has?.(beat.id) ? (inVideo?.has?.(beat.id) ? 'Different in your video' : 'Not in your video') : null)
   const caption = beat?.caption || ''
   const barStyle = { backgroundColor: BAR_BG, height: BAR_PX }
   const bottomBarStyle = { backgroundColor: layout.solidBottomBar ? BAR_BG_SOLID : BAR_BG, height: BAR_PX }
@@ -602,7 +593,7 @@ export default function FilmPlayer({
           </div>
         </div>
 
-        {/* Bottom bar: Back, the chip, Next */}
+        {/* Bottom bar: Back and Next */}
         <div className="absolute bottom-0 inset-x-0 z-10 flex items-center justify-between px-1" style={bottomBarStyle} data-testid="film-bottom-bar">
           <button
             type="button"
@@ -611,11 +602,6 @@ export default function FilmPlayer({
           >
             ‹ Back
           </button>
-          {chip && (
-            <span className="px-2.5 py-1 rounded-full bg-green-50 border border-green-200 text-[13px] font-semibold text-green-800 whitespace-nowrap">
-              {chip}
-            </span>
-          )}
           <button
             type="button"
             onClick={next}

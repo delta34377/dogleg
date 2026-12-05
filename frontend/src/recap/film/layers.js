@@ -1,7 +1,7 @@
 // The shared layer cache (SPEC 5.5 "Performance"): static pictures painted
 // once into offscreen canvases and reused frame after frame. At most `max`
-// (3) canvases are alive in total, across the app and share films and every
-// scale; the oldest is evicted and released (width = height = 0, which frees
+// (3) canvases are alive in total, across every film made in a view (a
+// switch makes it again) and every scale; the oldest is evicted and released (width = height = 0, which frees
 // its memory at once on iOS). Text is never painted into a layer, so every
 // string still goes through the frame's own ctx.
 

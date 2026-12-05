@@ -13,11 +13,12 @@ import { normalizeWrap } from '../../recap/normalizeWrap'
 import { loadPhotos, releasePhotos, warmPhotos } from '../../recap/film/photoLoader'
 import { installCanvasMock } from '../../recap/__fixtures__/recordingCtx'
 
-// The end screen: the poster, the three share switches, the share buttons
-// and their fallbacks. First on its own (props in, taps out), then inside
-// the real film (FilmView with the real engine and persona data), where
-// the switches re-plan the share film and the video is made (exportFilm and
-// renderPoster are mocked: the engine has their own tests).
+// The end screen: the poster, the switches, the share buttons and their
+// fallbacks. First on its own (props in, taps out), then inside the real
+// film (FilmView with the real engine and persona data), where a switch
+// makes the one film again (the poster, the video and what Watch again
+// plays) and the video is made (exportFilm and renderPoster are mocked:
+// the engine has their own tests).
 jest.mock('../../utils/track', () => ({ trackEvent: jest.fn() }))
 jest.mock('../../utils/monitoring', () => ({ reportError: jest.fn() }))
 jest.mock('../../services/recapService', () => ({
@@ -94,7 +95,6 @@ function renderEnd(props = {}) {
     onToggle: jest.fn(),
     onWatchAgain: jest.fn(),
     onDone: jest.fn(),
-    onPreview: jest.fn(),
     onMakeAgain: jest.fn(),
     onTryVideoAgain: jest.fn(),
   }
@@ -121,7 +121,7 @@ function renderEnd(props = {}) {
   return { ...handlers, ...utils, props: all }
 }
 
-const primary = () => screen.getByRole('button', { name: /^(Send to my golf group|Getting your video ready… \d+%)$/ })
+const primary = () => screen.getByRole('button', { name: /^(Save or share (your video|the poster)|Getting your video ready… \d+%)$/ })
 
 describe('on its own', () => {
   test('the real poster, at full size, with the end of the film as its description', () => {
@@ -129,15 +129,68 @@ describe('on its own', () => {
     expect(screen.getByRole('heading', { name: 'Your 2026 film' })).toBeInTheDocument()
     const img = screen.getByRole('img', { name: "The end of your 2026 film: That's my 2026. Make your own year in golf at www.dogleg.io/j/alex_fairway/r." })
     expect(img).toHaveAttribute('src', 'blob:poster')
-    expect(screen.getByText('What you share shows your own golf: no friends\' names, and from a private round only its numbers and its month. Nothing is posted unless you share it.')).toBeInTheDocument()
+    expect(screen.getByText('What you share is this film as you set it here, private rounds included: their course, day, scorecard, photo and map pin. Watch again to see it. Apart from what your photos show, it never shows other golfers. Nothing is posted unless you share it.')).toBeInTheDocument()
     expect(screen.getByText(/Posting to Instagram\? Save the video \(or the poster\), then post it from Instagram, and add your link with the Link sticker\./)).toBeInTheDocument()
+  })
+
+  // Where no video can be made, only the poster (the film's last frame) is
+  // shared: the legend, the note and the Instagram line never promise a
+  // video, and the Photos line says the photos are never in the poster
+  // (review of the one film)
+  test.each([
+    ['the video setting off, or the lite film', { videoPossible: false }],
+    ['a phone that can\'t make one', { video: { status: 'unsupported', progress: 0, file: null, res: null } }],
+    ['a video that failed', { video: { status: 'failed', progress: 0, file: null, res: null } }],
+  ])('poster only (%s): the end screen says what is shared is the poster', (_, props) => {
+    renderEnd({ listed: { ...ALL_LISTED, photos: true }, ...props })
+    expect(screen.getByRole('group', { name: 'In your film' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'In your video and poster' })).not.toBeInTheDocument()
+    expect(screen.getByText('What you share is the poster, the last frame of this film as you set it here: your numbers, private rounds included, never a course, a day or a photo. Watch again to see the film. It never shows other golfers. Nothing is posted unless you share it.')).toBeInTheDocument()
+    expect(screen.getByText(/^Posting to Instagram\? Save the poster, then post it from Instagram, and add your link with the Link sticker\./)).toBeInTheDocument()
+    expect(screen.getByText('In the film only, never the poster. A photo can show where you played, or who with.')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/Save the video|scorecard, photo and map pin|Video only\./)
+  })
+
+  test('a video on its way or ready: the end screen says the video and the poster', () => {
+    for (const video of [
+      { status: 'probing', progress: 0, file: null, res: null },
+      { status: 'encoding', progress: 0.4, file: null, res: null },
+      { status: 'ready', progress: 1, file: MP4, res: 1080 },
+    ]) {
+      const { unmount } = renderEnd({ video })
+      expect(screen.getByRole('group', { name: 'In your video and poster' })).toBeInTheDocument()
+      expect(screen.getByText(/^Posting to Instagram\? Save the video \(or the poster\)/)).toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  // "Watch again" tapped while the film is made again after a switch: the
+  // button says so (busy), and a polite line tells a screen reader (review
+  // of the one film: the tap looked dead for seconds)
+  test('Watch again while the film is made again: busy, and says so', () => {
+    const { onWatchAgain, rerender, props } = renderEnd()
+    const again = screen.getByRole('button', { name: 'Watch again' })
+    expect(again).not.toHaveAttribute('aria-busy')
+    fireEvent.click(again)
+    expect(onWatchAgain).toHaveBeenCalledTimes(1)
+    rerender(
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes>
+          <Route path="/recap" element={<EndScreen {...props} replayWaiting />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const busy = screen.getByRole('button', { name: 'Getting your film ready…' })
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByText('Getting your film ready. It plays as soon as it is ready.')).toBeInTheDocument()
   })
 
   test('the share buttons come right under the poster, before the switches (above the fold on a small phone)', () => {
     renderEnd({ video: { status: 'failed', progress: 0, file: null, res: null } })
     const img = screen.getByRole('img', { name: /^The end of your 2026 film/ })
     const actions = screen.getByTestId('end-share-actions')
-    const fieldset = screen.getByRole('group', { name: 'In your video and poster' })
+    // (a video that failed: only the poster is shared)
+    const fieldset = screen.getByRole('group', { name: 'In your film' })
     const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     expect(follows(img, actions)).toBe(true)
     expect(actions).toContainElement(primary())
@@ -189,7 +242,7 @@ describe('on its own', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(primary()).toHaveTextContent('Send to my golf group')
+    expect(primary()).toHaveTextContent('Save or share your video')
     expect(primary()).toBeEnabled()
     fireEvent.click(primary())
     expect(share).toHaveBeenCalledTimes(2)
@@ -218,7 +271,7 @@ describe('on its own', () => {
     renderEnd({ video: { status: 'ready', progress: 1, file: MP4, res: 1080 } })
     fireEvent.click(primary())
     expect(share).toHaveBeenCalledTimes(1)
-    for (const name of ['Send to my golf group', 'Share the poster', 'Send my link', 'Copy link']) {
+    for (const name of ['Save or share your video', 'Share the poster', 'Send my link', 'Copy link']) {
       expect(screen.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true')
       fireEvent.click(screen.getByRole('button', { name }))
     }
@@ -317,9 +370,22 @@ describe('on its own', () => {
 
   test('a phone that can\'t make video: just the poster, no duplicate button, no note', () => {
     renderEnd({ video: { status: 'unsupported', progress: 0, file: null, res: null } })
-    expect(primary()).toHaveTextContent('Send to my golf group')
+    expect(primary()).toHaveTextContent('Save or share the poster')
     expect(screen.queryByRole('button', { name: 'Share the poster' })).not.toBeInTheDocument()
     expect(screen.queryByText(/couldn't/)).not.toBeInTheDocument()
+  })
+
+  test('the primary says what it gives: the video, else the poster, else (no poster at all) the link, once', () => {
+    setNavigator({ share: jest.fn().mockResolvedValue(undefined), canShare: jest.fn(() => true) })
+    const { unmount } = renderEnd({ video: { status: 'ready', progress: 1, file: MP4, res: 1080 } })
+    expect(primary()).toHaveTextContent('Save or share your video')
+    unmount()
+    const view = renderEnd({ video: { status: 'unsupported', progress: 0, file: null, res: null } })
+    expect(primary()).toHaveTextContent('Save or share the poster')
+    view.unmount()
+    renderEnd({ poster: { status: 'fallback', blob: null, url: null } })
+    expect(screen.queryByRole('button', { name: /^Save or share/ })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Send my link' })).toHaveLength(1)
   })
 
   test('Send my link: the share sheet with the link alone, else the clipboard, else a box to copy from', async () => {
@@ -403,15 +469,17 @@ describe('on its own', () => {
     expect(screen.queryByRole('button', { name: 'Add past rounds →' })).not.toBeInTheDocument()
   })
 
-  test('Preview, Watch again and Done', () => {
-    const { onPreview, onWatchAgain, onDone } = renderEnd()
-    fireEvent.click(screen.getByRole('button', { name: 'Preview what friends see' }))
-    expect(onPreview).toHaveBeenCalledTimes(1)
-    expect(trackEvent).toHaveBeenCalledWith('recap_preview_friends', { year: 2026 })
+  // One film (founder, 2026-12-05): what plays is what is sent, so there is
+  // no preview of "what friends see"
+  test('Watch again and Done; no preview', () => {
+    const { onWatchAgain, onDone } = renderEnd()
+    expect(screen.queryByRole('button', { name: /Preview/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/what friends see/i)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
     expect(onWatchAgain).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(onDone).toHaveBeenCalledTimes(1)
+    expect(trackEvent.mock.calls.map((c) => c[0])).not.toContain('recap_preview_friends')
   })
 })
 
@@ -456,14 +524,13 @@ describe('inside the film', () => {
     exportFilm.mockImplementation(() => new Promise(() => {}))
   })
 
-  test('"Your handicap" is on by default; off takes the handicap part and cell out of the share film, and stays listed', async () => {
+  test('"Your handicap" is on by default; off takes the handicap part and cell out of the film, and stays listed', async () => {
     await openFilm('typical')
     await toEnd()
     await waitFor(() => expect(renderPoster).toHaveBeenCalledTimes(1))
-    expect(lastPosterPlan().audience).toBe('share')
     expect(beatIds(lastPosterPlan())).toContain('handicap')
-    // (typical has no 1 January index: a first handicap in the share film,
-    // under HANDICAP with no arrow; final pass round 5)
+    // (typical: HANDICAP with its ↓2.1, never FIRST HANDICAP; final pass
+    // round 5)
     expect(endLabels(lastPosterPlan())).toContain('HANDICAP')
     expect(endLabels(lastPosterPlan())).not.toContain('FIRST HANDICAP')
     const handicap = screen.getByRole('switch', { name: 'Your handicap' })
@@ -509,7 +576,7 @@ describe('inside the film', () => {
     expect(screen.getByRole('switch', { name: 'Map' })).not.toBeChecked()
   })
 
-  test('Photos is on by default; off takes the photos part out of the share film and changes nothing else; its photos load early and are let go on close', async () => {
+  test('Photos is on by default; off takes the photos part out of the film and changes nothing else; its photos load early and are let go on close', async () => {
     loadPhotos.mockImplementation(async (items) => items.map(() => ({ canvas: { width: 480, height: 360 }, w: 480, h: 360 })))
     const raw = rawWithPhotos('typical')
     raw.wrap.settings = { video: false }
@@ -545,7 +612,7 @@ describe('inside the film', () => {
     expect(releasePhotos).toHaveBeenCalled()
   })
 
-  test('the video starts when the end screen opens (not before), from the share film', async () => {
+  test('the video starts when the end screen opens (not before), from the very plan the poster is drawn from', async () => {
     await openFilm('typical', { video: true })
     // the whole film played: nothing encoded yet
     await waitFor(() => expect(renderPoster).toHaveBeenCalled())
@@ -555,7 +622,8 @@ describe('inside the film', () => {
     await waitFor(() => expect(exportFilm).toHaveBeenCalledTimes(1))
     expect(probeVideo).toHaveBeenCalledTimes(1)
     const options = exportFilm.mock.calls[0][0]
-    expect(options.plan.audience).toBe('share')
+    expect(options.plan).toBe(lastPosterPlan())
+    expect(options.prep).toBe(renderPoster.mock.calls[renderPoster.mock.calls.length - 1][1])
     expect(options.year).toBe(2026)
     expect(options.size).toMatchObject({ ok: true, width: 1080 })
     expect(options.signal.aborted).toBe(false)
@@ -572,7 +640,7 @@ describe('inside the film', () => {
     exportFilm.mockResolvedValue(Object.defineProperty(new File(['mp4'], 'dogleg-2026.mp4', { type: 'video/mp4' }), 'res', { value: 1080 }))
     await openFilm('typical', { video: true })
     await toEnd()
-    await waitFor(() => expect(primary()).toHaveTextContent('Send to my golf group'))
+    await waitFor(() => expect(primary()).toHaveTextContent('Save or share your video'))
     fireEvent.click(primary())
     expect(share).toHaveBeenCalledTimes(1)
     const payload = share.mock.calls[0][0]
@@ -590,7 +658,7 @@ describe('inside the film', () => {
     await openFilm('typical', { video: true })
     await toEnd()
     expect(await screen.findByText("Your phone couldn't make the video. The poster has the same ending.")).toBeInTheDocument()
-    expect(primary()).toHaveTextContent('Send to my golf group')
+    expect(primary()).toHaveTextContent('Save or share the poster')
     expect(primary()).toBeEnabled()
     expect(trackEvent).toHaveBeenCalledWith('recap_video', expect.objectContaining({ ok: false, stage: 'encode' }))
   })
@@ -611,11 +679,11 @@ describe('inside the film', () => {
     expect(signal.aborted).toBe(true)
     expect(await screen.findByText("Your phone couldn't make the video. The poster has the same ending.")).toBeInTheDocument()
     expect(primary()).toBeEnabled()
-    expect(primary()).toHaveTextContent('Send to my golf group')
+    expect(primary()).toHaveTextContent('Save or share the poster')
     expect(trackEvent).toHaveBeenCalledWith('recap_video', expect.objectContaining({ ok: false, stage: 'encode' }))
   })
 
-  test('the watchdog doesn\'t count the time a preview plays (the encode waits then)', async () => {
+  test('the watchdog doesn\'t count the time Watch again plays (the encode waits then)', async () => {
     await openFilm('typical', { video: true })
     await waitFor(() => expect(renderPoster).toHaveBeenCalled())
     jest.useFakeTimers()
@@ -623,8 +691,8 @@ describe('inside the film', () => {
     await waitFor(() => expect(exportFilm).toHaveBeenCalledTimes(1))
     const { signal, waitIfPaused } = exportFilm.mock.calls[0][0]
     let resumed = false
-    fireEvent.click(screen.getByRole('button', { name: 'Preview what friends see' }))
-    expect(await screen.findByText('What friends see')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
+    expect(await screen.findByTestId('film-canvas')).toBeInTheDocument()
     waitIfPaused().then(() => { resumed = true })
     fireEvent.click(screen.getByRole('button', { name: 'Pause film' }))
     act(() => { jest.advanceTimersByTime(30000) })
@@ -685,13 +753,14 @@ describe('inside the film', () => {
     expect(primary()).toHaveTextContent('Getting your video ready… 0%')
   })
 
-  test('Preview what friends see plays the share film, then comes back', async () => {
+  test('Watch again plays the film the poster is drawn from, then comes back', async () => {
     await openFilm('typical')
     await toEnd()
     await waitFor(() => expect(renderPoster).toHaveBeenCalled())
-    fireEvent.click(screen.getByRole('button', { name: 'Preview what friends see' }))
-    expect(await screen.findByText('What friends see')).toBeInTheDocument()
-    expect(screen.getByTestId('film-canvas')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
+    expect(await screen.findByTestId('film-canvas')).toBeInTheDocument()
+    const list = within(screen.getByRole('list', { name: 'The film, part by part' })).getAllByRole('listitem').map((li) => li.textContent)
+    expect(list).toEqual(lastPosterPlan().captions)
     await toEnd()
     expect(screen.getByRole('heading', { name: 'Your 2026 film' })).toBeInTheDocument()
   })

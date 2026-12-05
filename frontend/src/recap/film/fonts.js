@@ -11,6 +11,12 @@
 // The dog (art/dogleg-dog.png: public/icon-512.png cut out of its white
 // square, 400 px, 25 KB) is imported from src the same way. It is the
 // film's `logo`: the cover and the end card draw it; null on failure.
+//
+// loadFilmAssets is started by the page as it opens (YearRecap, through
+// FilmView warmFilmAssets), while the year's data loads, and FilmView's own
+// call gets the same promise: one load, kept once it has both the face and
+// the dog. One that fell back (the face or the dog failed or was late) is
+// not kept: the next call tries again, as each film did before.
 
 import displayFontUrl from './fonts/Outfit-ExtraBold.woff2'
 import dogUrl from './art/dogleg-dog.png'
@@ -71,10 +77,25 @@ export function loadImage(src, { timeoutMs = ASSET_TIMEOUT_MS } = {}) {
   })
 }
 
-export async function loadFilmAssets({ timeoutMs = ASSET_TIMEOUT_MS } = {}) {
-  const [fonts, logo] = await Promise.all([
+// The promise of { fonts, logo }: while it loads, and once it has both
+let assets = null
+
+// The film's fonts and the dog, { fonts, logo }; never rejects. Every call
+// while one is loading, or after one got both, shares it (timeoutMs is the
+// first call's)
+export function loadFilmAssets({ timeoutMs = ASSET_TIMEOUT_MS } = {}) {
+  if (assets) return assets
+  const loading = Promise.all([
     loadFilmFonts({ timeoutMs }),
     loadImage(dogUrl, { timeoutMs }),
-  ])
-  return { fonts, logo }
+  ]).then(([fonts, logo]) => {
+    // (a fallback is not kept: the next film tries again)
+    if ((fonts.display !== DISPLAY_STACK || !logo) && assets === loading) assets = null
+    return { fonts, logo }
+  }, () => {
+    if (assets === loading) assets = null
+    return { fonts: { ...FALLBACK }, logo: null }
+  })
+  assets = loading
+  return loading
 }

@@ -334,7 +334,9 @@ function buildV1(rounds, { handicap, extra = {} }) {
       if (s === null) return
       holeCounts.holes_with_scores += 1
       const kind = classifyHole(s, r.pars ? r.pars[k] : null)
-      if (kind === 'ace') holeCounts.aces += 1
+      // (as get_year_recap: an eagle is two or more under par, so a hole
+      // in one is counted among the eagles too, and among the aces)
+      if (kind === 'ace') { holeCounts.aces += 1; holeCounts.eagles += 1 }
       if (kind === 'eagle') holeCounts.eagles += 1
       if (kind === 'birdie') { holeCounts.birdies += 1; b += 1 }
       if (kind === 'par') holeCounts.pars += 1

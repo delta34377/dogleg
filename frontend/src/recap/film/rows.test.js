@@ -36,9 +36,9 @@ describe('every shot: the season as towers of rounds', () => {
   })
 
   test('the shots beat names no course and carries no hole scores', () => {
-    for (const id of ['backfill', 'typical', 'rich', 'v1Only']) {
-      for (const audience of ['app', 'share']) {
-        const beat = planOf(id, audience).beats.find((b) => b.id === 'shots')
+    for (const id of ['backfill', 'typical', 'rich', 'richPrivate', 'allPrivate', 'v1Only']) {
+      for (const toggles of [undefined, { courseNames: false }]) {
+        const beat = planOf(id, toggles).beats.find((b) => b.id === 'shots')
         if (!beat) continue
         const json = JSON.stringify(beat.data)
         expect(json).not.toMatch(/"scores"/)
@@ -52,9 +52,9 @@ describe('every shot: the season as towers of rounds', () => {
   })
 
   test('the footer says rounds and months, never the old "rounds · holes"', () => {
-    const typical = planFilm(filmOf('typical'), { audience: 'app' }).beats.find((b) => b.id === 'shots')
+    const typical = planFilm(filmOf('typical')).beats.find((b) => b.id === 'shots')
     expect(typical.data.footer).toBe('11 rounds in 9 months')
-    const backfill = planFilm(filmOf('backfill'), { audience: 'app' }).beats.find((b) => b.id === 'shots')
+    const backfill = planFilm(filmOf('backfill')).beats.find((b) => b.id === 'shots')
     expect(backfill.data.footer).toMatch(/^4 rounds in [A-Z][a-z]+$/)
     expect(typical.data.footer).not.toContain('·')
   })
@@ -98,7 +98,7 @@ describe('every shot: the season as towers of rounds', () => {
   // every stroke in one band) read as TV static; the end card has none
   test('the end card has no season print', () => {
     for (const id of ['typical', 'thinTotal', 'thinHbh', 'backfill', 'v1Only']) {
-      const end = planFilm(filmOf(id), { audience: 'app' }).beats.find((b) => b.id === 'end').data
+      const end = planFilm(filmOf(id)).beats.find((b) => b.id === 'end').data
       expect(end.print).toBeUndefined()
     }
   })

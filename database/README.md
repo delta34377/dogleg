@@ -1261,20 +1261,20 @@ database never receives the video or the picture.
   clubs row, the name and state typed on its public rounds when it has
   any; a course row's typed names likewise) they played, at most 40 of
   each; the handicap index after each day with a rated round (at most 60
-  points: with more such days, each month's last one, which the shared
-  film's one-point-per-month chart needs, and 49 spread evenly); their
+  points: with more such days, each month's last one and 49 spread
+  evenly); their
   sign-up date and how many rounds they had before that year; and the
   video switch below. The `wrap` part reads only the caller's own
   rounds (those of that year, and for "rounds before that year" and the
   handicap index their earlier ones too; never one a moderator hid; their own private rounds
-  are in it, flagged, because only they see the film in the app and the
-  app leaves private rounds' names, dates and cards out of anything
-  shared), the public course list, their own profile and the switch.
+  are in it, flagged: the film shows them like any other round, and what
+  the golfer watches is what they share, less what they switch off on the
+  end screen), the public course list, their own profile and the switch.
   Never: playing partners or claim links, reactions, comments, follows,
   invites, captions, tee times or any time of day, another golfer's
   photo, or anything about another golfer. (A round's own photo is in it,
-  a private round's too: the app shows a private round's photo only in the
-  golfer's own film, never in the video.) **The v1 keys are `get_year_recap`'s, unchanged**,
+  a private round's too: the film and its video show it unless the golfer
+  switches Photos off.) **The v1 keys are `get_year_recap`'s, unchanged**,
   so they still include the biggest fan and the top playing partner
   (usernames, names and avatars) and the reactions, comments, fans and
   invite counts: the film never reads them (`recap/derive.js` copies none
@@ -1340,18 +1340,21 @@ the version already installed, with the video switch as it was).
 
 The film's "My year in photos" page (a pile of the golfer's round photos,
 just before the end card, with a **Photos** switch on the end screen) needs
-each round's photo from `get_year_wrap`. The version of `year_wrap.sql`
-pasted on 2026-12-03 doesn't send them, so until the new one is pasted the
-page and its switch simply never appear, for anyone. **Paste the new
-`year_wrap.sql` with the app release that has the photos page** (either
-order works: the app without the SQL shows no photos page; the SQL without
-the app sends a photo address the old app ignores).
+each round's photo from `get_year_wrap`. **Applied on 2026-12-04**
+(Pacific time), right after the app release that has the photos page
+(PR #28) was live: the report said `self-test | ok`, `video switch | true`
+and `get_year_wrap | ok`, and both checks below passed (every photo
+address starts with the project's own address). The version pasted on
+2026-12-03 didn't send photos; with it the page and its switch simply
+never appear (either order works: the app without the SQL shows no photos
+page; the SQL without the app sends a photo address the old app ignores).
 
 What changes: each round in `wrap.rounds` gets one more field, `photo`
 (the round's `photo_url`, or null). Only the caller's own rounds, never a
 hidden one, never another golfer's photo; a private round's photo is sent
-(only the golfer sees it, in their own film; the app never puts it in the
-video). Nothing else changes; the report at the end is the same.
+(the film shows it like any other round's, in the video too, unless the
+golfer switches Photos off). Nothing else changes; the report at the end
+is the same.
 
 After pasting, check that it is in (read-only; 1 row, `true`):
 
@@ -1423,27 +1426,40 @@ including one that fails halfway.
 ### After launch: the founder's phone check
 
 Right after the release, on your own iPhone, **in the installed Dogleg app
-and in Safari**:
+and in Safari**. (Since the one-film release of 2026-12-05:
+the button that used to say "Send to my golf group" says **Save or share
+your video**, and the video is exactly the film you watched.)
 
-1. Open `/recap`, watch the film to the end, and wait for **Send to my
-   golf group** (under about 30 seconds; it says "Getting your video
-   ready… n%" meanwhile, and **Share the poster** works while you wait).
-2. Tap it: the share sheet should offer **Save Video, Messages, Instagram,
-   Facebook and WhatsApp**.
-3. **Save Video**, then play it in Photos: it plays, it is silent, and the
-   last frame is the poster.
-4. Send it to yourself in **Messages** and in **WhatsApp**.
-5. Post it as an **Instagram Story** from Instagram (Save, then post from
+1. Open `/recap`: the film should start within a few seconds. Watch it to
+   the end, and wait for **Save or share your video** (under about 30
+   seconds; it says "Getting your video ready… n%" meanwhile, and **Share
+   the poster** works while you wait).
+2. One film: nowhere in the film or on the end screen does anything say
+   "Different in your video", "Not in your video" or "What friends see",
+   and there is no "Preview what friends see" button. Under the switches
+   it says **In your video and poster**.
+3. Tap **Save or share your video**: the share sheet should offer **Save
+   Video, Messages, Instagram, Facebook and WhatsApp**.
+4. **Save Video**, then play it in Photos: it plays, it is silent, it is
+   the film you just watched (the same parts, your best round's course,
+   day and scorecard, its Dogleg Score pill if it has one, the map with
+   its names, your photos), and the last frame is the poster.
+5. Back on the end screen, switch **Course names** off and tap **Watch
+   again** at once: it says "Getting your film ready…" for a moment, then
+   plays the film with no course or club names and no names or dates on
+   the map. Wait for **Save or share your video** again, save it: the
+   video has no names either. Switch Course names back on.
+6. Send it to yourself in **Messages** and in **WhatsApp**.
+7. Post it as an **Instagram Story** from Instagram (Save, then post from
    Instagram).
-6. Check that the big year on the first frame and the big numbers are in
+8. Check that the big year on the first frame and the big numbers are in
    the film's own display face, in the film, the video and the poster.
-   Since the "Daylight" release (on `claude/sleepy-carson-xx3ek6`, not live
-   on 2026-12-03) that is the **heavy, rounded Outfit face**, the same as
+   Since the "Daylight" release (PR #27, live since 2026-12-04) that is the **heavy, rounded Outfit face**, the same as
    "A year of golf, drawn." in the link preview picture
    (`og-recap-v2.png`), not the phone's own bold system font. Before it
    (the first release, live since 2026-12-03) it is the **thin,
    high-contrast serif** (not a heavy Georgia-looking face).
-7. Lock the phone while it says "Getting your video ready" and unlock it:
+9. Lock the phone while it says "Getting your video ready" and unlock it:
    it starts again by itself.
 
 If any step fails in a way you don't want golfers to see, run the kill

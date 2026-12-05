@@ -15,7 +15,7 @@ afterEach(() => {
 describe('validatePlan', () => {
   test('a clean plan has nothing to drop', async () => {
     for (const id of ['typical', 'rich', 'thinHbh', 'v1Bare']) {
-      const plan = planOf(id, 'share')
+      const plan = planOf(id)
       expect(validatePlan(plan, await prepOf(plan))).toEqual([])
     }
   })

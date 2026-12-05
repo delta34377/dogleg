@@ -2,11 +2,11 @@
 // Playwright sheets cover the look, these pin down what is said).
 
 import { DEFAULT_TOGGLES, MIN_TEXT_U, XF } from '../contracts'
-import { cardBlocks } from '../plan'
+import { cardBlocks, planFilm } from '../plan'
 import { COLORS } from './theme'
 import { formatCount } from '../format'
 import { calls, createRecordingCtx, fontPx, installCanvasMock, texts, textsWithFonts } from '../__fixtures__/recordingCtx'
-import { TEST_FONTS, planOf, prepOf } from '../__fixtures__/films'
+import { TEST_FONTS, filmOf, planOf, prepOf } from '../__fixtures__/films'
 import { drawFilm } from './drawFilm'
 import { stillTime } from './timeline'
 import { BEATS } from './beats'
@@ -25,8 +25,9 @@ let mock
 beforeAll(() => { mock = installCanvasMock() })
 afterAll(() => mock.restore())
 
-async function stills(id, audience = 'app', toggles = DEFAULT_TOGGLES) {
-  const plan = planOf(id, audience, toggles)
+// The film's parts at their still times (one film: what plays is the video)
+async function stills(id, toggles = DEFAULT_TOGGLES) {
+  const plan = planOf(id, toggles)
   const prep = await prepOf(plan)
   const out = {}
   for (const b of plan.beats) {
@@ -79,8 +80,8 @@ test('typical', async () => {
     '14.0', '↓2.1', 'HANDICAP', '968', 'SHOTS', 'Make your own year in golf', 'www.dogleg.io/j/alex_fairway/r'])
 })
 
-test('typical in share with names off: no names, the date of the best round stays', async () => {
-  const s = await stills('typical', 'share', { ...DEFAULT_TOGGLES, courseNames: false })
+test('typical with names off: no names, the date of the best round stays', async () => {
+  const s = await stills('typical', { ...DEFAULT_TOGGLES, courseNames: false })
   expect(s.best).toEqual(['Best round', '80', '+8', 'Sep 13', ...WM])
   expect(s.birdies).toEqual(['2', 'birdies', '1', '13', 'Birdie on the hardest hole on the course', ...WM])
   expect(s.courses).toEqual(['4 courses', 'In Arizona', '4 rounds', '3 rounds', '2 rounds', '2 rounds', ...WM])
@@ -106,11 +107,8 @@ test('rich', async () => {
 })
 
 test('B6 upIndex: neutral, with the chart and the season low', async () => {
-  const s = await stills('upIndex', 'share')
-  // (no "Low" in the shared film: its lowest month end is not the season
-  // low; final pass round 5. The golfer's own film keeps it)
-  expect(s.handicap).toEqual(['13.4', 'handicap index', 'JAN', 'NOV', '12.0', '13.4', 'From 12.0 in January', ...WM])
-  expect((await stills('upIndex')).handicap).toContain('Low 11.6')
+  const s = await stills('upIndex')
+  expect(s.handicap).toEqual(expect.arrayContaining(['13.4', 'handicap index', 'JAN', 'NOV', '12.0', 'From 12.0 in January', 'Low 11.6', ...WM]))
   expect(s.end).toContain('HANDICAP')
   expect(s.end).not.toContain('↓1.4')
 })
@@ -140,23 +138,20 @@ test('B6 firstBuilt and the other short versions', async () => {
   expect(rule[1]).toBe(wraps ? 373.5 : 359.5)
 })
 
-test('the map, mapMixed: app vs share', async () => {
-  const app = await stills('mapMixed', 'app')
-  expect(app.map).toEqual(expect.arrayContaining(['4 courses', 'Papago', 'Starr Pass', 'Coyote Hills', 'Farthest from Papago:', 'Coyote Hills, 344 miles']))
-  const share = await stills('mapMixed', 'share')
-  // (the share-safe rule: the video counts the clubs with public rounds)
-  expect(share.map).toEqual(expect.arrayContaining(['3 courses', 'Papago', 'Starr Pass', 'Farthest apart:', 'Papago and Starr Pass, 101 miles']))
-  expect(share.map.join(' ')).not.toMatch(/Farthest from|within 25 miles of/)
-  expect(share.map.join(' ')).not.toContain('Coyote')
-  const named = share.map.filter((t) => / · /.test(t) && !t.startsWith('@'))
-  expect(named.length).toBeLessThanOrEqual(1)
+test('the map, mapMixed: a private-only club like any other; names off', async () => {
+  const s = await stills('mapMixed')
+  // (one film: Coyote Hills, played only in a private round, is a pin and
+  // the end line's club, and counts)
+  expect(s.map).toEqual(expect.arrayContaining(['4 courses', 'Papago', 'Starr Pass', 'Coyote Hills', 'Farthest from Papago:', 'Coyote Hills, 344 miles']))
+  const off = await stills('mapMixed', { ...DEFAULT_TOGGLES, courseNames: false })
+  expect(off.map).toEqual(['4 courses', ...WM])
 })
 
 // Verify round 3: the state borders (and the Mexico border) ran past the map
 // box over the title, the replay caption and the watermark
 // Final pass round 1: the map's end line ("Farthest apart: ...") was fully
-// in for 0.65 s (fade in by 6.0 s, cross-fade out from 6.65 s): the shared
-// video can't be paused, so it must read for at least 1.5 s
+// in for 0.65 s (fade in by 6.0 s, cross-fade out from 6.65 s): the video
+// can't be paused, so it must read for at least 1.5 s
 describe('the map end line stays readable', () => {
   // the effective alpha of every fillText (save / restore / set:globalAlpha)
   const alphaTexts = (log) => {
@@ -172,8 +167,8 @@ describe('the map end line stays readable', () => {
     return out
   }
 
-  test.each([['rich', 'app'], ['rich', 'share'], ['typical', 'app'], ['typical', 'share'], ['mapMixed', 'share'], ['twoClubs', 'app']])('%s, %s: fully in for at least 1.5 s', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['rich', 'typical', 'mapMixed', 'twoClubs'])('%s: fully in for at least 1.5 s', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'map')
     expect(beat).toBeTruthy()
     const prep = await prepOf(plan)
@@ -192,9 +187,8 @@ describe('the map end line stays readable', () => {
 
   // ... and so does the handicap chart's line ("Down 3.4 since January"),
   // which was fully in for 1.35 s
-  // (typical shares a first handicap, without a chart: no 1 January index)
-  test.each([['typical', 'app'], ['lateRise', 'share'], ['upIndex', 'share'], ['lateRise', 'app'], ['rich', 'share']])('%s, %s: the handicap chart line too', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['typical', 'lateRise', 'upIndex', 'rich'])('%s: the handicap chart line too', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'handicap')
     expect(beat && beat.variant).toBeTruthy()
     expect(beat.dur).toBe(5.5)
@@ -224,8 +218,8 @@ describe('the map draws its borders and arcs inside the map box only', () => {
   }
 
   // (maps that keep their land: a metro-sized one is a plain card, below)
-  test.each([['mapMixed', 'app'], ['rich', 'share'], ['rich', 'app'], ['richPrivate', 'app']])('%s, %s: every border stroke is clipped to the box', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['mapMixed', 'rich', 'richPrivate'])('%s: every border stroke is clipped to the box', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'map')
     expect(beat).toBeTruthy()
     // the layer path (a cached offscreen canvas) and the direct path
@@ -256,7 +250,7 @@ describe('the map draws its borders and arcs inside the map box only', () => {
 
   test('arcs bend to the side that keeps them in the box, in the view each is drawn in', async () => {
     for (const id of ['mapMixed', 'rich', 'typical', 'richPrivate', 'homeCourse', 'twoClubs', 'roadTrip']) {
-      const plan = planOf(id, 'app')
+      const plan = planOf(id)
       if (!plan.beats.some((b) => b.id === 'map')) continue
       const prep = await prepOf(plan)
       const { arcs, tour } = prep.byBeat.map
@@ -274,8 +268,8 @@ describe('the map draws its borders and arcs inside the map box only', () => {
   // 0 to 2 u. Read off the frames: each arc, once drawn and while it is the
   // newest (orange, full strength), is a stroke at least MIN_ARC long
   // wherever the camera rests (it shrinks only while the camera flies out)
-  test.each([['roadTrip', 'app'], ['roadTrip', 'share'], ['rich', 'app'], ['richPrivate', 'app'], ['typical', 'share'], ['mapMixed', 'app']])('%s, %s: every replayed arc is drawn at least MIN_ARC long', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['roadTrip', 'rich', 'richPrivate', 'typical', 'mapMixed'])('%s: every replayed arc is drawn at least MIN_ARC long', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'map')
     const prep = await prepOf(plan, { layers: null })
     const lens = []
@@ -302,8 +296,8 @@ describe('the map draws its borders and arcs inside the map box only', () => {
     expect(Math.min(...lens)).toBeGreaterThanOrEqual(MIN_ARC - 0.05)
   })
 
-  test.each([['roadTrip', 'app'], ['rich', 'share'], ['richPrivate', 'app'], ['typical', 'app']])('%s, %s: in every view the labels clear each other and every pin', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['roadTrip', 'rich', 'richPrivate', 'typical'])('%s: in every view the labels clear each other and every pin', async (id) => {
+    const plan = planOf(id)
     const prep = await prepOf(plan)
     const { labels, pins, tour } = prep.byBeat.map
     // the recording ctx measures 0.5 em a character
@@ -369,8 +363,8 @@ describe('the map draws its borders and arcs inside the map box only', () => {
   // green, all but vanished on the light map. Every arc stroke is at least
   // ARC_WIDTH wide; the newest is orange, the others green-700 at
   // SETTLED_ALPHA (never under 0.7) once settled
-  test.each([['roadTrip', 'app'], ['richPrivate', 'app'], ['rich', 'share'], ['typical', 'app']])('%s, %s: the replay\'s arcs stay clearly visible', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['roadTrip', 'richPrivate', 'rich', 'typical'])('%s: the replay\'s arcs stay clearly visible', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'map')
     const prep = await prepOf(plan, { layers: null })
     const arcStrokes = (t) => {
@@ -456,8 +450,8 @@ function paintOrder(ctx) {
 }
 
 describe("the best round's marks", () => {
-  test.each([['thinHbh', 'app'], ['thinHbh', 'share'], ['rich', 'share']])('%s, %s: a tint under each marked number, its line over it', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['thinHbh', 'rich'])('%s: a tint under each marked number, its line over it', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'best')
     const prep = await prepOf(plan)
     const ctx = createRecordingCtx()
@@ -571,8 +565,8 @@ describe("the best round's marks", () => {
 // The courses list (founder feedback round 2): each bar is sized from the
 // plan's own number of rounds, never read back out of the "14 rounds" text
 describe('the courses list: every bar as long as its rounds', () => {
-  test.each([['rich', 'app'], ['rich', 'share'], ['typical', 'app'], ['roadTrip', 'app'], ['twoClubs', 'share'], ['big', 'app']])('%s, %s', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['rich', 'typical', 'roadTrip', 'twoClubs', 'big'])('%s', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'courses')
     expect(beat && beat.variant).toBe('tiles')
     const tiles = beat.data.tiles.filter((t) => !t.more)
@@ -889,31 +883,29 @@ test('countUp: nothing, then 1, 2, 3 ... to the total, never a jump to 10', () =
 
 const SINGULAR = new Set(['shot', 'par', 'birdie', 'eagle', 'hole in one'])
 test.each(['typical', 'rich', 'richPrivate', 'parsOnly', 'roadTrip', 'homeCourse', 'nineTwice'])('%s: every count runs 1, 2, 3 ... with the unit singular at 1', async (id) => {
-  for (const audience of ['app', 'share']) {
-    const plan = planOf(id, audience)
-    const prep = await prepOf(plan)
-    for (const beat of plan.beats.filter((b) => ['shots', 'birdies'].includes(b.id) && !['one', 'lite'].includes(b.variant))) {
-      const total = beat.id === 'shots' ? beat.data.shots : beat.data.n ?? beat.data.p
-      const seen = []
-      for (let t = 0; t <= beat.dur; t += 1 / 30) {
-        const ctx = createRecordingCtx()
-        BEATS[beat.id].draw(ctx, t, beat, prep)
-        const items = textsWithFonts(ctx)
-        const at = items.findIndex((x) => x.px === 96)
-        if (at < 0) continue
-        const v = Number(items[at].text.replace(/,/g, ''))
-        const unit = items[at + 1].text
-        expect([beat.id, v, SINGULAR.has(unit)]).toEqual([beat.id, v, v === 1])
-        if (seen[seen.length - 1] !== v) seen.push(v)
-      }
-      // it starts low, never goes down, and ends on the total
-      expect([beat.id, seen[0] <= 2]).toEqual([beat.id, true])
-      seen.slice(1).forEach((v, i) => expect(v).toBeGreaterThan(seen[i]))
-      expect(seen[seen.length - 1]).toBe(total)
-      // the birdies: one more per circle that lands, 1 to the total, every number
-      const everyOne = beat.id === 'birdies' && beat.variant !== 'pars' && total <= 20
-      expect(seen).toEqual(everyOne ? Array.from({ length: total }, (_, k) => k + 1) : seen)
+  const plan = planOf(id)
+  const prep = await prepOf(plan)
+  for (const beat of plan.beats.filter((b) => ['shots', 'birdies'].includes(b.id) && !['one', 'lite'].includes(b.variant))) {
+    const total = beat.id === 'shots' ? beat.data.shots : beat.data.n ?? beat.data.p
+    const seen = []
+    for (let t = 0; t <= beat.dur; t += 1 / 30) {
+      const ctx = createRecordingCtx()
+      BEATS[beat.id].draw(ctx, t, beat, prep)
+      const items = textsWithFonts(ctx)
+      const at = items.findIndex((x) => x.px === 96)
+      if (at < 0) continue
+      const v = Number(items[at].text.replace(/,/g, ''))
+      const unit = items[at + 1].text
+      expect([beat.id, v, SINGULAR.has(unit)]).toEqual([beat.id, v, v === 1])
+      if (seen[seen.length - 1] !== v) seen.push(v)
     }
+    // it starts low, never goes down, and ends on the total
+    expect([beat.id, seen[0] <= 2]).toEqual([beat.id, true])
+    seen.slice(1).forEach((v, i) => expect(v).toBeGreaterThan(seen[i]))
+    expect(seen[seen.length - 1]).toBe(total)
+    // the birdies: one more per circle that lands, 1 to the total, every number
+    const everyOne = beat.id === 'birdies' && beat.variant !== 'pars' && total <= 20
+    expect(seen).toEqual(everyOne ? Array.from({ length: total }, (_, k) => k + 1) : seen)
   }
 })
 
@@ -922,8 +914,8 @@ test.each(['typical', 'rich', 'richPrivate', 'parsOnly', 'roadTrip', 'homeCourse
 // wraps instead, before " at <club>" when it can; never an ellipsis
 describe('the hole-of-the-year line is never cut short', () => {
   const LONG = 'Birdie on the 2nd-hardest hole at Raptor Course @ Grayhawk Golf Club'
-  test.each([['rich', 'app'], ['rich', 'share'], ['typical', 'app'], ['roadTrip', 'app']])('%s, %s', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['rich', 'typical', 'roadTrip'])('%s', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'birdies')
     expect(['few', 'grid']).toContain(beat.variant)
     for (const line of [beat.data.line, LONG]) {
@@ -1059,7 +1051,7 @@ describe('end card: every stat label reads with its own number, inside its own t
   const CAP = 0.72
   const LABEL_CAP = 9.4
   test.each(['typical', 'rich', 'thinHbh', 'thinTotal', 'backfill', 'upIndex', 'twoClubs', 'big', 'v1Only', 'roadTrip'])('%s', async (id) => {
-    const plan = planOf(id, 'share')
+    const plan = planOf(id)
     const end = plan.beats.find((b) => b.id === 'end')
     const prep = await prepOf(plan)
     const ctx = createRecordingCtx()
@@ -1104,7 +1096,7 @@ describe('end card: every stat label reads with its own number, inside its own t
   // Every counted cell runs 1, 2, 3 ... (eased, so thousands start low) and
   // reads singular at 1; BIRDIES & EAGLES and the scores fade in whole
   test.each(['rich', 'typical', 'roadTrip', 'thinHbh', 'parsOnly'])('%s: the counts start low, the label singular at 1', async (id) => {
-    const plan = planOf(id, 'share')
+    const plan = planOf(id)
     const end = plan.beats.find((b) => b.id === 'end')
     const prep = await prepOf(plan)
     const counted = prep.byBeat.end.tiles.filter((c) => Number.isInteger(c.count))
@@ -1136,7 +1128,7 @@ describe('end card: every stat label reads with its own number, inside its own t
   // 0.2 s before its first number. In every frame a counted tile's fill is
   // drawn, its number is too
   test.each(['typical', 'rich', 'roadTrip'])('%s: no counted tile is ever empty', async (id) => {
-    const plan = planOf(id, 'share')
+    const plan = planOf(id)
     const end = plan.beats.find((b) => b.id === 'end')
     const prep = await prepOf(plan)
     const counted = prep.byBeat.end.tiles.filter((c) => Number.isInteger(c.count))
@@ -1161,7 +1153,7 @@ describe('end card: every stat label reads with its own number, inside its own t
   })
 })
 
-// Founder feedback round 2: the poster (the share film's last frame) had
+// Founder feedback round 2: the poster (the film's last frame) had
 // 88 u of white over its header card, and the hole under the link (and on
 // the cover) ran out of the frame
 describe('the end card and the cover fill the frame; their holes sit inside it', () => {
@@ -1180,7 +1172,7 @@ describe('the end card and the cover fill the frame; their holes sit inside it',
   })
 
   test.each(['typical', 'rich', 'thinTotal', 'v1Only'])('%s: the poster has no empty band at the top or the bottom', async (id) => {
-    const plan = planOf(id, 'share')
+    const plan = planOf(id)
     const prep = await prepOf(plan)
     const ctx = createRecordingCtx()
     drawFilm(ctx, plan.total - 0.001, prep, 3, (beatId, e) => { throw e })
@@ -1202,7 +1194,7 @@ describe('the end card and the cover fill the frame; their holes sit inside it',
   })
 
   test('a 20-character handle fits the header card whole, at 15 u or more', async () => {
-    const plan = planOf('typical', 'share')
+    const plan = planOf('typical')
     const end = plan.beats.find((b) => b.id === 'end')
     const long = { ...end, data: { ...end.data, handle: '@abcdefghij_klmnopqrs' } }
     const prep = await prepOf({ ...plan, beats: plan.beats.map((b) => (b === end ? long : b)) })
@@ -1234,8 +1226,8 @@ describe('B2: towers of rounds', () => {
     return out
   }
 
-  test.each([['typical', 'app'], ['rich', 'share'], ['backfill', 'app'], ['v1Only', 'app']])('%s, %s: one block per round, standing on the ground, no per-hole bars', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['typical', 'rich', 'backfill', 'v1Only'])('%s: one block per round, standing on the ground, no per-hole bars', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'shots')
     const prep = await prepOf(plan)
     const ctx = createRecordingCtx()
@@ -1243,7 +1235,7 @@ describe('B2: towers of rounds', () => {
     const blocks = greenFills(ctx)
     const rounds = beat.data.columns.reduce((a, c) => a + c.rounds.length, 0)
     expect(blocks).toHaveLength(rounds)
-    expect(rounds).toBe(planOf(id, audience).beats.find((b) => b.id === 'shots').data.columns.flatMap((c) => c.rounds).length)
+    expect(rounds).toBe(planOf(id).beats.find((b) => b.id === 'shots').data.columns.flatMap((c) => c.rounds).length)
     // nothing narrow and per-hole: no fillRect bars at all
     expect(calls(ctx, 'fillRect')).toEqual([])
     const { geo } = prep.byBeat.shots
@@ -1273,8 +1265,8 @@ describe('B2: towers of rounds', () => {
 // ---- Birdie grid labels: never cut mid-word -----------------------------------
 
 describe('the birdie grid names each club whole', () => {
-  test.each([['rich', 'app'], ['rich', 'share'], ['richPrivate', 'app']])('%s, %s', async (id, audience) => {
-    const plan = planOf(id, audience)
+  test.each(['rich', 'richPrivate'])('%s', async (id) => {
+    const plan = planOf(id)
     const beat = plan.beats.find((b) => b.id === 'birdies')
     expect(beat.variant).toBe('grid')
     const prep = await prepOf(plan)
@@ -1311,10 +1303,19 @@ describe('the birdie grid names each club whole', () => {
   })
 })
 
-// ---- B3 on its own: a shared private best round ------------------------------
+// ---- B3 on its own: a best round with nothing under its score ----------------
 
-test('a shared private best round sits in the middle of its green card', async () => {
-  const plan = planOf('allPrivate', 'share')
+// (a best round with no course, day, card or nines: the lite film's v1 best
+// round without them; here allPrivate's best round with those taken off)
+test('a best round with no course, day or nines sits in the middle of its green card', async () => {
+  const film = filmOf('allPrivate')
+  const hero = { ...film.best.hero, on: null, courseName: null, clubName: null, displayName: null, clubShort: null }
+  const bare = {
+    ...film,
+    rounds: film.rounds.map((r) => (r.id === hero.id ? hero : r)),
+    best: { ...film.best, hasCard: false, outIn: false, dogChip: null, hero },
+  }
+  const plan = planFilm(bare)
   const beat = plan.beats.find((b) => b.id === 'best')
   expect(beat.data.course).toBeNull()
   expect(beat.data.date).toBeNull()
@@ -1324,19 +1325,25 @@ test('a shared private best round sits in the middle of its green card', async (
   // the block from the eyebrow's top to the score's baseline, centred in y 84-554
   const top = L.eyebrow - 30 * 0.72
   expect(Math.abs((top + L.score) / 2 - (84 + 470 / 2))).toBeLessThanOrEqual(1)
-  // the golfer's own film (course, date, nines) keeps its place
-  const app = await prepOf(planOf('allPrivate', 'app'))
-  expect(app.byBeat.best.L.eyebrow).toBeLessThan(L.eyebrow)
+  // a best round with its course and day (no card) keeps its place
+  const named = { ...bare, rounds: film.rounds, best: { ...bare.best, hero: film.best.hero } }
+  const withLines = await prepOf(planFilm(named))
+  expect(withLines.byBeat.best.L.eyebrow).toBeLessThan(L.eyebrow)
 })
 
-// Review of the share-safe rule, round 4: the share plan drops the Dogleg
-// Score chip, which filled the 64 u between the scorecard's foot (490 u)
-// and the green card's (554 u); the shared film showed that strip bare
-// under the card, with 22 u over the eyebrow
-test('a shared best round with its scorecard sits in the middle of its green card', async () => {
+// Review of the share-safe rule, round 4: without a Dogleg Score chip,
+// which fills the 64 u between the scorecard's foot (490 u) and the green
+// card's (554 u), that strip showed bare under the card, with 22 u over
+// the eyebrow (parsOnly's best round has no chip; rich's here with its chip
+// taken off)
+test('a best round with its scorecard and no chip sits in the middle of its green card', async () => {
   const { BEST_CARD, bestLayout } = await import('./beats/best')
-  for (const id of ['rich', 'thinHbh']) {
-    const share = planOf(id, 'share')
+  const noChip = (id) => {
+    const film = filmOf(id)
+    return planFilm(film.best.dogChip ? { ...film, best: { ...film.best, dogChip: null } } : film)
+  }
+  for (const id of ['parsOnly', 'rich', 'thinHbh']) {
+    const share = noChip(id)
     const beat = share.beats.find((b) => b.id === 'best')
     expect([id, beat.data.chip, beat.data.card.length]).toEqual([id, null, 2])
     const prep = await prepOf(share)
@@ -1357,8 +1364,9 @@ test('a shared best round with its scorecard sits in the middle of its green car
     const dy = L.cardTop - 362
     expect(L.eyebrow - 128).toBe(dy)
     expect(L.score - 282).toBe(dy)
-    // the golfer's own film, with its chip, keeps its place
-    const app = planOf(id, 'app')
+    // with its chip, it keeps its place
+    if (id === 'parsOnly') continue
+    const app = planOf(id)
     const appBeat = app.beats.find((b) => b.id === 'best')
     expect(appBeat.data.chip).toEqual(expect.any(String))
     expect(bestLayout(true, appBeat.data)).toEqual(expect.objectContaining({ eyebrow: 128, score: 282, cardTop: 362 }))
@@ -1456,7 +1464,7 @@ test('two or three clubs: bigger rows in the middle of the band, not at its top'
   // a long list still starts at the top of the band
   expect(rowsLayout(12).top - ROWS_TOP).toBeLessThanOrEqual(4)
   // twoClubs: its rows are drawn there
-  const plan = planOf('twoClubs', 'share')
+  const plan = planOf('twoClubs')
   const prep = await prepOf(plan)
   expect(prep.byBeat.courses.layout.top).toBeGreaterThan(ROWS_TOP + 60)
 })
@@ -1465,7 +1473,7 @@ test('two or three clubs: bigger rows in the middle of the band, not at its top'
 
 test('the end card\'s year steps down when the face that loaded is wider', async () => {
   const { YEAR_PX, YEAR_ROOM } = await import('./beats/end')
-  const plan = planOf('typical', 'share')
+  const plan = planOf('typical')
   const beat = plan.beats.find((b) => b.id === 'end')
   const narrow = BEATS.end.prepare(beat, { fonts: TEST_FONTS, measure: createRecordingCtx(), layers: null, basemap: null, logo: null })
   expect(narrow.yearPx).toBe(YEAR_PX)

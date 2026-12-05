@@ -109,6 +109,32 @@ export async function getYearWrap(year) {
   }
 }
 
+// The page's request for the year (YearRecap), kept here, outside React:
+// the page asks during render, and React throws away the renders of a page
+// it can't show yet (a cold open straight onto /recap draws it several
+// times while the profile loads) together with their hooks, so a request
+// kept in a hook was made again by every one of them (review of the faster
+// start: up to 4 get_year_wrap calls per opening). One request per `key`
+// (the golfer, the year and Retry): every render with that key gets the
+// same one. The page drops it once it has used it (forgetYearWrapRequest,
+// from its effect), so a later visit asks again; one that a page never
+// used (closed before it could show) is not given to a page opened more
+// than KEEP_MS later.
+const KEEP_MS = 30000
+let kept = null // { key, answer, at }
+
+export function yearWrapRequest(key, year) {
+  const now = Date.now()
+  if (kept && kept.key === key && now - kept.at >= 0 && now - kept.at < KEEP_MS) return kept
+  kept = { key, answer: getYearWrap(year), at: now }
+  return kept
+}
+
+// Forget `request` (the page has it now); with none, forget any (tests)
+export function forgetYearWrapRequest(request = null) {
+  if (!request || kept === request) kept = null
+}
+
 export const wrapService = { getYearWrap }
 
 export default getYearWrap

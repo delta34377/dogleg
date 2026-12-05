@@ -1,15 +1,13 @@
 // The map with synthetic clubs, built the way get_year_wrap builds a year:
-// the layer cache the app and share films share, the label a replay
-// caption's club wears, and where a close-up is.
+// the layer cache two films share, the label a replay caption's club wears,
+// and where a close-up is.
 
 import { buildPersona, CLUBS, COURSES, YEAR } from '../__fixtures__/personas'
-import { DEFAULT_TOGGLES } from '../contracts'
 import { TEST_FONTS } from '../__fixtures__/films'
 import { createRecordingCtx, installCanvasMock, texts } from '../__fixtures__/recordingCtx'
 import { normalizeRecap } from '../../services/recapService'
 import { normalizeWrap } from '../normalizeWrap'
 import { buildFilmData } from '../derive'
-import { forAudience } from '../audience'
 import { planFilm } from '../plan'
 import { TOUR, cameraAt, planTour, toScreen } from '../mapTour'
 import { MAP_MAX_DUR, XF } from '../contracts'
@@ -44,15 +42,17 @@ const S = (c, m, d, extra = {}) => ({ c, on: day(m, d), score: 88, ...extra })
 // ---- The layer cache: keyed by the view it paints ---------------------------
 //
 // Two chains of nearby clubs along one parallel, with a gap between them.
-// A private round on 2 January puts chain P first in the app film's tour
-// and chain Q first in the share film's: the same view index, another view.
-// The layer used to be keyed by that index, so the share film drew the
-// app film's borders there (drawn after it through the same cache)
+// A round on 2 January puts chain P first in one year's tour; without it,
+// chain Q is first: the same pins, the same view index, another view. The
+// layer used to be keyed by that index, so a film drawn after another
+// through the same cache drew the other's borders there. (Two films share
+// the cache whenever one view plays more than one: the layer cache is the
+// page's, layers.js sharedLayers)
 
 const CHAIN = { p1: -80.0, p2: -78.9, p3: -77.8, p4: -76.7, q1: -75.4, q2: -74.3, q3: -73.2, q4: -72.1 }
 Object.entries(CHAIN).forEach(([id, lng]) => club(`syn_${id}`, `Synthetic ${id.toUpperCase()} Golf Club`, 40.0, lng, 'PA'))
-const chainYear = () => year('77100001', [
-  S('syn_p1', 1, 2, { private: true }),
+const chainYear = (early = true) => year('77100001', [
+  ...(early ? [S('syn_p1', 1, 2)] : []),
   S('syn_p2', 1, 5), S('syn_p2', 1, 12), S('syn_p2', 1, 19),
   S('syn_q1', 2, 7), S('syn_q1', 2, 14),
   S('syn_q2', 3, 7),
@@ -80,24 +80,23 @@ function mapFrames(plan, prep, scale, fps = 10) {
   return out
 }
 
-test('the share film never draws a layer the app film painted for another view', async () => {
-  const film = chainYear()
-  const appPlan = planFilm(forAudience(film, 'app'), { audience: 'app' })
-  const sharePlan = planFilm(forAudience(film, 'share', DEFAULT_TOGGLES), { audience: 'share' })
+test('a film never draws a layer another film painted for another view through the same cache', async () => {
+  const firstPlan = planFilm(chainYear(true))
+  const secondPlan = planFilm(chainYear(false))
   for (const scale of [3, 2]) {
     const layers = createLayerCache(3, makeCanvas)
-    const appPrep = await prepareFilm(appPlan, { fonts: TEST_FONTS, logo: null, layers })
-    const sharePrep = await prepareFilm(sharePlan, { fonts: TEST_FONTS, logo: null, layers })
+    const firstPrep = await prepareFilm(firstPlan, { fonts: TEST_FONTS, logo: null, layers })
+    const secondPrep = await prepareFilm(secondPlan, { fonts: TEST_FONTS, logo: null, layers })
     // (the case that went wrong: the same pins, another view at the same index)
-    const a = appPrep.byBeat.map
-    const s = sharePrep.byBeat.map
+    const a = firstPrep.byBeat.map
+    const s = secondPrep.byBeat.map
     expect(a.layerKey).toBe(s.layerKey)
     const k = s.tour.views.findIndex((v, i) => i > 0 && a.tour.views[i] && viewKey(v) !== viewKey(a.tour.views[i]))
     expect(k).toBeGreaterThan(0)
-    mapFrames(appPlan, appPrep, scale)
-    const shared = mapFrames(sharePlan, sharePrep, scale)
-    const ownPrep = await prepareFilm(sharePlan, { fonts: TEST_FONTS, logo: null, layers: createLayerCache(3, makeCanvas) })
-    const own = mapFrames(sharePlan, ownPrep, scale)
+    mapFrames(firstPlan, firstPrep, scale)
+    const shared = mapFrames(secondPlan, secondPrep, scale)
+    const ownPrep = await prepareFilm(secondPlan, { fonts: TEST_FONTS, logo: null, layers: createLayerCache(3, makeCanvas) })
+    const own = mapFrames(secondPlan, ownPrep, scale)
     expect(shared.some((f) => f.length > 0)).toBe(true)
     shared.forEach((f, i) => expect(f).toEqual(own[i]))
   }
@@ -122,42 +121,40 @@ const pairYear = () => year('77100002', [
 ])
 
 test('while the replay stops at a club, the label it shares with a neighbour is the caption\'s', async () => {
-  for (const audience of ['app', 'share']) {
-    const film = pairYear()
-    const plan = planFilm(audience === 'app' ? forAudience(film, 'app') : forAudience(film, 'share', DEFAULT_TOGGLES), { audience })
-    const beat = plan.beats.find((b) => b.id === 'map')
-    const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
-    const p = prep.byBeat.map
-    const i = beat.data.stops.findIndex((st) => st.clubKey === 'club-syn_dunes')
-    expect(i).toBeGreaterThan(0)
-    expect(beat.data.stops[i].caption).toMatch(/Dunes$/)
-    // from the stop's caption to the next one, at 20 fps
-    const from = p.tour.stopAt[i]
-    const to = p.tour.stopAt[i + 1] ?? p.tour.replayEnd
-    let checked = 0
-    for (let t = from + 0.2; t < to; t += 0.05) {
-      const ctx = createRecordingCtx()
-      BEATS.map.draw(ctx, t, beat, prep)
-      const drawn = texts(ctx)
-      const cam = cameraAt(p.tour, t)
-      // (labels fade out while the camera moves)
-      if (cam.at === null || !drawn.some((x) => /Dunes$/.test(x) && x.includes('·'))) continue
-      checked += 1
-      // the club's own name is on the map, and the neighbour's isn't in its place
-      expect([t, drawn.includes('Synthetic Dunes')]).toEqual([t, true])
-      const [bx, by] = toScreen(p.byKey.get('club-syn_dunes').base, cam.view)
-      const [ax, ay] = toScreen(p.byKey.get('club-syn_mesa').base, cam.view)
-      expect([t, Math.hypot(ax - bx, ay - by) < 10 && drawn.includes('Synthetic Mesa')]).toEqual([t, false])
-    }
-    expect(checked).toBeGreaterThan(3)
+  const film = pairYear()
+  const plan = planFilm(film)
+  const beat = plan.beats.find((b) => b.id === 'map')
+  const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
+  const p = prep.byBeat.map
+  const i = beat.data.stops.findIndex((st) => st.clubKey === 'club-syn_dunes')
+  expect(i).toBeGreaterThan(0)
+  expect(beat.data.stops[i].caption).toMatch(/Dunes$/)
+  // from the stop's caption to the next one, at 20 fps
+  const from = p.tour.stopAt[i]
+  const to = p.tour.stopAt[i + 1] ?? p.tour.replayEnd
+  let checked = 0
+  for (let t = from + 0.2; t < to; t += 0.05) {
+    const ctx = createRecordingCtx()
+    BEATS.map.draw(ctx, t, beat, prep)
+    const drawn = texts(ctx)
+    const cam = cameraAt(p.tour, t)
+    // (labels fade out while the camera moves)
+    if (cam.at === null || !drawn.some((x) => /Dunes$/.test(x) && x.includes('·'))) continue
+    checked += 1
+    // the club's own name is on the map, and the neighbour's isn't in its place
+    expect([t, drawn.includes('Synthetic Dunes')]).toEqual([t, true])
+    const [bx, by] = toScreen(p.byKey.get('club-syn_dunes').base, cam.view)
+    const [ax, ay] = toScreen(p.byKey.get('club-syn_mesa').base, cam.view)
+    expect([t, Math.hypot(ax - bx, ay - by) < 10 && drawn.includes('Synthetic Mesa')]).toEqual([t, false])
   }
+  expect(checked).toBeGreaterThan(3)
 })
 
 // ---- Where a close-up is --------------------------------------------------------
 
 test('a close-up names its state in a free corner of the card', async () => {
   const film = pairYear()
-  const plan = planFilm(forAudience(film, 'app'), { audience: 'app' })
+  const plan = planFilm(film)
   const beat = plan.beats.find((b) => b.id === 'map')
   expect(beat.data.pins.find((x) => x.clubKey === 'club-syn_mesa').state).toBe('AZ')
   const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
@@ -273,7 +270,7 @@ test('two nearby clubs: their labels keep apart, each nearer its own pin', () =>
 // is there, never while the pins are still closer together
 test('labels are hidden while the camera moves in, and fade in once it rests', async () => {
   const film = pairYear()
-  const plan = planFilm(forAudience(film, 'app'), { audience: 'app' })
+  const plan = planFilm(film)
   const beat = plan.beats.find((b) => b.id === 'map')
   const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
   const { tour, labels, byKey } = prep.byBeat.map
@@ -383,7 +380,7 @@ test('every name on the opening map is fully in for INTRO_HOLD before the camera
     S('syn_mesa', 2, 1), S('syn_ridge', 2, 8), S('syn_mesa', 2, 15), S('syn_mesa', 2, 22),
     S('syn_gulf', 3, 1), S('syn_bend', 4, 2),
   ])
-  const plan = planFilm(forAudience(film, 'app'), { audience: 'app' })
+  const plan = planFilm(film)
   const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
   const { tour, labels, pins } = prep.byBeat.map
   expect(tour.moves[0].t0).toBeCloseTo(tour.intro, 6)
@@ -466,26 +463,24 @@ test('on the whole map a label is never on another club\'s row beside its pin, n
 })
 
 test('a planned film\'s whole map: no label on another club\'s row beside its pin, nor over a line to or from its pin', async () => {
-  for (const film of [pairYear(), chainYear(), roamYear(false)]) {
-    for (const audience of ['app', 'share']) {
-      const plan = planFilm(audience === 'app' ? forAudience(film, 'app') : forAudience(film, 'share', DEFAULT_TOGGLES), { audience })
-      const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
-      const { labels, byKey, tour, arcs, pins } = prep.byBeat.map
-      const v = tour.views[0]
-      const pinsHere = [...byKey.values()].map((pin) => ({ key: pin.clubKey, xy: toScreen(pin.base, v) }))
-      const lines = arcs.map((pts) => pts.map((q) => toScreen(q, v)))
-      for (const l of labels[0]) {
-        const own = pinsHere.find((q) => q.key === l.clubKey)
-        const box = labelBox({ ...l, x: own.xy[0] + l.dx, y: own.xy[1] + l.dy })
-        pinsHere.filter((q) => Math.hypot(q.xy[0] - own.xy[0], q.xy[1] - own.xy[1]) >= 10)
-          .forEach((q) => expect([audience, l.clubKey, q.key, levelWith(q.xy, box)]).toEqual([audience, l.clubKey, q.key, false]))
-        // (the box a label takes in any of its places; the most played club
-        // takes such a place only when it has no other, as it does here in
-        // the chain of clubs along one parallel)
-        if (l.clubKey === pins[0].clubKey) continue
-        const inner = [box[0], box[1] + 0.5, box[2], box[3] - 0.5]
-        expect([audience, l.clubKey, crossings(inner, ownLines(own.xy, lines))]).toEqual([audience, l.clubKey, 0])
-      }
+  for (const film of [pairYear(), chainYear(true), chainYear(false), roamYear(false)]) {
+    const plan = planFilm(film)
+    const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
+    const { labels, byKey, tour, arcs, pins } = prep.byBeat.map
+    const v = tour.views[0]
+    const pinsHere = [...byKey.values()].map((pin) => ({ key: pin.clubKey, xy: toScreen(pin.base, v) }))
+    const lines = arcs.map((pts) => pts.map((q) => toScreen(q, v)))
+    for (const l of labels[0]) {
+      const own = pinsHere.find((q) => q.key === l.clubKey)
+      const box = labelBox({ ...l, x: own.xy[0] + l.dx, y: own.xy[1] + l.dy })
+      pinsHere.filter((q) => Math.hypot(q.xy[0] - own.xy[0], q.xy[1] - own.xy[1]) >= 10)
+        .forEach((q) => expect([l.clubKey, q.key, levelWith(q.xy, box)]).toEqual([l.clubKey, q.key, false]))
+      // (the box a label takes in any of its places; the most played club
+      // takes such a place only when it has no other, as it does here in
+      // the chain of clubs along one parallel)
+      if (l.clubKey === pins[0].clubKey) continue
+      const inner = [box[0], box[1] + 0.5, box[2], box[3] - 0.5]
+      expect([l.clubKey, crossings(inner, ownLines(own.xy, lines))]).toEqual([l.clubKey, 0])
     }
   }
 })
@@ -615,13 +610,11 @@ test('a planned film\'s whole map names the most played club, with or without a 
   for (const backfilled of [false, true]) {
     const film = roamYear(backfilled)
     expect(film.datesReliable).toBe(!backfilled)
-    for (const audience of ['app', 'share']) {
-      const plan = planFilm(audience === 'app' ? forAudience(film, 'app') : forAudience(film, 'share', DEFAULT_TOGGLES), { audience })
-      const beat = plan.beats.find((b) => b.id === 'map')
-      expect(beat.data.stops.length > 0).toBe(!backfilled)
-      expect(beat.data.pins[0].clubKey).toBe('club-syn_home')
-      const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
-      expect([backfilled, audience, prep.byBeat.map.labels[0].map((l) => l.clubKey)]).toEqual([backfilled, audience, expect.arrayContaining(['club-syn_home'])])
-    }
+    const plan = planFilm(film)
+    const beat = plan.beats.find((b) => b.id === 'map')
+    expect(beat.data.stops.length > 0).toBe(!backfilled)
+    expect(beat.data.pins[0].clubKey).toBe('club-syn_home')
+    const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
+    expect([backfilled, prep.byBeat.map.labels[0].map((l) => l.clubKey)]).toEqual([backfilled, expect.arrayContaining(['club-syn_home'])])
   }
 })

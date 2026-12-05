@@ -189,7 +189,7 @@ function prepareCells(d, env) {
   // The yards go on the end only when the whole line still fits on one line
   const withYards = d.yardsSuffix ? `${d.line}${d.yardsSuffix}` : null
   const text = withYards && measure(m, withYards, 15, f, 600) <= COL_W ? withYards : d.line
-  // (no line: a private birdie shared in a year of birdies only)
+  // (no line: none to say)
   const lineFit = fitHoleLine(m, text, f)
   // Club names fitted to the cell, with 8 u between neighbours in the
   // four-across grid (two whole names there used to nearly touch)

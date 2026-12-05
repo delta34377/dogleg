@@ -6,7 +6,7 @@ import { limitSavedFirstVisit } from '../utils/firstVisit'
 // Keep this page describing only what Dogleg actually does. If a feature
 // changes (new service, push notifications, self-serve account deletion...),
 // update the text here and the "Last updated" date.
-const LAST_UPDATED = 'December 4, 2026'
+const LAST_UPDATED = 'December 5, 2026'
 const CONTACT_EMAIL = 'hello@dogleg.io'
 
 function EmailLink() {
@@ -256,31 +256,48 @@ function PrivacyPolicy() {
             </p>
 
             {/* The year film (/recap, components/YearRecap.js and
-                components/recap/). Approved by the founder on 2026-12-03;
-                paragraphs 2 and 3 (the share-safe rule, recap/shareSafe.js)
-                approved on 2026-12-04. The photos page ("My year in
-                photos", recap/photos.js), its Photos switch and no
-                best-ball card: wording proposed 2026-12-04 with film v2,
-                which the founder approved to ship ("push it live and
-                merge it").
-                Keep it describing what ships:
-                the video and poster are made on the phone, the share
-                switches (course names, map, handicap, photos), the map in
-                the share (public rounds only), the photos in the video only
-                (rounds that aren't private only, never in the poster), the
-                /j/(username)/r preview. A photo is drawn as it is and can
-                show anything (a place, people, a name or a day written on
-                it), so the "never include" sentence is about everything
-                else ("Apart from what your photos themselves show"). */}
+                components/recap/). First approved by the founder on
+                2026-12-03, with the photos page and its Photos switch
+                approved with film v2 on 2026-12-04.
+                ONE FILM (founder, 2026-12-05: "No one's video should be
+                different from what they see", and for private rounds
+                "Show everything"): what the golfer watches is what the
+                video and the poster show, private rounds included like
+                any other round. The share-safe rule (recap/shareSafe.js)
+                is gone. Paragraphs 2 and 3 are rewritten for it, and
+                paragraph 1 says private rounds are in the film: wording
+                approved by the founder on 2026-12-05 ("Add it. Merge
+                it"), with the words on the smaller photo copies in
+                paragraph 1 (recap/film/photoLoader.js filmSizedUrl asks
+                Supabase Storage's image service for 720 px copies,
+                cached about an hour; keep that sentence while it does).
+                Keep it describing what ships: one plan (recap/plan.js)
+                for the player, the poster (its last frame,
+                recap/film/poster.js) and the video
+                (recap/film/exportFilm.js), all made on the phone; the
+                four switches (recap/switches.js: course names, which
+                also takes the names, dates and end line off the map;
+                map; handicap; photos) change that one film; the photos
+                in the video only, never in the poster; the stand-in
+                poster (components/recap/FilmView.js filmPicture: only
+                what the film shows, as the switches leave it); the
+                simpler version's picture (StoryFallback.js
+                storyPicture: what its cards say, never a course, a date
+                or another golfer); the /j/(username)/r preview
+                (api/_lib/invitePreview.js). A photo is drawn as it is
+                and can show anything (a place, people, a name or a day
+                written on it), so the "never include" sentence is about
+                everything else ("Apart from what your photos themselves
+                show"). */}
             <h3 className="text-lg font-semibold text-gray-800 mt-6 mb-3">3.6 Your Year in Review</h3>
             <p className="text-gray-700 mb-4">
-              Dogleg can show you a short film of your golf year, made from the rounds you posted that year: your shots, rounds and holes, your best round and its scorecard, your birdies, the courses you played, a map of them and the states they are in, your handicap index and how it changed during the year, whether this was your first season on Dogleg, and some of the photos you added to your rounds. We suggest it in your feed from December to mid-January, and it is on your profile all year. The film is put together on your phone from your rounds and our course list (course locations, course and hole lengths, pars and how hard each hole is); nothing new is collected or stored to make it, and only you see it in the app.
+              Dogleg can show you a short film of your golf year, made from the rounds you posted that year, private ones included: your shots, rounds and holes, your best round and its scorecard, your birdies, the courses you played, a map of them and the states they are in, your handicap index and how it changed during the year, whether this was your first season on Dogleg, and some of the photos you added to your rounds. We suggest it in your feed from December to mid-January, and it is on your profile all year. The film is put together on your phone from your rounds and our course list (course locations, course and hole lengths, pars and how hard each hole is); nothing new is collected to make it (our photo storage may keep smaller copies of your photos for a short time, so the film loads faster), and only you see it in the app.
             </p>
             <p className="text-gray-700 mb-4">
-              At the end of the film, your phone makes a picture of it and, when it can, a video. They stay on your phone: we never receive them. Nothing is posted for you. If you tap Share or Save, you choose where they go. The video and picture show only your own golf: your @username; your shots, rounds and holes, by month; whether this was your first season on Dogleg; your best round's score, its score against par, course, date and scorecard, and the milestone its score reached (such as "Broke 90"); your birdies, eagles and holes in one, with the course, the month, the hole's length and how hard the hole is; the pars you made; the courses of your rounds that aren't private, how many of those rounds at each, and the length of those courses and their holes; the states those courses are in, and how many are abroad; a map of them, with the dates of the rounds it replays and the distances between your courses; and your handicap index, how it changed during the year and, for an index that is new this year, how many rounds it is built from. The video (not the picture) also shows up to 9 of the photos you added to rounds that aren't private, each with its month, and your best round's score and date on its photo. Apart from your handicap, they show nothing that would change if a private round had been played on another day of the same month, or at another course with the same par and score on every hole: so never a Dogleg Score, your badges or how many weeks in a row you played. Before you share, you can leave out course names (which also takes the names and dates off the map), the map, your handicap, and your photos. A photo can show where you played, or who with, even with course names left out. From a private round, they show only its numbers and its month: it counts in your totals (of rounds, holes, shots, birdies, eagles, holes in one and pars), its birdies, eagles and holes in one show by hole number, and its score shows if it was your best; never its course, the day you played it, its scorecard, its photo or its place on the map. Apart from what your photos themselves show, they never include other golfers' names, the photos of your private rounds, or your weekdays, times of day or tee times, and the only days they show are your best round's and the dates on the map. They show your personal invite link, www.dogleg.io/j/(your username)/r. From December to mid-January, a preview of that link reads "@(your username)'s (year) in golf", and the page it opens shows your name and photo, as any invite link does, never your film. A friend who joins Dogleg from it follows you (see section 3.1).
+              At the end of the film, your phone makes a picture of it and, when it can, a video. They stay on your phone: we never receive them. Nothing is posted for you. If you save or share them, you choose where they go. There is one film: the video is that film, and the picture is its last frame. They show only your own golf: your @username; your shots, rounds and holes, by month; whether this was your first season on Dogleg; your best round's score, its score against par, course, date, scorecard and Dogleg Score, and the milestone it reached (such as "Broke 90", "First time under 90", "Personal best" or "Course best"); your birdies, eagles and holes in one, with the course, the month, the hole's length and how hard the hole is; the pars you made; the courses you played, how many rounds at each, and the length of those courses and their holes; the states those courses are in, and how many are abroad; a map of them, with the dates of the rounds it replays and the distances between your courses; and your handicap index, how it changed during the year (on a chart that shows roughly when you played the rounds that count toward it) and, for an index that is new this year, how many rounds it is built from. The video (not the picture) also shows up to 9 of the photos you added to your rounds, each with its month, and your best round's score and date on its photo. Private rounds are in the film like any other round: a private round's course, the day you played it, its scorecard, its photo and its place on the map can all be in the video, and it counts in the picture's numbers. Anyone you send the video or picture to sees what they show. Before you share, you can leave out course names (which also takes the names and dates off the map), the map, your handicap, and your photos. These switches change the film itself, so "Watch again" plays it as you will send it. A photo can show where you played, or who with, even with course names left out. Apart from what your photos themselves show, they never include other golfers' names, a round you deleted or that we removed, or your weekdays, times of day or tee times. They show your personal invite link, www.dogleg.io/j/(your username)/r. From December to mid-January, a preview of that link reads "@(your username)'s (year) in golf", and the page it opens shows your name and photo, as any invite link does, never your film. A friend who joins Dogleg from it follows you (see section 3.1).
             </p>
             <p className="text-gray-700 mb-4">
-              On a phone that can't play the film, or when the film can't be made, you get a simpler version of your year instead, in the app, where only you see it. Its picture, which also stands in for the film's picture when that can't be drawn, shows your @username, your numbers of rounds, holes and strokes, your handicap index and how it changed (or, for an index that is new this year, that it is new or how many rounds it is built from), and how many reactions your rounds got, with the same invite link; and, when the app has your year's rounds, how many courses you played in rounds that aren't private, your best round's score (and, when that round isn't private, sometimes its score against par) and your birdies, eagles and holes in one. Apart from your handicap, it shows nothing a private round's day or course could change: never a Dogleg Score, your badges or how many weeks in a row you played, and it never names a course or another golfer. When it stands in for the film's picture, it leaves out your handicap if you switched your handicap off.
+              On a phone that can't play the film, or when the film can't be made, you get a simpler version of your year instead, in the app, where only you see it. Its picture, which you can share with the same invite link, shows your @username, your numbers of rounds, holes and strokes, how many courses you played, your best round's score (and its score against par, if that is +9 or better), your handicap index and how it changed (or that it is new this year), your birdies, eagles and holes in one, your best Dogleg Score, how many reactions your rounds got, how many badges you earned and your longest run of weeks in a row with a round, with your private rounds counted like any other; it never names a course or another golfer, and it shows no dates. If the film fails after you switched your handicap off, that picture leaves your handicap out. If the film works but its own picture can't be drawn, a picture like that one stands in for it, with the same invite link and only what the film shows, as your switches leave it: your @username, your numbers of rounds, holes and strokes, your best round's score (and its score against par), your birdies, eagles and holes in one or your pars, how many courses you played, your handicap index and how it changed, and your best round's Dogleg Score; never a name, a date, reactions, badges or weeks in a row.
             </p>
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">4. Notifications and Emails</h2>

@@ -3,16 +3,16 @@
 // probeVideo(): a fast check (no Mediabunny download) that this phone can
 //   encode H.264 with WebCodecs AND share an MP4 file. Not ok -> the shell offers
 //   the poster instead and never starts an encode.
-// exportFilm(): draws the share film frame by frame (t = i / 30) onto a
-//   canvas and encodes it with Mediabunny 1.66.0 (film/encoder.js, its own
-//   lazy chunk):
+// exportFilm(): draws the film frame by frame (t = i / 30) onto a canvas
+//   and encodes it with Mediabunny 1.66.0 (film/encoder.js, its own lazy
+//   chunk): the same plan and prep the golfer watches and the poster is
+//   drawn from (one film: recap/switches.js), always with full motion.
 //   H.264, 30 fps, silent, fast start (moov first), 1080 x 1920 at 2.5 Mbps,
 //   or 720 x 1280 at 1.5 Mbps when the phone can't do 1080 or is too slow;
 //   no creation time in the file (zero, not the moment it was made).
-//   Never captureStream or MediaRecorder. Share plans only.
+//   Never captureStream or MediaRecorder.
 //
 // Failure contract (the shell falls back to the poster on any of these):
-//   NotSharePlan  an app plan was passed (it may show private details)
 //   NoVideo       no WebCodecs, or no H.264 at either size
 //   AbortError    signal aborted, or the page was hidden (auto-lock, app switch)
 //   BeatError     a beat threw while drawing (.beatId): re-plan without it
@@ -37,7 +37,7 @@ function abortError() {
 }
 
 function encodeError(cause, message = 'The video could not be made') {
-  if (cause && ['AbortError', 'BeatError', 'NoVideo', 'NotSharePlan', 'EncodeError'].includes(cause.name)) return cause
+  if (cause && ['AbortError', 'BeatError', 'NoVideo', 'EncodeError'].includes(cause.name)) return cause
   return namedError('EncodeError', message, { cause })
 }
 
@@ -171,7 +171,7 @@ export function preloadEncoder() {
 }
 
 export async function exportFilm({ plan, prep, year, onProgress, signal, waitIfPaused, size, stallMs = STALL_MS } = {}) {
-  if (!plan || plan.audience !== 'share') throw namedError('NotSharePlan', 'The video is made from the share film only')
+  if (!plan || !Array.isArray(plan.beats)) throw namedError('EncodeError', 'exportFilm: no plan')
   if (typeof VideoEncoder !== 'function') throw namedError('NoVideo', 'This browser has no video encoder')
   const isAborted = () => !!(signal && signal.aborted) || (typeof document !== 'undefined' && document.hidden === true)
   if (isAborted()) throw abortError()

@@ -11,7 +11,6 @@ import { parseLocalDate } from '../../utils/dateFormat'
 import { buildShortInviteUrl, printedInviteLink } from '../../utils/invite'
 import { PRINTED_SITE, SITE_ORIGIN } from '../../utils/siteUrl'
 import { trackEvent } from '../../utils/track'
-import { shareSafeRecap } from '../../recap/shareSafe'
 import { FITS, fitStyle, readFit, sameFit } from './cardFit'
 
 // The v1 year in review (/recap) as a full-screen story: tap the right of
@@ -28,16 +27,15 @@ import { FITS, fitStyle, readFit, sameFit } from './cardFit'
 //   - the best card's Dogleg Score chip only for the best round itself; no
 //     "Average 18"; the to-par chip only at +9 or better;
 //   - a handicap that went up gets no line (no "fresh card" consolation);
-//   - the share image: only the numbers shareSafeRecap allows (recap/
-//     shareSafe.js, the founder's share-safe rule of 2026-12-04: nothing a
-//     private round's day within its month or its course could change, the
-//     handicap excepted): rounds, holes, strokes, reactions, the HANDICAP
-//     tile in every direction, neutrally, and, when the year's rounds are
-//     known, the courses with public rounds, the best round's score (its
-//     to-par only when it isn't private, at +9 or better) and the birdies
-//     and eagles (from the year's cards, never v1's counts); never a
-//     Dogleg Score, badges, weeks in a row, an average or a "Most played"
-//     line;
+//   - the share image says what the cards say (one film, founder
+//     2026-12-05: what the golfer sees is what is shared; storyPicture):
+//     v1's rounds, holes and strokes, its course count, the best round's
+//     score (its to-par only at +9 or better), the handicap in every
+//     direction, neutrally (none when "Your handicap" was off in the film
+//     before it failed), the birdies with eagles and holes in one, the best
+//     Dogleg Score when a card shows it, reactions, badges and weeks in a
+//     row; private rounds count like any other. Never an average, a course
+//     name, a date, a "Most played" line or another golfer;
 //   - the share sends the image and the golfer's short link, nothing else
 //     (no title: some Android apps paste it in as the message's first line);
 //     "Invite friends" here sends the link alone too;
@@ -47,9 +45,9 @@ import { FITS, fitStyle, readFit, sameFit } from './cardFit'
 //
 // The numbers come from get_year_recap (v1 keys), which only ever reads the
 // golfer's own year. The story's cards (in the app, where only the golfer
-// sees them) show them all; the share image shows only the golfer's own
-// numbers that shareSafeRecap lets through: no other golfer's name (their
-// biggest fan or playing partner), and no course name at all.
+// sees them) show them all; the share image shows the golfer's own numbers
+// only: no other golfer's name (their biggest fan or playing partner), and
+// no course name or date at all.
 
 // ---- Small words helpers ------------------------------------------------
 
@@ -229,13 +227,22 @@ export function buildStoryCards(recap) {
     cards.push({ key: 'handicap', emoji, eyebrow: 'Handicap index', big: formatIndex(end), unit, lines: line ? [line] : [] })
   }
 
-  // 5. Highlights: birdies (from hole-by-hole rounds) and badges
+  // 5. Highlights: birdies (from hole-by-hole rounds) and badges. v1 counts
+  // a hole in one among the eagles too (get_year_recap: two or more under
+  // par), so the card names them apart as its picture does: "1 eagle" and
+  // "1 hole in one" for one of each, never "2 eagles" (review of the one
+  // film: the card and its picture counted them differently)
   const hasHoles = recap.holes_with_scores > 0
+  const aces = Math.min(recap.aces, recap.eagles)
+  const eaglesOnly = recap.eagles - aces
   let main = null
   if (hasHoles && recap.birdies > 0) {
     main = { kind: 'birdies', emoji: '🐦', big: recap.birdies, unit: recap.birdies === 1 ? 'birdie' : 'birdies' }
-  } else if (hasHoles && recap.eagles > 0) {
+  } else if (hasHoles && eaglesOnly > 0) {
+    // (with holes in one too: "incl." them, as the picture's EAGLES tile)
     main = { kind: 'eagles', emoji: '🦅', big: recap.eagles, unit: recap.eagles === 1 ? 'eagle' : 'eagles' }
+  } else if (hasHoles && aces > 0) {
+    main = { kind: 'aces', emoji: '🎯', big: aces, unit: aces === 1 ? 'hole in one' : 'holes in one' }
   } else if (hasHoles && recap.pars > 0) {
     main = { kind: 'pars', emoji: '⛳', big: recap.pars, unit: recap.pars === 1 ? 'par' : 'pars' }
   } else if (recap.achievements_count > 0) {
@@ -243,12 +250,13 @@ export function buildStoryCards(recap) {
   }
   if (main) {
     const chips = []
-    if (main.kind === 'birdies' && recap.eagles > 0) chips.push(`🦅 ${plural(recap.eagles, 'eagle')}`)
-    if (recap.aces > 0) chips.push(`🎯 ${plural(recap.aces, 'hole in one', 'holes in one')}`)
+    if (main.kind === 'birdies' && eaglesOnly > 0) chips.push(`🦅 ${plural(eaglesOnly, 'eagle')}`)
+    if (main.kind === 'birdies' && aces > 0) chips.push(`🎯 ${plural(aces, 'hole in one', 'holes in one')}`)
+    if (main.kind === 'eagles' && aces > 0) chips.push(`🎯 incl. ${plural(aces, 'hole in one', 'holes in one')}`)
     if (main.kind === 'birdies' && recap.most_birdies_in_a_round >= 2) {
       chips.push(`${recap.most_birdies_in_a_round} in one round`)
     }
-    if ((main.kind === 'birdies' || main.kind === 'eagles') && recap.pars > 0) chips.push(plural(recap.pars, 'par'))
+    if ((main.kind === 'birdies' || main.kind === 'eagles' || main.kind === 'aces') && recap.pars > 0) chips.push(plural(recap.pars, 'par'))
     const lines = []
     if (main.kind !== 'badges' && recap.achievements_count > 0) {
       lines.push(`Plus ${plural(recap.achievements_count, 'badge')} earned`)
@@ -342,38 +350,89 @@ const IMG_H = 640
 const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
 const font = (weight, size) => `${weight} ${size}px ${FONT_STACK}`
 
-// The picture's numbers always come through shareSafeRecap (recap/
-// shareSafe.js, the founder's share-safe rule of 2026-12-04): whatever is
-// passed in, a raw v1 recap included, is made share-safe first, so nothing
-// a private round's day or course could change reaches the picture (no
-// Dogleg Score, badges, weeks in a row, best round's date or course, or
-// course count with private rounds' courses), the handicap excepted
-const safeOf = (share) => (share && share.shareSafe === true ? share : shareSafeRecap(share))
+const count = (v) => (Number.isInteger(v) && v > 0 ? v : 0)
 
-// The stat tiles, the most brag-worthy first, at most four: the best
-// round's score (its to-par only where shareSafeRecap allows it, at +9 or
-// better; MY ROUND in a year of one round, as the end card says), the
-// handicap (FilmView's tile from the film's reading, false
-// when "Your handicap" is off, else v1's own reading), birdies (and
-// eagles) when there is at least one birdie, else EAGLES or HOLE IN ONE
-// when there is one of those (never a big "0"), and reactions. No
-// averages. (The WEEK STREAK, BEST DOGLEG SCORE and BADGES tiles are gone:
-// each moves with a private round's day or course. The best round and the
-// birdies come only from the year's rounds: shareSafeRecap.)
-export function recapShareTiles(share) {
-  const s = safeOf(share)
+// storyPicture(recap, { handicap }) -> the share image's numbers, the same
+// as the story's cards say (buildStoryCards), from v1's keys only:
+//   year, rounds, holes, strokes;
+//   courses        v1's course count (the "Where you played" card);
+//   best           v1's best round: its score, its to-par only at +9 or
+//                  better (the best card's chip), MY ROUND in a year of one
+//                  round ("Your round"), else BEST ROUND;
+//   handicap       v1's reading (the handicap card); `handicapTile` false
+//                  when "Your handicap" was off in the film before it failed;
+//   birdies, eagles, aces   v1's counts (eagles with the holes in one, as
+//                  v1 counts them), only when the year has hole scores (the
+//                  highlights card);
+//   dogleg         the best Dogleg Score, only where a card shows it: the
+//                  best card's chip (the best round's own) or "Your best
+//                  day" (no best round);
+//   reactions, badges, streak   the crew card's reactions, the badges, and
+//                  weeks in a row (the intro card, 2 or more).
+// Never a course name, a date or another golfer.
+export function storyPicture(recap, { handicap = true } = {}) {
+  const r = recap || {}
+  const h = r.handicap || {}
+  const best = r.best_round && Number.isFinite(Number(r.best_round.total_score)) ? r.best_round : null
+  const bestDog = r.best_dogleg_round && Number.isFinite(Number(r.best_dogleg_round.dogleg_score)) ? r.best_dogleg_round : null
+  const holes = r.holes_with_scores > 0
+  const dogShown = bestDog && (best ? !!best.id && bestDog.id === best.id : true)
+  return Object.freeze({
+    picture: true,
+    year: r.year,
+    rounds: count(r.rounds),
+    holes: count(r.holes),
+    strokes: count(r.strokes),
+    courses: count(r.courses),
+    best: best ? Object.freeze({
+      score: Number(best.total_score),
+      toPar: shownVsPar(best.vs_par),
+      label: r.rounds === 1 ? 'MY ROUND' : 'BEST ROUND',
+    }) : null,
+    handicap: Object.freeze({
+      start: Number.isFinite(h.start) ? h.start : null,
+      end: Number.isFinite(h.end) ? h.end : null,
+      change: Number.isFinite(h.change) ? h.change : null,
+    }),
+    handicapTile: handicap === false ? false : undefined,
+    birdies: holes ? count(r.birdies) : 0,
+    eagles: holes ? count(r.eagles) : 0,
+    aces: holes ? count(r.aces) : 0,
+    dogleg: dogShown ? Object.freeze({ label: 'BEST DOGLEG SCORE', value: Number(bestDog.dogleg_score).toFixed(1) }) : null,
+    reactions: count(r.reactions_received),
+    badges: count(r.achievements_count),
+    streak: count(r.longest_streak_weeks),
+  })
+}
+
+// A picture's numbers (storyPicture, or FilmView's filmPicture when this
+// image stands in for the film's poster); a raw v1 recap is read as the
+// story's cards read it
+const pictureOf = (p) => (p && p.picture === true ? p : storyPicture(p))
+
+// The stat tiles, the most brag-worthy first, at most six: the best
+// round's score (its to-par where the picture has one; MY ROUND in a year
+// of one round, as the end card says), the handicap (FilmView's tile from
+// the film's reading, false when "Your handicap" is off, else v1's own
+// reading), the film's end card under-par cell as it is (filmPicture
+// `under`), else birdies (and eagles) when there is at least one birdie, else
+// EAGLES or HOLE IN ONE when there is one of those (never a big "0"), else
+// PARS when the picture has the film's end card PARS cell (filmPicture), the
+// best Dogleg Score, reactions, badges and weeks in a row, each only when
+// the picture has it. No averages.
+export function recapShareTiles(picture) {
+  const s = pictureOf(picture)
   const tiles = []
   if (s.best) {
-    const vsPar = s.best.vsPar === null ? null : shownVsPar(s.best.vsPar)
-    tiles.push({ label: s.best.label || 'BEST ROUND', value: String(s.best.score), sub: vsPar ? `${vsPar} vs par` : null })
+    tiles.push({ label: s.best.label || 'BEST ROUND', value: String(s.best.score), sub: s.best.toPar ? `${s.best.toPar} vs par` : null })
   }
   // The handicap in every direction, stated plainly
-  const { start, end, change } = s.handicap
+  const { start, end, change } = s.handicap || {}
   if (s.handicapTile === false) {
     // switched off for the share
   } else if (s.handicapTile && typeof s.handicapTile === 'object') {
     tiles.push({ label: s.handicapTile.label || 'HANDICAP', value: s.handicapTile.value, sub: s.handicapTile.sub || null })
-  } else if (end !== null) {
+  } else if (end !== null && end !== undefined) {
     let sub = 'handicap index'
     if (start === null) sub = 'new this year'
     else if (change < 0) sub = `down ${Math.abs(change).toFixed(1)} since Jan`
@@ -383,25 +442,36 @@ export function recapShareTiles(share) {
   }
   // (eagles: every hole two or more under par, holes in one included, as
   // v1 counts them; aces: how many of those were holes in one)
-  const aces = Math.min(Number.isInteger(s.aces) && s.aces > 0 ? s.aces : 0, s.eagles)
-  if (s.birdies > 0) {
+  const eagles = count(s.eagles)
+  const aces = Math.min(count(s.aces), eagles)
+  if (s.under && s.under.label && s.under.value != null) {
+    // (the stand-in poster: the film's end card cell as it is, e.g.
+    // BIRDIES & EAGLES 15, "including 1 hole in one" as the film says it)
+    tiles.push({ label: s.under.label, value: String(s.under.value), sub: s.under.sub || null })
+  } else if (s.birdies > 0) {
     // A hole in one is always named, never called an eagle ("+ 1 eagle,
     // 1 hole in one"; review of the share-safe rule, round 2)
-    const others = s.eagles - aces
+    const others = eagles - aces
     const sub = [others > 0 ? plural(others, 'eagle') : null, aces > 0 ? plural(aces, 'hole in one', 'holes in one') : null]
       .filter(Boolean).join(', ')
     // (one birdie is "BIRDIE", as the end card and poster say "1 BIRDIE";
     // review of the share-safe rule, round 4)
     tiles.push({ label: s.birdies === 1 ? 'BIRDIE' : 'BIRDIES', value: formatCount(s.birdies), sub: sub ? `+ ${sub}` : null })
-  } else if (s.eagles > 0) {
+  } else if (eagles > 0) {
     // No birdie: the tile names what there was (never a big "0" under
     // BIRDIES; review of the share-safe rule, round 1)
-    const allAces = aces === s.eagles
-    const label = allAces ? (aces === 1 ? 'HOLE IN ONE' : 'HOLES IN ONE') : (s.eagles === 1 ? 'EAGLE' : 'EAGLES')
+    const allAces = aces === eagles
+    const label = allAces ? (aces === 1 ? 'HOLE IN ONE' : 'HOLES IN ONE') : (eagles === 1 ? 'EAGLE' : 'EAGLES')
     const sub = !allAces && aces > 0 ? `incl. ${plural(aces, 'hole in one', 'holes in one')}` : null
-    tiles.push({ label, value: formatCount(allAces ? aces : s.eagles), sub })
+    tiles.push({ label, value: formatCount(allAces ? aces : eagles), sub })
+  } else if (count(s.pars) > 0) {
+    // (the stand-in poster: the end card's PARS cell, a year of no birdie)
+    tiles.push({ label: 'PARS', value: formatCount(s.pars), sub: null })
   }
+  if (s.dogleg) tiles.push({ label: s.dogleg.label || 'BEST DOGLEG SCORE', value: s.dogleg.value, sub: 'out of 10' })
   if (s.reactions > 0) tiles.push({ label: 'REACTIONS', value: formatCount(s.reactions), sub: 'from friends' })
+  if (s.badges > 0) tiles.push({ label: 'BADGES', value: formatCount(s.badges), sub: 'earned' })
+  if (s.streak >= 2) tiles.push({ label: 'WEEK STREAK', value: String(s.streak), sub: 'weeks in a row' })
   return tiles.slice(0, 6)
 }
 
@@ -473,13 +543,12 @@ function loadImage(src, timeoutMs = 3000) {
 // can't draw (the page then offers the invite link without the image).
 // The image prints the short invite link, www.dogleg.io/j/<username>/r:
 // people type it in by hand, which would lose a "?ch=recap", and the /r
-// keeps the channel in the path (utils/invite.js). `share`: a
-// shareSafeRecap (FilmView's, which follows the film's switches and its
-// reading of the handicap, or YearRecap's); anything else is made
-// share-safe first (safeOf). (FilmView also uses this image as the poster
-// when the film's own poster can't be drawn.)
-export async function drawRecapImage({ share, recap, username, inviteUrl, scale = 3 }) {
-  const safe = safeOf(share || recap)
+// keeps the channel in the path (utils/invite.js). `picture`: the numbers
+// to draw (storyPicture, or FilmView's filmPicture when the film's own
+// poster can't be drawn); a raw v1 recap is read as the story's cards read
+// it.
+export async function drawRecapImage({ picture, recap, username, inviteUrl, scale = 3 }) {
+  const safe = pictureOf(picture || recap)
   const canvas = document.createElement('canvas')
   canvas.width = IMG_W * scale
   canvas.height = IMG_H * scale
@@ -572,8 +641,7 @@ export async function drawRecapImage({ share, recap, username, inviteUrl, scale 
   ctx.font = font(600, 22)
   ctx.fillText(safe.rounds === 1 ? 'round' : 'rounds', 16 + heroWidth + 10, 190 + dy)
   ctx.fillStyle = 'rgba(255,255,255,0.85)'
-  // (the courses: those with public rounds, only when the year's rounds
-  // are known; shareSafeRecap)
+  // (the courses, when the picture counts them)
   const line = [`${formatCount(safe.holes)} holes`, `${formatCount(safe.strokes)} strokes`]
   if (safe.courses > 0) line.push(plural(safe.courses, 'course'))
   fitText(line.join(' · '), 20, 228 + dy, 320, 14, 500)
@@ -776,16 +844,12 @@ function StoryCard({ card }) {
   )
 }
 
-// The share picture's numbers (shareSafeRecap, recap/shareSafe.js):
-// shareOptionsRef (FilmView, whenever the film fell back, on a phone that
-// can play it) holds the one that follows the film: the golfer's switches
-// (no HANDICAP tile after "Your handicap" was switched off), the film's
-// reading of the handicap, the courses with public rounds and the shared
-// best round (pickShareHero: a tie goes to the latest public round) with
-// its to-par only when it isn't private. `share` (YearRecap, on a phone
-// that can't play the film) is the simpler version's own, from the year's
-// rounds when it has them. Without either, v1's numbers made share-safe.
-export default function StoryFallback({ recap, year, username, onClose, shareOptionsRef = null, share = null }) {
+// The share picture's numbers say what the cards say (storyPicture):
+// pictureRef (FilmView, whenever the film fell back) holds the one with the
+// golfer's "Your handicap" switch kept (no HANDICAP tile, and no handicap
+// card, after it was switched off in the film); without it (YearRecap, on a
+// phone that can't play the film), the recap's own storyPicture.
+export default function StoryFallback({ recap, year, username, onClose, pictureRef = null }) {
   const [index, setIndex] = useState(0)
   const [image, setImage] = useState({ status: 'idle', preview: null, blob: null })
   const [sharing, setSharing] = useState(false)
@@ -811,7 +875,11 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
     return () => { mountedRef.current = false }
   }, [])
 
-  const cards = useMemo(() => buildStoryCards(recap), [recap])
+  // "Your handicap" switched off in the film before it failed: no handicap
+  // card either, as its picture has no HANDICAP tile (what the golfer sees
+  // is what the picture shows; review of the one film)
+  const handicapOff = pictureRef?.current?.handicapTile === false
+  const cards = useMemo(() => buildStoryCards(recap).filter((c) => !(handicapOff && c.key === 'handicap')), [recap, handicapOff])
   // the story cards, then the share card
   const total = cards.length + 1
   const onShareCard = index === total - 1
@@ -867,12 +935,12 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
   useEffect(() => {
     let cancelled = false
     setImage({ status: 'drawing', preview: null, blob: null })
-    const picture = shareOptionsRef?.current || share || shareSafeRecap(recap)
+    const numbers = pictureRef?.current || storyPicture(recap)
     ;(async () => {
       try {
-        const small = await drawRecapImage({ share: picture, username, inviteUrl, scale: 1.5 })
+        const small = await drawRecapImage({ picture: numbers, username, inviteUrl, scale: 1.5 })
         const preview = small.toDataURL('image/png')
-        const full = await drawRecapImage({ share: picture, username, inviteUrl, scale: 3 })
+        const full = await drawRecapImage({ picture: numbers, username, inviteUrl, scale: 3 })
         const blob = await canvasToBlob(full)
         if (!cancelled) setImage({ status: 'ready', preview, blob })
       } catch (error) {
@@ -881,7 +949,7 @@ export default function StoryFallback({ recap, year, username, onClose, shareOpt
       }
     })()
     return () => { cancelled = true }
-  }, [recap, share, username, inviteUrl, shareOptionsRef])
+  }, [recap, username, inviteUrl, pictureRef])
 
   // The exact payload the share sheet gets: the image and the link. Nothing
   // else is ever added.

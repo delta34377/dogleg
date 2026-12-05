@@ -90,10 +90,9 @@ describe('normalizeWrap', () => {
     expect(w.clubs.map((c) => [c.club_key, c.lat, c.lng])).toEqual([['a', 33.4, -111.9], ['b', null, null], ['c', null, null], ['d', null, null]])
   })
 
-  // The caps are get_year_wrap's own (database/year_wrap.sql), and the
-  // share-safe rule's club and course checks read this same constant
-  // (shareSafe.js): a list cut shorter or longer than the SQL's would let
-  // "the list holds every public club" go false with every other test
+  // The caps are get_year_wrap's own (database/year_wrap.sql): a list cut
+  // shorter or longer than the SQL's would drop rounds, clubs or courses the
+  // film should have, or keep ones it never gets, with every other test
   // passing (review of the share-safe rule, round 1)
   test('caps: the same as get_year_wrap\'s', () => {
     const sql = fs.readFileSync(path.join(__dirname, '../../../database/year_wrap.sql'), 'utf8')

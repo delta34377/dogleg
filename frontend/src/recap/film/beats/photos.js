@@ -14,9 +14,8 @@
 // orange pin flag stuck on as a die-cut sticker inside its border (the
 // film's one orange accent). Pale green tape only on the big print (two
 // strips) and on the four corner prints. Without the best round's photo
-// (none, a private best round in the shared film, or it didn't load) the
-// big print is an ordinary photo with its month and no score or flag. No
-// course name is ever drawn here.
+// (none, or it didn't load) the big print is an ordinary photo with its
+// month and no score or flag. No course name is ever drawn here.
 //
 // Motion (plan data `timing`, recap/photos.js PHOTO_PACE): nothing moves
 // until the cross-fade into the part is over (XF, as every other part: the
@@ -524,8 +523,8 @@ const photos = {
     // a slow line, so not reported as a fault: prepare.js `quiet`)
     if (list.length < PHOTOS.min) throw Object.assign(new Error('photos: too few loaded'), { quiet: true })
     let heroIndex = list.findIndex((it) => it.best)
-    // No best round's photo (none, a private best round in the shared film,
-    // or it didn't load): the middle one is the big print, with its month
+    // No best round's photo (none, or it didn't load): the middle one is
+    // the big print, with its month
     if (heroIndex < 0) heroIndex = Math.floor((list.length - 1) / 2)
     const scored = !!(list[heroIndex].best && d.best)
     const f = env.fonts.sans || env.fonts.display

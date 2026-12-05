@@ -2,20 +2,19 @@
 // shows, and its clock. Pure (plan.js plans the part from these; the
 // scrapbook page itself is film/beats/photos.js).
 //
-// The film it is planned from decides which photos may show at all: the
-// golfer's own film has every round's photo; the share film (audience.js)
-// has only photos of rounds that aren't private, and none with the Photos
-// switch off (a photo can show the course and the day: the share-safe rule).
-// Nothing here reads a private round of the share film, so a private
-// round's day or course can't change the shared part.
+// The film it is planned from decides which photos may show at all: every
+// round's photo, private rounds' included (there is one film: what the
+// golfer watches is what the video shows), and none with the Photos switch
+// off (recap/switches.js). The photos are in the video only: the poster is
+// the end card.
 
 import { PHOTOS, XF } from './contracts'
 import { captionPhotos } from './copy'
 
 const r2 = (v) => Math.round(v * 1000) / 1000
 
-// A round whose photo may show: a photo URL and a day (every shared round
-// with a photo has one: only private rounds lose their day there)
+// A round whose photo may show: a photo URL and a day (every round of
+// get_year_wrap has one)
 const usable = (r) => !!r && typeof r.photo === 'string' && r.photo !== '' && typeof r.on === 'string'
 
 const dayNo = (on) => Math.round(Date.parse(`${on}T00:00:00Z`) / 86400000)

@@ -89,8 +89,8 @@ afterEach(() => {
   jest.restoreAllMocks()
 })
 
-async function sharePrep(id = 'v1Bare') {
-  const plan = planOf(id, 'share')
+async function filmPrep(id = 'v1Bare') {
+  const plan = planOf(id)
   return { plan, prep: await prepOf(plan) }
 }
 
@@ -148,7 +148,7 @@ describe('probeVideo', () => {
 
 describe('exportFilm', () => {
   test('every frame at i/30, 1080p, fast start, silent, and a named MP4 file', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     const progress = []
     const file = await exportFilm({ plan, prep, year: 2026, onProgress: (p) => progress.push(p) })
     const n = Math.ceil(plan.total * FPS)
@@ -171,14 +171,14 @@ describe('exportFilm', () => {
   })
 
   test('the last frame is the poster frame (total - 0.001), never past the end', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     await exportFilm({ plan, prep, year: 2026 })
     const ctx = mock.contexts[mock.contexts.length - 1]
     expect(ctx.__log.filter((e) => e[0] === 'setTransform' && e[1] === 3).length).toBeGreaterThan(0)
   })
 
   test('720p when the phone can\'t encode 1080; NoVideo when it can do neither', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     mb.__state.canEncode = { 1080: false, 720: true }
     const file = await exportFilm({ plan, prep, year: 2026 })
     expect(mb.__state.sources[0].config.bitrate).toBe(1500000)
@@ -187,23 +187,22 @@ describe('exportFilm', () => {
     await expect(exportFilm({ plan, prep, year: 2026 })).rejects.toMatchObject({ name: 'NoVideo' })
   })
 
-  test('NoVideo without WebCodecs; NotSharePlan for an app plan', async () => {
-    const { plan, prep } = await sharePrep()
-    const appPlan = planOf('v1Bare', 'app')
-    await expect(exportFilm({ plan: appPlan, prep, year: 2026 })).rejects.toMatchObject({ name: 'NotSharePlan' })
+  test('NoVideo without WebCodecs; no plan is an EncodeError', async () => {
+    const { plan, prep } = await filmPrep()
+    await expect(exportFilm({ plan: null, prep, year: 2026 })).rejects.toMatchObject({ name: 'EncodeError' })
     delete global.VideoEncoder
     await expect(exportFilm({ plan, prep, year: 2026 })).rejects.toMatchObject({ name: 'NoVideo' })
   })
 
   test('the size hint from the probe is honoured', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     await exportFilm({ plan, prep, year: 2026, size: { width: 720, height: 1280 } })
     expect(mb.canEncodeVideo).toHaveBeenCalledTimes(1)
     expect(mb.canEncodeVideo).toHaveBeenCalledWith('avc', { width: 720, height: 1280 })
   })
 
   test('slow at 1080p: after 60 frames it starts again at 720p (once)', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     let clock = 0
     jest.spyOn(performance, 'now').mockImplementation(() => {
       clock += 200
@@ -218,7 +217,7 @@ describe('exportFilm', () => {
   })
 
   test('time spent paused (waitIfPaused) doesn\'t count toward the switch', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     let clock = 0
     jest.spyOn(performance, 'now').mockImplementation(() => {
       clock += 1
@@ -232,7 +231,7 @@ describe('exportFilm', () => {
   })
 
   test('AbortError on the signal and when the page is hidden', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     const controller = new AbortController()
     let frames = 0
     const p = exportFilm({ plan, prep, year: 2026, signal: controller.signal, onProgress: () => { frames += 1; if (frames === 10) controller.abort() } })
@@ -244,13 +243,13 @@ describe('exportFilm', () => {
   })
 
   test('a beat that throws -> BeatError with its id', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     jest.spyOn(BEATS.end, 'draw').mockImplementation(() => { throw new Error('boom') })
     await expect(exportFilm({ plan, prep, year: 2026 })).rejects.toMatchObject({ name: 'BeatError', beatId: 'end' })
   })
 
   test('an encoder failure -> EncodeError with the cause', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     const cause = new Error('encoder died')
     mb.__state.addImpl = (ts) => (ts > 1 ? Promise.reject(cause) : Promise.resolve())
     const error = await exportFilm({ plan, prep, year: 2026 }).catch((e) => e)
@@ -260,13 +259,13 @@ describe('exportFilm', () => {
   })
 
   test('a stalled encoder -> EncodeError (no progress for the stall time)', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     mb.__state.addImpl = (ts) => (ts > 0.5 ? new Promise(() => {}) : Promise.resolve())
     await expect(exportFilm({ plan, prep, year: 2026, stallMs: 40 })).rejects.toMatchObject({ name: 'EncodeError' })
   })
 
   test('the screen wake lock is held during the encode and released after', async () => {
-    const { plan, prep } = await sharePrep()
+    const { plan, prep } = await filmPrep()
     const release = jest.fn(() => Promise.resolve())
     Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: jest.fn(() => Promise.resolve({ release })) } })
     await exportFilm({ plan, prep, year: 2026 })

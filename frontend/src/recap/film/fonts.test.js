@@ -68,6 +68,82 @@ describe('loadFilmFonts', () => {
   })
 })
 
+// The page starts the assets as it opens (YearRecap, FilmView
+// warmFilmAssets) and the film's own call gets the same load. (Each test
+// takes a fresh copy of fonts.js: what one keeps is not the next one's)
+describe('loadFilmAssets: one load for the page and the film', () => {
+  const realFontFace = global.FontFace
+  const RealImage = global.Image
+  let faces
+  let dogs
+  let dogAnswers
+  beforeEach(() => {
+    faces = 0
+    dogs = 0
+    dogAnswers = 'load'
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { add() {}, load: () => Promise.resolve([]) } })
+    global.FontFace = class {
+      constructor() {
+        faces += 1
+        this.status = 'unloaded'
+      }
+
+      load() {
+        this.status = 'loaded'
+        return Promise.resolve(this)
+      }
+    }
+    global.Image = class {
+      set src(v) {
+        dogs += 1
+        setTimeout(() => (dogAnswers === 'load' ? this.onload && this.onload() : this.onerror && this.onerror()), 5)
+      }
+    }
+  })
+  afterEach(() => {
+    global.FontFace = realFontFace
+    global.Image = RealImage
+    delete document.fonts
+  })
+  const freshFonts = () => {
+    let mod
+    jest.isolateModules(() => { mod = require('./fonts') })
+    return mod
+  }
+
+  test('a second call while the first loads gets the same promise: one face, one dog', async () => {
+    const { loadFilmAssets: load } = freshFonts()
+    const early = load()
+    const film = load()
+    expect(film).toBe(early)
+    const assets = await film
+    expect(assets.fonts).toEqual({ display: DISPLAY_STACK, sans: SANS_STACK })
+    expect(assets.logo).not.toBeNull()
+    expect(faces).toBe(1)
+    expect(dogs).toBe(1)
+  })
+
+  test('once both are in, a later film gets them at once, with nothing loaded again', async () => {
+    const { loadFilmAssets: load } = freshFonts()
+    const first = await load()
+    const again = load()
+    expect(await again).toBe(first)
+    expect(dogs).toBe(1)
+    expect(faces).toBe(1)
+  })
+
+  test('a fallback (the dog failed) is not kept: the next call tries again', async () => {
+    const { loadFilmAssets: load } = freshFonts()
+    dogAnswers = 'fail'
+    const first = await load()
+    expect(first.logo).toBeNull()
+    dogAnswers = 'load'
+    const second = await load()
+    expect(second.logo).not.toBeNull()
+    expect(dogs).toBe(2)
+  })
+})
+
 describe('filmSupport', () => {
   test('false in jsdom (no Path2D, no FontFace)', () => {
     expect(filmSupport()).toBe(false)

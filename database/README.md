@@ -26,6 +26,7 @@ changes, and you can fix the problem and run it again.
 | `claim_links.sql` | "Claim your round": the claim links a golfer sends the friends he typed by name in "Who'd you play with?", the public claim page's data, claiming a name, "Remove my name", and a switch for each kind of notification (Profile, Notifications). See [Claim your round](#claim-your-round-december-2026). | Run after the December versions of `social_growth.sql`, `weekly_card.sql` and `growth_tracking.sql` (it checks), and before `first_round_notes.sql`. Safe to re-run. |
 | `first_round_notes.sql` | "Your friend posted their first round": one note to the golfer who brought someone to Dogleg (an invite link, a round they shared, or a claim link) when that golfer posts their first round. Once per golfer, at most 5 a day, never for private, hidden or entered-after-the-fact rounds, with its own switch in Profile, Notifications. See [First-round notes](#first-round-notes-december-2026). | Run after the latest `claim_links.sql` (it checks), and only once the app with its Privacy Policy wording is merged. Safe to re-run. |
 | `year_wrap.sql` | Year wrap v2: the data for "Your 2026 film" at `/recap` (`get_year_wrap`: the year's rounds with hole scores, pars and yards, courses, clubs with map coordinates, the handicap index through the year), the video switch (on for everyone; one-line kill switch) and a self-test that runs it on production's own rows before anything is committed. See [Year wrap v2](#year-wrap-v2-december-2026). | Run **last**, after `claim_links.sql` and `first_round_notes.sql` (it checks for `social_growth.sql` and `stats_layer.sql`; it doesn't depend on `first_round_notes.sql`, so either order works). Safe to re-run; never changes the video switch once written. |
+| `storage_policies.sql` | Photo storage rules (SECURITY-9). Only a signed-in golfer can upload, replace, see or delete files, and only in their own folder of `round-photos`. Visitors get no rule, and nobody can list other golfers' profile pictures. Pictures stay public by web address. Comes with `storage_policies_check.sql` (a read-only check) and `storage_policies_rollback.sql`. See [Photo storage rules](#photo-storage-rules-december-2026). | Already applied (2026-12-04). Any time, in any order. It changes no app table. Safe to re-run. |
 | `scoreboard/` | Read-only reports the founder (or a weekly agent) runs in the SQL editor: `baseline.sql`, `growth_snapshot.sql` and `claims.sql` (the claim funnel). Counts only; they change nothing. | Any time. |
 | `repair_nine_hole_totals.sql` | Optional one-time repair: finds nine-hole rounds that were scored as 18 holes and lets you fix them one by one. Changes nothing until you call its fix function. | Optional, after the three above. Read its header. |
 | `stats_backfill.sql` | **Rewrites every user's history**: recomputes every round's stats and badges. | Only deliberately (read its warning). Not part of this release. |
@@ -153,9 +154,9 @@ page, the Cup card on the Feed, `/recap`).
   should list a PERMISSIVE row with cmd `UPDATE`. If not, the app shows "We
   couldn't save that" instead of saving (nothing else breaks).
 - **Photos added later** are uploaded to `round-photos/<user id>/<round id>-<random>.jpg`,
-  in the golfer's own folder like today's uploads. If production's storage
-  policy only allows the exact name `<round id>.jpg`, late photos fail with a
-  friendly message.
+  in the golfer's own folder like today's uploads. Production's storage
+  rules (read on 2026-12-04) allow any name in that folder, and so does
+  `storage_policies.sql`, so late photos work.
 
 ### How to roll it back
 
@@ -1239,9 +1240,9 @@ saving it fails).
 ## Year wrap v2 (December 2026)
 
 "Your 2026 film" at `/recap`: a short silent film of the golfer's year
-(their rounds, best round and its scorecard, best score on each hole of a
-course they played more than once, birdies, the courses and a map of them,
-the handicap index and how it changed), drawn on the phone, ending on a
+(their rounds, best round and its scorecard, birdies, the courses and a
+map of them, the handicap index and how it changed, and some of their
+round photos), drawn on the phone, ending on a
 poster. At the end the phone makes a video (MP4) and a picture of it; the
 golfer shares them or nothing happens. Nothing is posted for them and the
 database never receives the video or the picture.
@@ -1252,8 +1253,10 @@ database never receives the video or the picture.
   returns everything `get_year_recap(year)` returns, unchanged (so the
   older story and the lite film keep working), plus one new part, `wrap`:
   the golfer's rounds of that year (the newest 150) with hole scores, the
-  card's pars, hole lengths in yards and the real par (never the app's
-  default 72); the courses (pars, stroke index, tee yardages) and clubs
+  card's pars, hole lengths in yards, the real par (never the app's
+  default 72) and the round's photo address (for "My year in photos";
+  added December 2026, see [The photos page](#the-photos-page-december-2026));
+  the courses (pars, stroke index, tee yardages) and clubs
   (map coordinates, state, country; for a course typed in by hand, with no
   clubs row, the name and state typed on its public rounds when it has
   any; a course row's typed names likewise) they played, at most 40 of
@@ -1268,8 +1271,10 @@ database never receives the video or the picture.
   app leaves private rounds' names, dates and cards out of anything
   shared), the public course list, their own profile and the switch.
   Never: playing partners or claim links, reactions, comments, follows,
-  invites, photos, captions, tee times or any time of day, or anything
-  about another golfer. **The v1 keys are `get_year_recap`'s, unchanged**,
+  invites, captions, tee times or any time of day, another golfer's
+  photo, or anything about another golfer. (A round's own photo is in it,
+  a private round's too: the app shows a private round's photo only in the
+  golfer's own film, never in the video.) **The v1 keys are `get_year_recap`'s, unchanged**,
   so they still include the biggest fan and the top playing partner
   (usernames, names and avatars) and the reactions, comments, fans and
   invite counts: the film never reads them (`recap/derive.js` copies none
@@ -1298,7 +1303,7 @@ re-pasting `social_growth.sql` later can't undo any of this.
 Either order works for the app and the SQL:
 - **App first:** until this file is in, the new app asks for
   `get_year_wrap`, gets "not found" and plays the **lite film** from
-  `get_year_recap` (no scorecards, map, best-ball card or handicap chart,
+  `get_year_recap` (no scorecards, map, photos page or handicap chart,
   and no video; the poster and the link still work). The browser's console
   shows one "Failed to load resource" 404 per visit to `/recap`; nobody
   sees anything.
@@ -1330,6 +1335,45 @@ the version already installed, with the video switch as it was).
   code and Postgres's description, never a golfer's name or id (some
   Postgres errors quote the value that failed, such as a number that
   didn't fit; only you see the message).
+
+### The photos page (December 2026)
+
+The film's "My year in photos" page (a pile of the golfer's round photos,
+just before the end card, with a **Photos** switch on the end screen) needs
+each round's photo from `get_year_wrap`. The version of `year_wrap.sql`
+pasted on 2026-12-03 doesn't send them, so until the new one is pasted the
+page and its switch simply never appear, for anyone. **Paste the new
+`year_wrap.sql` with the app release that has the photos page** (either
+order works: the app without the SQL shows no photos page; the SQL without
+the app sends a photo address the old app ignores).
+
+What changes: each round in `wrap.rounds` gets one more field, `photo`
+(the round's `photo_url`, or null). Only the caller's own rounds, never a
+hidden one, never another golfer's photo; a private round's photo is sent
+(only the golfer sees it, in their own film; the app never puts it in the
+video). Nothing else changes; the report at the end is the same.
+
+After pasting, check that it is in (read-only; 1 row, `true`):
+
+```sql
+select position('photo_url' in p.prosrc) > 0 as sends_photos
+from pg_proc p where p.oid = 'public.get_year_wrap(integer, text)'::regprocedure;
+```
+
+And check how the round photos' addresses start (read-only; it shows only
+the storage address up to `round-photos/` and how many photos start with
+it, never a golfer or a file name):
+
+```sql
+select left(photo_url, position('/round-photos/' in photo_url) + 13) as starts_with, count(*) as photos
+from public.rounds where coalesce(btrim(photo_url), '') <> '' group by 1 order by 2 desc;
+```
+
+Every row must be **your project's address followed by
+`/storage/v1/object/public/round-photos/`** (the same address as
+`REACT_APP_SUPABASE_URL` in Vercel). The app only draws photos from exactly
+that address, so a photo whose address starts with anything else (another
+domain, `http` instead of `https`) is quietly left out: tell the developer.
 
 ### How to check it worked (read-only)
 
@@ -1418,6 +1462,229 @@ drop function if exists public.get_year_wrap(integer, text);
 drop function if exists public.dogleg_year_wrap_selftest();
 delete from public.app_settings where key = 'year_wrap';
 ```
+
+## Photo storage rules (December 2026)
+
+Golfers' pictures live in Supabase Storage, in two public buckets:
+`round-photos` (the photo on a round) and `profile-pictures`. Rules
+(policies) on `storage.objects` decide who may upload, replace, list or
+delete a file. Showing a picture by its web address needs no rule, because
+both buckets are public.
+
+**Status: applied on 2026-12-04** by the developer, the same day the holes
+were found. The self-test passed (22 checks), `storage_policies_check.sql`
+said PASS, and the upload limits below were set. A visitor's listing now
+comes back empty, and photos still show by address. Still to do by hand:
+the app check with the file counts, deleting the old unused files, and the
+two settings to look at (all below).
+
+**What was open (SECURITY-9).** On 2026-12-04, `round-photos` had three
+rules for everyone: "Anyone can delete", "Anyone can upload" and "Public
+Access". The public key ships inside the web app, so anyone with it, signed
+in or not, could:
+- delete any golfer's round photo;
+- upload any file into the bucket, even under another golfer's file name,
+  so a round could show someone else's picture;
+- list every file name. Names hold golfers' account ids and upload times.
+  A private round's photo would be on that list too (on 2026-12-04 no
+  private round had a photo).
+
+`profile-pictures` was already safe for changes (own folder only), but any
+visitor and any signed-in golfer could list all its file names.
+
+**What `storage_policies.sql` changes:**
+- `round-photos`: the three open rules go. Four new rules
+  (`dogleg_round_photos_insert_own`, `_select_own`, `_update_own` and
+  `_delete_own`) let a signed-in golfer upload, see, replace and delete
+  files whose first folder is their own account id (`<account id>/...`).
+  Visitors get no rule. A file outside any folder matches no rule.
+- `profile-pictures`: the two listing rules ("Allow authenticated viewing
+  1skn4k9_0" and "Allow public viewing 1skn4k9_0") go. One new rule,
+  `dogleg_profile_pictures_select_own`, lets a signed-in golfer see their
+  own folder. Removing an old picture needs it. The upload, replace and
+  delete rules don't change.
+
+Why each rule is needed: the Storage server checks an upload with INSERT.
+An upload over the same name (the app's retry after a lost reply) needs
+INSERT, SELECT and UPDATE. A remove needs DELETE and SELECT; without SELECT
+a remove does nothing, and no error is shown. A listing needs SELECT.
+
+**What doesn't change:**
+- The app. It only ever uploads to and removes from the signed-in golfer's
+  own folder, so it needs no change.
+- Pictures stay public by address. The feed, round pages, profile pictures,
+  link previews and the share picture keep working. So a picture is still
+  visible to anyone who has its exact address. The fix stops people from
+  finding addresses by listing. Addresses someone listed before the fix
+  still work.
+- The file deletes or moves no file, and it doesn't change the bucket
+  settings (the upload limits below are set in the dashboard).
+- No app table or column changes, so you don't need to re-run
+  `security_hardening.sql`.
+
+One small difference: suppose a golfer's login quietly expired while they
+post a round with a photo. Now the photo upload fails first, and the app
+asks "try again / post without photo". "Post without photo" then fails
+too, with the usual "couldn't save" message. Signing in again fixes both.
+Before, the photo went up and then the round failed. Nothing is lost
+either way.
+
+### Running it
+
+Run it any time, in any order with the other files. Go to Supabase
+dashboard → SQL Editor → New query. Paste the whole `storage_policies.sql`
+and press Run. It is safe to paste again.
+
+Supabase may first warn that the query is destructive. That is the old
+rules being removed and the self-test's made-up files. Confirm and run it.
+No real photo is deleted.
+
+Before it commits, a self-test reads all the rules and tries them on
+made-up files of two made-up golfers. It acts as a visitor, as another
+golfer and as the owner. Everything it does is undone, and no real file is
+touched. The report's last line must be `photo storage rules | ok`, with
+`self-test | ok (22 checks, ...)` above it.
+
+Changing a rule needs the photo table to itself for a moment. Uploads and
+photo views wait for well under a second. If the table stays busy for more
+than 3 seconds, the file stops with "Photo storage was busy; run this file
+again in a minute".
+
+**Any red error means nothing changed.** The file is all-or-nothing. The
+app works as before, and the holes are still open. Copy the error to the
+developer, with the result of `storage_policies_check.sql`. Don't make the
+rules by hand in Storage → Policies instead. The usual messages start with
+`storage_policies.sql: nothing was changed.`:
+- "The round-photos and profile-pictures buckets must both exist and be
+  public": open Storage → the bucket → Edit bucket. Both should be Public.
+- "There is a storage rule this file does not know", "The storage rule
+  "…" is not the one this file expects to replace" or "The self-test
+  failed: …": someone added or changed a storage rule after 2026-12-04.
+  The file only vouches for the rules it knows, so it stops.
+
+### How to check it worked
+
+Paste `storage_policies_check.sql` and press Run. It only reads, and it
+shows no golfer's data. The first line must be `RESULT | PASS`. Below it
+are 8 `rule` lines, each saying "own folder only", and 2 `bucket` lines.
+Each bucket line says "public" and how many files the bucket holds. A FAIL
+lists each problem, for example "still there: anyone can delete round
+photos".
+
+Then check the app. A blocked remove shows no error in the app, so this
+check uses the file counts:
+1. Run the check file and note the number of files on the `round-photos`
+   line.
+2. In the app, post a test round with a photo. Date it more than 7 days
+   ago, so your friends get no notification for it. Change that round's
+   photo. Then delete the round. Change your profile picture.
+3. Run the check file again and note the `profile-pictures` number.
+   `round-photos` must show the same number as in step 1.
+4. Change your profile picture once more and run the check file again.
+   `profile-pictures` must show the same number as in step 3.
+
+If a number went up, removing a photo is being blocked. Photos still show,
+but tell the developer. If another golfer posted a photo at the same time,
+a number can be one higher; then try once more.
+
+### The same day, in the dashboard
+
+These aren't part of the SQL file, but do them right after the check says
+PASS:
+- **Upload limits.** Any signed-in account may upload pictures into its own
+  folder (that is how the app works). Limits keep those to small pictures.
+  The app only uploads JPEG: round photos are about 1 MB, profile pictures
+  are small. In Storage → `round-photos` → Edit bucket, restrict the file
+  size to 5 MB and set the allowed MIME types to `image/jpeg, image/png,
+  image/webp`. Do the same for `profile-pictures` with 1 MB. They apply to
+  new uploads only. Afterwards the check's bucket lines read "size limit
+  5 MB" and "size limit 1 MB", with those three types. To undo, put back
+  10 MB and `image/jpeg, image/jpg, image/png, image/webp, image/heic` for
+  `round-photos`, and 5 MB and `image/png, image/jpeg, image/jpg,
+  image/gif, image/webp` for `profile-pictures`. (The developer's SQL for
+  this is at the end of `storage_policies.sql`.) Done on 2026-12-04.
+- **Old files nothing uses.** On 2026-12-04, 27 round photos and 1 profile
+  picture were not used by any round or profile: old uploads, files at the
+  top of a bucket, and one from a deleted account. They are still public
+  by address, and the rules don't let anyone but the dashboard remove
+  them. The Privacy Policy says a deleted round's photo is removed, so
+  delete them in Storage. Ask the developer for the list (it isn't in the
+  repo, because the file names contain account ids). Delete only the files
+  on that list. One file at the top of `round-photos` is still a round's
+  photo and must stay.
+- **Two settings to look at.** In Authentication → Sign In / Providers,
+  "Allow anonymous sign-ins" should be off (the app never uses it). In
+  Storage, open the S3 settings: the list of S3 access keys should be
+  empty. S3 access keys get past every rule, so delete any you don't use.
+
+### Taking down a reported photo
+
+Hiding a round or a golfer in the admin tools does not remove their photos:
+those stay public by address. To take a photo down, hide the round in the
+admin tools, then go to Storage → `round-photos` (or `profile-pictures`) →
+the golfer's folder (named by their account id, shown in Authentication →
+Users) → delete the file. Phones and the CDN may keep showing the photo for
+up to an hour after that (`cacheControl` 3600).
+
+### How to roll it back
+
+Paste `storage_policies_rollback.sql` and press Run. It puts back the exact
+8 rules of 2026-12-04, holes included, and removes the 5 new ones. Files
+are not touched. Supabase may warn that the query is destructive; confirm
+it. The last line is `photo storage rules (rolled back) | ok`. After that,
+`storage_policies_check.sql` says FAIL, which is expected. Paste
+`storage_policies.sql` again to fix it again.
+
+### For developers
+
+- A new upload path must stay inside `<userId>/` in its bucket. Any other
+  path fails with 403 ("new row violates row-level security policy"). The
+  rules check only the first folder: a name like `<userId>/a/b.jpg` is
+  allowed, and Storage stores names as written. What a file may contain is
+  set by the bucket's MIME type list, so keep SVG and HTML off it.
+- The app can't list a bucket or remove another golfer's file. A remove
+  that the rules block comes back as 200 with an empty list, not as an
+  error, which is why the check above counts files.
+- The app's retry after "already exists" uploads with `upsert: true`. With
+  the own-folder UPDATE rule that now replaces the earlier file (before, it
+  failed and the app kept the earlier upload). The address doesn't change,
+  so phones and the CDN may show the earlier picture for up to an hour
+  (`cacheControl` 3600).
+- Both buckets have an own-folder UPDATE rule, and Postgres combines rules
+  of one kind with OR. So a golfer can move a file between their own
+  folders in the two buckets (Storage's move). That is harmless (they could
+  upload it there anyway), but a move skips the destination bucket's size
+  and type limits.
+- Some paths skip these rules by design: the service role (Dashboard →
+  Storage, the service key, every edge function's environment), S3 access
+  keys, and a signed upload URL once it is made (anyone holding it can
+  write to that one path until it expires). The app uses none of them.
+- If photos of private rounds must ever be truly private, move them to a
+  private bucket and serve them with signed URLs. Keep file names random
+  even then: Storage's move and copy endpoints can tell whether a name
+  exists before they check the rules.
+- To list the files nothing uses (run it in the SQL editor; it only reads;
+  the output contains account ids, so don't paste it into the repo):
+
+  ```sql
+  SELECT o.bucket_id, o.name, o.created_at
+  FROM storage.objects o
+  WHERE o.created_at < now() - interval '1 day'   -- skip a save in progress
+    AND ((o.bucket_id = 'round-photos'
+          AND NOT EXISTS (SELECT 1 FROM public.rounds r
+                          WHERE split_part(split_part(r.photo_url, '/round-photos/', 2), '?', 1) = o.name))
+      OR (o.bucket_id = 'profile-pictures'
+          AND NOT EXISTS (SELECT 1 FROM public.profiles p
+                          WHERE p.avatar_path = o.name
+                             OR split_part(split_part(p.avatar_url, '/profile-pictures/', 2), '?', 1) = o.name)))
+  ORDER BY 1, 2;
+  ```
+  On 2026-12-04 it listed 28 files (27 in `round-photos`, 1 in
+  `profile-pictures`). A round hidden by an admin still counts as using its
+  photo.
+- Tests: `database/tests/test_storage_10_photo_policies.sql`. The storage
+  stub is in `supabase_shim.sql` section 2b. Production's old rules are in
+  `mock_schema.sql` section 9.
 
 ## Run order for the November 2026 hardening release
 
@@ -1727,7 +1994,12 @@ These live only in production, so the files here could not cover them:
 - **The admin analytics RPCs** (`get_dashboard_overview`, `get_top_rounds`,
   `update_user_segments`, ...; ADMIN-2): check that each starts with an
   `is_admin()` check.
-- **Storage bucket policies** (`round-photos`, `profile-pictures`; SECURITY-9).
+- **Storage bucket policies** (`round-photos`, `profile-pictures`;
+  SECURITY-9): fixed by `storage_policies.sql`, applied on 2026-12-04
+  (`storage_policies_check.sql` said PASS, upload limits set). Still to
+  do: the app check with the file counts, the old files and the two
+  settings. See
+  [Photo storage rules](#photo-storage-rules-december-2026).
 
 Putting the real schema in git (next section) makes all of this reviewable.
 

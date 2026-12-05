@@ -10,11 +10,11 @@
 // Pure. Shapes: Plan and Beat in recap/contracts.js.
 
 import {
-  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, MAP_MAX_DUR, WIPE, XF,
+  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, MAP_MAX_DUR, PHOTOS, WIPE, XF,
 } from './contracts'
 import {
-  BESTBALL_EYEBROW, BRAND, CELL, CTA_LINE, EYEBROW_BEST, EYEBROW_NINE, IN, OUT, PARS_UNIT, PAR_UNIT, SHOTS_UNIT, SHOT_UNIT, SITE,
-  UNIT_FIRST, UNIT_INDEX, bestBallLine, captionBest, captionBestBall, captionBirdies, captionBirdiesLite,
+  BRAND, CELL, CTA_LINE, EYEBROW_BEST, EYEBROW_NINE, IN, OUT, PARS_UNIT, PAR_UNIT, SHOTS_UNIT, SHOT_UNIT, SITE,
+  PHOTOS_TITLE, UNIT_FIRST, UNIT_INDEX, captionBest, captionBirdies, captionBirdiesLite,
   captionCover, captionCoursesLite, captionCoursesOne, captionCoursesTiles, captionEnd, captionHandicap,
   captionMap, captionPars, captionShots, cellLabelOne, chartMonthLabel, coursesTitle, coverSubtitle, downArrow,
   farthestParts, farthestText, handicapLine, handle, holeCapsLabel, holeOfYearLine, includingAces, lowLabel, monthRowLabel,
@@ -25,6 +25,7 @@ import { dayLabel, dayLong, formatCount, formatIndex, monthLong, monthOf, monthS
 import { stateName } from './states'
 import { drawnStrokes } from './derive'
 import { planTour } from './mapTour'
+import { photoPool, photosCaption, photosTiming, pickPhotos } from './photos'
 import { printedInviteLink } from '../utils/invite'
 
 const r2 = (v) => Math.round(v * 1000) / 1000
@@ -38,20 +39,31 @@ function cannotExclude(ids) {
 
 const watermark = (film) => ({ left: watermarkLeft(film.username, film.year), right: BRAND })
 
-// ---- Scorecard blocks (B3 and the best-ball card) ---------------------------------
+// ---- The best round's scorecard (B3) ------------------------------------------------
 
+// A hole's mark in golf notation, from the round's own score and par there:
+// circle a birdie, double circle an eagle or better, square a bogey,
+// double square a double bogey or worse (film/notation.js). `notation` is
+// the best round's (BestInfo): 'marks', or 'none' for a private round in
+// the shared film and a round without its pars. Founder, 2026-12-04:
+// bogeys too, whatever the round's score (the marks used to stop at
+// birdies past +9 on an 18, +5 on a nine; the big to-par and the par
+// totals still do: derive.js toParFor)
 export function noteFor(score, par, notation) {
-  if (notation === 'none' || !Number.isInteger(score) || !Number.isInteger(par)) return null
+  if (notation !== 'marks' || !Number.isInteger(score) || !Number.isInteger(par)) return null
   const d = score - par
   if (d <= -2) return 'double-circle'
   if (d === -1) return 'circle'
-  if (notation !== 'full') return null
   if (d === 1) return 'square'
   if (d >= 2) return 'double-square'
   return null
 }
 
-export function cardBlocks(scores, pars, notation) {
+// The card's two nines. `parTotals`: the par total next to OUT / IN, only
+// when the round's to-par is shown anyway (never a way to work out a
+// hidden to-par: past +9 on an 18, +5 on a nine, there is none;
+// derive.js toParFor)
+export function cardBlocks(scores, pars, { notation = 'none', parTotals = false } = {}) {
   const blocks = []
   const halves = [[0, OUT], [9, IN]]
   let printed = 0
@@ -78,9 +90,7 @@ export function cardBlocks(scores, pars, notation) {
       label,
       holes,
       total: String(scored.reduce((a, i) => a + scores[i], 0)),
-      // A par total only when the to-par is shown anyway (never a way to work
-      // out a hidden to-par)
-      parTotal: notation === 'full' && parsKnown ? String(slots.reduce((a, i) => a + pars[i], 0)) : null,
+      parTotal: parTotals && parsKnown ? String(slots.reduce((a, i) => a + pars[i], 0)) : null,
       totalAfter: printed - 1,
     })
   }
@@ -186,7 +196,7 @@ function planBest(film) {
   const hero = b.hero
   const course = hero.displayName || null
   const date = hero.on ? dayLabel(hero.on) : null
-  const card = b.hasCard && !film.lite ? cardBlocks(hero.scores, hero.pars, b.notation) : null
+  const card = b.hasCard && !film.lite ? cardBlocks(hero.scores, hero.pars, { notation: b.notation, parTotals: b.toPar !== null }) : null
   const facts = [`score:${hero.id}`]
   if (course) facts.push(`course:${hero.id}`)
   if (date) facts.push(`date:${hero.id}`)
@@ -219,36 +229,6 @@ function planBest(film) {
       chip: b.dogChip,
       outIn: !card && b.outIn ? { out: `${OUT} ${hero.f9}`, in: `${IN} ${hero.b9}` } : null,
       card: card ? card.blocks : null,
-      watermark: watermark(film),
-    },
-  }
-}
-
-// ---- Best-ball card ------------------------------------------------------------------
-
-// The card prints by about 4.0 s and then holds, fully drawn, for 3.6 s
-// before the cross-fade (BEAT_DURATIONS.bestball.card 8.0 s; founder
-// feedback round 1: at 5.0 s it held 0.6 s)
-function planBestBall(film) {
-  const bb = film.bestBall
-  if (!bb || film.lite) return null
-  const card = cardBlocks(bb.scores, bb.pars, bb.notation)
-  const facts = [`bestball:${bb.courseKey}`, `bbcard:${bb.courseKey}`, `bbrounds:${bb.k}`]
-  if (bb.displayName) facts.push(`course:${bb.courseKey}`)
-  return {
-    id: 'bestball',
-    variant: 'card',
-    settle: r2(1.5 + 0.12 * 17 + 0.12 + 0.35),
-    private: bb.private === true,
-    facts,
-    heroFact: `bestball:${bb.courseKey}`,
-    caption: captionBestBall({ course: bb.displayName, total: bb.total, k: bb.k }),
-    data: {
-      eyebrow: BESTBALL_EYEBROW,
-      total: String(bb.total),
-      course: bb.displayName || null,
-      line: bestBallLine(bb.k),
-      card: card.blocks,
       watermark: watermark(film),
     },
   }
@@ -806,13 +786,78 @@ function planEnd(film, beats) {
   }
 }
 
+// ---- My year in photos -------------------------------------------------------------------------
+//
+// The golfer's round photos as a scrapbook page (film/beats/photos.js), just
+// before the end card: small prints around the page, oldest first, and the
+// best round's photo as the big print in the middle with its score, "Best
+// round" and its day (the best round part's own words). No course name is
+// ever drawn, so "Course names" changes nothing here. The film it is
+// planned from decides which photos may show (recap/photos.js): the share
+// film has only photos of rounds that aren't private, none with "Photos"
+// off. How many photos (`n`, at most PHOTOS.max) comes from fitPhotos.
+
+function planPhotos(film, pool, n) {
+  const picked = pickPhotos(pool, { max: n })
+  if (!picked) return null
+  const b = film.best
+  const bestId = pool.bestId && picked.some((r) => r.id === pool.bestId) ? pool.bestId : null
+  const hero = bestId ? b.hero : null
+  const best = hero ? {
+    score: String(hero.score), label: b.eyebrow, date: hero.on ? dayLabel(hero.on) : null, dateLong: hero.on ? dayLong(hero.on) : null,
+  } : null
+  const timing = photosTiming(picked.length, !!best)
+  // (`monthName`: the caption's words; the page writes `month`)
+  const items = picked.map((r) => ({ id: r.id, url: r.photo, month: monthShort(r.month), monthName: monthLong(r.month), best: r.id === bestId }))
+  const facts = [`photos:${items.length}`, ...picked.map((r) => `photo:${r.id}`)]
+  return {
+    id: 'photos',
+    variant: 'pile',
+    dur: timing.dur,
+    settle: timing.settle,
+    private: picked.some((r) => r.private === true),
+    facts,
+    heroFact: `photos:${items.length}`,
+    // (the photos it will show; prepare says it again from the photos that
+    // loaded, photosCaption, and FilmView uses that one)
+    caption: photosCaption(items, best),
+    data: {
+      title: PHOTOS_TITLE,
+      items,
+      best,
+      timing,
+      watermark: watermark(film),
+    },
+  }
+}
+
+// The photos part goes in just before the end card, after every other part
+// is planned (and after DROP_ORDER, which it is not in): it never pushes
+// another part out or makes one shorter, and without it the film is exactly
+// as it was. Up to PHOTOS.max photos (photos.js pickPhotos). The longest
+// film there can be still has room for all nine (contracts.js CAPS: 51.85 s
+// without the part, 57.35 s with it), so the fewer-photos steps below never
+// run with today's lengths: they only keep the cap should a part grow
+// later. With fewer than PHOTOS.min photos that fit, no part.
+// Returns the beats with the part, or null.
+function fitPhotos(film, beats, cap, endDur) {
+  const pool = photoPool(film)
+  if (!pool) return null
+  for (let n = Math.min(PHOTOS.max, pool.rounds.length); n >= PHOTOS.min; n--) {
+    const photos = planPhotos(film, pool, n)
+    if (!photos) return null
+    const list = [...beats, photos]
+    if (retime([...list, { dur: endDur }]) <= cap + 1e-9) return list
+  }
+  return null
+}
+
 // ---- The planner ------------------------------------------------------------------------------
 
 const BUILDERS = {
   cover: planCover,
   shots: planShots,
   best: planBest,
-  bestball: planBestBall,
   birdies: planBirdies,
   courses: planCourses,
   map: planMap,
@@ -849,7 +894,8 @@ export function planFilm(film, { audience = 'app', reducedMotion = false, exclud
 
   let beats = []
   for (const id of BEAT_ORDER) {
-    if (id === 'end' || skip.has(id)) continue
+    // (the photos part is fitted last, into the room left: fitPhotos)
+    if (id === 'end' || id === 'photos' || skip.has(id)) continue
     const b = BUILDERS[id](film, aud)
     if (!b) continue
     b.dur = durationOf(b)
@@ -872,6 +918,10 @@ export function planFilm(film, { audience = 'app', reducedMotion = false, exclud
       beats = beats.filter((b) => b.id !== id)
       total = retime([...beats, { dur: endDur }])
     }
+  }
+  if (!skip.has('photos')) {
+    const withPhotos = fitPhotos(film, beats, cap, endDur)
+    if (withPhotos) beats = withPhotos
   }
   const end = planEnd(film, beats)
   end.dur = endDur
@@ -948,9 +998,15 @@ const endSays = (b) => JSON.stringify((b.data.cells || []).map((c) => [c.label, 
 // count
 const bestSays = (b) => JSON.stringify([b.data.eyebrow, b.data.score, b.data.toPar, b.data.tag, b.data.date, b.data.chip ?? null])
 
+// What the photos part shows: which photos (and their months), and the big
+// print's score, words and day. A shared part of other photos (a private
+// round's left out, fewer photos in a shorter video) is told
+const photosSays = (b) => JSON.stringify([b.data.items.map((i) => [i.id, i.month, i.best]), b.data.best])
+
 // App beats the golfer won't see in the video, or will see differently:
-// app-only, a private detail, not in the share plan at all, drawn another
-// way there (another variant: a year of more than 150 rounds shares the
+// app-only, a private detail (the photos part: a private round's photo),
+// not in the share plan at all (the photos part with "Photos" off), drawn
+// another way there (another variant: a year of more than 150 rounds shares the
 // lite film's shots part, every block the year's average, where the app
 // stacks its newest 150 rounds; review of the share-safe rule, round 1),
 // or a handicap beat, a best round or an end card that says something
@@ -965,6 +1021,7 @@ export function notInVideo(appPlan, sharePlan) {
     else if (b.id === 'handicap' && handicapSays(b) !== handicapSays(s)) out.add(b.id)
     else if (b.id === 'best' && bestSays(b) !== bestSays(s)) out.add(b.id)
     else if (b.id === 'end' && endSays(b) !== endSays(s)) out.add(b.id)
+    else if (b.id === 'photos' && photosSays(b) !== photosSays(s)) out.add(b.id)
   }
   return out
 }

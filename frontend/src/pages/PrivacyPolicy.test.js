@@ -190,18 +190,28 @@ it('covers the year film, its video and poster, and the /j/(username)/r preview 
   // the map is in the share too (founder decision), with its dates
   expect(text).toMatch(/the states those courses are in, and how many are abroad; a map of them/)
   expect(text).toMatch(/a map of them, with the dates of the rounds it replays/)
-  expect(text).toMatch(/the only days shown are your best round's and the dates on the map/)
+  expect(text).toMatch(/the only days they show are your best round's and the dates on the map\./)
   // the handicap in every direction (founder decision)
   expect(text).toMatch(/your handicap index and how it changed during the year/)
   expect(text).not.toMatch(/only if it went down/)
-  // the best-ball card
-  expect(text).toMatch(/your best score on each hole of a course you played more than once/)
-  // the three switches
-  expect(text).toMatch(/you can leave out course names \(which also takes the names and dates off the map\), the map, and your handicap/)
+  // no best-ball card any more (founder, 2026-12-04)
+  expect(text).not.toMatch(/your best score on each hole/)
+  // the four switches (Photos: review of the photos part, round 1)
+  expect(text).toMatch(/you can leave out course names \(which also takes the names and dates off the map\), the map, your handicap, and your photos\./)
+  expect(text).not.toMatch(/the map, and your handicap\./)
   // private rounds
   expect(text).toMatch(/From a private round, they show only its numbers and its month/)
-  expect(text).toMatch(/never its course, the day you played it, its scorecard or its place on the map/)
-  expect(text).toMatch(/They never include other golfers' names, your photos, or your weekdays, times of day or tee times/)
+  expect(text).toMatch(/never its course, the day you played it, its scorecard, its photo or its place on the map/)
+  // (what the film itself writes: a photo is drawn as it is, and can show
+  // anything, a name or a day included)
+  expect(text).toMatch(/Apart from what your photos themselves show, they never include other golfers' names, the photos of your private rounds, or your weekdays, times of day or tee times, and the only days they show are your best round's and the dates on the map\./)
+  expect(text).not.toMatch(/your photos, or your weekdays/)
+  // the photos page: in the video only, rounds that aren't private only, up
+  // to 9, with their months and the best round's score and date; a photo
+  // can show a place whatever "Course names" says
+  expect(text).toMatch(/The video \(not the picture\) also shows up to 9 of the photos you added to rounds that aren't private, each with its month, and your best round's score and date on its photo\./)
+  expect(text).toMatch(/A photo can show where you played, or who with, even with course names left out\./)
+  expect(text).toMatch(/whether this was your first season on Dogleg, and some of the photos you added to your rounds\./)
   // everything the shared film draws is listed
   expect(text).toMatch(/your @username; your shots, rounds and holes, by month; whether this was your first season on Dogleg/)
   // the film itself is not seasonal: suggested in the feed in season, on the profile all year

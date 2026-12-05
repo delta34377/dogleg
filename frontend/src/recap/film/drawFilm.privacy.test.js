@@ -34,7 +34,7 @@ function privateOnlyNames(film) {
   return [...priv].filter((n) => !pub.has(n))
 }
 
-const PERSONAS = ['allPrivate', 'richPrivate', 'typical', 'thinTotal', 'mapMixed', 'bestBall']
+const PERSONAS = ['allPrivate', 'richPrivate', 'typical', 'thinTotal', 'mapMixed', 'homeCourse']
 const SWITCHES = [
   DEFAULT_TOGGLES,
   { courseNames: false, map: true, handicap: true },

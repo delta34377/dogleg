@@ -15,8 +15,8 @@ before trusting a green run for anything that depends on them.
 |---|---|
 | `start_local_pg.sh` | Starts (and on first use creates) the local test server on port 54329. Safe to run repeatedly. |
 | `run.sh` | Runs the whole suite and prints PASS/FAIL per file. |
-| `supabase_shim.sql` | Supabase roles, `auth.users`, `auth.uid()/role()/jwt()`, default grants, and the `tests.*` helpers. |
-| `mock_schema.sql` | Our reconstruction of the production tables, triggers, RLS policies and the RPCs that are not in git. |
+| `supabase_shim.sql` | Supabase roles, `auth.users`, `auth.uid()/role()/jwt()`, the `storage` tables and helpers, default grants, and the `tests.*` helpers. |
+| `mock_schema.sql` | Our reconstruction of the production tables, triggers, RLS policies and the RPCs that are not in git, plus production's two storage buckets and storage policies (read from production, not guessed). |
 | `apply_order.txt` | The real migrations, in the order they are applied (same order as in production). |
 | `test_*.sql` | The tests. They run in sorted order: `test_00_smoke.sql`, `test_10_...`, ... |
 
@@ -240,6 +240,17 @@ timing) and checks the capped lists: at most 60 handicap points, exactly
 the 49 spread days and each month's last rated day (also for a golfer
 with rated days in all 12 months).
 
+`test_storage_10_photo_policies.sql` covers the photo storage rules
+(`storage_policies.sql`, its rollback and its read-only check). There is
+no Storage server here, so it runs the SQL the Storage server runs for
+each app call, as the caller: a plain INSERT for an upload, INSERT ... ON
+CONFLICT ... DO UPDATE ... RETURNING for an upload over the same name,
+DELETE ... RETURNING for a remove, and SELECT for a listing. A SQL DELETE
+on `storage.objects` is refused (as in production) unless
+`storage.allow_delete_query` is `'true'`, so the test turns that on, as the
+Storage server does. It runs the check file exactly as pasted, with psql's
+`\o` to a temporary file, and reads the lines back.
+
 `test_00_smoke.sql` is a longer example. It posts rounds through the stats
 trigger, uses the feed, reactions and notifications, and checks that the
 `is_admin` hole stays closed. `test_security_*.sql` cover
@@ -358,13 +369,21 @@ choice, so SQL that passes here should also be safe on a stricter setup.
    In Supabase the SQL editor's `postgres` role is *not* a superuser, though
    it does bypass RLS as table owner. SQL that needs superuser powers
    (event triggers, `ALTER SYSTEM`, changing objects in `auth` or `storage`)
-   passes here and fails there.
+   passes here and fails there. One exception: production lets `postgres`
+   create and drop policies on `storage.objects` and `storage.buckets`
+   (Supabase's `supautils.policy_grants`), which is how
+   `storage_policies.sql` works there.
 5. **No PostgREST, Auth or Storage servers.** `tests.api_insert/api_update`
    imitate PostgREST's column handling, but PostgREST's error codes (`PGRST...`),
-   `return=representation` details and schema cache do not exist here. There is
-   no `storage` schema, so bucket policies are untested, and there are no
-   Supabase Auth triggers. JWT claims are set per session rather than per
-   transaction.
+   `return=representation` details and schema cache do not exist here. The
+   `storage` schema is a stub: production's `buckets` and `objects` tables
+   (without `path_tokens`), their RLS, grants, unique indexes and two
+   triggers, and `storage.foldername()`/`filename()`/`extension()`, copied
+   on 2026-12-04. There is no Storage server, so tests run its SQL
+   themselves (see `test_storage_10_photo_policies.sql`), and its list
+   functions (`storage.search` and friends), versioning and lifecycle
+   features are not here. There are no Supabase Auth triggers. JWT claims
+   are set per session rather than per transaction.
 6. **Server settings.** TimeZone is UTC, like Supabase. The collation is `C`,
    so text ordering and `lower()` on non-ASCII text may differ. `fsync` is off.
 7. **Data volume.** Tests run on a handful of rows, so performance problems

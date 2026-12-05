@@ -4,7 +4,9 @@
 // lite film). Returns { name: text } for:
 // - plan:<switches>       the share plan of each of the 8 switch sets
 //                         (every beat's id, variant, timing, caption, facts
-//                         and view model; the total and the signature);
+//                         and view model; the total and the signature), with
+//                         Photos on (its default), and plan:CMHp, every
+//                         switch on but Photos;
 // - poster:<switches>     the poster as drawn at x3 (the share film's last
 //                         frame), every canvas call on a recording ctx;
 // - end:<switches>        the end card while its numbers count up (0.6 s,
@@ -83,6 +85,8 @@ export async function sharedOutputs(raw, { username, today, posters = ALL_TOGGLE
     }
     out[`end:${name}`] = frames.join('\n')
   }
+  // (Photos off, the other three on)
+  out['plan:CMHp'] = planText(planFilm(forAudience(film, 'share', { courseNames: true, map: true, handicap: true, photos: false }), { audience: 'share' }))
   out['standIn:on'] = await pictureText(standInShare(film, recap, true), username)
   out['standIn:off'] = await pictureText(standInShare(film, recap, false), username)
   out['standIn:noData'] = await pictureText(standInShare(null, recap), username)

@@ -10,7 +10,9 @@
 //   whole array is null;
 // - lists are capped: rounds 150 (the newest kept), courses 40, clubs 40,
 //   handicap_series 60 (sorted by date, bad points dropped);
-// - a round without a valid id, date or a whole score in 9..200 is dropped.
+// - a round without a valid id, date or a whole score in 9..200 is dropped;
+// - a round's photo is kept only when it is a public URL in the project's
+//   own round-photos storage bucket (photoUrlOf), else null.
 // recap/wrapService.js (the shell's data layer) re-exports it.
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -42,6 +44,37 @@ const toText = (v) => {
   if (typeof v !== 'string') return null
   const s = v.trim()
   return s ? s : null
+}
+
+// The project's own public storage address for round photos
+// (services/roundsService.js uploads to the 'round-photos' bucket and saves
+// its public URL in rounds.photo_url), read from the build's Supabase URL
+export function photoBase() {
+  const base = String(process.env.REACT_APP_SUPABASE_URL || '').trim().replace(/\/+$/, '')
+  return /^https?:\/\/[^/\s?#]+$/i.test(base) ? `${base}/storage/v1/object/public/round-photos/` : null
+}
+
+// A round's photo URL, only when it is one of the project's own round
+// photos: the film draws it on a canvas that becomes the shared video, and
+// loads it with no credentials, so nothing else (another site, a data: or
+// blob: URL, a path out of the bucket) is ever fetched. Else null.
+// The app's own are {user id}/{stem}.{ext} (services/roundsService.js), so
+// the path takes no %-escapes: a browser reads %2e%2e as "..", which would
+// lead out of the bucket. And the address the browser will fetch (new URL)
+// must still be inside the bucket
+export function photoUrlOf(v) {
+  const s = toText(v)
+  const base = photoBase()
+  if (!s || !base || s.length > 1024 || !s.startsWith(base)) return null
+  const rest = s.slice(base.length)
+  if (!/^[A-Za-z0-9._~-][A-Za-z0-9._~/-]*(\?[A-Za-z0-9._~%=&-]*)?$/.test(rest)) return null
+  if (rest.split('?')[0].split('/').some((part) => part === '' || part === '.' || part === '..')) return null
+  try {
+    if (!new URL(s).href.startsWith(new URL(base).href)) return null
+  } catch {
+    return null
+  }
+  return s
 }
 
 // Exactly 18 slots, each an integer or null; anything else nulls the array
@@ -91,6 +124,7 @@ function normRound(r) {
     better: toNumber(r.better),
     badges: Array.isArray(r.badges) ? r.badges.filter((b) => typeof b === 'string' && b) : [],
     same_day: sameDay !== null && sameDay >= 1 ? sameDay : 1,
+    photo: photoUrlOf(r.photo),
   }
 }
 

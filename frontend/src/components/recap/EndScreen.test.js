@@ -7,6 +7,10 @@ import { trackEvent } from '../../utils/track'
 import { probeVideo, exportFilm } from '../../recap/film/exportFilm'
 import { renderPoster } from '../../recap/film/poster'
 import { loadPersona } from '../../recap/__fixtures__/personas'
+import { rawWithPhotos } from '../../recap/__fixtures__/photos'
+import { normalizeRecap } from '../../services/recapService'
+import { normalizeWrap } from '../../recap/normalizeWrap'
+import { loadPhotos, releasePhotos, warmPhotos } from '../../recap/film/photoLoader'
 import { installCanvasMock } from '../../recap/__fixtures__/recordingCtx'
 
 // The end screen: the poster, the three share switches, the share buttons
@@ -23,6 +27,13 @@ jest.mock('../../services/recapService', () => ({
 }))
 jest.mock('../../recap/film/exportFilm', () => ({ probeVideo: jest.fn(), exportFilm: jest.fn(), preloadEncoder: jest.fn(() => Promise.resolve(true)) }))
 jest.mock('../../recap/film/poster', () => ({ renderPoster: jest.fn() }))
+// (the photos part's photos "load" at once, without a network)
+jest.mock('../../recap/film/photoLoader', () => ({
+  ...jest.requireActual('../../recap/film/photoLoader'),
+  loadPhotos: jest.fn(),
+  warmPhotos: jest.fn(),
+  releasePhotos: jest.fn(),
+}))
 
 const LINK = 'https://www.dogleg.io/j/alex_fairway/r'
 const PNG = new Blob(['png'], { type: 'image/png' })
@@ -350,6 +361,27 @@ describe('on its own', () => {
     renderEnd({ listed: { courseNames: true, map: false, handicap: false } })
     expect(screen.queryByRole('switch', { name: 'Map' })).not.toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: 'Your handicap' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Photos' })).not.toBeInTheDocument()
+  })
+
+  test('the Photos switch: fourth, on unless switched off, its change goes up with its analytics', () => {
+    const { onToggle, unmount } = renderEnd({ listed: { ...ALL_LISTED, photos: true }, toggles: { ...ALL_ON } })
+    const group = screen.getByRole('group', { name: 'In your video and poster' })
+    expect(within(group).getAllByRole('switch').map((el) => el.getAttribute('aria-label') || el.labels[0].textContent))
+      .toEqual(['Course names', 'Map', 'Your handicap', 'Photos'])
+    expect(screen.getByRole('switch', { name: 'Photos' })).toBeChecked()
+    // its line: the photos are in the video only, and a photo can show a
+    // place or people whatever "Course names" says (review of the photos part,
+    // round 1; "or who with" since the final check of film v2)
+    const hint = screen.getByText('Video only. A photo can show where you played, or who with.')
+    expect(screen.getByRole('switch', { name: 'Photos' })).toHaveAttribute('aria-describedby', hint.id)
+    expect(screen.getByRole('switch', { name: 'Course names' })).not.toHaveAttribute('aria-describedby')
+    fireEvent.click(screen.getByRole('switch', { name: 'Photos' }))
+    expect(onToggle).toHaveBeenCalledWith('photos', false)
+    expect(trackEvent).toHaveBeenCalledWith('recap_toggle', { year: 2026, item: 'photos', on: false })
+    unmount()
+    renderEnd({ listed: { ...ALL_LISTED, photos: true }, toggles: { ...ALL_ON, photos: false } })
+    expect(screen.getByRole('switch', { name: 'Photos' })).not.toBeChecked()
   })
 
   test('the add-rounds line, in season only, opens /recent-rounds?from=recap with the film\'s rounds', () => {
@@ -475,6 +507,42 @@ describe('inside the film', () => {
     expect(beatIds(lastPosterPlan())).not.toContain('map')
     // switching it off never hides it
     expect(screen.getByRole('switch', { name: 'Map' })).not.toBeChecked()
+  })
+
+  test('Photos is on by default; off takes the photos part out of the share film and changes nothing else; its photos load early and are let go on close', async () => {
+    loadPhotos.mockImplementation(async (items) => items.map(() => ({ canvas: { width: 480, height: 360 }, w: 480, h: 360 })))
+    const raw = rawWithPhotos('typical')
+    raw.wrap.settings = { video: false }
+    const onClose = jest.fn()
+    const view = render(
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes>
+          <Route path="/recap" element={<FilmView recap={normalizeRecap(raw, 2026)} wrap={normalizeWrap(raw.wrap)} year={2026} username="alex_fairway" onClose={onClose} />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await screen.findByTestId('film-canvas')
+    expect(warmPhotos).toHaveBeenCalled()
+    await toEnd()
+    await waitFor(() => expect(renderPoster).toHaveBeenCalledTimes(1))
+    const withPhotos = lastPosterPlan()
+    expect(beatIds(withPhotos)).toContain('photos')
+    expect(screen.getByRole('switch', { name: 'Photos' })).toBeChecked()
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Photos' }))
+    await waitFor(() => expect(renderPoster).toHaveBeenCalledTimes(2))
+    const without = lastPosterPlan()
+    expect(beatIds(without)).toEqual(beatIds(withPhotos).filter((id) => id !== 'photos'))
+    // every other part as it was, at the same time (only the end card comes sooner)
+    for (const b of without.beats.filter((x) => x.id !== 'end')) {
+      const was = withPhotos.beats.find((x) => x.id === b.id)
+      expect([b.id, b.start, b.dur]).toEqual([was.id, was.start, was.dur])
+    }
+    expect(screen.getByRole('switch', { name: 'Photos' })).not.toBeChecked()
+    // the poster (the end card) says the same either way
+    expect(JSON.stringify(without.beats.find((x) => x.id === 'end').data)).toBe(JSON.stringify(withPhotos.beats.find((x) => x.id === 'end').data))
+    view.unmount()
+    expect(releasePhotos).toHaveBeenCalled()
   })
 
   test('the video starts when the end screen opens (not before), from the share film', async () => {

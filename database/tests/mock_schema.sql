@@ -759,3 +759,44 @@ AS $$
   ORDER BY s.distance_miles NULLS LAST
   LIMIT 50
 $$;
+
+
+-- ============================================================================
+-- 9. Storage: the two buckets and the storage policies production had on
+--    2026-12-04 (read with pg_policies and storage.buckets that day; NOT a
+--    guess, so DROP POLICY by these names is really tested here)
+--    The storage schema itself is in supabase_shim.sql (section 2b).
+--    database/storage_policies.sql replaces the three round-photos policies
+--    and the two profile-pictures SELECT policies;
+--    database/storage_policies_rollback.sql puts exactly these back.
+-- ============================================================================
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types) VALUES
+  ('round-photos', 'round-photos', true, 10485760,
+   ARRAY['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic']),
+  ('profile-pictures', 'profile-pictures', true, 5242880,
+   ARRAY['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'])
+ON CONFLICT (id) DO NOTHING;
+
+-- round-photos: open to everyone holding the public key (SECURITY-9)
+CREATE POLICY "Anyone can delete" ON storage.objects
+  FOR DELETE TO public USING (bucket_id = 'round-photos');
+CREATE POLICY "Anyone can upload" ON storage.objects
+  FOR INSERT TO public WITH CHECK (bucket_id = 'round-photos');
+CREATE POLICY "Public Access" ON storage.objects
+  FOR SELECT TO public USING (bucket_id = 'round-photos');
+
+-- profile-pictures: changes limited to the golfer's own folder; anyone may list
+CREATE POLICY "Allow authenticated deletes 1skn4k9_0" ON storage.objects
+  FOR DELETE TO authenticated
+  USING (bucket_id = 'profile-pictures' AND (storage.foldername(name))[1] = auth.uid()::text);
+CREATE POLICY "Allow authenticated updates 1skn4k9_0" ON storage.objects
+  FOR UPDATE TO authenticated
+  USING (bucket_id = 'profile-pictures' AND (storage.foldername(name))[1] = auth.uid()::text)
+  WITH CHECK (bucket_id = 'profile-pictures' AND (storage.foldername(name))[1] = auth.uid()::text);
+CREATE POLICY "Allow authenticated uploads 1skn4k9_0" ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'profile-pictures' AND (storage.foldername(name))[1] = auth.uid()::text);
+CREATE POLICY "Allow authenticated viewing 1skn4k9_0" ON storage.objects
+  FOR SELECT TO authenticated USING (bucket_id = 'profile-pictures');
+CREATE POLICY "Allow public viewing 1skn4k9_0" ON storage.objects
+  FOR SELECT TO anon USING (bucket_id = 'profile-pictures');

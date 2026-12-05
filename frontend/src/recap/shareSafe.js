@@ -71,6 +71,8 @@
 // - a private birdie's hole number on a nine-hole course played twice
 //   (the 14th hole played is "hole 5" there): shared, a private round's
 //   cell is numbered by the hole of the round it was (audience.js);
+// - a private round's photo (it can show the course and the day): the
+//   shared photos part only ever has photos of rounds that aren't private;
 // - get_year_wrap's own caps: the newest 150 rounds (a private round's day
 //   moves a round across the cut) and the 40 most played clubs and courses
 //   (ranked counting private rounds): a year over 150 rounds shares the
@@ -116,14 +118,17 @@ function safeBest(rounds) {
   if (!picked) return null
   const h = picked.hero
   const priv = h.private === true
-  const hero = { ...h, dog: null, better: null, badges: [] }
+  const hero = { ...h, dog: null, better: null, badges: [], photo: priv ? null : (h.photo ?? null) }
   const toPar = priv ? null : toParFor(h)
   return {
     hero: priv ? { ...hero, id: PRIVATE_BEST_ID } : hero,
     eyebrow: picked.eyebrow,
     hasCard: !priv && hasFullCard(h),
     toPar,
-    notation: priv || !h.pars ? 'none' : toPar !== null ? 'full' : 'circles',
+    // (the marks: from the round's own scores and pars only, so no private
+    // round's day or course moves them; none on a private round's, which
+    // has no card)
+    notation: priv || !h.pars ? 'none' : 'marks',
     tag: scoreTag(h),
     dogChip: null,
     outIn: !priv && Number.isInteger(h.f9) && Number.isInteger(h.b9),
@@ -167,7 +172,6 @@ function bareLite(film) {
     monthRounds: Array(12).fill(0),
     totals: { ...film.totals },
     hbhShare: 0,
-    bestBall: null,
     handicap: {
       kind: null, chart: false, series: [], start: null, end: null, delta: null, sinceMonth: null,
       low: null, lowOn: null, showLow: false, firstRounds: null, builtFrom: null,
@@ -196,7 +200,9 @@ export function shareSafeFilm(film) {
   // private round's day, so the share is the lite film of v1's numbers
   // (derive.js liteTwin), with its own v1 reading of the handicap
   if (film.truncated) return film.liteTwin ? safeLite(film.liteTwin) : bareLite(film)
-  const rounds = film.rounds.map((r) => ({ ...r, dog: null, better: null, badges: [] }))
+  // (a private round's photo never leaves: it can show the course and the
+  // day. audience.js drops it too; this is a second lock)
+  const rounds = film.rounds.map((r) => ({ ...r, dog: null, better: null, badges: [], photo: r.private ? null : (r.photo ?? null) }))
   const n = publicCounts(film.rounds)
   // The club and course lists are get_year_wrap's 40 most played, ranked
   // counting private rounds: only when every club (course) there can be

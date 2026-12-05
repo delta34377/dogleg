@@ -14,7 +14,8 @@
 --         app's default 72), 18 hole scores, 18 pars, 18 hole lengths in
 --         yards, nine-hole-course flag, private, counts for records, rated,
 --         Dogleg Score, strokes better than usual, badge types, rounds
---         played that same day,
+--         played that same day, the round's photo (rounds.photo_url, its
+--         one photo, when it has one: the film's "My year in photos"),
 --       rounds_total, truncated,
 --       courses (up to 40, most played first): pars, stroke index, tee
 --         yards, best score, rounds and public rounds, private_only,
@@ -34,8 +35,10 @@
 --     the public course list (clubs, courses, tees), their own profile
 --     (sign-up date, admin flag) and the app_settings row below. Never:
 --     playing partners or claim links, reactions, comments, follows,
---     invites, photos, captions, tee times or any time of day, or anything
---     about another golfer. The v1 keys are get_year_recap's, unchanged:
+--     invites, captions, tee times or any time of day, another golfer's
+--     photo, or anything about another golfer. (A round's own photo is in
+--     it, private rounds' too: the app shows a private round's photo only in
+--     the golfer's own film, never in anything shared.) The v1 keys are get_year_recap's, unchanged:
 --     they still carry the biggest fan and top playing partner (names and
 --     avatars) and the reactions, comments, fans and invite counts. The film
 --     never reads them; only the in-app fallback story shows them.
@@ -218,6 +221,8 @@ BEGIN
            upper(nullif(btrim(r.state), '')) AS r_state,
            r.tee_id::text AS tee_id,
            r.total_score, r.front9, r.back9,
+           -- the round's one photo (its public storage address), or null
+           nullif(btrim(r.photo_url::text), '') AS photo_url,
            coalesce(r.holes_played, r.holes_declared)::int AS holes_raw,
            r.differential IS NOT NULL AS rated, r.dogleg_score, r.strokes_vs_usual,
            coalesce(r.is_private, false) AS is_private,
@@ -496,7 +501,8 @@ BEGIN
                         WHERE jsonb_typeof(e.value) = 'object'
                           AND (e.value ->> 'type') ~ '^[a-z0-9_]{1,40}$'
                         GROUP BY e.value ->> 'type') b), '[]'::jsonb),
-               'same_day', ro.same_day)
+               'same_day', ro.same_day,
+               'photo', ro.photo_url)
              ORDER BY ro.played_on, ro.created_at NULLS FIRST, ro.id)
       FROM rounds_out ro
       WHERE ro.rn_new <= max_rounds), '[]'::jsonb),

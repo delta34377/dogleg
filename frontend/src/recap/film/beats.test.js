@@ -1,7 +1,8 @@
 // Per-beat strings at each beat's still time (instead of snapshots: the
 // Playwright sheets cover the look, these pin down what is said).
 
-import { DEFAULT_TOGGLES, XF } from '../contracts'
+import { DEFAULT_TOGGLES, MIN_TEXT_U, XF } from '../contracts'
+import { cardBlocks } from '../plan'
 import { COLORS } from './theme'
 import { formatCount } from '../format'
 import { calls, createRecordingCtx, fontPx, installCanvasMock, texts, textsWithFonts } from '../__fixtures__/recordingCtx'
@@ -13,10 +14,12 @@ import { MIN_RANGE, chartGeometry, segmentHitsBox } from './beats/handicap'
 import { ARC_WIDTH, SETTLED_ALPHA, arcInBox, arcPoints, bordersAlpha } from './beats/map'
 import { MIN_ARC, cameraAt, toScreen, viewRect } from '../mapTour'
 import { createLayerCache } from './layers'
-import { CARD_COL, COL_W, GLIDE, HOLE_GREEN, HOLE_PATH, HOLE_WIDTH, TOTAL_COL, UNIT_GAP, X0, colX, countUp, countWidth, countWidths, holeBox, unitSlots } from './kit'
+import { BLOCK_GAP, CARD_COL, CARD_TOP, COL_W, GLIDE, HOLE_GREEN, HOLE_PATH, HOLE_WIDTH, MARK_DY, SCORECARD, SCORE_DY, TOTAL_COL, UNIT_GAP, X0, colX, countUp, countWidth, countWidths, drawCard, holeBox, unitSlots } from './kit'
 import { wrapBalanced } from './text'
+import { FILL, MARK, fillNote } from './notation'
 import { CTA, DOG, FINISH, HANDLE_Y, HEAD, TILES, TILES_BOTTOM, YEAR_Y } from './beats/end'
 import { COVER } from './beats/cover'
+import { CARD_ON_GREEN } from './beats/best'
 
 let mock
 beforeAll(() => { mock = installCanvasMock() })
@@ -38,7 +41,7 @@ const WM = ['@alex_fairway · 2026', 'dogleg.io']
 const CARD_GRID = (blocks) => blocks.flatMap((b) => b)
 
 test('every beat module exists and draws', () => {
-  expect(Object.keys(BEATS)).toEqual(['cover', 'shots', 'best', 'bestball', 'birdies', 'courses', 'map', 'handicap', 'end'])
+  expect(Object.keys(BEATS)).toEqual(['cover', 'shots', 'best', 'birdies', 'courses', 'map', 'handicap', 'photos', 'end'])
   Object.values(BEATS).forEach((m) => expect(typeof m.draw).toBe('function'))
 })
 
@@ -54,7 +57,7 @@ test('thinHbh', async () => {
   const s = await stills('thinHbh')
   expect(s.best.slice(0, 5)).toEqual(['My round', '88', 'Broke 90', 'Papago Golf Club', 'Nov 8'])
   expect(s.best).toEqual(expect.arrayContaining(['OUT', 'IN', '43', '45', 'Dogleg Score 7.4']))
-  // circles only (88 is +16): no par totals next to OUT / IN
+  // its marks, but no par totals next to OUT / IN (88 is +16: no to-par)
   expect(s.best).not.toContain('36')
   expect(s.birdies).toEqual(['HOLE 1 · PAPAGO', '1', 'birdie', '1', 'Birdie on the hardest hole at Papago', 'Par 4 · 412 yards', 'November', ...WM])
   expect(s.courses).toEqual(expect.arrayContaining(['Papago', 'In Arizona', '18 holes · 6,902 yards']))
@@ -91,7 +94,6 @@ test('rich', async () => {
   expect(s.shots).toContain('40 rounds in 11 months')
   expect(s.best.slice(0, 6)).toEqual(['Best round', '79', '+7', 'First time under 80', 'South Course @ Torrey Pines Golf Course', 'Apr 12'])
   expect(s.best).toEqual(expect.arrayContaining(['OUT', '36', '39', 'IN', '40', 'Dogleg Score 8.6 · Heater']))
-  expect(s.bestball.slice(0, 4)).toEqual(['My best-ball card', '79', 'Papago Golf Club', 'My best score on every hole, from 3 rounds'])
   expect(s.birdies.slice(0, 3)).toEqual(['14', 'birdies & eagles', 'including 1 hole in one'])
   expect(s.birdies).toContain('Hole in one')
   expect(s.courses.slice(0, 2)).toEqual(['9 courses', 'Across 3 states · 1 abroad'])
@@ -253,7 +255,7 @@ describe('the map draws its borders and arcs inside the map box only', () => {
   })
 
   test('arcs bend to the side that keeps them in the box, in the view each is drawn in', async () => {
-    for (const id of ['mapMixed', 'rich', 'typical', 'richPrivate', 'bestBall', 'twoClubs', 'roadTrip']) {
+    for (const id of ['mapMixed', 'rich', 'typical', 'richPrivate', 'homeCourse', 'twoClubs', 'roadTrip']) {
       const plan = planOf(id, 'app')
       if (!plan.beats.some((b) => b.id === 'map')) continue
       const prep = await prepOf(plan)
@@ -431,12 +433,139 @@ describe('the map draws its borders and arcs inside the map box only', () => {
   })
 })
 
-test('the best-ball card, bestBall persona: app (4 rounds) vs share (3 public rounds)', async () => {
-  const app = await stills('bestBall', 'app')
-  const share = await stills('bestBall', 'share')
-  expect(app.bestball.slice(0, 4)).toEqual(['My best-ball card', expect.any(String), 'Encanto Golf Course', 'My best score on every hole, from 4 rounds'])
-  expect(share.bestball.slice(0, 4)).toEqual(['My best-ball card', expect.any(String), 'Encanto Golf Course', 'My best score on every hole, from 3 rounds'])
-  expect(Number(share.bestball[1])).toBeGreaterThan(Number(app.bestball[1]))
+// ---- The best round's marks (founder, 2026-12-04) --------------------------------
+//
+// "The best scorecard should do something showing birdies and bogeys ...
+// either a color or the square vs circle": both. Each mark's tint goes under
+// its number, its line over it; a circle's line green, a square's orange
+
+// Replays the log: each fill and stroke with the colour it was drawn in,
+// and each text, in drawing order
+function paintOrder(ctx) {
+  const out = []
+  let fill = null
+  let stroke = null
+  for (const e of ctx.__log) {
+    if (e[0] === 'set:fillStyle') fill = e[1]
+    else if (e[0] === 'set:strokeStyle') stroke = e[1]
+    else if (e[0] === 'fill') out.push(['fill', fill])
+    else if (e[0] === 'stroke') out.push(['stroke', stroke])
+    else if (e[0] === 'fillText') out.push(['text', String(e[1]), e[2]])
+  }
+  return out
+}
+
+describe("the best round's marks", () => {
+  test.each([['thinHbh', 'app'], ['thinHbh', 'share'], ['rich', 'share']])('%s, %s: a tint under each marked number, its line over it', async (id, audience) => {
+    const plan = planOf(id, audience)
+    const beat = plan.beats.find((b) => b.id === 'best')
+    const prep = await prepOf(plan)
+    const ctx = createRecordingCtx()
+    BEATS.best.draw(ctx, beat.dur - 0.5, beat, prep)
+    const order = paintOrder(ctx)
+    const holes = beat.data.card.flatMap((bl, bi) => bl.holes.filter((h) => h.score !== null).map((h, c) => ({ ...h, bi, x: colX(c) })))
+    const marked = holes.filter((h) => h.note)
+    const tint = { circle: COLORS.leaf, 'double-circle': COLORS.sprout, square: COLORS.peach, 'double-square': COLORS.peach }
+    const line = (n) => (n.includes('circle') ? COLORS.greenText : COLORS.rust)
+    expect(marked.some((h) => h.note.includes('square'))).toBe(true)
+    // every tint and line colour, as many times as there are marks (a
+    // double has two lines)
+    const count = (kind, color) => order.filter(([k, c]) => k === kind && c === color).length
+    for (const color of new Set(Object.values(tint))) {
+      expect([color, count('fill', color)]).toEqual([color, marked.filter((h) => tint[h.note] === color).length])
+    }
+    const lines = marked.reduce((a, h) => a + (h.note.startsWith('double') ? 2 : 1), 0)
+    expect(count('stroke', COLORS.rust) + count('stroke', COLORS.greenText)).toBe(lines)
+    // the tint comes before the number, the line after it
+    const textAt = []
+    let k = 0
+    for (const h of holes) {
+      const from = k
+      const at = order.findIndex((e, i) => i >= from && e[0] === 'text' && e[1] === h.score && Math.abs(e[2] - h.x) < 0.01)
+      textAt.push(at)
+      k = at + 1
+    }
+    expect(textAt.every((at) => at >= 0)).toBe(true)
+    const around = holes.map((h, j) => [h.slot, h.note, order[textAt[j] - 1], order[textAt[j] + 1]]).filter(([, note]) => note)
+    expect(around).toEqual(marked.map((h) => [h.slot, h.note, ['fill', tint[h.note]], ['stroke', line(h.note)]]))
+  })
+
+  test('the line leads: no tint before its line starts, both done together', async () => {
+    expect(FILL.lead).toBeGreaterThan(0)
+    expect(FILL.lead + FILL.dur).toBeLessThanOrEqual(0.25 + 1e-9)
+    const ctx = createRecordingCtx()
+    fillNote(ctx, 'square', 100, 100, FILL.lead, COLORS.peach)
+    expect(calls(ctx, 'fill')).toEqual([])
+    fillNote(ctx, 'square', 100, 100, 0.25, COLORS.peach)
+    expect(calls(ctx, 'fill').length).toBe(1)
+  })
+
+  test('every mark stays inside its hole column and the card, rounded corners included', () => {
+    const outerRing = MARK.r2 + MARK.lw2 / 2
+    const outerHalf = MARK.s2 / 2 + MARK.lw2 / 2
+    // two outer marks side by side keep 4 u of white between them
+    expect(CARD_COL - 2 * Math.max(outerRing, outerHalf)).toBeGreaterThanOrEqual(4)
+    // a double's two lines keep 1 u of white between them
+    expect(MARK.r2 - MARK.r1 - MARK.lw2).toBeGreaterThanOrEqual(1 - 1e-9)
+    expect((MARK.s2 - MARK.s1) / 2 - MARK.lw2).toBeGreaterThanOrEqual(1 - 1e-9)
+    // hole 1 or 10: 2 u inside the card's left edge; 2 u over its bottom
+    // edge (a block's card runs from 2 u over its top to 62 u under it)
+    const cx = colX(0) - X0
+    const cy = MARK_DY
+    expect(cx - outerRing).toBeGreaterThanOrEqual(2)
+    expect(62 - 0.5 - (cy + outerHalf)).toBeGreaterThanOrEqual(2)
+    // and the outer square's rounded corner 1.5 u inside the card's rounded
+    // corner (radius 9; the best round's card is edged in white, so its
+    // white runs half a unit past that)
+    expect(CARD_ON_GREEN.edge).toBe(COLORS.white)
+    const corner = { x: 9, y: 62 - 9 }
+    const reach = Math.hypot(cx - corner.x, cy - corner.y) - (MARK.s2 / 2 - MARK.q2) * Math.SQRT2 - MARK.q2 - MARK.lw2 / 2
+    expect(9 + 0.5 + reach).toBeGreaterThanOrEqual(1.5)
+  })
+
+  // A score of 10 or more on a marked hole (a made-up 18: a 12 on a par 5
+  // and a 10 on a par 4, double squares) prints at 13 so its two digits
+  // fit inside the inner square with 1 u of white each side; centred on
+  // the mark as a one-digit score is. Without marks it prints at 17
+  test('a two-digit score inside its mark prints smaller, centred, and fits', () => {
+    const scores = [4, 12, 3, 6, 4, 5, 3, 5, 4, 4, 10, 3, 5, 4, 4, 3, 5, 4]
+    const pars = [4, 5, 3, 5, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4]
+    const drawn = (notation) => {
+      const { blocks } = cardBlocks(scores, pars, { notation })
+      const ctx = createRecordingCtx()
+      drawCard(ctx, { fonts: TEST_FONTS }, 1, 10, blocks, SCORECARD, { printAt: () => 0 })
+      const at = calls(ctx, 'fillText')
+      return textsWithFonts(ctx).map((e, i) => ({ ...e, x: at[i][1], y: at[i][2] }))
+    }
+    const marked = drawn('marks')
+    const cell = (list, slot) => {
+      const bi = slot > 9 ? 1 : 0
+      const x = colX((slot - 1) % 9)
+      const top = CARD_TOP + bi * BLOCK_GAP
+      // (the score row: under the par row, in its hole's column)
+      return list.find((e) => Math.abs(e.x - x) < 0.01 && e.y > top + SCORE_DY - 3 && e.y <= top + SCORE_DY + 0.01 && e.text === String(scores[slot - 1]))
+    }
+    const notes = cardBlocks(scores, pars, { notation: 'marks' }).blocks.flatMap((bl) => bl.holes.map((h) => h.note))
+    expect([notes[1], notes[3], notes[10]]).toEqual(['double-square', 'square', 'double-square'])
+    expect([2, 11].map((s) => cell(marked, s).px)).toEqual([MIN_TEXT_U, MIN_TEXT_U])
+    expect([4, 6].map((s) => cell(marked, s).px)).toEqual([17, 17])
+    // the middle of the digits (0.36 em over the baseline) on the mark's centre
+    for (const slot of [2, 4, 11]) {
+      const e = cell(marked, slot)
+      const top = CARD_TOP + (slot > 9 ? BLOCK_GAP : 0)
+      expect([slot, Math.abs(e.y - 0.36 * e.px - (top + MARK_DY)) < 0.1]).toEqual([slot, true])
+    }
+    // two bold digits are at most 0.62 em each (Inter, Arial and Liberation
+    // Sans measure 0.55 to 0.56 in Chromium; system faces with wider digits
+    // get room): at 13 they fit the inner square's white with 1 u each side,
+    // at 17 even 0.55 em digits would not
+    const room = MARK.s1 - MARK.lw2
+    expect(2 * 0.62 * MIN_TEXT_U + 2).toBeLessThanOrEqual(room)
+    expect(2 * 0.55 * 17 + 2).toBeGreaterThan(room)
+    // no marks: every score at 17
+    const plain = drawn('none')
+    expect([2, 4, 11].map((s) => cell(plain, s).px)).toEqual([17, 17, 17])
+  })
 })
 
 // The courses list (founder feedback round 2): each bar is sized from the
@@ -759,7 +888,7 @@ test('countUp: nothing, then 1, 2, 3 ... to the total, never a jump to 10', () =
 })
 
 const SINGULAR = new Set(['shot', 'par', 'birdie', 'eagle', 'hole in one'])
-test.each(['typical', 'rich', 'richPrivate', 'parsOnly', 'roadTrip', 'bestBall', 'nineTwice'])('%s: every count runs 1, 2, 3 ... with the unit singular at 1', async (id) => {
+test.each(['typical', 'rich', 'richPrivate', 'parsOnly', 'roadTrip', 'homeCourse', 'nineTwice'])('%s: every count runs 1, 2, 3 ... with the unit singular at 1', async (id) => {
   for (const audience of ['app', 'share']) {
     const plan = planOf(id, audience)
     const prep = await prepOf(plan)
@@ -1294,12 +1423,12 @@ test('the OUT / IN label keeps 3 u inside the card edge; a hole still holds a do
   expect(9 * CARD_COL + TOTAL_COL).toBeCloseTo(COL_W, 6)
   const OUT_W = 30 // a bold sans "OUT" at 13 u, with a little to spare
   expect(colX(9) + OUT_W / 2).toBeLessThanOrEqual(X0 + COL_W - 3)
-  // a double circle is 28 u across, a double square 27 u
-  expect(CARD_COL).toBeGreaterThanOrEqual(28 + 2)
+  // a double circle is 26.25 u across with its line, a double square 25.25 u
+  expect(CARD_COL).toBeGreaterThanOrEqual(2 * (MARK.r2 + MARK.lw2 / 2) + 4)
   expect(colX(8) + CARD_COL / 2).toBeCloseTo(X0 + 9 * CARD_COL, 6)
   for (const id of ['thinHbh', 'rich']) {
     const plan = planOf(id)
-    for (const beat of plan.beats.filter((b) => ['best', 'bestball'].includes(b.id) && b.data.card)) {
+    for (const beat of plan.beats.filter((b) => b.id === 'best' && b.data.card)) {
       const prep = await prepOf(plan)
       const ctx = createRecordingCtx()
       BEATS[beat.id].draw(ctx, beat.dur - 0.5, beat, prep)

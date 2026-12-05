@@ -1,12 +1,12 @@
 // Drawing pieces several beats share ("Daylight" look): the hole motif and
 // the dog (B1, B7), the watermark, a hero number with its unit, tracked caps,
-// the scorecard (B3 and the best-ball card), pills and small shapes.
+// the scorecard (B3), pills and small shapes.
 // Everything is in logical units; nothing here keeps state between frames.
 
 import { COLORS, DISPLAY_WEIGHT } from './theme'
 import { clamp01, out, seg } from './ease'
 import { drawTracked, measure, paint, roundRectPath, trackedWidth } from './text'
-import { drawNote } from './notation'
+import { drawNote, fillNote } from './notation'
 import { formatCount } from '../format'
 
 export const W = 360
@@ -437,8 +437,11 @@ export function capsEm(mctx, text, room, family, { px = 13, weight = 600 } = {})
 //
 // Drawn as a real card: each nine is a small table with the hole numbers on
 // a green header band, the pars on a pale band, then the scores, the
-// OUT / IN column shaded. Golf notation: a birdie circled in green, a bogey
-// squared in gray.
+// OUT / IN column shaded. Golf notation (notation.js): a birdie circled
+// and an eagle double-circled in green, a bogey squared and a double bogey
+// or worse double-squared in orange, each filled with a soft tint of its
+// colour (founder, 2026-12-04: "show birdies and bogeys ... a color or the
+// square vs circle"; both, so the shape still says it without colour).
 
 export const CARD_TOP = 362
 // Nine hole columns and a wider OUT / IN column, together COL_W (312 u).
@@ -461,10 +464,25 @@ export const SCORECARD = Object.freeze({
   totalBand: COLORS.mist,
   score: COLORS.ink,
   total: COLORS.greenText,
-  circle: COLORS.green,
-  square: COLORS.ink3,
-  double: COLORS.ink2,
+  // The marks' lines: under par green-700 (5.0:1 on white), over par
+  // orange-700 (5.2:1), as the app colours scores under and over par
+  circle: COLORS.greenText,
+  square: COLORS.rust,
+  // The tint inside each mark's inner shape, by kind: one green deeper for
+  // an eagle, one orange whatever the score over par (the double line
+  // already says "double bogey or worse"). The score on it is ink, 12.6:1
+  // or more
+  fill: Object.freeze({ circle: COLORS.leaf, 'double-circle': COLORS.sprout, square: COLORS.peach, 'double-square': COLORS.peach }),
 })
+// The scores' baseline under a block's top, and a mark's centre: the
+// middle of the score's digits (the row sits 1 u higher than it did before
+// the double marks: a double's outer line ran onto the card's bottom edge;
+// beats.test.js keeps 2 u of white under the outer square)
+export const SCORE_DY = 53
+export const MARK_DY = SCORE_DY - 6.2
+// A two-digit score inside a mark (10 or more: always a double square)
+// prints smaller (MIN_TEXT_U), so it clears the inner square by 1 u
+const scorePx = (h) => (h.note && h.score.length > 1 ? 13 : 17)
 
 // The card's outer box (for a beat that wants its edge, e.g. on a panel)
 export const cardBox = (blocks, top = CARD_TOP) => ({ x: X0 - 4, y: top - 4, w: COL_W + 8, h: (blocks.length - 1) * BLOCK_GAP + 64 + 4 })
@@ -498,22 +516,28 @@ export function drawCard(ctx, prep, base, t, blocks, colors = SCORECARD, { top =
       paint(ctx, block.label, colX(9), y0 + 13, { px: 13, family: f, weight: 700, color: colors.headText, align: 'center' })
       if (block.parTotal !== null) paint(ctx, block.parTotal, colX(9), y0 + 30, { px: 13, family: f, weight: 600, color: colors.par, align: 'center' })
     })
-    // Scores print in playing order; notation strokes after each
+    // Scores print in playing order; each mark comes in after its score:
+    // its tint under the number, its line over it
     block.holes.forEach((h, c) => {
       if (h.score === null) return
       const at = printAt(h.order)
+      const nt = t - (at + printDur)
+      const x = colX(c)
+      const cy = y0 + MARK_DY
+      if (h.note && nt > 0 && colors.fill) fillNote(ctx, h.note, x, cy, nt, colors.fill[h.note])
       faded(ctx, base, seg(t, at, at + printDur), () => {
-        paint(ctx, h.score, colX(c), y0 + 54, { px: 17, family: f, weight: 700, color: colors.score, align: 'center' })
+        const px = scorePx(h)
+        // (a smaller score keeps its digits' middle on the mark's centre)
+        paint(ctx, h.score, x, y0 + SCORE_DY - (17 - px) * 0.36, { px, family: f, weight: 700, color: colors.score, align: 'center' })
       })
-      if (h.note && t > at + printDur) {
-        ctx.lineWidth = h.note.includes('circle') ? 1.75 : 1.25
-        ctx.strokeStyle = h.note.includes('circle') ? colors.circle : h.note === 'double-square' ? colors.double : colors.square
-        drawNote(ctx, h.note, colX(c), y0 + 48, t - (at + printDur))
+      if (h.note && nt > 0) {
+        ctx.strokeStyle = h.note.includes('circle') ? colors.circle : colors.square
+        drawNote(ctx, h.note, x, cy, nt)
       }
     })
     const totalAt = printAt(block.totalAfter) + printDur
     faded(ctx, base, seg(t, totalAt, totalAt + printDur), () => {
-      paint(ctx, block.total, colX(9), y0 + 54, { px: 17, family: f, weight: 800, color: colors.total, align: 'center' })
+      paint(ctx, block.total, colX(9), y0 + SCORE_DY, { px: 17, family: f, weight: 800, color: colors.total, align: 'center' })
     })
   })
 }

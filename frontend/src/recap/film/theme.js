@@ -16,6 +16,8 @@
 // deep on `soft` 6.5; ink2 on `mist` 7.2; ink2 on `track` 6.9 (a map
 // close-up's corner state; ink3 there is only 4.4).
 // `green` (3.3 on white) is for big numbers, bars, lines and shapes only.
+// The scorecard's marks: greenText and rust lines (5.0 and 5.2 on white);
+// ink on their tints leaf, sprout and peach 14.6, 12.6 and 15.5.
 
 const gray900 = (a) => `rgba(17, 24, 39, ${a})`
 
@@ -46,6 +48,11 @@ export const COLORS = Object.freeze({
   // and the ring of the stop it reaches (orange-500); bunkers (amber-100)
   flag: '#F97316',
   sand: '#FEF3C7',
+  // Over par on the best round's scorecard (kit SCORECARD): a bogey's
+  // square in orange-700 (5.2:1 on white), filled with orange-100. The app
+  // shows scores over par in orange (getScoreColor)
+  rust: '#C2410C',
+  peach: '#FFEDD5',
 })
 
 // The same tokens under CSS names (--bg, --green, ...); not used by the DOM

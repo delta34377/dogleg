@@ -5,6 +5,9 @@
 -- on a plain PostgreSQL 16 server:
 --   * the API roles anon / authenticated / service_role
 --   * schema auth: auth.users, auth.uid(), auth.role(), auth.jwt()
+--   * schema storage: storage.buckets, storage.objects (RLS on, grants and
+--     triggers as in production) and storage.foldername() and friends, so
+--     bucket policies can be tested (section 2b)
 --   * Supabase's DEFAULT PRIVILEGES: every new table, sequence and function in
 --     schema public is fully granted to anon, authenticated and service_role.
 --     This matters: those table-wide grants are exactly what lets a signed-in
@@ -95,6 +98,176 @@ AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION auth.uid(), auth.role(), auth.jwt() TO anon, authenticated, service_role;
+
+
+-- ----------------------------------------------------------------------------
+-- 2b. Schema storage (owned by Supabase's Storage service in production)
+--   Just what storage policies (database/storage_policies.sql) need, copied
+--   from production on 2026-12-04 (Postgres 17.6, storage migration 81):
+--   * storage.buckets and storage.objects, with production's columns
+--     (except objects.path_tokens), its three unique indexes on
+--     (bucket_id, name) and the bucket foreign key;
+--   * RLS on, no FORCE; owned by the role supabase_storage_admin, like
+--     production (the SQL editor's role there is not the owner, but may
+--     create and drop policies on storage.objects);
+--   * anon and authenticated have SELECT, INSERT, UPDATE and DELETE on both
+--     tables, as in production, so only the policies decide;
+--   * storage.foldername / filename / extension, with production's bodies;
+--   * the two triggers on objects: protect_objects_delete (a plain SQL
+--     DELETE is refused with 42501 unless storage.allow_delete_query is
+--     'true'; the Storage server sets it for its own deletes) and
+--     update_objects_updated_at.
+--   Not here: the Storage server (tests imitate its SQL, see
+--   test_storage_10_photo_policies.sql), storage.operation() and the
+--   allow_*_operation helpers, versioning and lifecycle columns' triggers,
+--   and the other storage tables. The two bucket rows and today's
+--   production policies are in mock_schema.sql (section 9).
+-- ----------------------------------------------------------------------------
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_storage_admin') THEN
+    BEGIN
+      CREATE ROLE supabase_storage_admin NOLOGIN NOINHERIT;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN
+      NULL;  -- a concurrent run created it first
+    END;
+  END IF;
+END $$;
+
+CREATE SCHEMA IF NOT EXISTS storage;
+GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
+-- The tables' owner needs the schema too (the bucket foreign-key check runs as it)
+GRANT USAGE, CREATE ON SCHEMA storage TO supabase_storage_admin;
+
+CREATE TABLE IF NOT EXISTS storage.buckets (
+  id                 text PRIMARY KEY,
+  name               text NOT NULL,
+  owner              uuid,
+  created_at         timestamptz DEFAULT now(),
+  updated_at         timestamptz DEFAULT now(),
+  public             boolean DEFAULT false,
+  avif_autodetection boolean DEFAULT false,
+  file_size_limit    bigint,
+  allowed_mime_types text[],
+  owner_id           text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS bname ON storage.buckets (name);
+
+CREATE TABLE IF NOT EXISTS storage.objects (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  bucket_id        text REFERENCES storage.buckets (id),
+  name             text,
+  owner            uuid,
+  created_at       timestamptz DEFAULT now(),
+  updated_at       timestamptz DEFAULT now(),
+  last_accessed_at timestamptz DEFAULT now(),
+  metadata         jsonb,
+  version          text,
+  owner_id         text,
+  user_metadata    jsonb,
+  archived_at      timestamptz,
+  is_delete_marker boolean NOT NULL DEFAULT false,
+  is_versioned     boolean NOT NULL DEFAULT false
+);
+-- The current file under a name (the Storage server's ON CONFLICT target)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_objects_current_version
+  ON storage.objects (bucket_id, name COLLATE "C") WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_objects_null_version
+  ON storage.objects (bucket_id, name COLLATE "C") WHERE NOT is_versioned;
+CREATE UNIQUE INDEX IF NOT EXISTS objects_bucket_id_name_version_key
+  ON storage.objects (bucket_id, name COLLATE "C", version) NULLS NOT DISTINCT;
+
+ALTER TABLE storage.buckets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON storage.buckets, storage.objects FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON storage.buckets, storage.objects TO anon, authenticated;
+GRANT ALL ON storage.buckets, storage.objects TO service_role;
+
+-- Production's bodies (plpgsql, IMMUTABLE). foldername drops the last
+-- segment: foldername('a/b.jpg') = {a}, foldername('b.jpg') = {} (so
+-- (foldername(name))[1] is NULL for a file at the top of a bucket).
+CREATE OR REPLACE FUNCTION storage.foldername(name text)
+RETURNS text[]
+LANGUAGE plpgsql IMMUTABLE
+AS $$
+DECLARE
+    _parts text[];
+BEGIN
+    -- Split on "/" to get path segments
+    SELECT string_to_array(name, '/') INTO _parts;
+    -- Return everything except the last segment
+    RETURN _parts[1 : array_length(_parts,1) - 1];
+END
+$$;
+
+CREATE OR REPLACE FUNCTION storage.filename(name text)
+RETURNS text
+LANGUAGE plpgsql IMMUTABLE
+AS $$
+DECLARE
+    _parts text[];
+BEGIN
+    SELECT string_to_array(name, '/') INTO _parts;
+    RETURN _parts[array_length(_parts, 1)];
+END
+$$;
+
+CREATE OR REPLACE FUNCTION storage.extension(name text)
+RETURNS text
+LANGUAGE plpgsql IMMUTABLE
+AS $$
+DECLARE
+    _parts text[];
+    _filename text;
+BEGIN
+    SELECT string_to_array(name, '/') INTO _parts;
+    SELECT _parts[array_length(_parts, 1)] INTO _filename;
+    RETURN reverse(split_part(reverse(_filename), '.', 1));
+END
+$$;
+
+CREATE OR REPLACE FUNCTION storage.protect_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    -- Check if storage.allow_delete_query is set to 'true'
+    IF COALESCE(current_setting('storage.allow_delete_query', true), 'false') != 'true' THEN
+        RAISE EXCEPTION 'Direct deletion from storage tables is not allowed. Use the Storage API instead.'
+            USING HINT = 'This prevents accidental data loss from orphaned objects.',
+                  ERRCODE = '42501';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION storage.update_updated_at_column()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER protect_objects_delete
+  BEFORE DELETE ON storage.objects
+  FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete();
+CREATE OR REPLACE TRIGGER protect_buckets_delete
+  BEFORE DELETE ON storage.buckets
+  FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete();
+CREATE OR REPLACE TRIGGER update_objects_updated_at
+  BEFORE UPDATE ON storage.objects
+  FOR EACH ROW EXECUTE FUNCTION storage.update_updated_at_column();
+
+ALTER TABLE storage.buckets OWNER TO supabase_storage_admin;
+ALTER TABLE storage.objects OWNER TO supabase_storage_admin;
+ALTER FUNCTION storage.foldername(text) OWNER TO supabase_storage_admin;
+ALTER FUNCTION storage.filename(text) OWNER TO supabase_storage_admin;
+ALTER FUNCTION storage.extension(text) OWNER TO supabase_storage_admin;
+ALTER FUNCTION storage.protect_delete() OWNER TO supabase_storage_admin;
+ALTER FUNCTION storage.update_updated_at_column() OWNER TO supabase_storage_admin;
 
 
 -- ----------------------------------------------------------------------------

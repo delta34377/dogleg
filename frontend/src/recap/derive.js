@@ -36,7 +36,7 @@ const asText = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
 // ---- Names --------------------------------------------------------------------
 
-// The B3 / best-ball course line: getDisplayName, or null when there is no name
+// The B3 course line: getDisplayName, or null when there is no name
 export function displayNameOf(course, club) {
   const c = asText(course)
   const k = asText(club)
@@ -78,6 +78,9 @@ function toFilmRound(r) {
     better: num(r.better),
     badges: Array.isArray(r.badges) ? r.badges : [],
     sameDay: isInt(r.same_day) && r.same_day >= 1 ? r.same_day : 1,
+    // (normalizeWrap kept it only when it is one of the project's own round
+    // photos)
+    photo: typeof r.photo === 'string' && r.photo ? r.photo : null,
   }
 }
 
@@ -171,7 +174,7 @@ function bestOf(hero, eyebrow, rounds, roundsBefore) {
     eyebrow,
     hasCard: hasFullCard(hero),
     toPar,
-    notation: hero.pars ? (toPar !== null ? 'full' : 'circles') : 'none',
+    notation: hero.pars ? 'marks' : 'none',
     tag: tagFor(hero, roundsBefore + rounds.indexOf(hero)),
     dogChip: dogChip(hero.dog),
     outIn: isInt(hero.f9) && isInt(hero.b9),
@@ -287,6 +290,7 @@ function v1Hero(raw, { holesKey }) {
     better: null,
     badges: [],
     sameDay: 1,
+    photo: null,
   }
 }
 
@@ -305,62 +309,6 @@ function bestFromV1(recap) {
   }
   if (!hero) return null
   return { hero, eyebrow, hasCard: false, toPar: null, notation: 'none', tag: null, dogChip: null, outIn: false }
-}
-
-// ---- Best-ball card (A8) -------------------------------------------------------
-
-const fullSlots = (a) => Array.isArray(a) && a.length === 18 && a.every((v) => isInt(v))
-
-export function qualifiesForBestBall(r) {
-  return r.holes === 18 && !r.nineCourse && fullSlots(r.scores) && fullSlots(r.pars) && !!r.courseKey
-}
-
-// rounds: the year's rounds (with private flags). publicOnly: the share film.
-export function deriveBestBall(rounds, courses, { publicOnly = false, names = true } = {}) {
-  const groups = new Map()
-  for (const r of rounds) {
-    if (!qualifiesForBestBall(r) || (publicOnly && r.private)) continue
-    if (!groups.has(r.courseKey)) groups.set(r.courseKey, [])
-    groups.get(r.courseKey).push(r)
-  }
-  let pick = null
-  for (const [key, list] of groups) {
-    const latest = list.reduce((m, r) => (r.on && r.on > m ? r.on : m), '')
-    if (!pick
-      || list.length > pick.list.length
-      || (list.length === pick.list.length && latest > pick.latest)
-      || (list.length === pick.list.length && latest === pick.latest && key < pick.key)) {
-      pick = { key, list, latest }
-    }
-  }
-  if (!pick || pick.list.length < 2) return null
-  const used = pick.list
-  const scores = Array.from({ length: 18 }, (_, i) => Math.min(...used.map((r) => r.scores[i])))
-  const total = scores.reduce((a, b) => a + b, 0)
-  // Only when it beats every 18 he played there (totals-only ones included;
-  // in the share film only the public ones, so whether the card is shared
-  // never depends on a private round's course or score; final pass round 2)
-  const there = rounds.filter((r) => r.courseKey === pick.key && r.holes === 18 && !(publicOnly && r.private))
-  if (!(total < Math.min(...there.map((r) => r.score)))) return null
-  const latestRound = used[used.length - 1]
-  const course = courses ? courses.get(pick.key) : null
-  // The pars: the course's card in the app film; in the share film the
-  // latest public round's own (every round used has a full card).
-  // get_year_wrap's course row is the newest full card there, private or
-  // not, and tees can differ in their pars, so a private round's tees could
-  // change the shared card (final pass round 5)
-  const pars = !publicOnly && course && fullSlots(course.pars) ? course.pars.slice() : latestRound.pars.slice()
-  const parTotal = pars.reduce((a, b) => a + b, 0)
-  return {
-    courseKey: pick.key,
-    displayName: names ? latestRound.displayName : null,
-    total,
-    k: used.length,
-    scores,
-    pars,
-    notation: total - parTotal <= 9 ? 'full' : 'circles',
-    private: used.some((r) => r.private),
-  }
 }
 
 // ---- B4: holes of note ---------------------------------------------------------
@@ -771,7 +719,6 @@ export function buildFilmData({ recap, wrap = null, username = null, today = nul
       totals: { rounds: r1.rounds || 0, holes: r1.holes || 0, shots: r1.strokes || 0 },
       hbhShare: 0,
       best: bestFromV1(r1),
-      bestBall: null,
       holes: emptyHoles({ birdies: r1.birdies || 0, eagles: r1.eagles || 0, aces: r1.aces || 0, pars: r1.pars || 0 }),
       clubs: [],
       clubsTotal: r1.courses || 0,
@@ -822,7 +769,6 @@ export function buildFilmData({ recap, wrap = null, username = null, today = nul
     totals,
     hbhShare: rounds.length ? rounds.filter((r) => scoredCount(r) > 0).length / rounds.length : 0,
     best: bestFromV2(rounds, r1, wrap.tenure),
-    bestBall: deriveBestBall(rounds, courses),
     holes: deriveHoles(rounds, courses),
     clubs,
     clubsTotal: Math.max(wrap.clubs_total || 0, clubs.length),

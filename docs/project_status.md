@@ -87,27 +87,180 @@ Last updated: 2026-12-04
   URL check and the phone check (founder steps 4 and 5). Details, the
   video kill switch and known limits:
   [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).
-- **Year film: founder feedback round 1 and the Daylight look (built
-  2026-12-03):** on `claude/sleepy-carson-xx3ek6`, **not live yet**: it
-  waits for the founder's "merge it" (then, once live, they watch their
-  film once on the phone and share it once). The founder's notes on their
-  own film, the look they picked from three drafts, the fixes from its
-  review and the final checks:
-  [below](#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-not-live-yet).
+- **Year film: founder feedback round 1, the Daylight look and the
+  share-safe rule (built 2026-12-03 and 2026-12-04):** merged as PR #27
+  (`7b8eff8`) and live since 2026-12-04. Privacy 3.6's second and third
+  paragraphs carry the wording the founder approved with "merge it"
+  (`2bebcc4`). Left for the founder: watch the film once on the phone, to
+  the end, and share it once. The founder's notes on their own film, the
+  look they picked from three drafts, the fixes from its review and the
+  final checks:
+  [below](#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-live-since-2026-12-04).
   The ads session was told on 2026-12-03, before the merge (the restyled
   landing card, the new preview picture, the Feed banner and button
   colours; same URLs, no flow, conversion or tracking change). On
   2026-12-04 the founder decided one share-safe rule for everything that
   can be shared from the film (built on the same branch, with the fixes
-  from its first six reviews, rounds 0 to 5:
+  from its first six reviews, rounds 0 to 5, all in PR #27:
   [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04)).
-  Still open, the founder's call: the Privacy 3.6 wording that matches it
-  (proposed there; the policy text is not edited until approved).
+  The fixes from its seventh, eighth and ninth reviews (rounds 6 to 8:
+  the tap-through cards only the golfer sees, the field inventory and
+  wording; nothing that can be shared changes) are on
+  `claude/sleepy-carson-xx3ek6` for a follow-up PR, **not live yet**.
+- **Year film v2 (2026-12-04, not live):** the "My year in photos" page,
+  the best round's marks for bogeys too, and no best-ball card. Approved
+  by the founder; on `claude/sleepy-carson-xx3ek6` with the round 6 to 8
+  fixes, for one PR. The new `year_wrap.sql` is pasted after the release
+  is live (either order works).
+  [Below](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
 
-## Year film: founder feedback round 1 and the Daylight look (built 2026-12-03, not live yet)
+## Year film v2: photos page, scorecard marks and no best-ball card (2026-12-04, not live)
+
+Built in a scratch copy of the app on 2026-12-04, after the photos page
+mock. The founder watched renders of their own film and approved it:
+"push it live and merge it". Ported
+the same day onto `claude/sleepy-carson-xx3ek6`, on top of the round 6 to
+8 fixes, to ship with them in one PR. **Not live yet.**
+
+The founder's feedback on the photos mock: "Why only 5 photos? Also the
+best scorecard should do something showing birdies and bogeys etc - either
+a color or the square vs circle or something. And let's get rid of the
+best ball scorecard". Their decisions:
+
+- **Marks for bogeys too, whatever the score.** The best round's
+  scorecard circles a birdie and double-circles an eagle (green line,
+  light green inside), and squares a bogey and double-squares a double
+  bogey or worse (orange line, light orange inside). Before, past +9 (+5
+  on a nine) the card showed birdie circles only, and bogey squares were
+  pale gray and hard to see. The big to-par number and the par totals
+  still stay hidden past +9 on an 18 and past +5 on a nine, as before. A private best round in the shared video still has
+  no card at all. Three looks were drawn and judged (lines only, lines
+  with colour inside, colour boxes with no lines); lines with colour
+  inside won, because the shape still tells a birdie from a bogey for a
+  colour-blind viewer. The judges' tweaks are in: orange lines for
+  squares, a darker green for circles, one light orange for every score
+  over par, the colour fading in just behind its line, a little more room
+  for double marks at the card's edges, slightly rounded square corners,
+  and two-digit scores (10 and up) at 13 u inside their square.
+- **No best-ball card.** Gone from the film, the shared video, the text
+  view, the captions and the proposed Privacy Policy 3.6 wording. It held
+  8.0 s. `get_year_wrap` sent nothing only for it (a course's pars still
+  feed the courses part's skyline), so `year_wrap.sql` doesn't change for
+  this.
+- **The freed time goes to the photos page and to undoing its
+  squeezes.** The page now always has its full version, up to 9 photos,
+  with the finished page held 2.3 s. The map is never sped up for it and
+  the end card is always 5 s. The longest possible film is 51.85 s
+  without the page and 57.35 s with nine photos, under the 60 s cap, so
+  the shorter page, the shorter end card and the quicker map replay are
+  gone from the code. Should a part ever grow, the page takes fewer
+  photos, then leaves itself out; it never touches another part.
+
+Code: `recap/plan.js` (`noteFor`, `cardBlocks` with `parTotals`,
+`fitPhotos`), `derive.js` and `shareSafe.js` (`notation` 'marks' or
+'none'), `film/notation.js`, `film/kit.js`, `film/theme.js` (`rust`,
+`peach`), `recap/photos.js`, `contracts.js`, `audience.js`, `copy.js`,
+`film/beats/index.js` (`bestball.js` deleted), `mapTour.js` (back as it
+is live). Tests use made-up rounds only; the share-safe invariance test
+adds seasons whose 18s are all past +9, so the shared best round's
+squares are proved to come from its own scores and pars alone, and it
+now gives a moved private round another photo (or none), so a private
+photo in the shared video would show. `recap/shareSafe.marks.test.js`
+(new) re-scores private cards and compares every frame of the shared
+video.
+
+**The port to the branch (2026-12-04).** The scratch build started from
+`7b8eff8`, so it was merged onto the branch three ways: committed on
+`7b8eff8` and cherry-picked (no conflict; `shareSafe.invariance.test.js`
+keeps round 7 and 8's key and name fuzzing and gains the photo and marks
+cases), and the docs merged with round 8's as their base (the inventory
+keeps every round 6 to 8 row). The final check's two small points are
+fixed: the **Photos** switch's line now reads "Video only. A photo can
+show where you played, or who with." (it said only "where you played",
+while Privacy Policy 3.6 and the inventory say "or who with"; the
+founder's end-screen render shows the old line), and a code comment's
+example date is a made-up one.
+
+**Round 8's wording leftovers (fixed with the port, wording only; nothing
+drawn or shared changes).** The inventory said the handicap is shared only
+with "Your handicap" on, but the simpler version's picture and a stand-in
+made before the film's data have no switch and show it (as Privacy Policy
+3.6 says); its rows now say where the switch applies. The best round's
+dot can open a line whenever one word of the place fills the card's line
+(from about 29 letters on its side at 568 wide, 32 upright at 320, 40 at
+390), not only for a 40-letter word (`ai_context.md`, `StoryFallback.js`
+`placeAndDay`, round 8's section). Round 8's step counts treated 500 px
+upright as a size class: 125,172 steps within a class and 2,440 across
+one (not 124,440 and 3,172); the conclusions hold. A card's lines stay put
+as the window grows taller, not wider, and 500 px on its side is a size
+class too. `cardFit.js`, `StoryFallback.js` and `ai_context.md` no longer
+say every card fits with no scroll: below `FIT_FLOOR` a card scrolls.
+
+**Review of the port (2026-12-04).** Four small points, all fixed on the
+branch:
+
+- **Photo addresses.** `photoUrlOf` (`normalizeWrap.js`) refused `..` in a
+  photo's address but let `%2e%2e` through, which a browser reads as `..`:
+  a golfer could have pointed their own round's photo out of the
+  round-photos bucket, to another address on the project's server (fetched
+  with no sign-in, and only in their own film). The path now takes no
+  %-escapes (the app's own addresses never have any, and none of the live
+  ones do), and the address the browser will fetch must still be inside
+  the bucket. `photos.test.js` tries the escaped forms.
+- **Privacy Policy 3.6.** A photo is drawn as it is, so it can show a name
+  or a day written on it (a photo of a scorecard). The sentence "They never
+  include other golfers' names, ... or tee times; the only days shown are
+  ..." now starts "Apart from what your photos themselves show", so it is
+  about everything the film itself writes. The photo sentence ("A photo
+  can show where you played, or who with, even with course names left
+  out") and the Photos switch's line are unchanged.
+- **Photos freed when the page closes.** The page starts loading the
+  photos before the film opens (and while it waits for a late profile),
+  but only the film freed them. Closing the page before any film was
+  shown left up to about 7 MB of shrunk photos until a reload. YearRecap
+  now frees them when it closes too (`YearRecap.test.js` checks it).
+- **Inventory.** The picture's BEST ROUND tile's "+N vs par" row said
+  "+5 on a nine", but that tile is only ever an 18 and shows its to-par
+  at +9 or better; the row says so again.
+
+**The SQL, and the order of the release.** The photos page needs each
+round's photo from `get_year_wrap`, so `database/year_wrap.sql` changes:
+each round in `wrap.rounds` gets `photo` (its `photo_url`, or null). Paste
+the whole file after the release is live, as
+[database/README.md](../database/README.md#the-photos-page-december-2026)
+says. It is one transaction that replaces `get_year_wrap` (same
+arguments; its grants are given again as they are) and its self-test (the
+same as live), and ends with the same report. No table or column changes
+(`rounds.photo_url` is already there), so `security_hardening.sql` needs
+no re-run, and nothing else needs pasting. Either order works:
+
+- New app, old SQL (until the paste): no round has a `photo`, so the film
+  has no photos page and no **Photos** switch and plays as before, never
+  the v1 story and nothing reported (`recap/photos.test.js` and
+  `FilmView.test.js`, "a get_year_wrap from before the part": every
+  persona, every switch set; they fail if a missing photo throws).
+- Old app (`7b8eff8`, live), new SQL: its `normalizeWrap` builds each
+  round field by field, so the extra field is dropped. Checked by running
+  `7b8eff8`'s own code on every persona with a `photo` on every round (a
+  harness outside the repo, 62 tests): the normalized wrap, both films'
+  plans (prepared and valid) and every shared output are the same as
+  without it, and `getYearWrap` gives the full film with nothing
+  reported.
+
+Read-only check after pasting (the function's code is the file's, which
+mentions `photo_url`; before the paste: `85dd25d666336c4032ad6caa40500139`
+and false):
+
+```sql
+select md5(p.prosrc), position('photo_url' in p.prosrc) > 0 as sends_photos
+from pg_proc p where p.oid = 'public.get_year_wrap(integer, text)'::regprocedure;
+-- 4211d62fea7d9342a6176e6f77258788 | true
+```
+
+## Year film: founder feedback round 1 and the Daylight look (built 2026-12-03, live since 2026-12-04)
 
 Built on 2026-12-03 on `claude/sleepy-carson-xx3ek6` (code as of the
 sixth review's fixes, three commits after `4089451`, the founder's
@@ -115,16 +268,22 @@ share-safe rule of 2026-12-04
 ([below](#the-share-safe-rule-founder-decision-2026-12-04)), the
 seventh review's map fixes on top of it, and the fixes from the rule's
 reviews: round 0 (`047f79a`), round 1 (`da8273e`), round 2 (`4722b38`),
-round 3 (`ec86bbb`), round 4 (`6e68bc7`) and round 5, the commit after `6e68bc7`), on top of the live
-film (PR #26: `origin/master`, `fe3bf07`; the local `master` branch is an
-old copy at PR #11, so compare with `origin/master`). **Not live yet: it waits for the founder's "merge it".**
-There is no SQL to paste (`year_wrap.sql` is unchanged) and the video
-kill switch works as before. The film's code map
+round 3 (`ec86bbb`), round 4 (`6e68bc7`) and round 5 (`39d87d8`)), on
+top of the film of PR #26 (`fe3bf07`). **Merged as PR #27 (`7b8eff8`, with the
+approved Privacy 3.6 wording, `2bebcc4`) and live since 2026-12-04**
+(the local `master` branch is an old copy at PR #11, so compare with
+`origin/master`). The fixes from the rule's seventh, eighth and ninth
+reviews (rounds 6 to 8, below) came after the merge: they are on
+`claude/sleepy-carson-xx3ek6` for a follow-up PR, not live yet.
+There is no SQL to paste for these (`year_wrap.sql` is unchanged; film
+v2, which ships with them, changes it:
+[its section](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live))
+and the video kill switch works as before. The film's code map
 and rules: [ai_context.md](ai_context.md#year-in-review-the-film); its
 known limits: in the film's section
 [below](#year-in-review-v2-your-2026-film-2026-12-02-live-since-2026-12-03).
 
-**What the founder will see after the merge.**
+**What the founder sees (live since 2026-12-04).**
 - The film in Dogleg's own look ("Daylight"): white, the app's greens, gray
   text, one orange flag, big numbers and titles in Outfit ExtraBold, the
   dog large on the cover, the end card and the poster, and a dogleg hole
@@ -145,9 +304,10 @@ known limits: in the film's section
   link preview picture (`og-recap-v2.png`) in the same look.
 
 **Founder steps.**
-1. Say "merge it".
-2. After it is live: watch your film once on your phone, to the end, and
-   share it once with "Send to my golf group".
+1. Done 2026-12-04: "merge it" (PR #27 merged; it also approved the
+   Privacy 3.6 wording, applied in `2bebcc4`).
+2. Now that it is live: watch your film once on your phone, to the end,
+   and share it once with "Send to my golf group".
 
 **Ads heads-up, sent 2026-12-03, before the merge (not a founder step):**
 the restyled `/j/{username}/r` landing card, the new preview picture's file
@@ -165,23 +325,23 @@ the dog-and-hole picture at its top (the same art as `og-recap-v2.png`).
 The banner is on signed-in screens only, the message named the landing's
 restyle, and nothing ads measure changes.
 
-**Still open for the founder (their call, any time):** the Privacy 3.6
-wording for the share-safe rule (2026-12-04). Since that rule, the video,
-the poster and every picture show less than 3.6's second and third
-paragraphs list (no Dogleg Score, badges or weeks in a row anywhere
-shared; the courses counted are those with public rounds; without the
-year's rounds no best round or birdies on a picture), so the live text
-now lists more than is shown. Four things it doesn't name were already
-shown before the rule and are live today: a new index's "built from N
-rounds" (the shared handicap part and the stand-in's HANDICAP tile; part
+**Privacy 3.6, applied 2026-12-04 (`2bebcc4`, approved with the
+founder's "merge it"):** the wording for the share-safe rule. Since that
+rule, the video, the poster and every picture show less than 3.6's
+second and third paragraphs listed before (no Dogleg Score, badges or
+weeks in a row anywhere shared; the courses counted are those with
+public rounds; without the year's rounds no best round or birdies on a
+picture), so the old text listed more than is shown. Four things it
+didn't name were already shown before the rule (in PR #26's film): a
+new index's "built from N rounds" (the shared handicap part and the stand-in's HANDICAP tile; part
 of the handicap, the rule's one exception: it counts the year's rated
 rounds, private ones included, so a private round's course can change
 it), how many of the public courses are abroad ("Across 3 states · 1
 abroad"), eagles and holes in one in the video ("14 birdies & eagles",
-"Hole in one", "Eagle on a par 5"; the live second paragraph names only
-birdies), and the simpler version after the film fails (the live third
-paragraph names only a phone that can't play the film); none of the last
-three moves with a private round's day or course. The proposed wording
+"Hole in one", "Eagle on a par 5"; the old second paragraph named only
+birdies), and the simpler version after the film fails (the old third
+paragraph named only a phone that can't play the film); none of the last
+three moves with a private round's day or course. The approved wording
 names all four. Five things can now appear where they didn't (each the
 same whatever a private round's day or course): for a golfer with a
 course played only in private rounds, the shared film's states line
@@ -189,28 +349,28 @@ course played only in private rounds, the shared film's states line
 (before, it was left out for them); on a stand-in picture, a public best
 round's score against par when a private round has the same score (the
 tie now always goes to the public round; before, the poster's stand-in
-left the to-par out for any tie, while the shared film and, on the live
-site, the early stand-in and the simpler version's picture already
-showed it), both allowed by the live 3.6; on a picture, a hole in one
+left the to-par out for any tie, while the shared film and, in PR #26,
+the early stand-in and the simpler version's picture already
+showed it), both allowed by the old 3.6; on a picture, a hole in one
 named as one ("+ 1 hole in one", "+ 1 eagle, 1 hole in one" or a HOLE IN
-ONE tile), where the live picture counted it as an eagle ("+ 1 eagle";
-the live third paragraph says "birdies and eagles", and the proposed
+ONE tile), where PR #26's picture counted it as an eagle ("+ 1 eagle";
+the old third paragraph said "birdies and eagles", and the approved
 wording names holes in one); on a picture, birdies, eagles and holes in
-one at nine-hole courses (the live picture took `get_year_recap`'s
+one at nine-hole courses (PR #26's picture took `get_year_recap`'s
 counts, which leave out every card of 9 pars, so a golfer whose
 hole-by-hole rounds were all at nine-hole courses had no BIRDIES tile;
 the pictures now take the film's own counts, as the video already did;
-allowed by the live 3.6); and as the shared best round (the video,
+allowed by the old 3.6); and as the shared best round (the video,
 its poster and end card, and the pictures), a lower 18 that the engine
 doesn't count for records (a differential outside -10 to 150 at its own
 course): a private one with its score only (since the rule's round 0), a
-public one with its course, date and card (since round 2), where the
-live video showed `get_year_recap`'s lowest counting 18; the golfer's
+public one with its course, date and card (since round 2), where
+PR #26's video showed `get_year_recap`'s lowest counting 18; the golfer's
 own film keeps that one and marks the part "Different in your video"
-(the live 3.6 names the best round's score, to-par, course, date and
-card, not how the best round is picked). The proposed paragraphs are in
-[the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04);
-the policy text is not edited until the founder approves them.
+(3.6 names the best round's score, to-par, course, date and card, not
+how the best round is picked). The two paragraphs, word for word as
+live since `2bebcc4`, are in
+[the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04).
 
 
 **What changed.** From the founder's notes on their own film: the
@@ -686,7 +846,9 @@ private round only):
   clubs). A club played only in private rounds is left out of the shared
   film altogether (its tile, its count, and the gate that left out the
   states line). The pictures say "N courses" only when they have the
-  year's rounds to count them from; the lite film has no courses part.
+  year's rounds to count them from; the lite film's share has no courses
+  part (the golfer's own lite film keeps its "N courses" part, from v1's
+  count, marked "Not in your video").
 - The best round: a private one shows only its score, and a tie always
   goes to the latest public round of the tie (with no public round in
   it, to the tied private round with the lowest score, never by day:
@@ -770,8 +932,16 @@ shared, and the fixes keep the rule whole rather than narrowing it:
   built) loses its BEST ROUND and BIRDIES tiles.
 - The lite film's share now keeps only the rounds by month, the totals of
   rounds, holes and shots, and the handicap; the golfer's lite film marks
-  its best round and birdies parts "Not in your video". A best round part
-  whose video shows another date now says "Different in your video" too.
+  its best round, birdies and courses parts "Not in your video" and its
+  end card "Different in your video" (its video's end card has no BEST
+  ROUND, BIRDIES or COURSES cell). A year of more than 150 rounds shares
+  the same lite film: its own film marks its best round, courses and map
+  parts (and its best-ball card and birdies parts, where it has them)
+  "Not in your video", and its shots, handicap and end parts "Different
+  in your video" (corrected in rounds 6 and 7: round 6's wording left out
+  the best-ball card, which the lite share never has). A best round part
+  whose video shows another date now says
+  "Different in your video" too.
 - A year of more than 150 rounds without its lite twin (which
   `buildFilmData` always makes) shares nothing from `get_year_wrap`'s
   newest 150 rounds (`shareSafe.js` `bareLite`; it kept their month counts
@@ -1289,7 +1459,11 @@ the stand-in story, which only the golfer sees), a stray number and
 wording:
 - Every tap-through card is now wholly in its box (the screen less 128
   px of bars), with nothing to scroll, at 11 upright sizes from 320x568
-  to 414x896 and 6 on its side from 568x320 to 932x430. Before, at
+  to 414x896 and 6 on its side from 568x320 to 932x430, for the test
+  seasons the harness rendered (corrected in round 6: a busier
+  Highlights card ran 36 px past its box at 568x320, and browser-tab
+  sizes between those cut cards; since round 6 every card is measured
+  and fitted to its box, below). Before, at
   568x320 the handicap card of a falling index had its unit on two lines
   and "January" cut through by the box's edge (28 px over), the crew card
   ran 32 to 64 px over and the last card 74 px (its invite line and
@@ -1356,13 +1530,388 @@ and CSS files); on the last card Share, Invite friends
 and "Watch again" each tapped where they are drawn, with no scroll, at
 nine sizes (the picture and the invite link shared, the first card
 back); 390x844 and 414x896 the same pixel for pixel as `6e68bc7`'s
-build. No page errors. Founder renders stay outside the repo. Not
-reviewed yet.
+build. No page errors. Founder renders stay outside the repo.
+Reviewed (round 6, below).
 
-**Privacy 3.6: proposed wording (not edited until the founder approves
-it).** The policy should name everything that is shown. Since the rule
-the live text also lists things that are no longer shown (Dogleg Score,
-badges, weeks in a row, every course). Since the
+**Fixes from the rule's seventh review (round 6, 2026-12-04).** Made
+after PR #27 was merged, so not in it: on `claude/sleepy-carson-xx3ek6`
+(`454b52a`, on top of `7b8eff8`) for a follow-up PR, with rounds 7
+and 8's fixes (below). It checked `39d87d8` (round 5's fixes). No new leak and
+no broken film; the
+tap-through cards' fit, a stale comment, the field inventory and wording:
+- The tap-through cards (the simpler version and the stand-in story,
+  which only the golfer sees) still ran past their box at sizes between
+  the ones round 5 checked: a browser tab is 50 to 110 px shorter than
+  the phone's screen. The last card's Invite friends was cut by the box's
+  edge at 375x601 to 614 (13 px of it below the edge at 601) and at
+  360x512; the crew card ran past the box at 360x512, 360x480 and
+  320x460 and, on its side, at 640x290, 568x300 and 667x300 (its new
+  "and 6 comments, from 3 golfers" line cut through); the handicap card's
+  "January" was cut in half at 640x290; Highlights' "First round" badge
+  ran 16 px over at 320x460; the last card's preview ran 3 px past the box at
+  740x304 and 800x304; and a busier Highlights card (an eagle, four
+  birdies in a round, 120 pars, three badges) ran 36 px over at 568x320.
+  More size classes would only move the edge, so the story now measures
+  each card against the room in its box and fits it
+  (`components/recap/cardFit.js`, a pure helper with its own tests; a
+  layout effect and a `ResizeObserver` in `StoryFallback`): a card that
+  fits has no style at all and is measured without being touched, so it
+  is drawn exactly as before; a taller one is laid out for the
+  largest scale, in thousandths, at which it fits (its wrapper box /
+  scale wide and its own max width divided by the scale through `--fit`,
+  so the drawn card is as wide as before and its lines and chips wrap as
+  little as they can) and drawn at that scale from its top centre, in
+  the middle of the room (replaced in round 7: laid out wider for its
+  scale, a card re-wrapped and jumped 20 to 42 px as a window grew by 4
+  px; it is now laid out at the box's width, below). Below a floor of
+  0.6 it would stay at the floor and the box would scroll, with a
+  "Scroll for more" cue until its end; no test season comes near it
+  (corrected in round 7: the lowest the sweep saw was 0.653, and after
+  Invite friends opens its "copy it yourself" box the last card drops to
+  the floor at 568x280 and scrolled by 1 px, with the cue). The size classes stay: they lay the card out for the
+  kind of screen first. The stage no longer scrolls sideways
+  (`overflow-x-hidden`: the wrapper is wider than the box before its
+  scale; corrected in round 7: that also cut a word wider than the card,
+  a typed partner's name or a 20-letter username, at the screen's edge,
+  where before a sideways scroll reached it).
+- The best round's line ("Balboa Park · Jul 4") broke inside the date
+  ("... Golf Resort · Nov" over "22", for the one-round test season at
+  390x844, 375x667 and 375x553) or opened a line with "· Apr 12" (on its
+  side). The place, the dot and the day are now joined with non-breaking
+  spaces (`placeAndDay`).
+- `StoryFallback`'s comment over its default export said the picture
+  leaves out the to-par wherever a private round ties the best; since
+  round 0 a tie goes to the latest public round and its to-par is shown
+  (`pickShareHero`, `pictureBest`). It now says so.
+- `docs/ai_context.md` sent a new shared number to an inventory that was
+  not in the repo and had gone stale (it marked v1's `avg_score_18`,
+  `aces`, `pars` and `most_birdies_in_a_round` SAFE, listed the pictures'
+  BIRDIES and BEST ROUND as v1's, the lite share's best round and birdies
+  as shown, and named code that is gone). Nothing shared read those
+  keys. The inventory is now in the repo,
+  [`docs/share_safe_inventory.md`](share_safe_inventory.md): every field
+  a shared output reads (and every v1 and `get_year_wrap` field none
+  does), SAFE, UNSAFE or the handicap's exception and why, from the SQL,
+  and how to classify a new one. `ai_context.md` points there.
+- Wording: round 5's "every tap-through card is wholly in its box" (here,
+  in the PR and in `39d87d8`'s message, which is pushed and stays as it
+  is) held for the seasons it rendered at the sizes it checked; the PR
+  said the emoji and big number shrink on short screens (only at 600 px
+  tall or less, or on its side) and that the film's smallest text is 13
+  px or more upright (from 360 px wide; about 11.6 px at 320; corrected
+  in round 7: only from 553 px tall, as a shorter tab scales the film to
+  its height); and the
+  lite share's marks left out its courses part and its end card (above,
+  in the share-safe rule's section, and in the PR).
+
+**Checks** (round 6 fixes, 2026-12-04): Jest 158 suites, 2,944 tests
+passed, 1 todo (the invariance test's 66 unchanged and passing;
+`cardFit.test.js` new; five new or changed tap-through card tests in
+`YearRecap.test.js` fail on `39d87d8`'s `StoryFallback.js`); ESLint 0
+errors (the 2 known AuthContext warnings); API tests 76 of 76;
+production build OK (built from clean copies of `39d87d8` and this round
+the same way: main bundle 252.09 kB gzip, 7 B more; CSS 11.64 kB, 122 B
+more; the `/recap` chunk 69.00 kB gzip, 1.27 kB more; the service worker
+precaches 37 files, about 719 kB). No shared output changes: every one of
+the 24 test seasons and the founder's year (`__fixtures__/sharedOutputs.js`:
+the 8 share plans, posters and end cards, the stand-ins with and without
+the film's data and "Your handicap" on and off, the simpler picture, the
+share text and file names; 725 in all) is byte for byte the same as at
+`39d87d8`, and from the production builds the pictures and share payloads
+(the simpler version, the stand-in story and the poster's fallback with
+"Your handicap" on and off, nine seasons: 36 pictures as the share sheet
+gets them, and the text and file name with each) are too. The sweep (the
+harness, outside the repo): every tap-through card of `rich`,
+`richPrivate`, `typical`, `thinTotal`, `allPrivate`, `v1Only`, the
+founder's year and two busier versions of `rich` (the review's busier
+Highlights, and one with every Highlights chip, three long badge labels
+and a full crew card), in the simpler version and the stand-in story,
+resized through every 4 px of height from 440 to 940 at widths 320, 360,
+375, 390, 412 and 430 upright and from 280 to 430 at 568, 640, 667, 740,
+800, 844 and 932 on its side, CSS animations off: 124,684 card views,
+none cut by the box or the screen's sides (corrected in round 7: the
+sweep compared the elements' boxes with the screen, not the words in
+them; the busiest variant's 20-letter name ran 2 to 42 px past the
+screen's right side at 320x568, 320x720, 360x740 and 568x320), none
+with anything to scroll,
+the stage never scrolling sideways, and the scale drawn always the one
+the page's layout asks for; 9,310 drawn smaller, exactly the views that
+on `39d87d8`'s build were cut (7,322) or needed a scroll (1,988, among
+them the last card at 704 px tall, by 2 px). The smallest scale 0.769
+upright (the last card at 320x440) and 0.796 on its side (568x280) for the test
+seasons and the founder's year (corrected in round 7: the review's
+busier Highlights went down to 0.755 on its side, at 560 to 640x280),
+0.724 and 0.664 for the busiest (its
+Highlights card; 0.653 at 560x280, where every card of the nine
+seasons was swept the same way: 4,636 more views, none cut or
+scrolled). Every card of the nine seasons at 390x844, 414x896, 360x740, 320x720 and 375x701, in both stories (610
+shots): 556 the same pixel for pixel as `39d87d8`'s build; the others are
+the best round's card, whose line now keeps the dot and the day with the
+place's last word (32), the last card at 375x701, which ran
+5 px past its box on `39d87d8`'s build and is now drawn at 0.99 (18), and
+the busiest season's crew card at 320x720 and 360x740, whose 20-letter
+name let the box scroll sideways before (and was cut at the screen's
+edge since: corrected in round 7) (4; its bar's Next button differs
+by at most 3 of 765 in a few pixels). Looked at: the
+review's sizes (375x601, 390x605, 360x512, 360x480, 320x460, 640x290,
+568x300, 667x300, 740x304, 800x304, the busier Highlights at 568x320),
+the date line at 390x844, 375x667, 375x553 and 844x390, the busiest year
+at 320x440 and 560x280, and the "Scroll for more" sign at 320x340. No
+page errors. Founder renders stay outside the repo. Reviewed (round 7,
+below).
+
+**Fixes from the rule's eighth review (round 7, 2026-12-04).** Also
+after the merge, on `claude/sleepy-carson-xx3ek6` for the same follow-up
+PR. It checked `454b52a` (round 6's fixes, rebased onto the merged PR
+#27; the film and card code are the same as when they were made on top
+of `39d87d8`). No
+new leak and no broken film; the tap-through cards (which only the golfer
+sees), the field inventory and wording:
+- Round 6 laid a card that was too tall out box / scale wide, so a line
+  or a row of chips that missed fitting by less than a pixel un-wrapped
+  at 0.999: a window 4 px taller could switch the card between two
+  layouts and draw it 20 to 42 px taller, with more wrapped lines
+  (Highlights at 375x472 and 375x476, 292 and 332 px, its chips in two
+  rows and then three; the handicap card at 568x284 and 568x288; the crew
+  card at 390x464 and 390x468, "(14 reactions)" breaking in the taller
+  window; 273 such steps in the review's sweep). The card is now laid out
+  as always, at the box's width (`max-w-sm` and `max-w-2xl` again, no
+  `--fit`), and drawn smaller by the room over its height, in
+  thousandths. Between the size classes (600 and 700 px tall upright, 360
+  and 500 on its side, where a card is laid out again for the new size,
+  as on live) its lines never change with the height, and a window that grows
+  draws the same card a little bigger, never smaller and never in a jump
+  (corrected in round 8: said without that condition). `cardFit.js` is
+  simpler for it: one measure of the card as it is, no search, nothing
+  set on the page to measure it. The cost: a scaled
+  card is drawn narrower than the box, and a card whose lines un-wrapped
+  when laid out wider is drawn a little smaller than in round 6
+  (the founder's year keeps its smallest scale, 0.769 upright (the last
+  card at 320x440) and 0.796 on its side (568x280), and so do the test
+  seasons, except their crew card: 0.708 at 560x280 in five of the six,
+  its smallest words 8.5 px (0.809 in round 6), and 0.842 at 390x464
+  (0.901); corrected in round 8: said only `rich`'s, and 0.796 in round
+  6; the review's busier Highlights goes down to 0.718 upright and
+  0.618 on its side, its smallest words about 7.4 px (0.769 and 0.755
+  in round 6); and the
+  harness's busiest variant goes down to 0.691 upright (0.724) and on its
+  side its Highlights card now scrolls at 560x280 to 304 and 568x280 to
+  292, by 36 to 60 px, drawn at 0.585 (it fitted at 0.653 to 0.664). If
+  the founder minds, a step of widening below a scale of about 0.85 would
+  win some of it back for one re-layout per card).
+- The "Scroll for more" cue was sticky over the card's last 32 px, so
+  just below the swept sizes (568x212 and 568x232, about an iPhone SE of
+  the first generation on its side in Safari) it covered "Post it to your
+  story ..." and the Share button's label, and at 568x280, after Invite
+  friends opened its "copy it yourself" box (no share sheet, no
+  clipboard), it showed for a scroll of 1 px with nothing more to see
+  (the review's checker found that the pill sat in empty space there).
+  The cue now has a row of its own under the box, never over the card
+  (the room is worked out with that row given back, so a card fits the
+  same after one that scrolled). A card at most 4 px too tall at the floor
+  (0.6) is drawn that little bit under it instead of scrolling, and one
+  that scrolls is drawn at that same scale (the floor less 4 px of its
+  height), so its words never change size where a growing window ends
+  the scroll. A new card starts at its top (the box kept the last card's
+  scroll), and whether the cue's card is at its end is read again
+  whenever the card or its fit changes, not only on a scroll.
+- Long words: a word wider than the card ran past the screen's side, and
+  round 6's `overflow-x-hidden` cut it there, where before a sideways
+  scroll reached it. A typed partner's name (1 to 40 characters of any
+  text, `round_partners`) of 32 characters with no space, in a year with
+  no reactions, ran 13 px past the screen at 375x667, 28 at 360x640 and
+  68 at 320x568; the busiest variant's 20-letter username 2 to 42 px. The
+  card's unit, `more`, lines, chips and footnote now wrap anywhere in a
+  long word (`[overflow-wrap:anywhere]`; a line that fits is laid out as
+  before), and the stage is as it was before round 6. The harness's side
+  check now measures the words (every text run), not only the elements'
+  boxes.
+- `docs/share_safe_inventory.md` said it lists every field a shared
+  output reads, but its `get_year_wrap` table had no row for a round's
+  `nine_course` (UNSAFE for a private round: its course decides it. It
+  numbers a cell and keeps a stroke index off a nine; a private cell is
+  numbered by its slot and has no stroke index, `shareHoles`, so nothing
+  leaked), `id`, `code` or keys, or for the course rows' names, keys and
+  `private_only`; its section F was titled "What no shared output reads"
+  while its rows include keys that shared outputs read; and it said `shareRound`
+  keeps a private round's "month and total" (it keeps its holes, score,
+  par and flags too, each read only as its row says). Fixed; section F is
+  now every field the two functions return.
+- Wording: the docs said PR #27 was not live and the Privacy 3.6 wording
+  waited for approval (both happened on 2026-12-04: `7b8eff8`, `2bebcc4`)
+  and filed round 6 under PR #27; the PR description draft was still
+  PR #27's (now the follow-up PR's); a year of more than 150 rounds marks its
+  best-ball card "Not in your video" too; the film's smallest text is 13
+  px or more upright only from 553 px tall (about 11.9 px at 360x512,
+  11.0 at 360x480 and 10.4 at 320x460); and round 6's smallest scales left
+  out the review's busier Highlights (0.755 on its side) and said no test
+  season comes near the floor.
+
+**Checks** (round 7 fixes, 2026-12-04): Jest 158 suites, 2,947 tests
+passed, 1 todo (`cardFit.test.js` rewritten for the new fit, with a walk
+through the room in 4 px steps; the invariance test's 66 pass, and its
+fuzz now also changes every private round's `nine_course`, every round's
+short code, every course row's `private_only` and the names of a course
+played only in private rounds: with a share film that numbered a private
+cell by its course's hole, 23 of the 66 fail, against 6 without the new
+fuzz); the five new or changed tap-through card tests in
+`YearRecap.test.js` (a phone on its side, the three fit tests, long
+words) fail on round 6's `StoryFallback.js`, and 11 of the 12 in
+`cardFit.test.js` on its `cardFit.js`; ESLint 0 errors (the 2 known
+AuthContext warnings); API tests 76 of 76; production build OK (from a
+clean copy, as round 6: main bundle 252.08 kB gzip, as live and 1 B under
+round 6; CSS 11.58 kB, 61 B over live and 60 B under round 6; the
+`/recap` chunk 68.76 kB, 1.03 kB over live and 0.24 kB under round 6).
+No shared output changes: the 725 shared outputs of the 24 test seasons
+and the founder's year (`__fixtures__/sharedOutputs.js`) are byte for
+byte the same as at `39d87d8` (live's film code), and from the
+production builds the 36 pictures as the share sheet gets them, with
+their text and file names (the simpler version, the stand-in story and
+the poster's fallback with "Your handicap" on and off, nine seasons), are
+byte for byte the same as `39d87d8`'s build. The sweep (the harness,
+outside the repo; its side check now on every text run): the same
+124,684 card views as round 6, and 4,636 more at 560 wide on its side:
+none cut by the box or the screen's sides and nothing to scroll but the
+busiest variant's Highlights at 560x280 to 304 and 568x280 to 292 (with
+the cue in its row), never a sideways scroll, and the scale drawn always
+the one the page's layout asks for; 9,310 of the 124,684 drawn smaller,
+as in round 6 (the views where the card as it is is taller than the
+room), and 658 of the 4,636. Over each of the 125,172 steps of 4 px in height that
+cross no size class (corrected after round 8: 124,440 counted 500 px
+upright as a size class; it is one only on its side), no card re-wraps a line or a row of chips, none is
+drawn smaller or at a smaller scale as the window grows, and none grows
+by more than 4.3 px (round 6: 273 steps re-wrapped or jumped). The
+review's three examples, walked in one live page: Highlights at 375x452
+to 480 from 0.927 to 1, 4 px taller each step, its chips in 3 rows
+throughout; the handicap card at 568x276 to 292 from 0.804 to 0.902; the
+crew card at 390x452 to 472 from 0.81 to 0.863, every line as it was.
+Long names: the 32-character partner at 375x667, 360x640, 320x568 and
+568x320, and the 20-letter fan at 320x720, 320x568, 360x740 and 568x320:
+no text past the screen's side and no sideways scroll (round 6's build:
+2 to 68 px cut). The cue: the last card with Invite friends' "copy it
+yourself" box fits with no cue at 568x280 (0.596), 640x300 (0.684),
+375x601 (0.84) and 360x512 (0.816); at 568x212 and 568x232 the last card
+and the crew card scroll by 41 to 62 px, with the cue in its row under
+the box, over nothing, gone at the end. Every card of the nine seasons at
+390x844, 414x896, 360x740, 320x720 and 375x701 in both stories (610
+shots): 586 the same pixel for pixel as round 6's build; the others are
+the last card at 375x701, still drawn at 0.99 but laid out at the box's
+width (18), and the busiest variant's crew card at 320x720, 360x740 and
+375x701, whose 20-letter name now wraps (6). Against `39d87d8`'s build
+554 are the same; the others are the best round's card (32, round 6's
+date line) and the same 18 and 6. Looked at: the three examples, the
+long names upright and on its side, the cue at 568x212 and 568x232, the
+invite box at 568x280, the last card at 375x701 on the three builds and
+the busy Highlights at 568x280 on round 6's build and this one. No page
+errors. Founder renders stay outside the repo. Reviewed (round 8,
+below).
+
+**Fixes from the rule's ninth review (round 8, 2026-12-04).** Also
+after the merge, on `claude/sleepy-carson-xx3ek6` for the same follow-up
+PR. It checked `bc8b06c` (round 7's fixes). No leak and no broken film;
+the best round's card (which only the golfer sees), the field inventory
+and wording:
+- The best round's card: round 6 joined the place's last word, the dot
+  and the day with non-breaking spaces, and round 7 let the card's lines
+  wrap anywhere in a long word. When a place word was long enough that
+  the run was wider than the card, it was broken anywhere in it, in the
+  date too: with a made-up club name of one word of 24 letters or more,
+  "... · Apr 1" over "2" (26 letters, 320 wide, every height) or "... ·
+  Apr" over "12" (24 letters, 568x360 to 428). The card now draws the
+  day in a span that never wraps (`dayLine` in `StoryFallback.js`;
+  `placeAndDay` and the card's lines as text are as before), so such a
+  line breaks in the word or just before the day. Real course names
+  rarely have such a word. A word that fills the card's line can still
+  leave the dot at the start of a line, as before: 40 letters at 390
+  wide, but from 29 letters on its side at 568 and 32 upright at 320 (corrected
+  after round 8: a later sweep of words of 14 to 44 letters at 268 sizes
+  found it in 192 views of words up to 40 letters, all as on round 7's
+  build; the date never split).
+- `docs/share_safe_inventory.md` marked every course row's `course_key`
+  and `club_key` SAFE with no condition. `get_year_wrap` lists every
+  course, those played only in private rounds too, and for those the keys
+  are that private course (a custom course's key is `name:` and its club
+  and course names). They are now SAFE only for a course with public
+  rounds, like the course row's names and stroke indexes, and the row
+  says how the film reads them (the course map's keys, looked up by a
+  round's own key and never drawn; the list never leaves the app film).
+  No shared output
+  showed them or depended on them. Its section F, which says it lists
+  every key the two functions return, also had no row for a round's
+  `private` flag (now SAFE: the round's own setting) and named a `tees`
+  key the function does not return (a public round's `yards`, from its
+  tees). The invariance test now also renames the keys of every course
+  and club played only in private rounds, in its rounds and rows.
+- Wording: the PR description said a 4 px taller window never re-wraps a
+  line or shrinks a card, without the docs' condition: at the size
+  classes (600 and 700 px tall upright, 360 and 500 on its side) a card is laid
+  out again for the new size, as on live, and 352 of the sweep's 2,440
+  such steps (3,172 before the count was corrected after round 8) re-wrap a line or a row of chips (244 at 356 to 360 on its
+  side, 108 at 600 to 604) and 244 draw it at a smaller scale (the last
+  card from 1 to 0.963 at 600 to 604 and to 0.995 at 700 to 704, at every
+  upright width, the founder's year too). Round 7's section here and
+  `ai_context.md` said its lines never change with the height, also
+  without the condition; and the PR's headline said the cards "always
+  fit" (the busiest variant scrolls). Round 7's section and the known
+  limits gave the crew card's 0.708 at 560x280 as `rich`'s alone, with
+  0.796 in round 6: it is the crew card of five of the six test seasons
+  and both busier variants (`v1Only`'s is 0.809), and round 6 drew it at
+  0.809. The PR said the invariance test changes "the courses' names"
+  (only those of a course played only in private rounds). Round 7's
+  section cited round 6's first commit by a hash that was never pushed,
+  so no reader of the repo can find it (round 6 was rebased onto the
+  merge as `454b52a`, which it now names).
+
+**Checks** (round 8 fixes, 2026-12-04): Jest 158 suites, 2,949 tests
+passed, 1 todo (two new tap-through card tests: the best round's day in
+a span that never wraps, which fails on round 7's and live's
+`StoryFallback.js`, and a best round with no place; the invariance
+test's 66 pass, its new fuzz renaming 630 keys over its 94 fuzzed
+years; with a share film that orders a month's private rounds by their
+keys 9 of the 66 fail, 8 without the new fuzz, and one that numbers a
+private cell by its course's hole still fails 23); ESLint 0 errors (the
+2 known AuthContext warnings); API tests 76 of 76; production build OK
+(from a clean copy: main bundle 252.08 kB gzip and CSS 11.58 kB, as in
+round 7, the CSS file the same byte for byte; the `/recap` chunk
+68.91 kB, 0.15 kB over round 7 and 1.18 kB over live). No shared output
+changes: the 725 shared outputs of the 24 test seasons and the founder's
+year are byte for byte the same as at `39d87d8`, and so are, from the
+production builds, the 36 pictures as the share sheet gets them, with
+their text and file names. The sweep (round 7's harness, unchanged,
+outside the repo) on this build: the same 129,320 card views, each with
+the same scale, room, natural and drawn height, cuts, scroll, cue and
+sides as on round 7's build. The only differences are on the best
+round's card, where the harness reads the day as a text run of its own
+(one more run of one line, 19,080 views) and takes the top of the day's
+span for its line's (1,216 of them). Of the 4 px steps in height, the
+125,172 within a size class re-wrap nothing, draw no card smaller and
+grow none by more than 4.3 px; of the 2,440 across one, 352 re-wrap and
+244 draw the card smaller, as in round 7. The date line, with a made-up
+club name of "Golfclub" and one word of 14 to 40 letters, and with the
+season's own, at 268 sizes (six widths upright from 440 to 940 px tall,
+seven on its side from 280 to 430): on round 7's build the date split
+in 318 of the 2,680 views (words of 24 letters or more), on this build
+in none; words up to 22 letters and the season's own name are laid out
+line for line as before, and a 40-letter word leaves the dot at the
+start of a line at 390 and 667 wide (34 views), as on round 7's build
+(shorter words do too where one fills the card's line: from 29 letters
+on its side at 568 and 32 upright at 320; corrected after round 8).
+Every card of the nine seasons at 390x844, 414x896, 360x740, 320x720 and
+375x701 in both stories (610 shots): 600 the same pixel for pixel as
+round 7's build; the founder's best round card (10) differs in the
+day's first letter, drawn a fraction of a pixel apart where its span
+starts (81 device pixels of one letter). Looked at: the long words at
+320x540 and 568x360 on both builds, the 40-letter word at 390x440 and
+the founder's best round card. No page errors. Founder renders stay
+outside the repo. Not reviewed yet.
+
+**Privacy 3.6: the wording (approved by the founder with "merge it",
+applied in `2bebcc4` and live since 2026-12-04).** The policy should name
+everything that is shown. Since the rule the text before it also listed
+things that are no longer shown (Dogleg Score, badges, weeks in a row,
+every course). It went into section 3.6 word for word, in place of its
+second and third paragraphs (the first is unchanged). How it was
+proposed, review by review: Since the
 rule's first review (round 0) the second paragraph lists a private
 round's totals in full, names the handicap's "built from N rounds" line
 (a first index's, shown in the live film too), and its exception covers
@@ -1378,12 +1927,12 @@ eagle was one, and since round 2 "+ 1 eagle, 1 hole in one" when not).
 Since round 2 the second paragraph also names eagles and
 holes in one with the birdies (the video says "14 birdies & eagles",
 "Hole in one", "Eagle on a par 5", and a private hole of the year
-"Eagle" or "Hole in one"; the live second paragraph, and the proposal
+"Eagle" or "Hole in one"; the old second paragraph, and the proposal
 until round 2, named only birdies), and its claim that nothing but the
 handicap moves with a private round's day or course is true again (a
 public round's records flag no longer decides the shared best round).
 Everything else in both paragraphs was checked against what the code
-shows (rounds 1 and 2). Proposed second paragraph, in full:
+shows (rounds 1 and 2). The second paragraph, in full, as live:
 
 > At the end of the film, your phone makes a picture of it and, when it
 > can, a video. They stay on your phone: we never receive them. Nothing is
@@ -1420,7 +1969,7 @@ shows (rounds 1 and 2). Proposed second paragraph, in full:
 > your film. A friend who joins Dogleg from it follows you (see section
 > 3.1).
 
-Proposed third paragraph, in full:
+The third paragraph, in full, as live:
 
 > On a phone that can't play the film, or when the film can't be made, you
 > get a simpler version of your year instead, in the app, where only you
@@ -2276,10 +2825,10 @@ handicap" fits next to its number and "HANDICAP" on the end card and the
 1080x1920 poster, and the new golfer's app film marks both the handicap
 part and the end card "Different in your video".
 
-**Feedback round 1 and the "Daylight" look (built 2026-12-03, not live yet):**
+**Feedback round 1 and the "Daylight" look (built 2026-12-03, live since 2026-12-04 as PR #27):**
 what changed, the fixes from its review, the founder steps and the final
 checks are in
-[their own section](#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-not-live-yet).
+[their own section](#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-live-since-2026-12-04).
 The known limits below cover both.
 
 **Known limits**
@@ -2332,15 +2881,12 @@ The known limits below cover both.
   it isn't private) and the birdies only from the year's rounds, so a
   picture made without them (before the film's data is built, the lite
   film, a year of more than 150 rounds) shows rounds, holes, strokes, the
-  handicap and reactions only. Privacy 3.6's second and third paragraphs
-  still list "Dogleg Score", "badges", "weeks in a row" and every course,
-  so the live text lists more than is shown. A few things shown, all live
-  before the rule, are not named in it (a new index's "built from N
-  rounds", how many public courses are abroad, eagles and holes in one in
-  the video, the simpler version after the film fails), and two are new
-  (a picture names a hole in one, where it counted it as an eagle; the
-  shared best round can be a lower 18 the engine doesn't count); see
-  the share-safe rule's section. The proposed wording names them.
+  handicap and reactions only. Since `2bebcc4` (live 2026-12-04, approved
+  by the founder), Privacy 3.6 names all of these (a new index's "built
+  from N rounds", how many public courses are abroad, eagles and holes in
+  one, the simpler version after the film fails, a hole in one named as
+  one) and no longer lists a Dogleg Score, badges, weeks in a row or every
+  course; see the share-safe rule's section.
 - The shared best round can be another round than the golfer's own
   film's. The shared film reads no round's records flag (a private
   round's moves with its course; a public hole-by-hole round's with the
@@ -2378,9 +2924,30 @@ The known limits below cover both.
   portrait in `manifest.json`): the film keeps 9:16 and is scaled to the
   height between its bars, a 234 x 416 px box in the middle of the screen
   at 844x390, so its smallest text is about 8.4 px there (8.0 px at
-  667x375, 6.5 px at 568x320; 13 px or more upright from 360 px wide).
+  667x375, 6.5 px at 568x320). Upright it is 13 px or more on a screen
+  at least 360 px wide and 553 px tall (about 11.6 px at 320 wide, from
+  502 px tall); the film's stage is the whole tab, so a shorter browser
+  tab scales it to its height: about 11.9 px at 360x512, 11.0 at 360x480
+  and 10.4 at 320x460 (corrected in round 7: the docs said 13 px or more
+  upright from 360 px wide, whatever the height).
   Nothing is cut off or under the bars. The tap-through cards, their last
   card and the film's end screen use the width (two columns).
+- A tap-through card taller than its box (short screens and browser tabs)
+  is drawn smaller to fit (rounds 6 and 7), laid out as always, so a
+  scaled card is narrower than the box. In the sweep the test seasons and
+  the founder's year go down to 0.77 of their size upright (320x440) and
+  0.80 on its side (568x280; the test seasons' crew card, the same in
+  five of the six, 0.71 at 560x280), their
+  smallest words about 8.5 to 9 px; a busier Highlights card (an eagle,
+  four birdies in a round, 120 pars, three badges) to 0.72 upright and
+  0.62 on its side (560 to 640x280; about 7.4 px); and the harness's
+  busiest variant to 0.69 upright, while on its side its Highlights card
+  scrolls at 560 and 568 wide from 280 to about 300 px tall. Below 0.6, less
+  4 px of the card's height, a card scrolls, with a "Scroll for more"
+  sign in a row of its own under the box; the test seasons and the
+  founder's year meet it only below the swept sizes (568x212 and
+  568x232, about an iPhone SE of the first generation on its side in
+  Safari).
 - **No iPhone yet.** Encode speed on a phone, the share sheet with an MP4,
   press-and-hold save and the installed app are only tested in Chromium.
   That is the founder's post-launch check; the kill switch is the answer
@@ -2904,7 +3471,13 @@ These come from the branch's commit messages (`git log 76adfc1..`):
   to check by hand in production"):
   - whether `get_my_rounds_with_everything` is `SECURITY DEFINER`;
   - that each admin analytics RPC checks `is_admin()`;
-  - the storage bucket policies.
+  - the storage bucket policies (SECURITY-9): fixed by
+    `database/storage_policies.sql`, applied on 2026-12-04 (self-test 22
+    checks ok, check file PASS, upload limits 5 MB / 1 MB set). Still to
+    do: the app check with the file counts, deleting the 28 unused files,
+    and checking anonymous sign-ins and S3 keys. Hiding a round in the
+    admin tools doesn't remove its
+    photo (database/README.md, "Taking down a reported photo").
 - **Moderation:** whether there's an audit trail is unknown (see above).
   Banned users' comments still show inside the signed-in app; "Delete All
   Content" removes them.
@@ -2916,9 +3489,10 @@ These come from the branch's commit messages (`git log 76adfc1..`):
 - **Partner tags by name** (friends not on Dogleg) stay names after the
   friend joins; claim links are on the roadmap.
 - **Production-only checks for the social release:** the "update own rounds"
-  policy (adding a photo or caption after posting) and the round-photos
-  storage policy for `{userId}/{roundId}-{tag}.jpg` (database/README.md,
-  "Things only production can answer").
+  policy (adding a photo or caption after posting) (database/README.md,
+  "Things only production can answer"). The round-photos storage rule allows
+  any name in the golfer's own folder (read on 2026-12-04, and kept by
+  `storage_policies.sql`).
 - **No in-app account deletion.** The Privacy Policy describes the manual
   request.
 - **Google Ads:** the Search account still needs its stats-first restructure

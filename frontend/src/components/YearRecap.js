@@ -11,7 +11,9 @@ import { filmSupport } from '../recap/film/support'
 import { lockBodyScroll } from '../utils/scrollLock'
 import { trackEvent } from '../utils/track'
 import StoryFallback from './recap/StoryFallback'
-import FilmView from './recap/FilmView'
+import FilmView, { warmFilmPhotos } from './recap/FilmView'
+import { planFilm } from '../recap/plan'
+import { releasePhotos } from '../recap/film/photoLoader'
 
 // "Your 2026 film" (/recap): the golfer's year as a short silent film,
 // drawn on a canvas, that ends on a poster they can share as a video or a
@@ -113,6 +115,17 @@ export function simplerPicture(recap, wrap, username) {
 // personal link go into the cover, the end card, the poster and the video)
 const PROFILE_WAIT_MS = 4000
 
+// The photos the golfer's own film's photos part will load (FilmView
+// prepares it the same way); never throws
+function warmYearPhotos(recap, wrap) {
+  try {
+    const film = buildFilmData({ recap, wrap, username: null, today: localDateString(new Date()) })
+    warmFilmPhotos(() => planFilm(film, { audience: 'app' }))
+  } catch {
+    // the film itself reports it
+  }
+}
+
 function YearRecap() {
   const { user, profile, profileLoading } = useAuth()
   const navigate = useNavigate()
@@ -160,6 +173,10 @@ function YearRecap() {
       }
       setLoad({ status: 'ready', recap: data.recap, wrap: data.wrap })
       const hasRounds = data.recap.rounds > 0
+      // The photos part's photos start loading now, before the film is
+      // built (and before a late profile is waited for), so they are
+      // usually there before its 8 s preparing limit starts
+      if (hasRounds && canPlayFilm && data.wrap) warmYearPhotos(data.recap, data.wrap)
       trackEvent('recap_view', {
         year,
         has_rounds: hasRounds,
@@ -173,6 +190,12 @@ function YearRecap() {
 
   // The page sits over the app: the page under it must not scroll
   useEffect(() => lockBodyScroll(), [])
+
+  // Leaving the page frees the photos it started loading (warmYearPhotos),
+  // also when no film was ever shown: closed while it waited for the
+  // profile, or a year whose film never opened. FilmView frees them when
+  // the film closes too; a second free does nothing
+  useEffect(() => () => releasePhotos(), [])
 
   const close = useCallback(() => {
     // Back to wherever they came from (the Feed banner), or the Feed when

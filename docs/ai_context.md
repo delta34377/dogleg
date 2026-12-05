@@ -280,7 +280,13 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   has no limit), so an oversized comment can't slow every card that reads it.
 - **Storage:** `round-photos` (public; files at `{userId}/{roundId}.jpg` when
   posted with the round, `{userId}/{roundId}-{tag}.jpg` when added or changed
-  later through `roundsService.setRoundPhoto`) and `profile-pictures`.
+  later through `roundsService.setRoundPhoto`) and `profile-pictures`. The
+  storage rules (`database/storage_policies.sql`, SECURITY-9) let a signed-in
+  golfer upload, replace, see and delete files only in their own folder
+  (`{userId}/...`) of either bucket; visitors have no rule, and pictures are
+  public by URL only. A new upload path must stay inside `{userId}/`, and the
+  app must never list a bucket or remove another golfer's file (a blocked
+  remove returns 200 with an empty list, not an error).
 - **Deleting:** a user's own rounds and comments are **hard-deleted**
   (`roundsService.deleteRound` also removes the round's photo).
   `deleteComment` hard-deletes too. Moderators **hide** rounds and comments
@@ -1253,13 +1259,22 @@ December 2026 ("Your 2026 film", year wrap v2), live since 2026-12-03
 (PR #26) in its first look (dark green and cream, a serif face). The
 founder's round-1 feedback (pacing, counts from 1, the map's camera, no
 season print), the "Daylight" look they picked and the fixes from its
-review (B2 as towers of rounds, one cover line, the short-phone band) are
-on `claude/sleepy-carson-xx3ek6`, built 2026-12-03 and **not live yet**
-(it waits for the founder's "merge it"; status:
-[project_status.md](project_status.md#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-not-live-yet)).
-This section describes the code on that branch, including the
-founder's **share-safe rule** of 2026-12-04 (below, and
-[project_status.md](project_status.md#the-share-safe-rule-founder-decision-2026-12-04)).
+review (B2 as towers of rounds, one cover line, the short-phone band) and
+the founder's **share-safe rule** of 2026-12-04 (below, and
+[project_status.md](project_status.md#the-share-safe-rule-founder-decision-2026-12-04))
+were merged as PR #27 (`7b8eff8`, with the approved Privacy 3.6 wording,
+`2bebcc4`) and are live since 2026-12-04 (status:
+[project_status.md](project_status.md#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-live-since-2026-12-04)).
+The fixes from the rule's seventh, eighth and ninth reviews (rounds 6
+to 8: the tap-through cards only the golfer sees, the field inventory,
+wording) are on `claude/sleepy-carson-xx3ek6` for a follow-up PR, not
+live yet. This section describes the code on that branch, with the
+founder's next changes of 2026-12-04, "film v2", on the same branch and
+**not live yet** (status:
+[project_status.md](project_status.md#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live)):
+the "My year in photos" page, the best round's marks for bogeys too, and
+no best-ball card. The photos page needs the new `year_wrap.sql` pasted
+after the release; until then the film plays without it.
 `/recap` plays the
 golfer's year as a short silent film drawn on a `<canvas>`, ending on a
 poster; the phone turns the share version into an MP4 and a PNG.
@@ -1273,7 +1288,8 @@ the handicap shown in every direction in neutral words, and the
 `claim_links.sql`; README section "Year wrap v2"):
 `get_year_wrap(p_year, p_tz)` returns `get_year_recap(year)` unchanged plus
 `wrap` (version 2): the caller's rounds of that year (newest 150, oldest
-first) with 18-slot scores, pars and yards and the real par, courses (pars,
+first) with 18-slot scores, pars and yards, the real par and the round's
+photo address (`photo`, its `photo_url`: the photos page), courses (pars,
 stroke index, tee yards), clubs (coordinates, state, country), the
 handicap index after each rated day (60 points at most; with more rated
 days, each month's last and 49 evenly spread), tenure, and
@@ -1307,7 +1323,7 @@ season's dates, the banner's hide flag and `checkRecapReady`, one
   'bad_wrap'`).
 - The pure engine: `recap/normalizeWrap.js` (coerces the SQL's JSON),
   `derive.js` (`buildFilmData`: every fact, including the best round, the
-  best-ball card, hole of the year, skylines, states, the map and the
+  hole of the year, skylines, states, the map and the
   handicap kinds `down` / `up` / `first` / `steady`), `shareSafe.js`
   (**the share-safe rule**, below: `shareSafeFilm(film)`, which
   `forAudience` applies first, and `shareSafeRecap(recap, { film,
@@ -1346,9 +1362,7 @@ season's dates, the banner's hide flag and `checkRecapReady`, one
   one" (never its par; no "Birdie" at all in a year of birdies only, where
   the count already says it); with more than 20 under-par holes the grid draws
   the first 18 and the hole of the year, so its line never describes a
-  hole that isn't drawn; the best-ball card is judged against public
-  rounds, with the latest public round's pars (the course row can be a
-  private card from other tees); a shared best round's tag is only what
+  hole that isn't drawn; a shared best round's tag is only what
   its score says ("Broke 90", never a badge's "First time under 80",
   "Personal best" or "Course best": `shareSafe.js` `safeBest`), it has no
   Dogleg Score chip, and the shared best round is picked again from the
@@ -1404,7 +1418,7 @@ season's dates, the banner's hide flag and `checkRecapReady`, one
   `art/dogleg-dog.png` (the dog, cut out of `public/icon-512.png`),
   `albers.js` and `usStates.json` (lower 48 + DC, its own chunk, loaded only
   for a map), and one module per part in `film/beats/`: cover, shots,
-  best, bestball, birdies, courses, map, handicap, end).
+  best, birdies, courses, map, handicap, photos, end).
 - Video: `recap/film/exportFilm.js` (`probeVideo`: WebCodecs, sharing an
   MP4 file (`navigator.canShare` with a `video/mp4` file) and H.264
   support in 1.5 s; `exportFilm`: draws the share plan at 30 fps through
@@ -1463,8 +1477,22 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   rounds in 9 months").
 - B3 best round, 7.5 s (5.0 s without a card): a green card with the
   score, to par, the milestone tag, course and date, and the round's own
-  scorecard as a white app-style card (golf notation: circles for
-  birdies, squares for bogeys). The green card never moves or changes
+  scorecard as a white app-style card with golf's marks on every hole
+  with a par (`plan.js` `noteFor`, `film/notation.js`; founder,
+  2026-12-04: "show birdies and bogeys"): a birdie circled and an eagle
+  or better double-circled in green-700, filled light green (`leaf`,
+  `sprout`); a bogey squared and a double bogey or worse double-squared
+  in orange-700 (`rust`), filled light orange (`peach`). The shape says
+  it without colour (red-green colour blindness), the tint backs it up
+  and matches the app's green under par and orange over par. Each mark's
+  line draws on after its score prints (0.25 s, a double's second line
+  0.1 s later) and its tint fades in under the number just behind the
+  line. The marks show whatever the score; past +9 on an 18 (+5 on a
+  nine: `derive.js` `toParFor`) the big to-par and the par totals beside
+  OUT / IN stay hidden as before (`cardBlocks` `parTotals`: only with the
+  to-par). No marks on a private best round
+  in the shared film (it has no card there) or without the round's pars
+  (`BestInfo.notation` 'marks' or 'none'). The green card never moves or changes
   size; what the round has decides where it sits in it (`bestLayout`,
   from the beat's own data only): with the Dogleg Score chip (the app)
   the chip sits at the card's foot; without it, the block from the
@@ -1472,8 +1500,6 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   18-hole card: 43 u of green over and under it; a nine's one-block card:
   about 76 u) or to its last line (no card) is centred in the green
   card.
-- The best-ball card, 8.0 s: the same scorecard on white, printed hole by
-  hole by about 4.0 s, then held.
 - B4 birdies, 6.5 to 9.5 s (lite 6.0 s): badges land one at a time (0.34 s
   apart for up to 13 badges; with 14 or more, the ones after the sixth
   land faster, all at one pace, 0.325 s at 14 and 0.19 s at 20, so the
@@ -1538,14 +1564,37 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   (`planTour`, `TOUR` in `mapTour.js`).
 - B6 handicap, 5.5 s with the chart (down, up), 4.0 s without (first,
   steady).
+- My year in photos, 4.3 to 5.85 s (3+ usable photos; never in the lite
+  film): the golfer's round photos as small white prints landing on a
+  page about 0.2 s apart, oldest first, then the best round's photo as
+  the big print in the middle with its score, "Best round" and its day;
+  the finished page holds still 2.3 s (`recap/photos.js`
+  `photosTiming`, `film/beats/photos.js`). Up to 9 photos (`PHOTOS`):
+  the best round's, then one a month spread over the year, then more
+  from the longest gaps (`pickPhotos`). The shared film has only photos
+  of rounds that aren't private, and none with the end screen's
+  **Photos** switch off; no course name is ever drawn on it. It goes in
+  last, just before the end card, and never shortens or drops another
+  part: the longest film has room for all nine (`plan.js` `fitPhotos`;
+  under a smaller cap it would take fewer photos, then leave the page
+  out). Photos load in `prepare` (`film/photoLoader.js`: two at a time,
+  at most 4 s each and 5 s in all; fewer than 3 loaded, no page). The
+  page starts them as soon as the year's data is there (YearRecap
+  `warmYearPhotos`), and frees them when the film closes (FilmView) or
+  the page closes (YearRecap), whether or not a film was shown
+  (`releasePhotos`). Only the project's own round photos are ever
+  fetched (`normalizeWrap.js` `photoUrlOf`: an address in the
+  round-photos bucket, with no `..` and no %-escapes in its path, that
+  still points inside the bucket once the browser reads it).
 - B7 end card, 5.0 s, and the poster (its last frame at x3): a green
   header card with the year, the handle, "So far in {year}" while the
   year is still going, the dog and "dogleg.io"; up to six numbers as
   tiles, two across; the golfer's `www.dogleg.io/j/{username}/r` on a
   green button ("Make your own year in golf"); a finishing hole with its
   flag under it. No "season print" band (removed in round 1).
-Both caps are 60 s (`CAPS`); the longest possible plan is 59.5 s, and
-over a cap the planner drops parts in `DROP_ORDER`. A 1-round film is 4
+Both caps are 60 s (`CAPS`); the longest possible plan is 51.85 s, 57.35 s
+with nine photos (no best-ball card since 2026-12-04: it held 8.0 s), and
+over a cap the planner drops parts in `DROP_ORDER` (never with real data). A 1-round film is 4
 parts, about 17 s, without a hole-by-hole scorecard or a handicap part;
 up to 6 (about 31 s) with a scorecard that has a birdie and an index from
 earlier rounds.
@@ -1621,11 +1670,11 @@ DOGLEG SCORE; at most four tiles, two to a row, an odd last one across
 the row, one row 170 u tall and the block in the middle of the band, the
 label, number and line of a tile one block in its middle
 (`pictureTiles`, `tileBlock`); the tap-through cards' box never centres
-a card (the card's own `my-auto` does), so a card taller than its box
-scrolls from its top; every card is sized to be wholly in its box (the
-screen less 128 px of bars) for the test seasons the harness renders, at
-11 upright sizes from 320x568 to 414x896 and 6 on its side from 568x320
-to 932x430 (round 5 of the share-safe rule's review; before, a falling
+a card (the card's wrapper's own `my-auto` does), so a card taller than its box
+would scroll from its top; a card fits its box (the screen less 128
+px of bars) in two steps, down to a floor below which it scrolls
+(`FIT_FLOOR`, below). First the size classes lay it out for the kind
+of screen (round 5 of the share-safe rule's review; before, a falling
 handicap's two-line unit, the crew card and the last card's Invite
 friends ran past it at 568x320, 740x360, 375x667 and 360x640), with
 arbitrary media variants,
@@ -1649,19 +1698,66 @@ step smaller, the spaces between lines too, and the last card's preview
 variants in the order of their names, so where a short-screen class and
 a phone-on-its-side one set the same thing the second wins; two
 phone-on-its-side sizes set a thing only from their own exclusive
-variants. The crew card's "and N comments, from N golfers" is the
+variants. Then the story measures the card against the room in its box
+(`components/recap/cardFit.js`, in a layout effect and a
+`ResizeObserver` on the stage and the card's wrapper, `recap-fit`): a
+card that fits has no style at all, and nothing is set on the page to
+measure it (its wrapper's computed height, which its transform and
+margins never change), so a card that fitted before is drawn as before;
+a taller one is laid out as always, at the box's width (`max-w-sm`, on
+its side `max-w-2xl`), and drawn smaller by the room over its height, in
+thousandths, rounded down, from its top centre, its margins giving back
+the height it no longer shows. Between the size classes (600 and 700 px
+tall upright, 360 and 500 on its side, where the card is laid out again
+for the new size) its lines never re-wrap as the height changes, so a
+window that grows taller draws the same card a little bigger (a wider or
+narrower one lays its lines out again at the new width, as on live)
+(round 6 laid it out box / scale wide through a `--fit` variable, and a
+4 px taller window could re-wrap a line and draw the card 20 to 42 px
+taller; round 7). Below `FIT_FLOOR` (0.6) the card scrolls, drawn
+`FIT_SLACK` (4) px shorter than at the floor, so a card at most 4 px too
+tall there fits without a scroll and the words never change size where
+the scroll ends; a "Scroll for more" cue then shows in a row of its own
+under the box (`recap-scroll-row`; the room is worked out with that row
+given back, so a card fits the same after one that scrolled) until the
+card's end. Long words (a typed partner's name of up to 40 characters,
+a 20-letter username) wrap anywhere (`[overflow-wrap:anywhere]` on the
+unit, `more`, lines, chips and footnote), and the stage scrolls sideways
+only if something still runs past it (round 6's `overflow-x-hidden` cut
+such a word at the screen's edge; round 7). Every test season and the
+founder's year fit above the floor from 320x440 upright and from 560x280
+on its side; the harness's busiest variant of `rich` (outside the repo:
+every Highlights chip, three of the longest badge labels
+`stats_layer.sql` stamps and a full crew card) scrolls on its side at
+560x280 to 304 and 568x280 to 292 (its Highlights card). Laid out at the
+box's width, a busy card on a short screen is drawn smaller than round 6
+drew it (the review's busier Highlights 0.62 on its side, against 0.76).
+Round 6: the harness swept every card at every 4 px of height, upright
+and on its side, in both stories: before, browser tabs, which are 50 to 110 px shorter than the
+phone's screen, cut the last card's Invite friends at 375x601 to 614,
+the crew card at 360x512 and 640x290, and a busy Highlights card ran 36
+px past its box at 568x320. The best round's place and day are joined with
+non-breaking spaces, so a line opens with the dot only when one word of
+the place fills the card's line (from about 29 letters on its side at 568
+wide, 32 upright at 320, 40 at 390), and the card draws the day in a span
+that never wraps (`dayLine`): a place word too long for the card wraps
+anywhere but in "Jul 4" (round 7's `[overflow-wrap:anywhere]` split the
+date of a word of 24 letters or more, "Apr 1" over "2"; round 8). The crew card's "and N comments, from N golfers" is the
 card's `more`, drawn under its unit, never the first of its lines (on
 its side it opened the right-hand column, above the phrase it ends);
 "Watch again" sits in the bottom bar next to Done, outside the box that
 scrolls, so it is in view at every size; to par only from a real par at +9 or
-better; a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
+better (+5 or better on a nine); a rising handicap is "From {start} in {Month}", plain ink (not the green accent), no arrow;
 every caption and drawn string passes `lintText` (`BANNED_WORDS` in
 `copy.js`: `worse`, `bad`, `lost`, `up`, `average`, `home`, …); no
-text under 13 u (13 CSS px or more on phones from 360 px wide held
-upright, about 11.6 px at 320; on a phone on its side the film is scaled
-to the height between the bars, so 13 u is about 8.4 px at 844x390 and
-8.0 px at 667x375: the installed app asks for portrait, but a browser
-tab turns); B6's chart spans at least 2.0 strokes (`MIN_RANGE`,
+text under 13 u (13 CSS px or more on an upright screen at least 360 px
+wide and 553 px tall, about 11.6 px at 320 wide from 502 px tall; the
+stage is the whole tab, `s = min(w / 360, (h - 88) / 465, 4 / 3)`, so a shorter
+browser tab scales the film to its height: about 11.9 px at 360x512,
+11.0 at 360x480 and 10.4 at 320x460; on a phone on its side the film is
+scaled to the height between the bars too, so 13 u is about 8.4 px at
+844x390, 8.0 px at 667x375 and 6.5 px at 568x320: the installed app
+asks for portrait, but a browser tab turns); B6's chart spans at least 2.0 strokes (`MIN_RANGE`,
 centred on the season, so a 0.1 change isn't a full-height cliff) and its
 start, end and low labels are placed where the chart's line never crosses
 them; every count runs 1, 2, 3 ... with its unit singular at 1 (`unitFor`);
@@ -1723,16 +1819,20 @@ exception. `shareSafeFilm` is the first
 step of `forAudience(film, 'share')`; `shareSafeRecap` is the only input
 of `drawRecapImage` / `recapShareTiles` (anything else passed is made
 share-safe first). A new shared number must be classified against the
-rule first (the inventory and the real-engine probes behind it: SQL in
-`database/social_growth.sql` `get_year_recap` and `database/year_wrap.sql`),
-and `recap/shareSafe.invariance.test.js` must keep passing:
-52 seeded synthetic seasons built the way the SQL builds them
+rule first: `docs/share_safe_inventory.md` lists every field a shared
+output reads (v1's and `get_year_wrap`'s, SAFE, UNSAFE or the handicap's
+exception, and why, from the SQL in `database/social_growth.sql`
+`get_year_recap` and `database/year_wrap.sql`) and the steps to classify
+a new one; add its row there. And `recap/shareSafe.invariance.test.js`
+must keep passing:
+56 seeded synthetic seasons built the way the SQL builds them
 (`buildPersona`: v1's hole counts from cards of 18 pars only, a nine-hole
 course's card read twice in the wrap, v1's best round the lowest counting
 18; four seasons of nines whose best nine is two private nines tied on
 to-par on nines of par 35 and 36; three first seasons of 18s only, whose
 new index is "built from N rounds"; two of totals at one club, whose end
-card has a ROUNDS cell), each with at least one private round,
+card has a ROUNDS cell; four whose 18s are all past +9, so the best
+round's squares show with no to-par), each with at least one private round,
 its private rounds' days mirrored within their month (a month's private
 rounds in the reverse order, every time), and moved
 within their month and to another course with the same par on every hole
@@ -1740,7 +1840,9 @@ within their month and to another course with the same par on every hole
 played twice) with their records flag flipped at random (and a public
 hole-by-hole 18's, which the index on its day decides) and whether they
 are rated (a private round's with its course; a public hole-by-hole
-round's or nine's with the index on its day), and every unsafe
+round's or nine's with the index on its day), and a private round's
+photo another one or none (another day or course is another photo; most
+seasons have photos), and every unsafe
 value fuzzed (every 18's records flag, public or private, every round's
 rated flag, and v1's best round as any 18 or none, among them), and every
 shared output (`__fixtures__/sharedOutputs.js`:
@@ -1766,8 +1868,13 @@ guards that none of `origin/master`, `f1dd4a4`, `cf3341c`, `3956cdf` or
 `047f79a` failed (a tie with the best round, two public ties, a private
 round from other tees); one pair for the handicap's exception (a first
 index built from 5 or 4 rounds; with "Your handicap" off every output the
-same); and the truncated film without its lite twin (66 tests).
+same); and the truncated film without its lite twin (71 tests).
 `FilmView.test.js` renders every fallback path for such a pair.
+`recap/shareSafe.marks.test.js` adds three made-up seasons for the best
+round's marks (a public best past +9, a private best with a card, a
+private 18 tying the public best): it also re-scores private rounds (a
+bogey and a double trade holes, the total the same) and compares every
+frame of the share video, every 0.1 s, for five switch sets.
 
 **Testing it.** Jest runs the engine against `recap/__fixtures__/personas.js`
 (raw `get_year_wrap` JSON for every case: 1 round, typical, 40 rounds,

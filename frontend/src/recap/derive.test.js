@@ -1,5 +1,5 @@
 import {
-  buildFilmData, classify, compareHoles, deriveBestBall, deriveHoles, deriveMap, mayCount, pickHero, pickShareHero, tagFor, toParFor,
+  buildFilmData, classify, compareHoles, deriveHoles, deriveMap, mayCount, pickHero, pickShareHero, tagFor, toParFor,
 } from './derive'
 import { holeOfYearLine } from './copy'
 import { haversineMiles } from './mapTour'
@@ -86,9 +86,11 @@ describe('B3: the hero round', () => {
     expect(toParFor(fr({ holes: 14, score: 60, par: 56 }))).toBeNull()
   })
 
-  test('notation: full within the to-par limit, circles above, none without pars', () => {
-    expect(filmOf('rich').best.notation).toBe('full')
-    expect(filmOf('thinHbh').best.notation).toBe('circles')
+  // Founder, 2026-12-04: the marks for bogeys too, whatever the score (the
+  // to-par itself still stops at +9)
+  test('notation: marks whenever the pars are known, whatever the to-par; none without pars', () => {
+    expect(filmOf('rich').best).toEqual(expect.objectContaining({ notation: 'marks', toPar: '+7' }))
+    expect(filmOf('thinHbh').best).toEqual(expect.objectContaining({ notation: 'marks', toPar: null }))
     expect(filmOf('typical').best.notation).toBe('none')
   })
 
@@ -98,10 +100,11 @@ describe('B3: the hero round', () => {
     const pars = [null, ...P72.slice(1)]
     const film = filmFrom([raw('h', '2026-06-01', 89, { scores, pars, par: 72 })])
     const best = film.best
-    expect(best.notation).toBe('circles')
+    expect(best.notation).toBe('marks')
     const { cardBlocks } = require('./plan')
-    const blocks = cardBlocks(best.hero.scores, best.hero.pars, best.notation).blocks
+    const blocks = cardBlocks(best.hero.scores, best.hero.pars, { notation: best.notation }).blocks
     expect(blocks[0].holes[0].note).toBeNull()
+    expect(blocks[0].holes[1].note).toBe('square')
   })
 
   test('tags', () => {
@@ -430,62 +433,6 @@ describe('B6: handicap', () => {
     expect(buildFilmData(loadPersona('v1Up')).handicap).toEqual(expect.objectContaining({ kind: 'up', chart: false, start: 12.3, delta: 1.1, sinceMonth: 1 }))
     expect(buildFilmData(loadPersona('v1Only')).handicap).toEqual(expect.objectContaining({ kind: 'down', chart: false, delta: 1.8 }))
     expect(buildFilmData(loadPersona('v1Bare')).handicap.kind).toBeNull()
-  })
-})
-
-describe('best-ball card (A8)', () => {
-  const card = (total, specials = {}) => {
-    const s = P72.map((p) => p + 1)
-    Object.entries(specials).forEach(([k, v]) => { s[Number(k) - 1] = v })
-    let diff = total - s.reduce((a, b) => a + b, 0)
-    for (let i = 0; diff !== 0 && i < 18; i++) {
-      if (specials[i + 1] !== undefined) continue
-      if (diff < 0) { s[i] -= 1; diff += 1 } else { s[i] += 1; diff -= 1 }
-    }
-    return s
-  }
-  const q = (id, on, total, over = {}) => fr({ id, on, score: total, scores: card(total, over.specials), pars: P72, ...over })
-
-  test('needs 2 qualifying 18s at one course and must beat every 18 there', () => {
-    expect(deriveBestBall([q('a', '2026-03-01', 88)], new Map())).toBeNull()
-    const bb = deriveBestBall([q('a', '2026-03-01', 88, { specials: { 1: 3 } }), q('b', '2026-04-01', 86, { specials: { 2: 3 } })], new Map())
-    expect(bb).toEqual(expect.objectContaining({ courseKey: 'c1', k: 2 }))
-    expect(bb.total).toBe(bb.scores.reduce((x, y) => x + y, 0))
-    expect(bb.total).toBeLessThan(86)
-    const tooGood = fr({ id: 'z', score: 60, scores: null, pars: null })
-    expect(deriveBestBall([q('a', '2026-03-01', 88), q('b', '2026-04-01', 86), tooGood], new Map())).toBeNull()
-  })
-
-  test('qualifying: 18 holes, not a nine played twice, every slot scored with a par', () => {
-    const nine = q('n', '2026-03-01', 80, { nineCourse: true })
-    const partial = q('p', '2026-03-02', 80, { scores: [...card(80).slice(0, 17), null] })
-    const noPars = q('x', '2026-03-03', 80, { pars: null })
-    expect(deriveBestBall([nine, partial, noPars, q('a', '2026-04-01', 88)], new Map())).toBeNull()
-  })
-
-  test('the course with the most qualifying rounds; ties: latest, then key', () => {
-    const rounds = [
-      q('a1', '2026-03-01', 88, { courseKey: 'A', specials: { 1: 3 } }), q('a2', '2026-03-02', 87, { courseKey: 'A', specials: { 2: 3 } }),
-      q('b1', '2026-05-01', 88, { courseKey: 'B', specials: { 1: 3 } }), q('b2', '2026-05-02', 87, { courseKey: 'B', specials: { 2: 3 } }),
-    ]
-    expect(deriveBestBall(rounds, new Map()).courseKey).toBe('B')
-    rounds.push(q('a3', '2026-01-01', 89, { courseKey: 'A', specials: { 3: 2 } }))
-    expect(deriveBestBall(rounds, new Map()).courseKey).toBe('A')
-  })
-
-  test('pars from the course card when complete; notation by the total to par', () => {
-    const course = { pars: P72.map((p) => (p === 3 ? 3 : p)) }
-    const bb = deriveBestBall([q('a', '2026-03-01', 88, { specials: { 1: 3 } }), q('b', '2026-04-01', 86, { specials: { 2: 3 } })], new Map([['c1', course]]))
-    expect(bb.pars).toEqual(course.pars)
-    expect(bb.notation).toBe(bb.total - 72 <= 9 ? 'full' : 'circles')
-    expect(filmOf('rich').bestBall).toEqual(expect.objectContaining({ courseKey: 'course-papago', k: 3, notation: 'full' }))
-  })
-
-  test('personas', () => {
-    const bb = filmOf('bestBall').bestBall
-    expect(bb.k).toBe(4)
-    expect(bb.private).toBe(true)
-    expect(filmOf('typical').bestBall).toBeNull()
   })
 })
 

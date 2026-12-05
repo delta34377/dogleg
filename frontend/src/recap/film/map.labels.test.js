@@ -357,7 +357,7 @@ function synthetic(seed) {
   return seasonFilm(String(77300000 + seed), specs)
 }
 
-const PERSONAS_WITH_MAPS = ['typical', 'twoClubs', 'rich', 'richPrivate', 'bestBall', 'mapMixed', 'allPrivate', 'big', 'roadTrip']
+const PERSONAS_WITH_MAPS = ['typical', 'twoClubs', 'rich', 'richPrivate', 'homeCourse', 'mapMixed', 'allPrivate', 'big', 'roadTrip']
 
 test('every name in every view and under every caption keeps the rules: the personas, a real-shaped season, three clubs', async () => {
   const bad = []

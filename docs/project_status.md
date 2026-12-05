@@ -115,12 +115,13 @@ Last updated: 2026-12-05
   (report: self-test ok, video switch true, get_year_wrap ok; the live
   function's body hashes to `4211d62fea7d9342a6176e6f77258788`).
   [Below](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-live-2026-12-04).
-- **Year film: founder feedback on film v2 (2026-12-05), approved:**
+- **Year film: founder feedback on film v2 (live since 2026-12-05):**
   one film (what the golfer watches is what the video and the poster
   show, private rounds included), the share button's new label ("Save or
   share your video") and a faster start, with the rewritten Privacy
   Policy 3.6. The founder approved the wording, with the words on the
-  smaller photo copies added ("Add it. Merge it").
+  smaller photo copies added ("Add it. Merge it"). Merged as PR #29
+  (`bb88e23`); the live files were checked. No SQL.
   [Below](#year-film-founder-feedback-on-film-v2-one-film-button-label-faster-start-2026-12-05).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
@@ -128,10 +129,19 @@ Last updated: 2026-12-05
 
 ## Year film: founder feedback on film v2, one film, button label, faster start (2026-12-05)
 
-**Status: approved by the founder on 2026-12-05** ("Add it. Merge it"):
-the Privacy Policy 3.6 wording as drafted, plus the words on the smaller
-photo copies in paragraph 1. It ships together with that 3.6, "Last
-updated: December 5, 2026".
+**Status: live since 2026-12-05.** The founder approved it that day ("Add
+it. Merge it"): the Privacy Policy 3.6 wording as drafted, plus the words
+on the smaller photo copies in paragraph 1, "Last updated: December 5,
+2026". Merged as PR #29 (`bb88e23`) after CI passed (frontend, database,
+Vercel preview). Checked on www.dogleg.io after the deploy: the Privacy
+Policy's chunk is byte for byte the tested build's (same content hash,
+`41.53bae2bf`), and the film's chunk (`236.e60b8c01`, whose hash differs
+only by the build's environment) has "Save or share your video", "Getting
+your film ready", "In your video and poster" and the image-service
+address, and none of "Send to my golf group", "Different in your video",
+"Not in your video", "What friends see", "Preview what friends see" or
+`recap_preview_friends`. No SQL to paste. Left for the founder: the phone
+checks in `database/README.md`.
 
 The founder's feedback on the live film (2026-12-05), in their words:
 

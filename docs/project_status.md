@@ -105,25 +105,33 @@ Last updated: 2026-12-04
   [the share-safe rule](#the-share-safe-rule-founder-decision-2026-12-04)).
   The fixes from its seventh, eighth and ninth reviews (rounds 6 to 8:
   the tap-through cards only the golfer sees, the field inventory and
-  wording; nothing that can be shared changes) are on
-  `claude/sleepy-carson-xx3ek6` for a follow-up PR, **not live yet**.
-- **Year film v2 (2026-12-04, not live):** the "My year in photos" page,
+  wording; nothing that can be shared changes) shipped with film v2 in
+  PR #28 (`861bd90`), **live since 2026-12-04** (Pacific time).
+- **Year film v2 (live since 2026-12-04):** the "My year in photos" page,
   the best round's marks for bogeys too, and no best-ball card. Approved
-  by the founder; on `claude/sleepy-carson-xx3ek6` with the round 6 to 8
-  fixes, for one PR. The new `year_wrap.sql` is pasted after the release
-  is live (either order works).
-  [Below](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live).
+  by the founder; merged as PR #28 (`861bd90`) with the round 6 to 8
+  fixes, the Claude Code setting and the photo storage fix's files. The
+  new `year_wrap.sql` was applied right after the release was live
+  (report: self-test ok, video switch true, get_year_wrap ok; the live
+  function's body hashes to `4211d62fea7d9342a6176e6f77258788`).
+  [Below](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-live-2026-12-04).
 - **Older notes:** the sections below describe each release as it was
   being built. Their "on a branch" and "not yet on master" lines are
   history.
 
-## Year film v2: photos page, scorecard marks and no best-ball card (2026-12-04, not live)
+## Year film v2: photos page, scorecard marks and no best-ball card (live, 2026-12-04)
 
 Built in a scratch copy of the app on 2026-12-04, after the photos page
 mock. The founder watched renders of their own film and approved it:
 "push it live and merge it". Ported
 the same day onto `claude/sleepy-carson-xx3ek6`, on top of the round 6 to
-8 fixes, to ship with them in one PR. **Not live yet.**
+8 fixes, and shipped with them in PR #28 (`861bd90`), **live since
+2026-12-04** (Pacific time; the merge was at 00:01 UTC on 2026-12-05).
+`year_wrap.sql` was applied straight after Vercel's production release
+was Ready. The read-only check afterwards: the function is this file's
+version and sends photos, only signed-in golfers can call it, the video
+switch is on, and no round photo in production would be skipped by the
+app's address rule.
 
 The founder's feedback on the photos mock: "Why only 5 photos? Also the
 best scorecard should do something showing birdies and bogeys etc - either
@@ -273,11 +281,11 @@ top of the film of PR #26 (`fe3bf07`). **Merged as PR #27 (`7b8eff8`, with the
 approved Privacy 3.6 wording, `2bebcc4`) and live since 2026-12-04**
 (the local `master` branch is an old copy at PR #11, so compare with
 `origin/master`). The fixes from the rule's seventh, eighth and ninth
-reviews (rounds 6 to 8, below) came after the merge: they are on
-`claude/sleepy-carson-xx3ek6` for a follow-up PR, not live yet.
+reviews (rounds 6 to 8, below) came after the merge and shipped in
+PR #28 (`861bd90`), live since 2026-12-04.
 There is no SQL to paste for these (`year_wrap.sql` is unchanged; film
 v2, which ships with them, changes it:
-[its section](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live))
+[its section](#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-live-2026-12-04))
 and the video kill switch works as before. The film's code map
 and rules: [ai_context.md](ai_context.md#year-in-review-the-film); its
 known limits: in the film's section

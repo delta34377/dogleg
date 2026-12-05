@@ -10,7 +10,8 @@ it is drawn (last section). Kept in step with
 (`database/social_growth.sql` `get_year_recap`, `database/year_wrap.sql`
 `get_year_wrap`). Current as of the rule's review round 8 (2026-12-04),
 with the founder's later changes of that day (the photos page, the best
-round's marks for bogeys too, no best-ball card; not live yet).
+round's marks for bogeys too, no best-ball card; live since 2026-12-04
+in PR #28).
 
 ## The rule
 

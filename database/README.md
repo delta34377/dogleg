@@ -1340,12 +1340,14 @@ the version already installed, with the video switch as it was).
 
 The film's "My year in photos" page (a pile of the golfer's round photos,
 just before the end card, with a **Photos** switch on the end screen) needs
-each round's photo from `get_year_wrap`. The version of `year_wrap.sql`
-pasted on 2026-12-03 doesn't send them, so until the new one is pasted the
-page and its switch simply never appear, for anyone. **Paste the new
-`year_wrap.sql` with the app release that has the photos page** (either
-order works: the app without the SQL shows no photos page; the SQL without
-the app sends a photo address the old app ignores).
+each round's photo from `get_year_wrap`. **Applied on 2026-12-04**
+(Pacific time), right after the app release that has the photos page
+(PR #28) was live: the report said `self-test | ok`, `video switch | true`
+and `get_year_wrap | ok`, and both checks below passed (every photo
+address starts with the project's own address). The version pasted on
+2026-12-03 didn't send photos; with it the page and its switch simply
+never appear (either order works: the app without the SQL shows no photos
+page; the SQL without the app sends a photo address the old app ignores).
 
 What changes: each round in `wrap.rounds` gets one more field, `photo`
 (the round's `photo_url`, or null). Only the caller's own rounds, never a
@@ -1437,8 +1439,7 @@ and in Safari**:
    Instagram).
 6. Check that the big year on the first frame and the big numbers are in
    the film's own display face, in the film, the video and the poster.
-   Since the "Daylight" release (on `claude/sleepy-carson-xx3ek6`, not live
-   on 2026-12-03) that is the **heavy, rounded Outfit face**, the same as
+   Since the "Daylight" release (PR #27, live since 2026-12-04) that is the **heavy, rounded Outfit face**, the same as
    "A year of golf, drawn." in the link preview picture
    (`og-recap-v2.png`), not the phone's own bold system font. Before it
    (the first release, live since 2026-12-03) it is the **thin,

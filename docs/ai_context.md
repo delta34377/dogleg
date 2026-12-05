@@ -1267,14 +1267,12 @@ were merged as PR #27 (`7b8eff8`, with the approved Privacy 3.6 wording,
 [project_status.md](project_status.md#year-film-founder-feedback-round-1-and-the-daylight-look-built-2026-12-03-live-since-2026-12-04)).
 The fixes from the rule's seventh, eighth and ninth reviews (rounds 6
 to 8: the tap-through cards only the golfer sees, the field inventory,
-wording) are on `claude/sleepy-carson-xx3ek6` for a follow-up PR, not
-live yet. This section describes the code on that branch, with the
-founder's next changes of 2026-12-04, "film v2", on the same branch and
-**not live yet** (status:
-[project_status.md](project_status.md#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-2026-12-04-not-live)):
+wording) and the founder's next changes of 2026-12-04, "film v2", shipped
+together in PR #28 (`861bd90`) and are **live since 2026-12-04** (status:
+[project_status.md](project_status.md#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-live-2026-12-04)):
 the "My year in photos" page, the best round's marks for bogeys too, and
-no best-ball card. The photos page needs the new `year_wrap.sql` pasted
-after the release; until then the film plays without it.
+no best-ball card. The new `year_wrap.sql` (each round's `photo`) was
+applied right after the release. This section describes that code.
 `/recap` plays the
 golfer's year as a short silent film drawn on a `<canvas>`, ending on a
 poster; the phone turns the share version into an MP4 and a PNG.

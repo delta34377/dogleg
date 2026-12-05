@@ -121,7 +121,7 @@ function renderEnd(props = {}) {
   return { ...handlers, ...utils, props: all }
 }
 
-const primary = () => screen.getByRole('button', { name: /^(Send to my golf group|Getting your video ready… \d+%)$/ })
+const primary = () => screen.getByRole('button', { name: /^(Save or share (your video|the poster)|Getting your video ready… \d+%)$/ })
 
 describe('on its own', () => {
   test('the real poster, at full size, with the end of the film as its description', () => {
@@ -189,7 +189,7 @@ describe('on its own', () => {
         </Routes>
       </MemoryRouter>,
     )
-    expect(primary()).toHaveTextContent('Send to my golf group')
+    expect(primary()).toHaveTextContent('Save or share your video')
     expect(primary()).toBeEnabled()
     fireEvent.click(primary())
     expect(share).toHaveBeenCalledTimes(2)
@@ -218,7 +218,7 @@ describe('on its own', () => {
     renderEnd({ video: { status: 'ready', progress: 1, file: MP4, res: 1080 } })
     fireEvent.click(primary())
     expect(share).toHaveBeenCalledTimes(1)
-    for (const name of ['Send to my golf group', 'Share the poster', 'Send my link', 'Copy link']) {
+    for (const name of ['Save or share your video', 'Share the poster', 'Send my link', 'Copy link']) {
       expect(screen.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true')
       fireEvent.click(screen.getByRole('button', { name }))
     }
@@ -317,9 +317,22 @@ describe('on its own', () => {
 
   test('a phone that can\'t make video: just the poster, no duplicate button, no note', () => {
     renderEnd({ video: { status: 'unsupported', progress: 0, file: null, res: null } })
-    expect(primary()).toHaveTextContent('Send to my golf group')
+    expect(primary()).toHaveTextContent('Save or share the poster')
     expect(screen.queryByRole('button', { name: 'Share the poster' })).not.toBeInTheDocument()
     expect(screen.queryByText(/couldn't/)).not.toBeInTheDocument()
+  })
+
+  test('the primary says what it gives: the video, else the poster, else (no poster at all) the link, once', () => {
+    setNavigator({ share: jest.fn().mockResolvedValue(undefined), canShare: jest.fn(() => true) })
+    const { unmount } = renderEnd({ video: { status: 'ready', progress: 1, file: MP4, res: 1080 } })
+    expect(primary()).toHaveTextContent('Save or share your video')
+    unmount()
+    const view = renderEnd({ video: { status: 'unsupported', progress: 0, file: null, res: null } })
+    expect(primary()).toHaveTextContent('Save or share the poster')
+    view.unmount()
+    renderEnd({ poster: { status: 'fallback', blob: null, url: null } })
+    expect(screen.queryByRole('button', { name: /^Save or share/ })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Send my link' })).toHaveLength(1)
   })
 
   test('Send my link: the share sheet with the link alone, else the clipboard, else a box to copy from', async () => {
@@ -572,7 +585,7 @@ describe('inside the film', () => {
     exportFilm.mockResolvedValue(Object.defineProperty(new File(['mp4'], 'dogleg-2026.mp4', { type: 'video/mp4' }), 'res', { value: 1080 }))
     await openFilm('typical', { video: true })
     await toEnd()
-    await waitFor(() => expect(primary()).toHaveTextContent('Send to my golf group'))
+    await waitFor(() => expect(primary()).toHaveTextContent('Save or share your video'))
     fireEvent.click(primary())
     expect(share).toHaveBeenCalledTimes(1)
     const payload = share.mock.calls[0][0]
@@ -590,7 +603,7 @@ describe('inside the film', () => {
     await openFilm('typical', { video: true })
     await toEnd()
     expect(await screen.findByText("Your phone couldn't make the video. The poster has the same ending.")).toBeInTheDocument()
-    expect(primary()).toHaveTextContent('Send to my golf group')
+    expect(primary()).toHaveTextContent('Save or share the poster')
     expect(primary()).toBeEnabled()
     expect(trackEvent).toHaveBeenCalledWith('recap_video', expect.objectContaining({ ok: false, stage: 'encode' }))
   })
@@ -611,7 +624,7 @@ describe('inside the film', () => {
     expect(signal.aborted).toBe(true)
     expect(await screen.findByText("Your phone couldn't make the video. The poster has the same ending.")).toBeInTheDocument()
     expect(primary()).toBeEnabled()
-    expect(primary()).toHaveTextContent('Send to my golf group')
+    expect(primary()).toHaveTextContent('Save or share the poster')
     expect(trackEvent).toHaveBeenCalledWith('recap_video', expect.objectContaining({ ok: false, stage: 'encode' }))
   })
 

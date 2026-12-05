@@ -1,3 +1,4 @@
+import { Profiler } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import FilmView, { fallbackHandicapTile, shareHandicapTile, standInShare } from './FilmView'
@@ -704,13 +705,37 @@ describe('the poster', () => {
 })
 
 describe('the video', () => {
+  test('the end screen\'s first paint, before the video check has started, already says the video is being made', async () => {
+    // the Profiler reports each commit before its effects run, so this sees
+    // the end screen as first painted (the check starts in an effect)
+    let firstEnd = null
+    const onRender = () => {
+      if (firstEnd) return
+      if (screen.queryByRole('heading', { name: 'Your 2026 film' })) firstEnd = screen.getAllByRole('button').map((b) => b.textContent)
+    }
+    const p = persona('typical', { video: true })
+    render(
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Profiler id="film" onRender={onRender}>
+          <FilmView recap={p.recap} wrap={p.wrap} year={2026} username={p.username} onClose={jest.fn()} />
+        </Profiler>
+      </MemoryRouter>,
+    )
+    await toEnd()
+    expect(firstEnd).toContain('Getting your video ready… 0%')
+    expect(firstEnd.filter((text) => /^Save or share/.test(text))).toEqual([])
+    expect(probeVideo).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(exportFilm).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('button', { name: 'Getting your video ready… 0%' })).toBeInTheDocument()
+  })
+
   test('a phone that can\'t make one: no encode, the primary shares the poster, one event', async () => {
     probeVideo.mockResolvedValue({ ok: false, reason: 'no-webcodecs' })
     renderFilm('typical', { video: true })
     await toEnd()
     await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_video', { year: 2026, ok: false, res: null, ms: 0, stage: 'unsupported', restarts: 0 }))
     expect(exportFilm).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Send to my golf group' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save or share the poster' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Share the poster' })).not.toBeInTheDocument()
     // the probe runs once per visit
     fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
@@ -770,7 +795,7 @@ describe('the video', () => {
     expect(renderPoster).toHaveBeenCalledTimes(2)
     expect(renderPoster.mock.calls[1][0].beats.map((b) => b.id)).not.toContain('map')
     expect(exportFilm.mock.calls[1][0].plan).toBe(renderPoster.mock.calls[1][0])
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Send to my golf group' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save or share the poster' })).toBeEnabled())
     expect(most).toBe(1)
   })
 

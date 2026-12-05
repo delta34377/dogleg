@@ -840,6 +840,9 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
 
   if (phase === 'loading' || !player) return <Preparing year={year} onClose={onClose} />
 
+  // The end screen can paint before its effect starts the video check, with
+  // the status still 'off': it says "Getting your video ready… 0%" then,
+  // never the poster's label on a phone that is about to make the video
   if (phase === 'end') {
     return (
       <EndScreen
@@ -848,7 +851,7 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
         listed={listed}
         onToggle={onToggle}
         poster={poster}
-        video={videoAllowed ? video : { status: 'off', progress: 0, file: null, res: null }}
+        video={videoAllowed ? (video.status === 'off' ? { ...video, status: 'probing' } : video) : { status: 'off', progress: 0, file: null, res: null }}
         link={link}
         filmRounds={filmRounds}
         endCaption={endCaption}

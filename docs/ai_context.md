@@ -1611,7 +1611,14 @@ not lite, the end screen is open and `probeVideo` is ok; it waits while a
 film plays and restarts (twice) after the phone locks. On any failure (no
 WebCodecs or H.264, no file sharing, an encoder error, a part that throws,
 8 s without progress) the primary button shares the poster; a video is
-never downloaded. **Kill switch:** `update public.app_settings set value =
+never downloaded. The primary says what it gives (`EndScreen.js`
+`PRIMARY_LABELS`): "Save or share your video", else "Save or share the
+poster", else, with no poster at all, "Send my link" (the second "Send my
+link" is then hidden); "Getting your video ready… N%" while it is made,
+and already on the end screen's first paint when a video is allowed
+(`FilmView` passes 'probing' until the check has started), so a phone
+about to make the video never flashes the poster's label. **Kill
+switch:** `update public.app_settings set value =
 jsonb_set(value, '{video}', 'false') where key = 'year_wrap';` (admins keep
 it; `'true'` turns it back on).
 

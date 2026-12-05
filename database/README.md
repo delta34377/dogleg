@@ -1427,8 +1427,8 @@ including one that fails halfway.
 Right after the release, on your own iPhone, **in the installed Dogleg app
 and in Safari**:
 
-1. Open `/recap`, watch the film to the end, and wait for **Send to my
-   golf group** (under about 30 seconds; it says "Getting your video
+1. Open `/recap`, watch the film to the end, and wait for **Save or
+   share your video** (under about 30 seconds; it says "Getting your video
    ready… n%" meanwhile, and **Share the poster** works while you wait).
 2. Tap it: the share sheet should offer **Save Video, Messages, Instagram,
    Facebook and WhatsApp**.

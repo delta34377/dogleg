@@ -12,8 +12,11 @@ import { trackEvent } from '../../utils/track'
 // text is written for them, nothing is posted for them, and nothing leaves
 // the phone until they tap.
 //
-//   primary   "Send to my golf group": the video once it's ready (and this
-//             phone can share it), else the poster. While the video is
+//   primary   says what it hands over, which the share sheet (or the save
+//             sheet, or a download) lets the golfer save or send:
+//             "Save or share your video" once the video is ready (and this
+//             phone can share it), else "Save or share the poster" (else,
+//             with no poster at all, "Send my link"). While the video is
 //             being made it says so, and "Share the poster" works at once.
 //   secondary "Share the poster" (while the video is the primary),
 //             "Send my link", "Preview what friends see"
@@ -46,6 +49,14 @@ const SWITCHES = [
 // the screen, and never more than the screen less the heading and the two
 // share buttons (100dvh where the phone knows it, else 58vh alone)
 const POSTER_MAX_H = 'max-h-[58vh] supports-[height:100dvh]:max-h-[min(58vh,calc(100dvh-260px))]'
+
+// The primary button names what the tap gives: never "your video" when it
+// is the poster (a phone or computer that can't make or share the video)
+const PRIMARY_LABELS = {
+  video: 'Save or share your video',
+  poster: 'Save or share the poster',
+  link: 'Send my link',
+}
 
 const NOTES = {
   failed: "Your phone couldn't make the video. The poster has the same ending.",
@@ -330,7 +341,7 @@ export default function EndScreen({
             aria-disabled={primary === 'busy' || (primary === 'poster' && !posterPayload) ? 'true' : busy}
             className={primaryClass}
           >
-            {primary === 'busy' ? `Getting your video ready… ${percent}%` : 'Send to my golf group'}
+            {primary === 'busy' ? `Getting your video ready… ${percent}%` : PRIMARY_LABELS[primary]}
           </button>
           {(making || primary === 'video') && (
             <button type="button" onClick={sharePoster} disabled={!posterPayload} aria-disabled={busy} className={secondaryClass}>
@@ -404,9 +415,12 @@ export default function EndScreen({
         )}
 
         <div className="mt-4 flex flex-col gap-2">
-          <button type="button" onClick={shareLink} aria-disabled={busy} className={secondaryClass}>
-            Send my link
-          </button>
+          {/* (with no poster the primary is already "Send my link") */}
+          {primary !== 'link' && (
+            <button type="button" onClick={shareLink} aria-disabled={busy} className={secondaryClass}>
+              Send my link
+            </button>
+          )}
           <button type="button" onClick={preview} className="min-h-[44px] text-sm font-semibold underline underline-offset-4 text-green-700">
             Preview what friends see
           </button>

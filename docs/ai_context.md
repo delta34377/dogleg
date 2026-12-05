@@ -1260,7 +1260,7 @@ December 2026 ("Your 2026 film", year wrap v2), live since 2026-12-03
 founder's round-1 feedback (pacing, counts from 1, the map's camera, no
 season print), the "Daylight" look they picked and the fixes from its
 review (B2 as towers of rounds, one cover line, the short-phone band) and
-the founder's **share-safe rule** of 2026-12-04 (below, and
+the founder's **share-safe rule** of 2026-12-04 (lifted on 2026-12-05 for one film, below; history:
 [project_status.md](project_status.md#the-share-safe-rule-founder-decision-2026-12-04))
 were merged as PR #27 (`7b8eff8`, with the approved Privacy 3.6 wording,
 `2bebcc4`) and are live since 2026-12-04 (status:
@@ -1272,10 +1272,26 @@ together in PR #28 (`861bd90`) and are **live since 2026-12-04** (status:
 [project_status.md](project_status.md#year-film-v2-photos-page-scorecard-marks-and-no-best-ball-card-live-2026-12-04)):
 the "My year in photos" page, the best round's marks for bogeys too, and
 no best-ball card. The new `year_wrap.sql` (each round's `photo`) was
-applied right after the release. This section describes that code.
+applied right after the release.
+
+**One film** (the founder's feedback round of 2026-12-05, on
+`claude/sleepy-carson-xx3ek6`, **not live yet**: it ships only together
+with the rewritten Privacy Policy 3.6, once the founder has approved its
+wording; status:
+[project_status.md](project_status.md#year-film-founder-feedback-on-film-v2-one-film-button-label-faster-start-2026-12-05-not-live-yet)).
+The founder lifted the share-safe rule ("No one's video should be
+different from what they see"; for private rounds, "Show everything"):
+what the golfer watches in the app is exactly what the video and the
+poster show, private rounds included like any other round, and the end
+screen's four switches change that one film. The share button says what
+it gives ("Save or share your video"), and the film starts faster
+(film-sized photos, the year's data asked for during the first render).
+This section describes that code; `docs/share_safe_inventory.md` is now
+the one-film inventory (every number shown and where it comes from).
 `/recap` plays the
 golfer's year as a short silent film drawn on a `<canvas>`, ending on a
-poster; the phone turns the share version into an MP4 and a PNG.
+poster; the phone turns that same film into an MP4, and its last frame
+into a PNG.
 Founder decisions behind it: everything in one release, the video on for
 everyone (with a kill switch), the map in the shared film,
 the handicap shown in every direction in neutral words, and the
@@ -1299,8 +1315,8 @@ fan and top partner (usernames, names, avatars) and the reactions,
 comments, fans and invite counts: the film never reads them (`derive.js`
 copies none); the in-app fallback story shows them, and of these only the
 count of reactions on the golfer's rounds reaches anything shared (the
-pictures' REACTIONS tile, through `shareSafeRecap`), never a name or the
-other counts. Never wire a v1 key into the film or the poster.
+simpler version's REACTIONS tile, `StoryFallback.js` `storyPicture`),
+never a name or the other counts. Never wire a v1 key into the film or the poster.
 
 **Where the code lives** (all of the film in the lazy `/recap` chunk; the
 main bundle has only `services/recapService.js`, which the Feed banner,
@@ -1322,79 +1338,15 @@ season's dates, the banner's hide flag and `checkRecapReady`, one
 - The pure engine: `recap/normalizeWrap.js` (coerces the SQL's JSON),
   `derive.js` (`buildFilmData`: every fact, including the best round, the
   hole of the year, skylines, states, the map and the
-  handicap kinds `down` / `up` / `first` / `steady`), `shareSafe.js`
-  (**the share-safe rule**, below: `shareSafeFilm(film)`, which
-  `forAudience` applies first, and `shareSafeRecap(recap, { film,
-  handicap })`, the only numbers the pictures draw), `audience.js`
-  (`forAudience(film, 'app' | 'share', toggles)`, **the privacy
-  boundary**, starting from `shareSafeFilm`: the share film has no private round's course, club, date or
-  card (its `scores`, `pars` and `yards` are null; B2 draws every round as
-  one block of its total anyway, so nothing there measures back into a
-  card), no
-  private-only club (not even its state) or map pin, no day in its
-  handicap chart (one point per month, the index after the month's last
-  rated day, which counts every round of the month whatever their order,
-  after the 1 January index, which `derive.js` marks `start: true` (a
-  point `get_year_wrap` dates 1 January is a day someone played and goes
-  into January); `shareHandicap` works the chart out again from those
-  points, with no "Low" (the lowest month end is not the season low); a
-  dot placed by date would give back the weekday of
-  every rated round, and a point per rated day told where a private
-  round's day fell among the public ones; without a 1 January index the
-  shared beat is a first handicap with no chart, start or change, since
-  the golfer's own film starts from the first rated day's index, which a
-  private round's day moves; it says "my Dogleg handicap", never "first",
-  since the number is the year's end index), nothing the golfer switched
-  off. Nothing in it depends on
-  where or when a private round was played: its rounds go month by month,
-  public ones in date order then private ones by id (`shareOrder`; B2's
-  columns in a one-month year, `ROUND n`, the B4 cells and pars rows; in
-  B2's month towers a month's blocks go biggest first, so they hold no
-  order of days at all);
-  course tiles, map pins and skylines (course, tees, yards line, pars)
-  come from public rounds only, never the course row's pars
-  (`get_year_wrap` ranks clubs and courses, and picks a course's hole
-  lengths and pars, from every round); the hole of the year
-  is picked from the cells as shared (a private cell has no stroke index
-  or length), and a private one says only "Birdie", "Eagle" or "Hole in
-  one" (never its par; no "Birdie" at all in a year of birdies only, where
-  the count already says it); with more than 20 under-par holes the grid draws
-  the first 18 and the hole of the year, so its line never describes a
-  hole that isn't drawn; a shared best round's tag is only what
-  its score says ("Broke 90", never a badge's "First time under 80",
-  "Personal best" or "Course best": `shareSafe.js` `safeBest`), it has no
-  Dogleg Score chip, and the shared best round is picked again from the
-  year's rounds (`derive.js` `pickShareHero`): no round's records flag
-  (`counts`, which needs a plausible differential) is ever read, public or
-  private (a private round's moves with its course's rating and slope; a
-  public hole-by-hole round's with the golfer's index on its day, which
-  caps its holes and counts private rounds: a public 126 at a par-54
-  course counted with a private 150 on May 3 and not with it on May 28);
-  an 18 stands when its own score and par say it could count somewhere
-  (`mayCount`: 45 to 160 strokes and no more than 10 under its par, so a
-  nine typed in as an 18 never becomes the shared best while an 18
-  stands; with none standing, the lowest 18 of all), and a tie always
-  goes to the latest public round, else to the tied private round with
-  the lowest score
-  (then id), never by day (two private nines tied on to-par, 41 on a
-  par 35 and 42 on a par 36, shared the later one's score); a private B4 cell's number is the hole of the round (its
-  slot, 1 to 18), never a nine-hole course's own number (`audience.js`
-  `shareHoles`: the 14th hole played at a nine-hole course is "hole 5"
-  there, so the number told the course apart); the cover says "My season in golf" (or "My first season on Dogleg") whatever the rounds' cards (its old "My season, hole by hole" was one word off another golf app's opening line);
-  shared pars rows are all `ROUND n` when one of them is a private round;
-  `listShareToggles`, which lists "Course names" only when the share film
-  has a name to take off), `plan.js` (`planFilm`: which parts play, their
-  durations, captions, facts and the no-repeat rule; B2 runs `WIPE`
-  (0.5 s) longer when no best round part follows it, so its line is fully
-  in for 1.75 s either way; `notInVideo` for the
-  chip, "Different in your video" also on a part drawn as another variant
-  in the share plan (a year of more than 150 rounds: the lite shots part),
-  on a handicap beat whose kind,
-  number, line or chart start/end/month labels differ in the share plan
-  (what the shared chart simply leaves out, its in-between points and the
-  "Low", doesn't count), on a best round part whose eyebrow, score,
-  to-par, tag, date or Dogleg Score chip differs (the video never has the
-  chip), and on an end card whose cells differ), `mapTour.js`
+  handicap kinds `down` / `up` / `first` / `steady`), `switches.js`
+  (**one film**, below: `withSwitches(film, toggles)`, what each of the
+  four switches takes off everywhere in the film, and `listSwitches(film)`,
+  which switches the end screen offers), `plan.js` (`planFilm(film, {
+  toggles, exclude })`: the switches applied first, so no plan is ever
+  made without them; then which parts play, their durations, captions,
+  facts and the no-repeat rule; B2 runs `WIPE` (0.5 s) longer when no
+  best round part follows it, so its line is fully in for 1.75 s either
+  way; the best round's caption says its Dogleg Score pill too), `mapTour.js`
   (the map's camera: groups of nearby courses (60 miles), "places" (clubs
   within 2 miles of a club played more are one), the replay stops
   (`pickStops`: a stop for every trip to another group while there are at
@@ -1420,24 +1372,26 @@ season's dates, the banner's hide flag and `checkRecapReady`, one
   best, birdies, courses, map, handicap, photos, end).
 - Video: `recap/film/exportFilm.js` (`probeVideo`: WebCodecs, sharing an
   MP4 file (`navigator.canShare` with a `video/mp4` file) and H.264
-  support in 1.5 s; `exportFilm`: draws the share plan at 30 fps through
+  support in 1.5 s; `exportFilm`: draws the film's plan at 30 fps through
   Mediabunny 1.66.0, H.264, fast start, silent, 1080p or 720p, with no
   creation time in the file (`setMetadataTags({ creationTime: null })`)) and `film/encoder.js` (re-exports the five Mediabunny pieces used,
   so the encoder chunk is about 59 KB gz; the page fetches it only when a
   video will be made, as soon as the probe says yes, and the service worker
   precaches it like every lazy chunk).
   Never `captureStream` or `MediaRecorder`.
-- React: `components/recap/FilmView.js` (builds both plans, prepares and
-  validates them, the poster, the probe and the encode, one job queue so
+- React: `components/recap/FilmView.js` (builds the one plan, prepares
+  and validates it, the poster, the probe and the encode, one job queue so
   the poster and the encode never run together, the local error boundary
-  and the 8 s prepare cap; × or Escape during "Preview what friends see"
-  or a replay goes back to the end screen, switches kept; when the film's
-  poster can't be drawn the v1 picture is the poster and follows "Your
-  handicap"), `FilmPlayer.js` (the canvas, overlaid controls,
-  tap zones, hold to pause, keys, captions, reduced-motion step mode, the
-  "Not in your video" (a part the video leaves out), "Different in your
-  video" (a part the video draws differently, e.g. the map without its
-  replay) and "What friends see" chips; it frees its canvas on unmount; the bottom bar turns
+  and the 8 s prepare cap; a switch makes the film again (`rebuild`: its
+  photos part waits only `REBUILD_PHOTOS_MS`, 300 ms, since the photos it
+  had are kept loaded), and "Watch again" plays the film as it now stands
+  or, tapped while it is made again, waits for it and says so ("Getting
+  your film ready…", `aria-busy`); × or Escape during a replay goes back
+  to the end screen, switches kept; when the film's poster can't be drawn
+  the stand-in `filmPicture` is the poster: only what the end card says,
+  as the switches leave it), `FilmPlayer.js` (the canvas, overlaid
+  controls, tap zones, hold to pause, keys, captions, reduced-motion step
+  mode; no chips, since what plays is what is sent; it frees its canvas on unmount; the bottom bar turns
   opaque where the watermark would show through it, at 375x553; it passes
   `drawFilm` the band between its bars, `frameLayout().view` in u, so on a
   short phone (390x664 or 375x553 in Safari) the cover's hole is drawn
@@ -1446,9 +1400,11 @@ season's dates, the banner's hide flag and `checkRecapReady`, one
   start 24 or 48 u lower; the poster and the MP4 get `FULL_VIEW` and never
   change),
   `EndScreen.js` (the poster, capped so the share buttons right under it
-  stay above the fold, then the three switches Course names / Map / Your
-  handicap, the share buttons behind one in-flight guard, the notes, Add
-  past rounds),
+  stay above the fold, then the four switches Course names / Map / Your
+  handicap / Photos under "In your video and poster" (where no video can
+  be made, "In your film", and the note and the Instagram line say only
+  the poster is shared), the share buttons behind one in-flight guard, the
+  notes, Add past rounds, Watch again and Done),
   `SaveSheet.js` (press-and-hold save on iPhones and in the installed app),
   `TextView.js` ("Show as text").
 
@@ -1470,7 +1426,7 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   dogleg hole drawn from above, the ball's dotted path drawing down its
   fairway.
 - B2 every shot, 6.5 s (2+ rounds; 7.0 s when no best round part
-  follows: the lite film's share): the stroke count runs 1, 2, 3 ... up
+  follows): the stroke count runs 1, 2, 3 ... up
   to the year's total while towers of rounds build, one column per month,
   each round a block as tall as its strokes; one line under them ("11
   rounds in 9 months").
@@ -1489,14 +1445,12 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   line. The marks show whatever the score; past +9 on an 18 (+5 on a
   nine: `derive.js` `toParFor`) the big to-par and the par totals beside
   OUT / IN stay hidden as before (`cardBlocks` `parTotals`: only with the
-  to-par). No marks on a private best round
-  in the shared film (it has no card there) or without the round's pars
-  (`BestInfo.notation` 'marks' or 'none'). The green card never moves or changes
+  to-par). No marks without the round's pars (`BestInfo.notation` 'marks'
+  or 'none'); a private best round has its card and marks like any other. The green card never moves or changes
   size; what the round has decides where it sits in it (`bestLayout`,
-  from the beat's own data only): with the Dogleg Score chip (the app)
-  the chip sits at the card's foot; without it, the block from the
-  eyebrow's top to the scorecard's foot (a shared best round with an
-  18-hole card: 43 u of green over and under it; a nine's one-block card:
+  from the beat's own data only): with the Dogleg Score chip the chip
+  sits at the card's foot; without it, the block from the eyebrow's top
+  to the scorecard's foot (a best round with an 18-hole card and no chip: 43 u of green over and under it; a nine's one-block card:
   about 76 u) or to its last line (no card) is centred in the green
   card.
 - B4 birdies, 6.5 to 9.5 s (lite 6.0 s): badges land one at a time (0.34 s
@@ -1547,18 +1501,16 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   (`endKeys`) placed right after the most played; from the replay's end
   the whole map wears `endLabels`: an end-line club left unnamed has no
   other club's name on its spot or over or under its pin (`besideRing`),
-  the most played club's and the other end club's excepted; and the
-  shared film's "Farthest apart" counts the clubs on the most played
-  club's spot of the whole map as that club (`deriveMap`), so it never
-  names one of them. Then:
+  the most played club's and the other end club's excepted. Then:
   never touching
   another name, a pin's ring or the map's edge; on the land map 10 u from
   other names (`LABEL_GAP`; a close-up's card may go nearer rather than
   leave a club out); 16 u from other pins where it can (`PIN_AIR`); a
   name an arc still crosses sits on a white tag. It
   ends on the whole map with one
-  line about distance, fully in for 1.65 s (the shared film's is
-  "Farthest apart: A and B, N miles"). Over
+  line about distance, fully in for 1.65 s ("Farthest from A: B, N
+  miles" or "N of them within 25 miles of A"; none with Course names
+  off). Over
   11.5 s the stops and moves are squeezed alike, never below 0.5 s each
   (`planTour`, `TOUR` in `mapTour.js`).
 - B6 handicap, 5.5 s with the chart (down, up), 4.0 s without (first,
@@ -1570,9 +1522,9 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   the finished page holds still 2.3 s (`recap/photos.js`
   `photosTiming`, `film/beats/photos.js`). Up to 9 photos (`PHOTOS`):
   the best round's, then one a month spread over the year, then more
-  from the longest gaps (`pickPhotos`). The shared film has only photos
-  of rounds that aren't private, and none with the end screen's
-  **Photos** switch off; no course name is ever drawn on it. It goes in
+  from the longest gaps (`pickPhotos`), private rounds' photos like any
+  other's; none with the end screen's **Photos** switch off; no course
+  name is ever drawn on it. It goes in
   last, just before the end card, and never shortens or drops another
   part: the longest film has room for all nine (`plan.js` `fitPhotos`;
   under a smaller cap it would take fewer photos, then leave the page
@@ -1582,8 +1534,10 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   `filmSizedUrl`: about 30-90 KB instead of a 4 MB camera JPEG, upright,
   metadata stripped, one size for every print), all at once; the full-size
   original when a copy fails or is late, two at a time (its slot free as
-  soon as it has decoded); at most 4 s per request and 5 s in all; fewer
-  than 3 loaded, no page. Image transformations are billed per distinct
+  soon as it has decoded); at most 2.5 s for a copy (`FILM_SIZED_TIMEOUT_MS`,
+  so a stalled image service still leaves its originals time), 4 s for an
+  original, and 5 s in all (300 ms for a film made again after a switch,
+  which keeps the photos it had); fewer than 3 loaded, no page. Image transformations are billed per distinct
   source photo per billing cycle (Pro: 100 included, then $5 per 1,000);
   if they stop, the originals keep the page working. The page starts the
   photos as soon as the year's data is there (YearRecap
@@ -1614,15 +1568,20 @@ for anyone else is never used. In the same render, on a phone that can
 play the film, it starts the film's font, the dog and the map's outlines
 (`FilmView` `warmFilmAssets`); the film's own `loadFilmAssets` and
 `loadBasemap` calls get those same loads (one kept once complete; a
-fallback is tried again by the next film). `getYearWrap` →
-`buildFilmData({ recap, wrap, username, today })` →
-`forAudience(film, 'app')` and `forAudience(film, 'share',
-toggles)` → `planFilm` each → `prepareFilm` + `validatePlan` (a part that
+fallback is tried again by the next film). The request itself is kept
+outside React (`wrapService.js` `yearWrapRequest(key, year)`, one per
+key, dropped once the page has it, and never given to a page opened more
+than 30 s later), so a render React throws away before it shows the page
+(a cold open draws it several times while the profile loads) never asks
+again. `getYearWrap` →
+`buildFilmData({ recap, wrap, username, today })` → `planFilm(film, {
+toggles, exclude })` → `prepareFilm` + `validatePlan` (a part that
 can't draw is dropped and the plan made again; cover or end failing, or
-anything else in the engine, → StoryFallback) → `FilmPlayer` plays the app
-plan; the share plan feeds the poster (`renderPoster`, its last frame at
-x3), the MP4 (`exportFilm`) and "Preview what friends see". A switch
-re-plans the share film, re-renders the poster and restarts the video.
+anything else in the engine, → StoryFallback) → `FilmPlayer` plays that
+plan, and the same plan and prep feed the poster (`renderPoster`, its
+last frame at x3) and the MP4 (`exportFilm`). A switch makes the film
+again: a new plan, a new poster, the video made again, and "Watch again"
+plays it.
 
 **The video.** Made only when `wrap.settings.video` is true, the film is
 not lite, the end screen is open and `probeVideo` is ok; it waits while a
@@ -1641,58 +1600,40 @@ jsonb_set(value, '{video}', 'false') where key = 'year_wrap';` (admins keep
 it; `'true'` turns it back on).
 
 **Rules the code enforces** (tests: `copy.lint.test.js`,
-`film/drawFilm.privacy.test.js`, `audience.test.js`,
-`audience.order.test.js`, `shareSafe.invariance.test.js`): share text is the
+`recap/switches.test.js`, `film/drawFilm.oneFilm.test.js`,
+`recap/oneFilm.guard.test.js`, `FilmView.test.js`): share text is the
 link only (`buildShortInviteUrl(username, 'recap')`, no title: files go
-as `{ files, text: link }`, "Send my link" as `{ url: link }`); no other golfer's name (v1's fan, partner and most-played are never
-copied); no weekday, time of day, tee time, `home`, `most played` or
-`go-to`; the only day dates in a share are the best round's and the map's
-replay (public rounds, names on; at most 6 replay stops, `MAX_STOPS`); the
-share handicap chart has the 1 January index and one point per month (its last), never a day,
-and without a 1 January index the shared beat is a first handicap (no chart, start or change; the
-poster's stand-in tile follows it, `FilmView.js` `shareHandicapTile`); the share map's
-distance line is the two named public clubs farthest apart ("Farthest
-apart: A and B, N miles", 10 miles or more), never measured from the
-golfer's most-played club; the shared film counts only the clubs with
-public rounds ("N courses", the map's title, the end card's COURSES) and
-its states line ("in Arizona", "Across 3 states") names their states; a
-club played only in private rounds is not in the shared film at all, not
-even its state (`shareSafe.js`); a map close-up's corner
-still names the state (or two) of the public pins in view (`deriveMap`
-keeps each public pin's own state; a private-only club has no pin), the
-same whichever state the private-only club is in;
-whether the shared map replays is judged from public rounds' days only
-(`shareDatesReliable`); moving a private round to another day of its
-month, or to another club, course or tee with the same par on every hole
-(an 18-hole course, or a nine-hole course played twice whose nine is the
-18's front and back), never changes the share plan or a drawn frame
-(`audience.order.test.js`, `shareSafe.invariance.test.js`: pairs built
-the way `get_year_wrap` ranks and picks, its handicap series one point per
-rated day, and the badges as `stats_layer.sql` gives them); every picture
-(`StoryFallback` `drawRecapImage`: the poster's fallback, the v1 story's
-picture after any engine failure inside `FilmView`, before or after the
-end screen, and the simpler version's own on a phone that can't play the
-film) draws only `shareSafeRecap`'s numbers (`FilmView` `standInShare`:
-the film's data once built, the switches and the film's reading of the
-handicap; before the data is built, or when `buildFilmData` throws, v1's
-rounds, holes, strokes, handicap and reactions only; `YearRecap`
-`simplerPicture`: the year's rounds when `get_year_wrap` answered):
-rounds, holes, strokes, REACTIONS, HANDICAP, and only with the year's
-rounds (not the lite film, not a year of more than 150 rounds) the clubs
-with public rounds, the best round (`pictureBest`: the shared best round,
-`pickShareHero`, when it is an 18 that stands, `mayCount`; its to-par
-only when it isn't private, from its own par; labelled as the end card
-labels it, MY ROUND in a year of one round, else BEST ROUND) and BIRDIES (BIRDIE
-for one, as the end card's "1 BIRDIE"; the film's
-own counts, `pictureHoles`, eagles with holes in one; never v1's, which
-leave out every card of 9 pars; its line names a hole in one, never
-calls it an eagle: "+ 1 eagle, 1 hole in one"; no tile at 0: with no
-birdie, an EAGLE(S) tile, "incl. 1 hole in one", or HOLE(S) IN ONE
-instead); never WEEK STREAK, BADGES or BEST
-DOGLEG SCORE; at most four tiles, two to a row, an odd last one across
-the row, one row 170 u tall and the block in the middle of the band, the
-label, number and line of a tile one block in its middle
-(`pictureTiles`, `tileBlock`); the tap-through cards' box never centres
+as `{ files, text: link }`, "Send my link" as `{ url: link }`); no other
+golfer's name (v1's fan, partner and most-played are never copied); no
+weekday, time of day, tee time, average, `home`, `most played` or
+`go-to`; the to-par only at +9 or better on an 18 and +5 on a nine (par
+totals hidden with it); no hidden or deleted round (the SQL filters
+`is_deleted`); one plan for the player, the poster and the MP4 (the
+player's frames equal the export's, `drawFilm.oneFilm.test.js`), private
+rounds in it like any other round (their course, day, card, photo, map
+pin, Dogleg Score and milestones: `switches.test.js`), and each switch
+taking off exactly what it names everywhere (Course names: every name,
+the birdie cells' months, the map's labels, dated captions and end line;
+Map: the map; Your handicap: the handicap part and the HANDICAP cell;
+Photos: the photos part); no chip, preview or "what friends see" wording
+anywhere in the film's source (`oneFilm.guard.test.js`). Every picture
+(`StoryFallback` `drawRecapImage`) draws one of two sets of numbers: the
+stand-in poster's (`FilmView` `filmPicture`, only when the film's poster
+can't be drawn: only what the end card says, as the switches leave it,
+its under-par tile the end card's cell as it is, BIRDIES & EAGLES 15
+"including 1 hole in one", never a number the film doesn't show) or the
+simpler version's (`storyPicture`: what its own cards say, private rounds
+counted like any other; v1's rounds, holes, strokes and course count, its
+best round with "+N vs par" only at +9 or better, MY ROUND in a year of
+one round, the handicap, birdies with eagles and holes in one named apart
+("+ 1 eagle, 1 hole in one", as its card now says "1 eagle" and "1 hole
+in one"; v1 counts a hole in one among the eagles), BEST DOGLEG SCORE
+where a card shows it, REACTIONS, BADGES and WEEK STREAK; never a course
+name, a date or another golfer; after "Your handicap" was switched off in
+the film before it failed, no HANDICAP tile and no handicap card); at
+most six tiles, two to a row, an odd last one across the row, one row
+170 u tall and the block in the middle of the band, the label, number and
+line of a tile one block in its middle (`pictureTiles`, `tileBlock`); the tap-through cards' box never centres
 a card (the card's wrapper's own `my-auto` does), so a card taller than its box
 would scroll from its top; a card fits its box (the screen less 128
 px of bars) in two steps, down to a floor below which it scrolls
@@ -1797,107 +1738,36 @@ with "…"; `shortName` keeps "GC" / "CC" on a club
 named after a state or country, so "Colorado Golf Club" is never just
 "Colorado" under "Across 3 states"); the map's layer cache is keyed by the
 view a layer paints (`viewKey`), never by its place in one film's tour,
-since the app and share films share it; rounded rectangles via
+since the player, the poster and the video share it; rounded rectangles via
 `roundRectPath` (never `ctx.roundRect`, iOS 15).
 
-**The share-safe rule** (the founder, 2026-12-04; `recap/shareSafe.js`).
-A shared output may only show numbers and text that a private round's day
-(moved anywhere within its month) or course (swapped for another course,
-holding the round's own score, par, holes and hole scores fixed) cannot
-change; the handicap index is the one exception (its own switch, named in
-Privacy 3.6). Shared outputs: the share film (video, poster, "Preview what
-friends see"), the lite film's share and poster, every stand-in picture,
-the simpler version's picture, the save sheet, the share text and file
-names, and the `/j/{username}/r` landing and its preview (which read no
-year data). The app film is not restricted. Holding a round's hole
-scores fixed holds its par on every hole: the course may change, and with
-it how many holes the course has (a nine played twice or an 18), its
-rating and slope, stroke indexes and hole lengths. So, never shared: any
-Dogleg Score (a round's chip, the DOGLEG SCORE end cell, BEST DOGLEG
-SCORE; and no hero from `best_dogleg_round`), badges (the BADGES tile,
-and badge milestones: a shared tag is `scoreTag` only), weeks in a row, a
-course count with private rounds' courses (shared counts and states are
-the clubs with public rounds), a private-only club, v1's `best_round`
-(the lowest counting 18: whether a private 18 counts moves with its
-course, and a public hole-by-hole 18's with the index on its day; the
-shared best round is `pickShareHero`'s, which reads no records flag),
-v1's hole counts
-(`get_year_recap` counts only cards of 18 pars, so a hole-by-hole round
-at a nine-hole course is left out; the pictures take the film's own),
-a private cell's course hole number (its slot instead), the private
-best's id (facts say `private-best`), and anything from `get_year_wrap`'s
-caps: a year of more than 150 rounds shares its lite film (`derive.js`
-`liteTwin`), and the club and course lists are used only when public
-clubs (courses) plus private rounds are at most 40 (`WRAP_CAPS`, the one
-constant `normalizeWrap` slices by, pinned to `year_wrap.sql` by
-`normalizeWrap.test.js`; with the course list cut, a club's skyline reads
-a nine-hole course from its public rounds' `nineCourse`). So the
-lite film's share (and with it a year of more than 150 rounds) has no
-best round, birdies or pars part or cell, only the rounds by month, the
-totals and the handicap; without its lite twin a truncated film shares
-nothing from `get_year_wrap` (`bareLite`). The handicap's own numbers
-(the index, how it changed, its chart, how many rounds a first index is
-built from) all count private rounds' differentials: they are the
-exception. `shareSafeFilm` is the first
-step of `forAudience(film, 'share')`; `shareSafeRecap` is the only input
-of `drawRecapImage` / `recapShareTiles` (anything else passed is made
-share-safe first). A new shared number must be classified against the
-rule first: `docs/share_safe_inventory.md` lists every field a shared
-output reads (v1's and `get_year_wrap`'s, SAFE, UNSAFE or the handicap's
-exception, and why, from the SQL in `database/social_growth.sql`
-`get_year_recap` and `database/year_wrap.sql`) and the steps to classify
-a new one; add its row there. And `recap/shareSafe.invariance.test.js`
-must keep passing:
-56 seeded synthetic seasons built the way the SQL builds them
-(`buildPersona`: v1's hole counts from cards of 18 pars only, a nine-hole
-course's card read twice in the wrap, v1's best round the lowest counting
-18; four seasons of nines whose best nine is two private nines tied on
-to-par on nines of par 35 and 36; three first seasons of 18s only, whose
-new index is "built from N rounds"; two of totals at one club, whose end
-card has a ROUNDS cell; four whose 18s are all past +9, so the best
-round's squares show with no to-par), each with at least one private round,
-its private rounds' days mirrored within their month (a month's private
-rounds in the reverse order, every time), and moved
-within their month and to another course with the same par on every hole
-(a par-72 18, or between Encanto's 18 and the nine-hole Winter Park
-played twice) with their records flag flipped at random (and a public
-hole-by-hole 18's, which the index on its day decides) and whether they
-are rated (a private round's with its course; a public hole-by-hole
-round's or nine's with the index on its day), and a private round's
-photo another one or none (another day or course is another photo; most
-seasons have photos), and every unsafe
-value fuzzed (every 18's records flag, public or private, every round's
-rated flag, and v1's best round as any 18 or none, among them), and every
-shared output (`__fixtures__/sharedOutputs.js`:
-the 8 share plans, the poster and the end card as drawn, the stand-in
-with and without the film's data and "Your handicap" on and off, the
-simpler picture, the share text and file names) byte for byte the same
-(where a move changes the share film's own handicap reading, only a first
-season of 18s's "built from N", the outputs with "Your handicap" on are
-left out of that comparison: the exception); with "Your handicap" off,
-the handicap and everything derived from it fuzzed (v1's start, end and
-change, the series, every rated flag, and the film's own reading through
-`sharedOutputs`' `patchFilm`: kind, chart, start, change, low, points,
-"built from N"), every output with the switch off byte for byte the same;
-plus twelve pairs with the real engine's numbers: seven leaks the rule
-closed (they differ at `f1dd4a4` and on `origin/master`: Dogleg Scores,
-badges and weeks in a row, the course count, the lite hero, a nine-hole
-course played twice, a private round's records flag, the 40-course
-list), one its round 1 review found (two private nines tied on to-par),
-one its round 2 review found (a public round's records flag, moved by a
-private round's day or course; also checked with the engine's own
-handicap and "Your handicap" off), and three
-guards that none of `origin/master`, `f1dd4a4`, `cf3341c`, `3956cdf` or
-`047f79a` failed (a tie with the best round, two public ties, a private
-round from other tees); one pair for the handicap's exception (a first
-index built from 5 or 4 rounds; with "Your handicap" off every output the
-same); and the truncated film without its lite twin (71 tests).
-`FilmView.test.js` renders every fallback path for such a pair.
-`recap/shareSafe.marks.test.js` adds three made-up seasons for the best
-round's marks (a public best past +9, a private best with a card, a
-private 18 tying the public best): it also re-scores private rounds (a
-bogey and a double trade holes, the total the same) and compares every
-frame of the share video, every 0.1 s, for five switch sets.
+**One film** (the founder, 2026-12-05; `recap/switches.js`). The
+share-safe rule of 2026-12-04 (`recap/shareSafe.js`, `audience.js` and
+their invariance tests) is gone: its only purpose was to protect private
+rounds, and the founder chose "Show everything" for them. What the golfer
+watches in the app is exactly what the video and the poster show: one
+plan, made by `planFilm(film, { toggles, exclude })` with the golfer's
+four switches applied first (`withSwitches`), played by `FilmPlayer`,
+drawn as the poster (its last frame) and encoded as the MP4. A part that
+can't draw (in the player, the poster or the video) is left out of that
+one film, and the film made again without it. Private rounds are in it
+like any other round: their course, day, scorecard, photo and map pin,
+the best round's Dogleg Score pill and milestone ("First time under 80",
+"Personal best", "Course best"), the course counts and the app's own
+best-round pick (a year of more than 150 rounds: v1's best round, with
+its score, course and day and no card). The handicap chart places a point
+per rated day by date. "Your handicap" is the handicap index only; the
+Dogleg Score is not tied to it. Still never: another golfer's name or
+data, a hidden or deleted round, anything a switch turned off, a to-par
+past the shaming limits. The simpler version (StoryFallback) follows the
+same idea: its picture is previewed on its last card exactly as it is
+shared, and every number in it is on one of its cards (its cards, in the
+app only, also show course names, the best round's day and other golfers'
+usernames, which the picture never does). Before adding anything to the
+film, read `docs/share_safe_inventory.md` (now the one-film inventory:
+every number shown, its source, and the switch that takes it off) and add
+its row there; Privacy Policy 3.6 lists what the video and the pictures
+show and must stay true.
 
 **Testing it.** Jest runs the engine against `recap/__fixtures__/personas.js`
 (raw `get_year_wrap` JSON for every case: 1 round, typical, 40 rounds,
@@ -1949,7 +1819,8 @@ scratch folder.
   (`source`, `film`, `fallback`), `recap_film_play`, `recap_finish`,
   `recap_share` (`method`, `res`), `recap_video` (`ok`, `res`, `ms`,
   `stage`, `restarts`), `recap_film_error` (`stage`, `beat`),
-  `recap_preview_friends`, `recap_toggle` (`item`, `on`),
+  `recap_toggle` (`item`, `on`; `recap_preview_friends` is gone with the
+  preview, one film),
   `recap_text_view`, `recap_add_rounds_open`, `recap_landing_view` and
   `recap_landing_start` (all with `year`, never names or ids). Page views of `/c/<token>` do reach
   Google Analytics and Vercel Analytics with the token in the address (the

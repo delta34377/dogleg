@@ -26,6 +26,19 @@ import { trackEvent } from '../../utils/track'
 // under it so it's above the fold on a small phone, then the switches, then
 // "Send my link".
 //
+// Where no video can be made (the video setting off, the lite film, a
+// phone that can't make or share one, or one that failed: `videoPossible`
+// false, or the status 'unsupported' or 'failed'), what is shared is the
+// poster alone, the film's last frame: the switches' legend, the note
+// under them and the Instagram line say so, and never promise a video
+// (review of the one film: they read "In your video and poster" on a
+// poster-only phone).
+//
+// "Watch again" plays the film as it stands; after a switch it waits for
+// the film made again (FilmView), and says so while it waits
+// (`replayWaiting`: busy, "Getting your film ready…", and a polite line for
+// screen readers; review of the one film: the tap looked dead for seconds).
+//
 // One share at a time: iOS rejects a second share() while its sheet is
 // open, so every share button (and Copy link) waits for the one in flight.
 // Each handler calls navigator.share before anything else, while the tap
@@ -46,6 +59,19 @@ const SWITCHES = [
   { key: 'handicap', label: 'Your handicap', item: 'handicap' },
   { key: 'photos', label: 'Photos', item: 'photos', hint: 'Video only. A photo can show where you played, or who with.' },
 ]
+// (the Photos line where only the poster is shared: the photos are in the
+// film, never in the poster)
+const PHOTOS_HINT_POSTER_ONLY = 'In the film only, never the poster. A photo can show where you played, or who with.'
+
+// The note under the switches: what is shared, and that Watch again shows it
+const SHARE_NOTE = {
+  video: 'What you share is this film as you set it here, private rounds included: their course, day, scorecard, photo and map pin. Watch again to see it. Apart from what your photos show, it never shows other golfers. Nothing is posted unless you share it.',
+  poster: 'What you share is the poster, the last frame of this film as you set it here: your numbers, private rounds included, never a course, a day or a photo. Watch again to see the film. It never shows other golfers. Nothing is posted unless you share it.',
+}
+const INSTAGRAM = {
+  video: 'Posting to Instagram? Save the video (or the poster), then post it from Instagram, and add your link with the Link sticker.',
+  poster: 'Posting to Instagram? Save the poster, then post it from Instagram, and add your link with the Link sticker.',
+}
 
 // The poster never pushes the share button below the fold: at most 58% of
 // the screen, and never more than the screen less the heading and the two
@@ -97,6 +123,8 @@ export default function EndScreen({
   onDone,
   onMakeAgain,
   onTryVideoAgain,
+  videoPossible = true,
+  replayWaiting = false,
 }) {
   const navigate = useNavigate()
   const sectionRef = useRef(null)
@@ -291,6 +319,9 @@ export default function EndScreen({
   const busy = sharing ? 'true' : undefined
   const posterReady = !!poster.url
   const statusNote = NOTES[video.status] || ''
+  // Only the poster can be shared here (see the top of this file)
+  const posterOnly = videoPossible === false || video.status === 'unsupported' || video.status === 'failed'
+  const shares = posterOnly ? 'poster' : 'video'
 
   const primaryClass = 'w-full min-h-[48px] rounded-xl bg-green-700 text-white font-semibold aria-disabled:opacity-70 disabled:opacity-70'
   const secondaryClass = 'w-full min-h-[44px] rounded-xl border border-gray-300 text-gray-900 font-semibold aria-disabled:opacity-60'
@@ -368,17 +399,18 @@ export default function EndScreen({
 
         {shown.length > 0 && (
           <fieldset className="mt-4">
-            <legend className="text-sm font-semibold">In your video and poster</legend>
+            <legend className="text-sm font-semibold">{posterOnly ? 'In your film' : 'In your video and poster'}</legend>
             <div className="mt-2 divide-y divide-gray-200 rounded-xl border border-gray-200">
               {shown.map((sw) => {
                 const on = toggles[sw.key] !== false
-                const hintId = sw.hint ? `film-switch-hint-${sw.key}` : undefined
+                const hint = sw.hint && posterOnly && sw.key === 'photos' ? PHOTOS_HINT_POSTER_ONLY : sw.hint
+                const hintId = hint ? `film-switch-hint-${sw.key}` : undefined
                 return (
                   <label key={sw.key} className="flex items-center justify-between gap-3 px-3 py-1.5 min-h-[44px] cursor-pointer">
-                    {sw.hint ? (
+                    {hint ? (
                       <span className="flex flex-col">
                         <span className="text-[15px]">{sw.label}</span>
-                        <span id={hintId} className="text-xs text-gray-500">{sw.hint}</span>
+                        <span id={hintId} className="text-xs text-gray-500">{hint}</span>
                       </span>
                     ) : (
                       <span className="text-[15px]">{sw.label}</span>
@@ -387,7 +419,7 @@ export default function EndScreen({
                       <input
                         type="checkbox"
                         role="switch"
-                        aria-label={sw.hint ? sw.label : undefined}
+                        aria-label={hint ? sw.label : undefined}
                         aria-describedby={hintId}
                         checked={on}
                         aria-checked={on}
@@ -434,14 +466,14 @@ export default function EndScreen({
         )}
 
         <p className="mt-4 text-[13px] leading-snug text-gray-600">
-          Posting to Instagram? Save the video (or the poster), then post it from Instagram, and add your link with the Link sticker.{' '}
+          {INSTAGRAM[shares]}{' '}
           <button type="button" onClick={copyLink} aria-disabled={busy} className="inline underline underline-offset-2 text-green-700 font-medium min-h-[24px]">
             Copy link
           </button>
         </p>
 
         <p className="mt-3 text-[13px] leading-snug text-gray-600">
-          What you share is this film as you set it here, private rounds included: their course, day, scorecard, photo and map pin. Watch again to see it. Apart from what your photos show, it never shows other golfers. Nothing is posted unless you share it.
+          {SHARE_NOTE[shares]}
         </p>
 
         {addRounds && (
@@ -459,13 +491,23 @@ export default function EndScreen({
         )}
 
         <div className="mt-6 flex gap-2">
-          <button type="button" onClick={() => onWatchAgain?.()} className={secondaryClass}>
-            Watch again
+          {/* (tapped while the film is made again after a switch: it plays
+              as soon as it is ready, and says so meanwhile) */}
+          <button
+            type="button"
+            onClick={() => onWatchAgain?.()}
+            aria-busy={replayWaiting ? 'true' : undefined}
+            className={secondaryClass}
+          >
+            {replayWaiting ? 'Getting your film ready…' : 'Watch again'}
           </button>
           <button type="button" onClick={() => onDone?.()} className={secondaryClass}>
             Done
           </button>
         </div>
+        <p className="sr-only" aria-live="polite">
+          {replayWaiting ? 'Getting your film ready. It plays as soon as it is ready.' : ''}
+        </p>
       </div>
 
       {sheetOpen && poster.url && (

@@ -13,6 +13,8 @@ import { rawWithPhotos } from '../recap/__fixtures__/photos'
 import { loadPhoto, releasePhotos } from '../recap/film/photoLoader'
 import { loadFilmAssets } from '../recap/film/fonts'
 import { loadBasemap } from '../recap/film/prepare'
+import { forgetYearWrapRequest, yearWrapRequest } from '../recap/wrapService'
+import { StrictMode } from 'react'
 
 // /recap, with get_year_wrap / get_year_recap faked. jsdom can't play the
 // canvas film (no Path2D or FontFace), so most of these run the v1 story
@@ -152,6 +154,8 @@ afterEach(() => {
   delete navigator.share
   delete navigator.canShare
   jest.restoreAllMocks()
+  // (a request a test's page never took is not carried into the next test)
+  forgetYearWrapRequest()
 })
 
 const recapTree = (path) => (
@@ -772,8 +776,9 @@ describe('the share image', () => {
   // v1's counts, as the highlights card says them (only with hole scores);
   // a year without a birdie has no big "0" (an eagle or a hole in one alone
   // gets its own tile). v1 counts holes in one among the eagles; the tile
-  // names them apart ("+ 1 eagle, 1 hole in one" where the card says "2
-  // eagles" and "1 hole in one")
+  // and the card both name them apart ("+ 1 eagle, 1 hole in one", and the
+  // card's "1 eagle" and "1 hole in one"; review of the one film: the card
+  // said "2 eagles")
   test('the birdies: v1\'s counts, as the highlights card, and no BIRDIES 0 tile', () => {
     const UNDER = ['BIRDIE', 'BIRDIES', 'EAGLE', 'EAGLES', 'HOLE IN ONE', 'HOLES IN ONE']
     const tile = (birdies, eagles, aces, over = {}) => recapShareTiles(storyPicture(normalizeRecap({ ...FULL, birdies, eagles, aces, ...over })))
@@ -792,6 +797,16 @@ describe('the share image', () => {
     expect(tile(0, 2, 1)).toEqual({ label: 'EAGLES', value: '2', sub: 'incl. 1 hole in one' })
     // no hole-by-hole scores: no highlights card about birdies, no tile
     expect(tile(23, 1, 0, { holes_with_scores: 0 })).toBeNull()
+    // the highlights card counts them as its tile does
+    const card = (birdies, eagles, aces) => buildStoryCards(normalizeRecap({ ...FULL, birdies, eagles, aces })).find((c) => c.key === 'highlights')
+    const said = (c) => [c.big, c.unit, ...c.chips.filter((x) => /eagle|hole in one|holes in one/.test(x))]
+    expect(said(card(3, 2, 1))).toEqual(['3', 'birdies', '🦅 1 eagle', '🎯 1 hole in one'])
+    expect(said(card(3, 1, 1))).toEqual(['3', 'birdies', '🎯 1 hole in one'])
+    expect(said(card(2, 3, 2))).toEqual(['2', 'birdies', '🦅 1 eagle', '🎯 2 holes in one'])
+    expect(said(card(0, 1, 1))).toEqual(['1', 'hole in one'])
+    expect(said(card(0, 2, 2))).toEqual(['2', 'holes in one'])
+    expect(said(card(0, 2, 1))).toEqual(['2', 'eagles', '🎯 incl. 1 hole in one'])
+    expect(said(card(0, 3, 0))).toEqual(['3', 'eagles'])
   })
 
   // For every persona: each tile is a number one of the story's cards says,
@@ -808,7 +823,7 @@ describe('the share image', () => {
     const best = card('best')
     const ownBest = best && best.eyebrow !== 'Your best day' ? best : null
     const h = card('highlights')
-    const under = h && /^(birdies?|eagles?)$/.test(h.unit) ? h : null
+    const under = h && /^(birdies?|eagles?|holes? in one)$/.test(h.unit) ? h : null
     const dog = (best?.chips || []).find((c) => /best Dogleg Score/.test(c)) || (best?.eyebrow === 'Your best day' ? best.big : null)
     const social = card('social')
     const reactions = social && /^reactions? on your rounds$/.test(social.unit) ? social.big : null
@@ -1073,6 +1088,55 @@ describe('the film', () => {
     expect(await screen.findByRole('heading', { name: 'No rounds in 2026 yet' })).toBeInTheDocument()
     expect(screen.queryByTestId('film-canvas')).not.toBeInTheDocument()
     expect(trackEvent).toHaveBeenCalledWith('recap_view', expect.objectContaining({ has_rounds: false }))
+  })
+
+  // A render React throws away before it shows the page (a cold open
+  // straight onto /recap draws the page several times while the profile
+  // loads) asks with the same request as the one it keeps: one
+  // get_year_wrap per opening (review of the faster start: up to 4).
+  // StrictMode draws every render twice and runs the effects twice
+  test('get_year_wrap: one request per opening, also when React draws the page more than once before it shows it', async () => {
+    supabase.rpc.mockResolvedValue({ data: PERSONAS.typical.raw, error: null })
+    render(<StrictMode>{recapTree('/recap?year=2026')}</StrictMode>)
+    expect(await screen.findByTestId('film-canvas')).toBeInTheDocument()
+    expect(supabase.rpc.mock.calls.map(([name]) => name)).toEqual(['get_year_wrap'])
+    // leaving and opening the page again asks again (never an old answer)
+    cleanup()
+    supabase.rpc.mockClear()
+    renderRecap()
+    expect(await screen.findByTestId('film-canvas')).toBeInTheDocument()
+    expect(supabase.rpc.mock.calls.map(([name]) => name)).toEqual(['get_year_wrap'])
+  })
+
+  test('yearWrapRequest: one request per key until the page has it; another key, or one the page took, asks again', () => {
+    supabase.rpc.mockImplementation(() => new Promise(() => {}))
+    const a = yearWrapRequest('me|2026|0', 2026)
+    // (a render that is thrown away, then the one that is kept)
+    expect(yearWrapRequest('me|2026|0', 2026)).toBe(a)
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    const b = yearWrapRequest('me|2026|1', 2026)
+    expect(b).not.toBe(a)
+    expect(supabase.rpc).toHaveBeenCalledTimes(2)
+    // the page took it: the next opening asks again
+    forgetYearWrapRequest(b)
+    expect(yearWrapRequest('me|2026|1', 2026)).not.toBe(b)
+    expect(supabase.rpc).toHaveBeenCalledTimes(3)
+    // (forgetting one it no longer keeps changes nothing)
+    const c = yearWrapRequest('me|2026|1', 2026)
+    forgetYearWrapRequest(b)
+    expect(yearWrapRequest('me|2026|1', 2026)).toBe(c)
+    expect(supabase.rpc).toHaveBeenCalledTimes(3)
+  })
+
+  test('yearWrapRequest: a request no page took is not given to a page opened much later', () => {
+    supabase.rpc.mockImplementation(() => new Promise(() => {}))
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    const a = yearWrapRequest('me|2026|0', 2026)
+    now.mockReturnValue(1_000_000 + 29_000)
+    expect(yearWrapRequest('me|2026|0', 2026)).toBe(a)
+    now.mockReturnValue(1_000_000 + 31_000)
+    expect(yearWrapRequest('me|2026|0', 2026)).not.toBe(a)
+    expect(supabase.rpc).toHaveBeenCalledTimes(2)
   })
 
   test('a profile that loads after the year\'s data: the film waits for it, and has the @username and link', async () => {

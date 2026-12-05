@@ -1426,26 +1426,40 @@ including one that fails halfway.
 ### After launch: the founder's phone check
 
 Right after the release, on your own iPhone, **in the installed Dogleg app
-and in Safari**:
+and in Safari**. (Since the one-film release, not live yet on 2026-12-05:
+the button that used to say "Send to my golf group" says **Save or share
+your video**, and the video is exactly the film you watched.)
 
-1. Open `/recap`, watch the film to the end, and wait for **Save or
-   share your video** (under about 30 seconds; it says "Getting your video
-   ready… n%" meanwhile, and **Share the poster** works while you wait).
-2. Tap it: the share sheet should offer **Save Video, Messages, Instagram,
-   Facebook and WhatsApp**.
-3. **Save Video**, then play it in Photos: it plays, it is silent, and the
-   last frame is the poster.
-4. Send it to yourself in **Messages** and in **WhatsApp**.
-5. Post it as an **Instagram Story** from Instagram (Save, then post from
+1. Open `/recap`: the film should start within a few seconds. Watch it to
+   the end, and wait for **Save or share your video** (under about 30
+   seconds; it says "Getting your video ready… n%" meanwhile, and **Share
+   the poster** works while you wait).
+2. One film: nowhere in the film or on the end screen does anything say
+   "Different in your video", "Not in your video" or "What friends see",
+   and there is no "Preview what friends see" button. Under the switches
+   it says **In your video and poster**.
+3. Tap **Save or share your video**: the share sheet should offer **Save
+   Video, Messages, Instagram, Facebook and WhatsApp**.
+4. **Save Video**, then play it in Photos: it plays, it is silent, it is
+   the film you just watched (the same parts, your best round's course,
+   day and scorecard, its Dogleg Score pill if it has one, the map with
+   its names, your photos), and the last frame is the poster.
+5. Back on the end screen, switch **Course names** off and tap **Watch
+   again** at once: it says "Getting your film ready…" for a moment, then
+   plays the film with no course or club names and no names or dates on
+   the map. Wait for **Save or share your video** again, save it: the
+   video has no names either. Switch Course names back on.
+6. Send it to yourself in **Messages** and in **WhatsApp**.
+7. Post it as an **Instagram Story** from Instagram (Save, then post from
    Instagram).
-6. Check that the big year on the first frame and the big numbers are in
+8. Check that the big year on the first frame and the big numbers are in
    the film's own display face, in the film, the video and the poster.
    Since the "Daylight" release (PR #27, live since 2026-12-04) that is the **heavy, rounded Outfit face**, the same as
    "A year of golf, drawn." in the link preview picture
    (`og-recap-v2.png`), not the phone's own bold system font. Before it
    (the first release, live since 2026-12-03) it is the **thin,
    high-contrast serif** (not a heavy Georgia-looking face).
-7. Lock the phone while it says "Getting your video ready" and unlock it:
+9. Lock the phone while it says "Getting your video ready" and unlock it:
    it starts again by itself.
 
 If any step fails in a way you don't want golfers to see, run the kill

@@ -227,13 +227,22 @@ export function buildStoryCards(recap) {
     cards.push({ key: 'handicap', emoji, eyebrow: 'Handicap index', big: formatIndex(end), unit, lines: line ? [line] : [] })
   }
 
-  // 5. Highlights: birdies (from hole-by-hole rounds) and badges
+  // 5. Highlights: birdies (from hole-by-hole rounds) and badges. v1 counts
+  // a hole in one among the eagles too (get_year_recap: two or more under
+  // par), so the card names them apart as its picture does: "1 eagle" and
+  // "1 hole in one" for one of each, never "2 eagles" (review of the one
+  // film: the card and its picture counted them differently)
   const hasHoles = recap.holes_with_scores > 0
+  const aces = Math.min(recap.aces, recap.eagles)
+  const eaglesOnly = recap.eagles - aces
   let main = null
   if (hasHoles && recap.birdies > 0) {
     main = { kind: 'birdies', emoji: '🐦', big: recap.birdies, unit: recap.birdies === 1 ? 'birdie' : 'birdies' }
-  } else if (hasHoles && recap.eagles > 0) {
+  } else if (hasHoles && eaglesOnly > 0) {
+    // (with holes in one too: "incl." them, as the picture's EAGLES tile)
     main = { kind: 'eagles', emoji: '🦅', big: recap.eagles, unit: recap.eagles === 1 ? 'eagle' : 'eagles' }
+  } else if (hasHoles && aces > 0) {
+    main = { kind: 'aces', emoji: '🎯', big: aces, unit: aces === 1 ? 'hole in one' : 'holes in one' }
   } else if (hasHoles && recap.pars > 0) {
     main = { kind: 'pars', emoji: '⛳', big: recap.pars, unit: recap.pars === 1 ? 'par' : 'pars' }
   } else if (recap.achievements_count > 0) {
@@ -241,12 +250,13 @@ export function buildStoryCards(recap) {
   }
   if (main) {
     const chips = []
-    if (main.kind === 'birdies' && recap.eagles > 0) chips.push(`🦅 ${plural(recap.eagles, 'eagle')}`)
-    if (recap.aces > 0) chips.push(`🎯 ${plural(recap.aces, 'hole in one', 'holes in one')}`)
+    if (main.kind === 'birdies' && eaglesOnly > 0) chips.push(`🦅 ${plural(eaglesOnly, 'eagle')}`)
+    if (main.kind === 'birdies' && aces > 0) chips.push(`🎯 ${plural(aces, 'hole in one', 'holes in one')}`)
+    if (main.kind === 'eagles' && aces > 0) chips.push(`🎯 incl. ${plural(aces, 'hole in one', 'holes in one')}`)
     if (main.kind === 'birdies' && recap.most_birdies_in_a_round >= 2) {
       chips.push(`${recap.most_birdies_in_a_round} in one round`)
     }
-    if ((main.kind === 'birdies' || main.kind === 'eagles') && recap.pars > 0) chips.push(plural(recap.pars, 'par'))
+    if ((main.kind === 'birdies' || main.kind === 'eagles' || main.kind === 'aces') && recap.pars > 0) chips.push(plural(recap.pars, 'par'))
     const lines = []
     if (main.kind !== 'badges' && recap.achievements_count > 0) {
       lines.push(`Plus ${plural(recap.achievements_count, 'badge')} earned`)
@@ -404,7 +414,8 @@ const pictureOf = (p) => (p && p.picture === true ? p : storyPicture(p))
 // round's score (its to-par where the picture has one; MY ROUND in a year
 // of one round, as the end card says), the handicap (FilmView's tile from
 // the film's reading, false when "Your handicap" is off, else v1's own
-// reading), birdies (and eagles) when there is at least one birdie, else
+// reading), the film's end card under-par cell as it is (filmPicture
+// `under`), else birdies (and eagles) when there is at least one birdie, else
 // EAGLES or HOLE IN ONE when there is one of those (never a big "0"), else
 // PARS when the picture has the film's end card PARS cell (filmPicture), the
 // best Dogleg Score, reactions, badges and weeks in a row, each only when
@@ -433,7 +444,11 @@ export function recapShareTiles(picture) {
   // v1 counts them; aces: how many of those were holes in one)
   const eagles = count(s.eagles)
   const aces = Math.min(count(s.aces), eagles)
-  if (s.birdies > 0) {
+  if (s.under && s.under.label && s.under.value != null) {
+    // (the stand-in poster: the film's end card cell as it is, e.g.
+    // BIRDIES & EAGLES 15, "including 1 hole in one" as the film says it)
+    tiles.push({ label: s.under.label, value: String(s.under.value), sub: s.under.sub || null })
+  } else if (s.birdies > 0) {
     // A hole in one is always named, never called an eagle ("+ 1 eagle,
     // 1 hole in one"; review of the share-safe rule, round 2)
     const others = eagles - aces
@@ -831,9 +846,9 @@ function StoryCard({ card }) {
 
 // The share picture's numbers say what the cards say (storyPicture):
 // pictureRef (FilmView, whenever the film fell back) holds the one with the
-// golfer's "Your handicap" switch kept (no HANDICAP tile after it was
-// switched off in the film); without it (YearRecap, on a phone that can't
-// play the film), the recap's own storyPicture.
+// golfer's "Your handicap" switch kept (no HANDICAP tile, and no handicap
+// card, after it was switched off in the film); without it (YearRecap, on a
+// phone that can't play the film), the recap's own storyPicture.
 export default function StoryFallback({ recap, year, username, onClose, pictureRef = null }) {
   const [index, setIndex] = useState(0)
   const [image, setImage] = useState({ status: 'idle', preview: null, blob: null })
@@ -860,7 +875,11 @@ export default function StoryFallback({ recap, year, username, onClose, pictureR
     return () => { mountedRef.current = false }
   }, [])
 
-  const cards = useMemo(() => buildStoryCards(recap), [recap])
+  // "Your handicap" switched off in the film before it failed: no handicap
+  // card either, as its picture has no HANDICAP tile (what the golfer sees
+  // is what the picture shows; review of the one film)
+  const handicapOff = pictureRef?.current?.handicapTile === false
+  const cards = useMemo(() => buildStoryCards(recap).filter((c) => !(handicapOff && c.key === 'handicap')), [recap, handicapOff])
   // the story cards, then the share card
   const total = cards.length + 1
   const onShareCard = index === total - 1

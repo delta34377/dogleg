@@ -218,7 +218,7 @@ function planBest(film) {
     facts,
     heroFact: `score:${hero.id}`,
     caption: captionBest({
-      eyebrow: b.eyebrow, score: hero.score, toPar: b.toPar, tag: b.tag, course, dateLong: hero.on ? dayLong(hero.on) : null,
+      eyebrow: b.eyebrow, score: hero.score, toPar: b.toPar, tag: b.tag, course, dateLong: hero.on ? dayLong(hero.on) : null, chip: b.dogChip,
     }),
     data: {
       eyebrow: b.eyebrow,

@@ -4,7 +4,7 @@
 // print's first, a photo with neither in time left out, everything let go
 // on close.
 
-import { FILM_PX, PHOTOS_BUDGET_MS, filmSizedUrl, loadPhotos, photoWaitMs, releasePhotos } from './photoLoader'
+import { FILM_PX, FILM_SIZED_TIMEOUT_MS, PHOTOS_BUDGET_MS, PHOTO_TIMEOUT_MS, filmSizedUrl, loadPhotos, photoWaitMs, releasePhotos } from './photoLoader'
 import { installCanvasMock } from '../__fixtures__/recordingCtx'
 import { photoUrl } from '../__fixtures__/photos'
 import { photoBase } from '../normalizeWrap'
@@ -163,6 +163,42 @@ test('a film-sized copy that is late: the original after its time limit, still w
   expect(started).toEqual(expect.arrayContaining([filmSizedUrl(photoUrl('p1')), photoUrl('p1')]))
   // (the late copy's download was stopped)
   expect(live).toEqual({ small: 0, full: 0 })
+})
+
+// Review of the faster start: with the original asked for only after the
+// copy's 4 s, a stalled image service gave the originals about 1 s of the
+// 5 s budget. The copy has a shorter limit of its own, so the originals
+// are asked for early enough to load within the budget
+test('the image service stalls (every film-sized copy never answers): the originals are asked for by 2.5 s and load within the 5 s budget', async () => {
+  jest.useFakeTimers()
+  try {
+    answer = (src) => (isFilmSized(src) ? 'never' : 'ok')
+    const items = ['p0', 'p1', 'p2', 'p3'].map((n) => ({ url: photoUrl(n) }))
+    let got = null
+    loadPhotos(items).then((v) => { got = v })
+    const originalsAt = () => started.filter((s) => !isFilmSized(s)).length
+    // (the fake clock, 5 ms at a time, letting the loader's promises run)
+    const advance = async (ms) => {
+      for (let t = 0; t < ms; t += 5) {
+        jest.advanceTimersByTime(5)
+        for (let i = 0; i < 10; i++) await Promise.resolve()
+      }
+    }
+    await advance(FILM_SIZED_TIMEOUT_MS - 10)
+    expect(originalsAt()).toBe(0)
+    await advance(20)
+    expect(originalsAt()).toBeGreaterThanOrEqual(2)
+    // (two at a time)
+    expect(most.full).toBeLessThanOrEqual(2)
+    // well inside the budget, every photo is in
+    await advance(200)
+    expect(got).not.toBeNull()
+    expect(got.every(Boolean)).toBe(true)
+    expect(FILM_SIZED_TIMEOUT_MS + 200).toBeLessThan(PHOTOS_BUDGET_MS)
+    expect(FILM_SIZED_TIMEOUT_MS).toBeLessThan(PHOTO_TIMEOUT_MS)
+  } finally {
+    jest.useRealTimers()
+  }
 })
 
 test('a copy and an original that are both late: left out when the wait is over, never later', async () => {

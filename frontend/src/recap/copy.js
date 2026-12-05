@@ -108,13 +108,18 @@ export function dogChip(dog) {
 export const OUT = 'OUT'
 export const IN = 'IN'
 
-export function captionBest({ eyebrow, score, toPar, tag, course, dateLong }) {
+// (`chip`: the Dogleg Score pill the part draws, dogChip; said after the
+// round, "Dogleg Score 8.2, Heater.", so "Show as text" and a screen reader
+// get what the film shows; review of the one film)
+export function captionBest({ eyebrow, score, toPar, tag, course, dateLong, chip = null }) {
   let s = `${eyebrow}: ${score}`
   if (toPar) s += `, ${toPar} to par`
   if (tag) s += ` (${tag})`
   if (course) s += ` at ${course}`
   if (dateLong) s += ` on ${dateLong}`
-  return `${s}.`
+  s += '.'
+  if (chip) s += ` ${chip.replace(' · ', ', ')}.`
+  return s
 }
 
 // ---- B4 Birdies / Pars ------------------------------------------------------------

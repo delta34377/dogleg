@@ -133,11 +133,64 @@ describe('on its own', () => {
     expect(screen.getByText(/Posting to Instagram\? Save the video \(or the poster\), then post it from Instagram, and add your link with the Link sticker\./)).toBeInTheDocument()
   })
 
+  // Where no video can be made, only the poster (the film's last frame) is
+  // shared: the legend, the note and the Instagram line never promise a
+  // video, and the Photos line says the photos are never in the poster
+  // (review of the one film)
+  test.each([
+    ['the video setting off, or the lite film', { videoPossible: false }],
+    ['a phone that can\'t make one', { video: { status: 'unsupported', progress: 0, file: null, res: null } }],
+    ['a video that failed', { video: { status: 'failed', progress: 0, file: null, res: null } }],
+  ])('poster only (%s): the end screen says what is shared is the poster', (_, props) => {
+    renderEnd({ listed: { ...ALL_LISTED, photos: true }, ...props })
+    expect(screen.getByRole('group', { name: 'In your film' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'In your video and poster' })).not.toBeInTheDocument()
+    expect(screen.getByText('What you share is the poster, the last frame of this film as you set it here: your numbers, private rounds included, never a course, a day or a photo. Watch again to see the film. It never shows other golfers. Nothing is posted unless you share it.')).toBeInTheDocument()
+    expect(screen.getByText(/^Posting to Instagram\? Save the poster, then post it from Instagram, and add your link with the Link sticker\./)).toBeInTheDocument()
+    expect(screen.getByText('In the film only, never the poster. A photo can show where you played, or who with.')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/Save the video|scorecard, photo and map pin|Video only\./)
+  })
+
+  test('a video on its way or ready: the end screen says the video and the poster', () => {
+    for (const video of [
+      { status: 'probing', progress: 0, file: null, res: null },
+      { status: 'encoding', progress: 0.4, file: null, res: null },
+      { status: 'ready', progress: 1, file: MP4, res: 1080 },
+    ]) {
+      const { unmount } = renderEnd({ video })
+      expect(screen.getByRole('group', { name: 'In your video and poster' })).toBeInTheDocument()
+      expect(screen.getByText(/^Posting to Instagram\? Save the video \(or the poster\)/)).toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  // "Watch again" tapped while the film is made again after a switch: the
+  // button says so (busy), and a polite line tells a screen reader (review
+  // of the one film: the tap looked dead for seconds)
+  test('Watch again while the film is made again: busy, and says so', () => {
+    const { onWatchAgain, rerender, props } = renderEnd()
+    const again = screen.getByRole('button', { name: 'Watch again' })
+    expect(again).not.toHaveAttribute('aria-busy')
+    fireEvent.click(again)
+    expect(onWatchAgain).toHaveBeenCalledTimes(1)
+    rerender(
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes>
+          <Route path="/recap" element={<EndScreen {...props} replayWaiting />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const busy = screen.getByRole('button', { name: 'Getting your film ready…' })
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByText('Getting your film ready. It plays as soon as it is ready.')).toBeInTheDocument()
+  })
+
   test('the share buttons come right under the poster, before the switches (above the fold on a small phone)', () => {
     renderEnd({ video: { status: 'failed', progress: 0, file: null, res: null } })
     const img = screen.getByRole('img', { name: /^The end of your 2026 film/ })
     const actions = screen.getByTestId('end-share-actions')
-    const fieldset = screen.getByRole('group', { name: 'In your video and poster' })
+    // (a video that failed: only the poster is shared)
+    const fieldset = screen.getByRole('group', { name: 'In your film' })
     const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     expect(follows(img, actions)).toBe(true)
     expect(actions).toContainElement(primary())

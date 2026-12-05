@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import InviteButton from './InviteButton'
 import { recapYearFor, parseRecapYear } from '../services/recapService'
-import { getYearWrap } from '../recap/wrapService'
+import { forgetYearWrapRequest, yearWrapRequest } from '../recap/wrapService'
 import { buildFilmData } from '../recap/derive'
 import { localDateString } from '../recap/format'
 import { filmSupport } from '../recap/film/support'
@@ -139,11 +139,13 @@ function YearRecap() {
   // The year's data, asked for during this render, not after it (React
   // holds a lazy page's first paint for up to 300 ms, and the effect only
   // runs after that). One request per signed-in golfer, year and Retry
-  // (`key`), kept by this page alone: another golfer signing in, signing
-  // out or Retry makes a new one, and the effect below never uses an old
-  // one's answer
+  // (`key`): another golfer signing in, signing out or Retry makes a new
+  // one, and the effect below never uses an old one's answer. The request
+  // itself is kept outside React (wrapService yearWrapRequest), so a render
+  // React throws away before it shows the page doesn't ask again; the
+  // effect drops it from there once this page has it
   const requestKey = `${user?.id || ''}|${year}|${attempt}`
-  const wrapRequest = useMemo(() => ({ key: requestKey, answer: getYearWrap(year) }), [requestKey, year])
+  const wrapRequest = useMemo(() => yearWrapRequest(requestKey, year), [requestKey, year])
 
   const username = profile?.username || null
   const recap = load.recap
@@ -165,6 +167,8 @@ function YearRecap() {
 
   useEffect(() => {
     let cancelled = false
+    // (this page has it: the next visit asks again)
+    forgetYearWrapRequest(wrapRequest)
     setLoad({ status: 'loading', recap: null, wrap: null })
     wrapRequest.answer.then(({ data, error }) => {
       if (cancelled) return

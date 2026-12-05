@@ -403,6 +403,9 @@ describe('one film: what plays is what the poster and the video are made from', 
     // (still the end screen: nothing plays yet)
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
     expect(screen.getByRole('heading', { name: 'Your 2026 film' })).toBeInTheDocument()
+    // (and it says so: review of the one film, the tap looked dead)
+    expect(screen.getByRole('button', { name: 'Getting your film ready…' })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByText('Getting your film ready. It plays as soon as it is ready.')).toBeInTheDocument()
     await act(async () => { release() })
     await screen.findByTestId('film-canvas')
     await waitFor(() => expect(renderPoster).toHaveBeenCalledTimes(2))
@@ -411,6 +414,54 @@ describe('one film: what plays is what the poster and the video are made from', 
     expect(global.__player.plan).not.toBe(old)
     expect(ids(plan)).not.toContain('handicap')
     expect(playedCaptions()).toEqual(plan.captions)
+  })
+
+  // Review of the one film: a photo that never answers held every film made
+  // again for the photos part's whole wait (5 s per switch). The film made
+  // again keeps the photos it had (loaded) and waits for a missing one only
+  // REBUILD_PHOTOS_MS
+  test('one photo that never answers: after a switch, Watch again plays within about a second, with the photos the film had', async () => {
+    // every photo loads at once, except one: its first try fails at once
+    // (so the film plays without it), every later one never answers
+    let tries = 0
+    global.Image = class {
+      constructor() { this.naturalWidth = 4000; this.naturalHeight = 3000 }
+      set src(value) {
+        this._src = value
+        if (!value) return
+        if (/p000/.test(value)) {
+          tries += 1
+          if (tries <= 2) setTimeout(() => this.onerror && this.onerror(new Error('gone')), 0)
+          return
+        }
+        setTimeout(() => this.onload && this.onload(), 0)
+      }
+    }
+    const raw = rawWithPhotos('typical', { pick: (r, i) => i < 5 })
+    const copy = JSON.parse(JSON.stringify(raw))
+    const p = { recap: normalizeRecap(copy, 2026), wrap: normalizeWrap(copy.wrap) }
+    p.wrap.settings.video = false
+    render(
+      <MemoryRouter initialEntries={['/recap']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <FilmView recap={p.recap} wrap={p.wrap} year={2026} username={PERSONAS.typical.username} onClose={jest.fn()} />
+      </MemoryRouter>,
+    )
+    await screen.findByTestId('film-canvas')
+    const had = global.__player.plan.beats.find((b) => b.id === 'photos')
+    expect(had).toBeTruthy()
+    await toEnd()
+    // (its film-sized copy and its original both failed: two tries)
+    expect(tries).toBe(2)
+    fireEvent.click(screen.getByRole('switch', { name: 'Course names' }))
+    const flipped = Date.now()
+    fireEvent.click(screen.getByRole('button', { name: 'Watch again' }))
+    await screen.findByTestId('film-canvas', {}, { timeout: 3000 })
+    expect(Date.now() - flipped).toBeLessThan(2000)
+    // (the missing photo was asked for again, and the film didn't wait for it)
+    expect(tries).toBeGreaterThan(2)
+    const now = global.__player.plan.beats.find((b) => b.id === 'photos')
+    expect(now.data.items.length).toBe(had.data.items.length)
+    expect(global.__player.plan.toggles.courseNames).toBe(false)
   })
 
   // Challenge of the one-film spec: two quick switches can each start a
@@ -541,6 +592,17 @@ describe('the poster', () => {
     expect(v1Cards().some(drewHandicap)).toBe(false)
     // (its cards' weeks in a row: upIndex played 2 weeks in a row)
     expect(v1Cards().every(drewStreak)).toBe(true)
+    // and no handicap card either: the cards say what the picture shows
+    const seen = new Set()
+    for (let i = 0; i < 8; i++) {
+      for (const eyebrow of ['Handicap index', 'Where you played']) {
+        if (screen.queryByText(eyebrow)) seen.add(eyebrow)
+      }
+      const nextButton = screen.queryByRole('button', { name: 'Next ›' })
+      if (!nextButton) break
+      fireEvent.click(nextButton)
+    }
+    expect([...seen]).toEqual(['Where you played'])
   })
 
   test('fallbackHandicapTile: the switch, and every direction stated neutrally', () => {
@@ -581,11 +643,18 @@ describe('the poster', () => {
       expect([where, !!tile(/^HANDICAP$/)]).toEqual([where, !!cell(/^HANDICAP$/)])
       // the courses: the end card's count, only when it has the cell
       expect([where, pic.courses]).toEqual([where, cell(/^COURSES$/) ? Number(cell(/^COURSES$/).value) : 0])
-      // the birdies: the end card's under-par count
+      // the birdies: the end card's under-par cell as it is (its label and
+      // number), with the birdies part's "including N holes in one" (review
+      // of the one film: never BIRDIES 13 "+ 1 eagle, 1 hole in one" where
+      // the film says BIRDIES & EAGLES 15)
       const under = cell(/BIRDIE|EAGLE|HOLES? IN ONE/)
-      const counted = tile(/BIRDIE|EAGLE|HOLES? IN ONE/)
-      const n = (t) => (t ? Number(String(t.value).replace(/,/g, '')) + (t.sub ? (t.sub.match(/\d+/g) || []).reduce((a, x) => a + Number(x), 0) : 0) : 0)
-      expect([where, n(counted)]).toEqual([where, under ? Number(String(under.value).replace(/,/g, '')) : 0])
+      const birdiesPart = plan.beats.find((b) => b.id === 'birdies')
+      expect([where, tile(/BIRDIE|EAGLE|HOLES? IN ONE/)]).toEqual([where, under
+        ? { label: under.label, value: under.value, sub: birdiesPart?.data?.including || null }
+        : null])
+      // every number on a tile is one of the end card's numbers
+      const values = cells.map((c) => String(c.value))
+      expect([where, tiles.map((t) => t.value).filter((v) => !values.includes(String(v)))]).toEqual([where, []])
       // (no birdie or better: the end card's PARS cell; review of the
       // one-film spec)
       const pars = cell(/^PARS$/)

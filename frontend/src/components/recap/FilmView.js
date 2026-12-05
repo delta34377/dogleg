@@ -12,7 +12,7 @@ import { renderPoster } from '../../recap/film/poster'
 import { probeVideo, exportFilm, preloadEncoder } from '../../recap/film/exportFilm'
 import { entryTime } from '../../recap/film/timeline'
 import { BEAT_ORDER, CANNOT_EXCLUDE, DEFAULT_TOGGLES } from '../../recap/contracts'
-import { CELL, EYEBROW_BEST, EYEBROW_NINE } from '../../recap/copy'
+import { CELL, EYEBROW_BEST, EYEBROW_NINE, UNDER_PAR_CELLS } from '../../recap/copy'
 import { buildShortInviteUrl } from '../../utils/invite'
 import { SITE_ORIGIN } from '../../utils/siteUrl'
 import { reportError } from '../../utils/monitoring'
@@ -35,7 +35,9 @@ import StoryFallback, { drawRecapImage, canvasToBlob, storyPicture } from './Sto
 //
 // A switch on the end screen makes the film again (rebuild): a new plan,
 // prepared again, a new poster, and the video made again; "Watch again"
-// plays that new film (and waits for it while it is being made). A part
+// plays that new film (and waits for it while it is being made, saying so
+// on the button; the photos part waits only REBUILD_PHOTOS_MS for its
+// photos then, since the film has played and they are loaded). A part
 // that can't draw (in the player, the poster or the video) is dropped from
 // the one film, and the film made again without it; if the cover or the end
 // card can't draw, or anything else in the engine fails (or takes more than
@@ -61,6 +63,14 @@ const PREPARE_CAP_MS = 8000
 // of the photos part, round 1: slow fonts plus slow photos went past 8 s
 // and the golfer got the v1 story)
 export const PHOTOS_MARGIN_MS = 2000
+// The film made again after a switch (or a part dropped from the poster or
+// the video) waits this long for the photos part's photos. Every photo the
+// film already had is kept loaded (photoLoader's cache), so the film made
+// again has at least those at once; one that failed is asked for again,
+// and waiting the whole budget for it only held "Watch again", the poster
+// and the video for seconds (review of the one film: 5 s per switch with
+// one slow photo). One that comes later is in the next film made
+export const REBUILD_PHOTOS_MS = 300
 const ENCODE_DEBOUNCE_MS = 600
 const STALL_MS = 8000
 const WATCHDOG_TICK_MS = 1000
@@ -128,8 +138,12 @@ export function fallbackHandicapTile(handicap, on) {
 //             NINE, MY ROUND); none without the part;
 //   handicap  the film's reading (fallbackHandicapTile), only when the film
 //             has its handicap part ("Your handicap" on);
-//   birdies   the end card's under-par count: with its eagles and holes in
-//             one (the lite film: v1's birdies alone, as its end card);
+//   under     the end card's under-par cell as it is (its label and number,
+//             e.g. BIRDIES & EAGLES 15; the lite film: BIRDIES and v1's
+//             count), with the birdies part's "including N holes in one"
+//             when the film says it (review of the one film: the picture
+//             split it into BIRDIES 13 "+ 1 eagle, 1 hole in one", a 13 the
+//             film never shows);
 //   pars      the end card's PARS cell (a year with no birdie or better);
 //   Dogleg Score   only when the end card has its DOGLEG SCORE cell.
 // Never a name, a date, reactions, badges or weeks in a row (the film never
@@ -142,7 +156,8 @@ export function filmPicture(plan, film) {
   const has = (label) => cells.some((c) => c.label === label)
   const totals = film?.totals || {}
   const c = film?.holes?.counts || {}
-  const under = film?.lite ? (c.birdies || 0) : (film?.holes?.underPar?.length || 0)
+  const underCell = cells.find((x) => UNDER_PAR_CELLS.includes(x.label)) || null
+  const including = beats.find((b) => b.id === 'birdies')?.data?.including || null
   const n = (v) => (Number.isInteger(v) && v > 0 ? v : 0)
   const eyebrow = best?.data?.eyebrow
   const dog = cells.find((x) => x.label === CELL.DOGLEG_SCORE)
@@ -160,9 +175,10 @@ export function filmPicture(plan, film) {
     }) : null,
     handicap: null,
     handicapTile: beats.some((b) => b.id === 'handicap') ? fallbackHandicapTile(film?.handicap, true) : false,
-    birdies: under >= 1 ? n(c.birdies) : 0,
-    eagles: under >= 1 && !film?.lite ? n(c.eagles) + n(c.aces) : 0,
-    aces: under >= 1 && !film?.lite ? n(c.aces) : 0,
+    under: underCell ? Object.freeze({ label: underCell.label, value: underCell.value, sub: including }) : null,
+    birdies: 0,
+    eagles: 0,
+    aces: 0,
     pars: has(CELL.PARS) ? n(c.pars) : 0,
     dogleg: dog ? Object.freeze({ label: CELL.DOGLEG_SCORE, value: dog.value }) : null,
     reactions: 0,
@@ -360,9 +376,14 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
   // `startedAt` (Date.now()): when the PREPARE_CAP_MS limit around this
   // started; the photos part waits for its photos until PHOTOS_MARGIN_MS
   // before it runs out, at most.
-  const preparePlan = useCallback(async (startedAt = Date.now()) => {
+  // `photosMs`: how long the photos part may wait for its photos, at most
+  // (photoLoader's own budget when none)
+  const preparePlan = useCallback(async (startedAt = Date.now(), photosMs = null) => {
     const assets = assetsRef.current || {}
-    const photoOptions = { deadline: startedAt + PREPARE_CAP_MS - PHOTOS_MARGIN_MS }
+    const photoOptions = {
+      deadline: startedAt + PREPARE_CAP_MS - PHOTOS_MARGIN_MS,
+      ...(Number.isFinite(photosMs) ? { budgetMs: photosMs } : {}),
+    }
     let plan
     try {
       plan = makePlan()
@@ -657,7 +678,10 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
       if (gen !== genRef.current) return
       let next
       try {
-        next = await withTimeout(preparePlan(Date.now()), PREPARE_CAP_MS, 'year film: preparing took too long')
+        // (a part dropped while the film plays: its photos may still be on
+        // their way, so they get their whole wait, as before)
+        const photosMs = keepPlaceAfter ? null : REBUILD_PHOTOS_MS
+        next = await withTimeout(preparePlan(Date.now(), photosMs), PREPARE_CAP_MS, 'year film: preparing took too long')
       } catch (error) {
         if (gen === genRef.current) fallBack(error?.stage || 'prepare', error)
         return
@@ -927,6 +951,8 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
         filmRounds={filmRounds}
         endCaption={endCaption}
         onWatchAgain={watchAgain}
+        replayWaiting={replayWaiting}
+        videoPossible={videoAllowed}
         onDone={onClose}
         onMakeAgain={makeAgain}
       />

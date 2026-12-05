@@ -87,7 +87,7 @@ it('Back goes back when there is an earlier page in the app', () => {
 it('covers Google Ads measurement and how you found Dogleg (growth tracking, 2026-11-30)', () => {
   renderPage()
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 4, 2026/)
+  expect(text).toMatch(/Last updated: December 5, 2026/)
   // the sign-up and first-round tag that fires from utils/adsConversion.js
   expect(text).toMatch(/when you create an account, and when you post your first round, the app tells Google Ads/)
   expect(text).toMatch(/Google Ads \(measuring which of our ads bring sign-ups and first rounds\)/)
@@ -148,7 +148,7 @@ it('the handicap calculator: typed scores are sent to calculate but not stored; 
 it('covers claim links and the notification switches ("Claim your round", 2026-12-02, founder approves)', () => {
   renderPage()
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 4, 2026/)
+  expect(text).toMatch(/Last updated: December 5, 2026/)
   // Spec 6.7, with the claimed usernames the group page shows
   expect(text).toMatch(/Names your playing partners type\. When a Dogleg golfer tags who they played with, they can type a friend's first name\. Dogleg stores only that name with the round, never a phone number, email or contact\./)
   expect(text).toMatch(/can see the names still waiting to be claimed and the usernames of golfers who already claimed theirs, with the course, date and the golfer's own score/)
@@ -171,7 +171,7 @@ it('covers claim links and the notification switches ("Claim your round", 2026-1
   expect(text).toMatch(/If you never confirm your email, they stay with that unconfirmed sign-up until it is deleted \(you can ask us to delete it, section 7\)\./)
 })
 
-it('covers the year film, its video and poster, and the /j/(username)/r preview (year wrap v2, founder approves)', () => {
+it('covers the year film, its video and poster, and the /j/(username)/r preview (year wrap v2; one film, proposed 2026-12-05)', () => {
   renderPage()
   expect(screen.getByRole('heading', { name: '3.6 Your Year in Review' })).toBeInTheDocument()
   // the last subsection of section 3, before section 4
@@ -181,69 +181,68 @@ it('covers the year film, its video and poster, and the /j/(username)/r preview 
   expect(screen.getByRole('heading', { name: /3\.5 Legal Requirements/ }).compareDocumentPosition(h36) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 4, 2026/)
+  expect(text).toMatch(/Last updated: December 5, 2026/)
+  // the film is made from every round of the year, private ones included
+  expect(text).toMatch(/made from the rounds you posted that year, private ones included:/)
   // made on the phone, never received, never posted for you
   // a picture always, a video when the phone can make one
   expect(text).toMatch(/your phone makes a picture of it and, when it can, a video\. They stay on your phone: we never receive them\./)
-  expect(text).toMatch(/Nothing is posted for you\./)
+  expect(text).toMatch(/Nothing is posted for you\. If you save or share them, you choose where they go\./)
   expect(text).toMatch(/nothing new is collected or stored to make it, and only you see it in the app/)
-  // the map is in the share too (founder decision), with its dates
-  expect(text).toMatch(/the states those courses are in, and how many are abroad; a map of them/)
-  expect(text).toMatch(/a map of them, with the dates of the rounds it replays/)
-  expect(text).toMatch(/the only days they show are your best round's and the dates on the map\./)
-  // the handicap in every direction (founder decision)
-  expect(text).toMatch(/your handicap index and how it changed during the year/)
-  expect(text).not.toMatch(/only if it went down/)
-  // no best-ball card any more (founder, 2026-12-04)
-  expect(text).not.toMatch(/your best score on each hole/)
-  // the four switches (Photos: review of the photos part, round 1)
-  expect(text).toMatch(/you can leave out course names \(which also takes the names and dates off the map\), the map, your handicap, and your photos\./)
-  expect(text).not.toMatch(/the map, and your handicap\./)
-  // private rounds
-  expect(text).toMatch(/From a private round, they show only its numbers and its month/)
-  expect(text).toMatch(/never its course, the day you played it, its scorecard, its photo or its place on the map/)
-  // (what the film itself writes: a photo is drawn as it is, and can show
-  // anything, a name or a day included)
-  expect(text).toMatch(/Apart from what your photos themselves show, they never include other golfers' names, the photos of your private rounds, or your weekdays, times of day or tee times, and the only days they show are your best round's and the dates on the map\./)
-  expect(text).not.toMatch(/your photos, or your weekdays/)
-  // the photos page: in the video only, rounds that aren't private only, up
-  // to 9, with their months and the best round's score and date; a photo
-  // can show a place whatever "Course names" says
-  expect(text).toMatch(/The video \(not the picture\) also shows up to 9 of the photos you added to rounds that aren't private, each with its month, and your best round's score and date on its photo\./)
-  expect(text).toMatch(/A photo can show where you played, or who with, even with course names left out\./)
-  expect(text).toMatch(/whether this was your first season on Dogleg, and some of the photos you added to your rounds\./)
-  // everything the shared film draws is listed
+  // ONE FILM (founder, 2026-12-05): what the golfer watches is what the
+  // video and the picture show (recap/switches.js, FilmView.js)
+  expect(text).toMatch(/There is one film: the video is that film, and the picture is its last frame\./)
+  // everything the film draws is listed
   expect(text).toMatch(/your @username; your shots, rounds and holes, by month; whether this was your first season on Dogleg/)
-  // the film itself is not seasonal: suggested in the feed in season, on the profile all year
-  expect(text).toMatch(/We suggest it in your feed from December to mid-January, and it is on your profile all year\./)
-  expect(text).not.toMatch(/From December to mid-January, Dogleg can show you/)
-  // the simpler version (also the poster when the film's can't be drawn,
-  // which follows the handicap switch) is described too
-  // (verify round 2: the in-app simpler version can name the golfer's
-  // go-to course and friends, as it always has; only its picture never does)
-  expect(text).toMatch(/On a phone that can't play the film, or when the film can't be made, you get a simpler version of your year instead, in the app, where only you see it\./)
-  expect(text).toMatch(/Its picture, which also stands in for the film's picture when that can't be drawn, shows your @username/)
-  expect(text).toMatch(/it never names a course or another golfer/)
-  expect(text).toMatch(/When it stands in for the film's picture, it leaves out your handicap if you switched your handicap off\./)
-  // everything else the shared video shows (verify round 2): lengths, how
-  // hard a hole is, the pars, the score against par, distances on the map
-  expect(text).toMatch(/your best round's score, its score against par, course, date/)
-  expect(text).toMatch(/your birdies, eagles and holes in one, with the course, the month, the hole's length and how hard the hole is; the pars you made; the courses of your rounds that aren't private, how many of those rounds at each, and the length of those courses and their holes/)
-  expect(text).toMatch(/with the dates of the rounds it replays and the distances between your courses/)
+  expect(text).toMatch(/your best round's score, its score against par, course, date, scorecard and Dogleg Score, and the milestone it reached \(such as "Broke 90", "First time under 90", "Personal best" or "Course best"\)/)
+  expect(text).toMatch(/your birdies, eagles and holes in one, with the course, the month, the hole's length and how hard the hole is; the pars you made; the courses you played, how many rounds at each, and the length of those courses and their holes/)
   expect(text).toMatch(/our course list \(course locations, course and hole lengths, pars and how hard each hole is\)/)
+  // the map, with its dates and distances
+  expect(text).toMatch(/the states those courses are in, and how many are abroad; a map of them, with the dates of the rounds it replays and the distances between your courses/)
+  // the handicap in every direction, on a chart placed by day
+  expect(text).toMatch(/your handicap index, how it changed during the year \(on a chart that shows roughly when you played the rounds that count toward it\)/)
+  expect(text).toMatch(/for an index that is new this year, how many rounds it is built from/)
+  expect(text).not.toMatch(/only if it went down/)
+  // no best-ball card (founder, 2026-12-04)
+  expect(text).not.toMatch(/your best score on each hole/)
+  // the photos page: in the video only, from every round, up to 9, with
+  // their months and the best round's score and date; a photo can show a
+  // place or people whatever "Course names" says
+  expect(text).toMatch(/whether this was your first season on Dogleg, and some of the photos you added to your rounds\./)
+  expect(text).toMatch(/The video \(not the picture\) also shows up to 9 of the photos you added to your rounds, each with its month, and your best round's score and date on its photo\./)
+  expect(text).toMatch(/A photo can show where you played, or who with, even with course names left out\./)
+  // private rounds like any other ("Show everything", founder, 2026-12-05)
+  expect(text).toMatch(/Private rounds are in the film like any other round: a private round's course, the day you played it, its scorecard, its photo and its place on the map can all be in the video, and it counts in the picture's numbers\./)
+  expect(text).toMatch(/Anyone you send the video or picture to sees what they show\./)
+  // the four switches change the film itself
+  expect(text).toMatch(/you can leave out course names \(which also takes the names and dates off the map\), the map, your handicap, and your photos\./)
+  expect(text).toMatch(/These switches change the film itself, so "Watch again" plays it as you will send it\./)
+  // what is never in it (a photo is drawn as it is, and can show anything)
+  expect(text).toMatch(/Apart from what your photos themselves show, they never include other golfers' names, a round you deleted or that we removed, or your weekdays, times of day or tee times\./)
   // the link and its seasonal preview
   expect(text).toMatch(/www\.dogleg\.io\/j\/\(your username\)\/r/)
   expect(text).toMatch(/a preview of that link reads "@\(your username\)'s \(year\) in golf"/)
   expect(text).toMatch(/never your film/)
-  // the share-safe rule (founder decision, 2026-12-04; recap/shareSafe.js
-  // and shareSafe.invariance.test.js): apart from the handicap, nothing
-  // shared moves with a private round's day or course
-  expect(text).toMatch(/Apart from your handicap, they show nothing that would change if a private round had been played on another day of the same month, or at another course with the same par and score on every hole: so never a Dogleg Score, your badges or how many weeks in a row you played\./)
-  expect(text).toMatch(/Apart from your handicap, it shows nothing a private round's day or course could change: never a Dogleg Score, your badges or how many weeks in a row you played, and it never names a course or another golfer\./)
-  expect(text).toMatch(/it counts in your totals \(of rounds, holes, shots, birdies, eagles, holes in one and pars\), its birdies, eagles and holes in one show by hole number/)
-  expect(text).toMatch(/for an index that is new this year, how many rounds it is built from/)
-  expect(text).not.toMatch(/scorecard, Dogleg Score and any milestone/)
-  expect(text).not.toMatch(/your best Dogleg Score and how many reactions, badges and weeks in a row you had/)
+  // the film itself is not seasonal: suggested in the feed in season, on the profile all year
+  expect(text).toMatch(/We suggest it in your feed from December to mid-January, and it is on your profile all year\./)
+  expect(text).not.toMatch(/From December to mid-January, Dogleg can show you/)
+  // the simpler version and its picture (StoryFallback storyPicture): the
+  // in-app cards can name the golfer's courses and friends, as they always
+  // have; only the picture never does
+  expect(text).toMatch(/On a phone that can't play the film, or when the film can't be made, you get a simpler version of your year instead, in the app, where only you see it\./)
+  expect(text).toMatch(/Its picture, which you can share with the same invite link, shows your @username/)
+  expect(text).toMatch(/your best Dogleg Score, how many reactions your rounds got, how many badges you earned and your longest run of weeks in a row with a round, with your private rounds counted like any other; it never names a course or another golfer, and it shows no dates\./)
+  expect(text).toMatch(/If the film fails after you switched your handicap off, that picture leaves your handicap out\./)
+  // the stand-in for the film's picture (FilmView filmPicture): only what
+  // the film shows, as the switches leave it
+  expect(text).toMatch(/If the film works but its own picture can't be drawn, a picture like that one stands in for it, with the same invite link and only what the film shows, as your switches leave it/)
+  expect(text).toMatch(/never a name, a date, reactions, badges or weeks in a row\./)
+  // the share-safe rule is gone: nothing says private rounds are kept out
+  expect(text).not.toMatch(/aren't private/)
+  expect(text).not.toMatch(/From a private round, they show only its numbers/)
+  expect(text).not.toMatch(/the photos of your private rounds/)
+  expect(text).not.toMatch(/the only days they show/)
+  expect(text).not.toMatch(/Apart from your handicap, (they|it) shows? nothing/)
   // the film may say "handicap index"; the ads words stay out of this section
   expect(text).not.toMatch(/USGA|GHIN|official/i)
 })

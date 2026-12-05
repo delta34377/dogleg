@@ -388,11 +388,24 @@ describe('captions', () => {
     expect(cap('rich', 'cover')).toBe('2026. My season in golf, by @alex_fairway.')
     expect(cap('typical', 'shots')).toBe('968 shots: 11 rounds, 198 holes.')
     expect(cap('typical', 'best')).toBe('Best round: 80, +8 to par at Raptor @ Grayhawk Golf Club on September 13.')
-    expect(cap('rich', 'best')).toBe('Best round: 79, +7 to par (First time under 80) at South Course @ Torrey Pines Golf Course on April 12.')
+    // (and its Dogleg Score pill, as the part draws it)
+    expect(cap('rich', 'best')).toMatch(/^Best round: 79, \+7 to par \(First time under 80\) at South Course @ Torrey Pines Golf Course on April 12\. Dogleg Score \d\.\d, Heater\.$/)
     // (a private best round, like any other)
-    expect(cap('allPrivate', 'best')).toBe('Best round: 87 (Broke 90) at Papago Golf Club on October 3.')
-    expect(cap('allPrivate', 'best', OFF('courseNames'))).toBe('Best round: 87 (Broke 90) on October 3.')
+    expect(cap('allPrivate', 'best')).toBe('Best round: 87 (Broke 90) at Papago Golf Club on October 3. Dogleg Score 6.7.')
+    expect(cap('allPrivate', 'best', OFF('courseNames'))).toBe('Best round: 87 (Broke 90) on October 3. Dogleg Score 6.7.')
     expect(cap('typical', 'best', OFF('courseNames'))).toBe('Best round: 80, +8 to par on September 13.')
+  })
+
+  // The best round's Dogleg Score pill is said in its caption ("Show as
+  // text", a screen reader) whenever the part draws it, and never otherwise
+  // (review of the one film: the text view left it out)
+  test('best: the Dogleg Score pill the part draws, said after the round', () => {
+    const bests = PERSONA_IDS.map((id) => [id, planOf(id).beats.find((b) => b.id === 'best')]).filter(([, b]) => b)
+    // what each caption says about the Dogleg Score, and what the part draws
+    const said = bests.map(([id, b]) => [id, (b.caption.match(/ (Dogleg Score \d+\.\d[^.]*)\.$/) || [])[1] || null])
+    const drawn = bests.map(([id, b]) => [id, b.data.chip ? b.data.chip.replace(' · ', ', ') : null])
+    expect(said).toEqual(drawn)
+    expect(drawn.filter(([, chip]) => chip).length).toBeGreaterThan(0)
   })
 
   test('handicap, all four', () => {

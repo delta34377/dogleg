@@ -17,7 +17,13 @@
 // small ones, enough at the video's x3) and the picture itself is let go
 // at once. Each request has its own time limit; a photo whose film-sized
 // copy and original both fail or are late is left out (the part then has
-// fewer photos, or none under 3).
+// fewer photos, or none under 3). The film-sized copy's limit is the
+// shorter (FILM_SIZED_TIMEOUT_MS): it is about 50 KB and comes in well
+// under a second, so one that hasn't come by then is stuck (the image
+// service stalling), and its original still has time to load within the
+// photos' 5 s budget (review of the faster start: with the original asked
+// for only after 4 s, a stalled service started the film later than
+// before film-sized copies, and lost its photos part on a phone).
 //
 // Upright photos: the image service turns the film-sized copy upright. An
 // original (the fallback) is drawn with its EXIF orientation applied in
@@ -43,6 +49,7 @@
 import { photoBase, photoUrlOf } from '../normalizeWrap'
 
 export const PHOTO_TIMEOUT_MS = 4000
+export const FILM_SIZED_TIMEOUT_MS = 2500
 export const PHOTOS_BUDGET_MS = 5000
 export const BIG_PX = 720
 export const SMALL_PX = 480
@@ -205,16 +212,17 @@ function loadFullSize(url, timeoutMs, gen) {
 }
 
 // One photo, decoded once and shrunk: a promise of { canvas, w, h } or null
-// (failed or late). The film-sized copy first (no queue), then the original
-// (two at a time). A failure is not remembered: the next film tries again
-export function loadPhoto(url, { maxPx = SMALL_PX, timeoutMs = PHOTO_TIMEOUT_MS } = {}) {
+// (failed or late). The film-sized copy first (no queue; its time limit at
+// most FILM_SIZED_TIMEOUT_MS), then the original (two at a time). A failure
+// is not remembered: the next film tries again
+export function loadPhoto(url, { maxPx = SMALL_PX, timeoutMs = PHOTO_TIMEOUT_MS, sizedTimeoutMs = FILM_SIZED_TIMEOUT_MS } = {}) {
   if (typeof url !== 'string' || !url) return Promise.resolve(null)
   const had = cache.get(url)
   if (had && had.maxPx >= maxPx) return had.promise
   const gen = generation
   const entry = { maxPx, value: undefined, promise: null }
   const small = filmSizedUrl(url)
-  entry.promise = (small ? loadImg(small, timeoutMs) : Promise.resolve(null))
+  entry.promise = (small ? loadImg(small, Math.min(timeoutMs, sizedTimeoutMs)) : Promise.resolve(null))
     .then((img) => {
       if (img || gen !== generation) return img
       // no film-sized copy (any other URL), or it failed or was late

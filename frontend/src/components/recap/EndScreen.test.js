@@ -129,7 +129,7 @@ describe('on its own', () => {
     expect(screen.getByRole('heading', { name: 'Your 2026 film' })).toBeInTheDocument()
     const img = screen.getByRole('img', { name: "The end of your 2026 film: That's my 2026. Make your own year in golf at www.dogleg.io/j/alex_fairway/r." })
     expect(img).toHaveAttribute('src', 'blob:poster')
-    expect(screen.getByText('What you share is this film as you set it here, private rounds included. Watch again to see it. It never shows other golfers\' names. Nothing is posted unless you share it.')).toBeInTheDocument()
+    expect(screen.getByText('What you share is this film as you set it here, private rounds included: their course, day, scorecard, photo and map pin. Watch again to see it. Apart from what your photos show, it never shows other golfers. Nothing is posted unless you share it.')).toBeInTheDocument()
     expect(screen.getByText(/Posting to Instagram\? Save the video \(or the poster\), then post it from Instagram, and add your link with the Link sticker\./)).toBeInTheDocument()
   })
 

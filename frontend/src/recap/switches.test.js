@@ -48,10 +48,10 @@ function namesOf(film) {
 }
 
 // What a beat shows or says (its caption and view model), without the keys
-// and facts that only identify things (a club key can hold a typed name:
-// 'course:name:<name>|...')
+// and facts that only identify things (a club or course key can hold a
+// typed name: 'course:name:<name>|...')
 function shown(beat) {
-  const omit = new Set(['facts', 'heroFact', 'clubKey', 'endKeys', 'tour'])
+  const omit = new Set(['facts', 'heroFact', 'clubKey', 'courseKey', 'roundId', 'fromKey', 'endKeys', 'tour'])
   const walk = (v) => {
     if (Array.isArray(v)) return v.map(walk)
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => !omit.has(k)).map(([k, x]) => [k, walk(x)]))
@@ -243,6 +243,24 @@ describe('Dogleg Scores and badge milestones are in the film, with Your handicap
       const cells = beatOf(planFilm(film, { toggles: t }), 'end').data.cells
       expect(cells.map((c) => [c.label, c.value])).toEqual([[CELL.MY_ROUND, '84'], [CELL.DOGLEG_SCORE, '7.4']])
     }
+  })
+
+  // Review of the one-film spec: the cell fills a nearly empty end card, so
+  // in the same year with a handicap reading the HANDICAP cell takes its
+  // place, and "Your handicap" off brings it (the one thing a switch adds)
+  test('the DOGLEG SCORE end cell in a one-round year with a handicap: only with Your handicap off', () => {
+    const film = yearOf([{ c: 'papago', on: `${YEAR}-06-01`, score: 84, dog: 7.4, private: true }], {
+      handicap: { start: 14.2, end: 13.6 },
+      series: [{ on: `${YEAR}-06-01`, index: 13.6 }],
+    })
+    expect(film.handicap.kind).not.toBeNull()
+    const labels = (t) => beatOf(planFilm(film, { toggles: t }), 'end').data.cells.map((c) => c.label)
+    expect(labels(DEFAULT_TOGGLES)).toEqual([CELL.MY_ROUND, CELL.HANDICAP])
+    expect(labels(OFF('courseNames'))).toEqual([CELL.MY_ROUND, CELL.HANDICAP])
+    expect(labels(OFF('handicap'))).toEqual([CELL.MY_ROUND, CELL.DOGLEG_SCORE])
+    expect(beatOf(planFilm(film, { toggles: OFF('handicap') }), 'end').data.cells[1].value).toBe('7.4')
+    // (the best part's chip is there either way)
+    for (const t of [DEFAULT_TOGGLES, OFF('handicap')]) expect(beatOf(planFilm(film, { toggles: t }), 'best').data.chip).toMatch(/^Dogleg Score 7\.4/)
   })
 })
 

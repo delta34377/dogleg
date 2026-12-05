@@ -561,7 +561,7 @@ describe('the poster', () => {
   // BEST NINE and MY ROUND, the course count with private-only clubs, the
   // birdies, the handicap per the switch, the Dogleg Score only with its
   // cell; never reactions, badges or weeks in a row
-  test.each(['typical', 'upIndex', 'twoClubs', 'thinHbh', 'thinTotal', 'rich', 'richPrivate', 'mapMixed', 'allPrivate', 'onlyNines', 'homeCourse', 'big', 'v1Only', 'v1NoBest', 'v1Bare'])('filmPicture says what the end card says: %s', (id) => {
+  test.each(['typical', 'upIndex', 'twoClubs', 'thinHbh', 'thinTotal', 'rich', 'richPrivate', 'mapMixed', 'allPrivate', 'onlyNines', 'homeCourse', 'parsOnly', 'big', 'v1Only', 'v1NoBest', 'v1Bare'])('filmPicture says what the end card says: %s', (id) => {
     const data = buildFilmData(loadPersona(id))
     for (const toggles of [{}, { handicap: false }, { courseNames: false, map: false }]) {
       const plan = planFilm(data, { toggles })
@@ -586,6 +586,10 @@ describe('the poster', () => {
       const counted = tile(/BIRDIE|EAGLE|HOLES? IN ONE/)
       const n = (t) => (t ? Number(String(t.value).replace(/,/g, '')) + (t.sub ? (t.sub.match(/\d+/g) || []).reduce((a, x) => a + Number(x), 0) : 0) : 0)
       expect([where, n(counted)]).toEqual([where, under ? Number(String(under.value).replace(/,/g, '')) : 0])
+      // (no birdie or better: the end card's PARS cell; review of the
+      // one-film spec)
+      const pars = cell(/^PARS$/)
+      expect([where, tile(/^PARS$/)]).toEqual([where, pars ? { label: 'PARS', value: pars.value, sub: null } : null])
       expect([where, !!tile(/DOGLEG SCORE/)]).toEqual([where, !!cell(/DOGLEG SCORE/)])
       expect([where, tiles.filter((t) => /REACTIONS|BADGES|WEEK STREAK/.test(t.label))]).toEqual([where, []])
     }
@@ -606,6 +610,8 @@ describe('the poster', () => {
     expect(pic('thinTotal').best.label).toBe('MY ROUND')
     expect(pic('typical', { handicap: false }).handicapTile).toBe(false)
     expect(pic('typical').handicapTile).toEqual({ label: 'HANDICAP', value: '14.0', sub: 'down 2.1 since May' })
+    // (a year of pars and no birdie: PARS, as the end card)
+    expect(recapShareTiles(pic('parsOnly')).find((t) => t.label === 'PARS')).toEqual({ label: 'PARS', value: String(buildFilmData(loadPersona('parsOnly')).holes.counts.pars), sub: null })
   })
 
   test('a year of one round: the film, the stand-in poster and the simpler version\'s picture all say MY ROUND, a private round\'s too', () => {

@@ -320,7 +320,7 @@ describe('B6: handicap', () => {
 })
 
 describe('map (A5-A7)', () => {
-  const club = (key, lat, lng, over = {}) => ({ clubKey: key, short: key, lat, lng, rounds: 1, publicRounds: 1, privateOnly: false, abroad: false, ...over })
+  const club = (key, lat, lng, over = {}) => ({ clubKey: key, short: key, lat, lng, rounds: 1, abroad: false, ...over })
 
   test('lower 48 + DC only: abroad, Alaska, Hawaii and no coordinates are left off', () => {
     const map = deriveMap([], [
@@ -430,6 +430,27 @@ describe('the whole film', () => {
     expect(big.totals.shots).toBe(loadPersona('big').recap.strokes)
     // (one film: no second, lite film for the video)
     expect(big).not.toHaveProperty('liteTwin')
+  })
+
+  // Review of the one-film spec: the film has the newest 150 rounds, and the
+  // lowest of them is not the year's best round when v1's best is older.
+  // That round, called "Best round", would be in the video and on the poster
+  test('a year over 150 rounds whose v1 best round is older than the newest 150: v1\'s best round, never the lowest of the 150', () => {
+    const p = loadPersona('big')
+    // (big's own v1 best round is among the 150: the film's own round)
+    const own150 = buildFilmData(p)
+    expect(own150.best.hero.id).toBe(p.recap.best_round.id)
+    expect(own150.rounds).toContain(own150.best.hero)
+    const older = { ...p.recap.best_round, id: 'older-than-the-150', total_score: 71, played_at: '2026-01-03', course_name: 'Encanto', club_name: 'Encanto Golf Course' }
+    const film = buildFilmData({ ...p, recap: { ...p.recap, best_round: older } })
+    expect(film.rounds.some((r) => r.id === older.id)).toBe(false)
+    expect(film.best).toEqual(expect.objectContaining({ eyebrow: 'Best round', hasCard: false, toPar: null, tag: null, dogChip: null }))
+    expect(film.best.hero).toEqual(expect.objectContaining({ id: older.id, score: 71, on: '2026-01-03', displayName: 'Encanto Golf Course' }))
+    // not truncated, a v1 best round the film doesn't have: the film's own pick
+    const typical = loadPersona('typical')
+    const own = buildFilmData({ ...typical, recap: { ...typical.recap, best_round: older } })
+    expect(own.best.hero.id).not.toBe(older.id)
+    expect(own.rounds).toContain(own.best.hero)
   })
 
   test('username only when it is a valid invite username', () => {

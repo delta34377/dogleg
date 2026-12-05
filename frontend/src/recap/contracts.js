@@ -365,7 +365,9 @@ export const EXPORT_ERRORS = Object.freeze(['NoVideo', 'AbortError', 'BeatError'
  * @property {FilmRound[]} rounds        date order ([] in lite)
  * @property {number[]} monthRounds      12 counts (lite: v1 rounds_by_month)
  * @property {{rounds: number, holes: number, shots: number}} totals
- * @property {BestInfo|null} best        null only in lite without v1 best_round / best_dogleg_round
+ * @property {BestInfo|null} best        null only in lite without v1 best_round / best_dogleg_round;
+ *                                       in lite, and in a year over 150 rounds whose v1 best_round is
+ *                                       older than the newest 150, v1's best round (no card)
  * @property {HolesInfo} holes
  * @property {FilmClub[]} clubs          most played first
  * @property {number} clubsTotal         clubs, not courses, private rounds' included (lite: v1 courses)

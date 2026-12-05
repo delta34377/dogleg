@@ -181,8 +181,19 @@ function bestOf(hero, eyebrow, rounds, roundsBefore) {
   }
 }
 
-function bestFromV2(rounds, recap, tenure) {
-  const picked = pickHero(rounds, recap?.best_round?.id ?? null)
+// A year over 150 rounds (`truncated`): the film has the newest 150, and
+// v1's best round can be older than all of them. It is still the year's
+// best round, so the film shows it as v1 has it (its score, course and
+// day, no card), never the lowest of the 150 called "Best round" (review
+// of the one-film spec: that wrong best round would be in the video and
+// on the poster too)
+function bestFromV2(rounds, recap, tenure, truncated = false) {
+  const v1Best = recap?.best_round
+  if (truncated && v1Best && v1Best.id != null && Number.isFinite(Number(v1Best.total_score))
+      && !rounds.some((r) => r.id === v1Best.id)) {
+    return bestFromV1(recap)
+  }
+  const picked = pickHero(rounds, v1Best?.id ?? null)
   if (!picked) return null
   return bestOf(picked.hero, picked.eyebrow, rounds, tenure?.rounds_before_year || 0)
 }
@@ -633,7 +644,7 @@ export function buildFilmData({ recap, wrap = null, username = null, today = nul
     rounds,
     monthRounds,
     totals,
-    best: bestFromV2(rounds, r1, wrap.tenure),
+    best: bestFromV2(rounds, r1, wrap.tenure, wrap.truncated === true),
     holes: deriveHoles(rounds, courses),
     clubs,
     clubsTotal: Math.max(wrap.clubs_total || 0, clubs.length),

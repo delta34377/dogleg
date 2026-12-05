@@ -1,6 +1,6 @@
 import { BIRDIE_PACE, birdieTiming, cardBlocks, chartXs, noteFor, planFilm } from './plan'
 import { BEAT_DURATIONS, BEAT_ORDER, CAP, DEFAULT_TOGGLES, MAP_MAX_DUR, SETTLE_MARGIN, XF } from './contracts'
-import { PERSONA_IDS, YEAR, buildPersona } from './__fixtures__/personas'
+import { PERSONA_IDS, YEAR, buildPersona, loadPersona } from './__fixtures__/personas'
 import { normalizeRecap } from '../services/recapService'
 import { normalizeWrap } from './normalizeWrap'
 import { buildFilmData } from './derive'
@@ -168,6 +168,22 @@ describe('the cells and the 1- and 2-round rules', () => {
     const plan = planFilm(two)
     expect(cellsOf(plan)).not.toContain('ROUNDS')
     expect(cellsOf(plan)).toContain('HOLES')
+  })
+
+  // A year over 150 rounds whose v1 best round is older than the newest 150
+  // the film has: the best part and the BEST ROUND cell (the poster) say
+  // v1's best round, never the lowest of the 150 (review of the one-film spec)
+  test('a year over 150 rounds: Best round is v1\'s, also when it is older than the newest 150', () => {
+    const p = loadPersona('big')
+    const older = { ...p.recap.best_round, id: 'older-than-the-150', total_score: 71, played_at: '2026-01-03', course_name: 'Encanto', club_name: 'Encanto Golf Course' }
+    const film = buildFilmData({ ...p, recap: { ...p.recap, best_round: older } })
+    for (const t of [DEFAULT_TOGGLES, OFF('courseNames')]) {
+      const plan = planFilm(film, { toggles: t })
+      const best = plan.beats.find((b) => b.id === 'best')
+      expect(best.data).toEqual(expect.objectContaining({ eyebrow: 'Best round', score: '71', card: null, date: 'Jan 3', course: t.courseNames ? 'Encanto Golf Course' : null }))
+      expect(plan.beats.find((b) => b.id === 'end').data.cells[0]).toEqual(expect.objectContaining({ label: 'BEST ROUND', value: '71' }))
+      expect(JSON.stringify(plan.beats.map((b) => b.caption)).includes('Encanto')).toBe(t.courseNames)
+    }
   })
 
   // Verify round 3: the rich poster said "14 BIRDIES" with 12 birdies, an

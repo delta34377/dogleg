@@ -130,6 +130,7 @@ export function fallbackHandicapTile(handicap, on) {
 //             has its handicap part ("Your handicap" on);
 //   birdies   the end card's under-par count: with its eagles and holes in
 //             one (the lite film: v1's birdies alone, as its end card);
+//   pars      the end card's PARS cell (a year with no birdie or better);
 //   Dogleg Score   only when the end card has its DOGLEG SCORE cell.
 // Never a name, a date, reactions, badges or weeks in a row (the film never
 // shows them).
@@ -162,6 +163,7 @@ export function filmPicture(plan, film) {
     birdies: under >= 1 ? n(c.birdies) : 0,
     eagles: under >= 1 && !film?.lite ? n(c.eagles) + n(c.aces) : 0,
     aces: under >= 1 && !film?.lite ? n(c.aces) : 0,
+    pars: has(CELL.PARS) ? n(c.pars) : 0,
     dogleg: dog ? Object.freeze({ label: CELL.DOGLEG_SCORE, value: dog.value }) : null,
     reactions: 0,
     badges: 0,

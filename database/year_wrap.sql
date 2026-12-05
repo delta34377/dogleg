@@ -30,15 +30,15 @@
 --     The `wrap` part reads only the signed-in golfer's own rounds of that
 --     year, and for rounds_before_year and the handicap index their earlier
 --     ones too (never a round a moderator hid; their own private rounds are
---     in it, flagged, because only they see the film in the app and the app
---     leaves private rounds' names, dates and cards out of anything shared),
+--     in it, flagged: the film shows them like any other round, and the
+--     golfer decides what to share with the end screen's switches),
 --     the public course list (clubs, courses, tees), their own profile
 --     (sign-up date, admin flag) and the app_settings row below. Never:
 --     playing partners or claim links, reactions, comments, follows,
 --     invites, captions, tee times or any time of day, another golfer's
 --     photo, or anything about another golfer. (A round's own photo is in
---     it, private rounds' too: the app shows a private round's photo only in
---     the golfer's own film, never in anything shared.) The v1 keys are get_year_recap's, unchanged:
+--     it, private rounds' too: the film shows it unless the golfer
+--     switches Photos off.) The v1 keys are get_year_recap's, unchanged:
 --     they still carry the biggest fan and top playing partner (names and
 --     avatars) and the reactions, comments, fans and invite counts. The film
 --     never reads them; only the in-app fallback story shows them.

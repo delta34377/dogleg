@@ -1261,20 +1261,20 @@ database never receives the video or the picture.
   clubs row, the name and state typed on its public rounds when it has
   any; a course row's typed names likewise) they played, at most 40 of
   each; the handicap index after each day with a rated round (at most 60
-  points: with more such days, each month's last one, which the shared
-  film's one-point-per-month chart needs, and 49 spread evenly); their
+  points: with more such days, each month's last one and 49 spread
+  evenly); their
   sign-up date and how many rounds they had before that year; and the
   video switch below. The `wrap` part reads only the caller's own
   rounds (those of that year, and for "rounds before that year" and the
   handicap index their earlier ones too; never one a moderator hid; their own private rounds
-  are in it, flagged, because only they see the film in the app and the
-  app leaves private rounds' names, dates and cards out of anything
-  shared), the public course list, their own profile and the switch.
+  are in it, flagged: the film shows them like any other round, and what
+  the golfer watches is what they share, less what they switch off on the
+  end screen), the public course list, their own profile and the switch.
   Never: playing partners or claim links, reactions, comments, follows,
   invites, captions, tee times or any time of day, another golfer's
   photo, or anything about another golfer. (A round's own photo is in it,
-  a private round's too: the app shows a private round's photo only in the
-  golfer's own film, never in the video.) **The v1 keys are `get_year_recap`'s, unchanged**,
+  a private round's too: the film and its video show it unless the golfer
+  switches Photos off.) **The v1 keys are `get_year_recap`'s, unchanged**,
   so they still include the biggest fan and the top playing partner
   (usernames, names and avatars) and the reactions, comments, fans and
   invite counts: the film never reads them (`recap/derive.js` copies none
@@ -1352,8 +1352,9 @@ page; the SQL without the app sends a photo address the old app ignores).
 What changes: each round in `wrap.rounds` gets one more field, `photo`
 (the round's `photo_url`, or null). Only the caller's own rounds, never a
 hidden one, never another golfer's photo; a private round's photo is sent
-(only the golfer sees it, in their own film; the app never puts it in the
-video). Nothing else changes; the report at the end is the same.
+(the film shows it like any other round's, in the video too, unless the
+golfer switches Photos off). Nothing else changes; the report at the end
+is the same.
 
 After pasting, check that it is in (read-only; 1 row, `true`):
 

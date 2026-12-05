@@ -441,7 +441,7 @@ export default function EndScreen({
         </p>
 
         <p className="mt-3 text-[13px] leading-snug text-gray-600">
-          What you share is this film as you set it here, private rounds included. Watch again to see it. It never shows other golfers' names. Nothing is posted unless you share it.
+          What you share is this film as you set it here, private rounds included: their course, day, scorecard, photo and map pin. Watch again to see it. Apart from what your photos show, it never shows other golfers. Nothing is posted unless you share it.
         </p>
 
         {addRounds && (

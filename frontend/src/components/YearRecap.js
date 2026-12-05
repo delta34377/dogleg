@@ -9,7 +9,7 @@ import { localDateString } from '../recap/format'
 import { filmSupport } from '../recap/film/support'
 import { lockBodyScroll } from '../utils/scrollLock'
 import { trackEvent } from '../utils/track'
-import StoryFallback, { storyPicture } from './recap/StoryFallback'
+import StoryFallback from './recap/StoryFallback'
 import FilmView, { warmFilmAssets, warmFilmPhotos } from './recap/FilmView'
 import { planFilm } from '../recap/plan'
 import { releasePhotos } from '../recap/film/photoLoader'
@@ -26,7 +26,8 @@ import { releasePhotos } from '../recap/film/photoLoader'
 //   loading                       a spinner, "Adding up your year…"
 //   the data is there, rounds > 0 the film (FilmView) when this browser can
 //                                 play it (recap/film/support.js), else the
-//                                 v1 story (StoryFallback)
+//                                 v1 story (StoryFallback), whose picture
+//                                 says what its own cards say (storyPicture)
 //   no rounds that year           one card pointing at Add Round
 //   get_year_wrap and get_year_recap both missing   "almost ready"
 //   signed out, or both calls fail                  "Couldn't load", Retry
@@ -146,12 +147,6 @@ function YearRecap() {
 
   const username = profile?.username || null
   const recap = load.recap
-  // The simpler version's picture, on a phone that can't play the film: what
-  // its own cards say (storyPicture, from v1's numbers)
-  const picture = useMemo(
-    () => (!canPlayFilm && load.status === 'ready' && recap ? storyPicture(recap) : null),
-    [canPlayFilm, load.status, recap],
-  )
 
   // The film is built once, with the username it has then: on a cold load
   // straight onto /recap the profile can come after the year's data, so
@@ -213,7 +208,7 @@ function YearRecap() {
   if (load.status === 'ready' && recap?.rounds > 0 && !waitingForProfile) {
     return canPlayFilm
       ? <FilmView key={username || 'no-username'} recap={recap} wrap={load.wrap} year={year} username={username} onClose={close} playOnceRef={filmPlayedRef} />
-      : <StoryFallback recap={recap} year={year} username={username} onClose={close} picture={picture} />
+      : <StoryFallback recap={recap} year={year} username={username} onClose={close} />
   }
 
   let body

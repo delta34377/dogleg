@@ -405,7 +405,8 @@ const pictureOf = (p) => (p && p.picture === true ? p : storyPicture(p))
 // of one round, as the end card says), the handicap (FilmView's tile from
 // the film's reading, false when "Your handicap" is off, else v1's own
 // reading), birdies (and eagles) when there is at least one birdie, else
-// EAGLES or HOLE IN ONE when there is one of those (never a big "0"), the
+// EAGLES or HOLE IN ONE when there is one of those (never a big "0"), else
+// PARS when the picture has the film's end card PARS cell (filmPicture), the
 // best Dogleg Score, reactions, badges and weeks in a row, each only when
 // the picture has it. No averages.
 export function recapShareTiles(picture) {
@@ -448,6 +449,9 @@ export function recapShareTiles(picture) {
     const label = allAces ? (aces === 1 ? 'HOLE IN ONE' : 'HOLES IN ONE') : (eagles === 1 ? 'EAGLE' : 'EAGLES')
     const sub = !allAces && aces > 0 ? `incl. ${plural(aces, 'hole in one', 'holes in one')}` : null
     tiles.push({ label, value: formatCount(allAces ? aces : eagles), sub })
+  } else if (count(s.pars) > 0) {
+    // (the stand-in poster: the end card's PARS cell, a year of no birdie)
+    tiles.push({ label: 'PARS', value: formatCount(s.pars), sub: null })
   }
   if (s.dogleg) tiles.push({ label: s.dogleg.label || 'BEST DOGLEG SCORE', value: s.dogleg.value, sub: 'out of 10' })
   if (s.reactions > 0) tiles.push({ label: 'REACTIONS', value: formatCount(s.reactions), sub: 'from friends' })
@@ -828,10 +832,9 @@ function StoryCard({ card }) {
 // The share picture's numbers say what the cards say (storyPicture):
 // pictureRef (FilmView, whenever the film fell back) holds the one with the
 // golfer's "Your handicap" switch kept (no HANDICAP tile after it was
-// switched off in the film); `picture` (YearRecap, on a phone that can't
-// play the film) is the simpler version's own. Without either, the
-// recap's own storyPicture.
-export default function StoryFallback({ recap, year, username, onClose, pictureRef = null, picture = null }) {
+// switched off in the film); without it (YearRecap, on a phone that can't
+// play the film), the recap's own storyPicture.
+export default function StoryFallback({ recap, year, username, onClose, pictureRef = null }) {
   const [index, setIndex] = useState(0)
   const [image, setImage] = useState({ status: 'idle', preview: null, blob: null })
   const [sharing, setSharing] = useState(false)
@@ -913,7 +916,7 @@ export default function StoryFallback({ recap, year, username, onClose, pictureR
   useEffect(() => {
     let cancelled = false
     setImage({ status: 'drawing', preview: null, blob: null })
-    const numbers = pictureRef?.current || picture || storyPicture(recap)
+    const numbers = pictureRef?.current || storyPicture(recap)
     ;(async () => {
       try {
         const small = await drawRecapImage({ picture: numbers, username, inviteUrl, scale: 1.5 })
@@ -927,7 +930,7 @@ export default function StoryFallback({ recap, year, username, onClose, pictureR
       }
     })()
     return () => { cancelled = true }
-  }, [recap, picture, username, inviteUrl, pictureRef])
+  }, [recap, username, inviteUrl, pictureRef])
 
   // The exact payload the share sheet gets: the image and the link. Nothing
   // else is ever added.

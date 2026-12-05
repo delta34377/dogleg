@@ -10,9 +10,9 @@
 // reactions, comments, achievement labels or partners: the film is about the
 // golfer's own golf and never names anyone else.
 //
-// The privacy boundary for anything shared is recap/audience.js: this module
-// keeps every private flag so the app film can show the golfer everything,
-// and the share film can drop what must not be posted.
+// There is one film (recap/switches.js): what the golfer watches is what the
+// video and the poster show, private rounds included like any other round.
+// The golfer's switches are applied on top of this data by planFilm.
 
 import { getDisplayName } from '../utils/courseNameUtils'
 import { isValidInviteUsername } from '../utils/invite'
@@ -22,7 +22,7 @@ import {
   EYEBROW_BEST, EYEBROW_MINE, EYEBROW_NINE, TAG_COURSE_BEST, TAG_PERSONAL_BEST,
   dogChip, tagBroke, tagFirstUnder, toParText,
 } from './copy'
-import { MAX_STOPS, SAME_SPOT, haversineMiles, pickStops, tourGeometry } from './mapTour'
+import { MAX_STOPS, haversineMiles, pickStops, tourGeometry } from './mapTour'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const isInt = (v) => Number.isInteger(v)
@@ -181,76 +181,6 @@ function bestOf(hero, eyebrow, rounds, roundsBefore) {
   }
 }
 
-const cmpId = (x, y) => {
-  const a = String(x.id)
-  const b = String(y.id)
-  return a < b ? -1 : a > b ? 1 : 0
-}
-
-// Whether an 18 could count for records on some course, from what stays
-// the same whatever its course, and whatever any other round (the share-
-// safe rule holds a private round's score and par fixed; a public round's
-// are its own): the engine's own bounds (stats_layer.sql
-// dogleg_round_differential: an 18 of 45 to 160 strokes;
-// dogleg_sane_differential: a differential of -10 or more), the
-// differential read against its own par at the neutral slope 113, as the
-// engine rates an unrated course (par 54 to 80; a nine-hole course's par
-// of 27 to 40 doubled; else 72). So a nine typed in as an 18 (a 40, or a
-// 50 against par 72) never becomes the shared best round while an 18
-// stands, where the golfer's own film never shows it (review of the rule,
-// round 1)
-export function mayCount(r) {
-  if (!isInt(r.score) || r.score < 45 || r.score > 160) return false
-  const par = isInt(r.par) && r.par >= 54 && r.par <= 80 ? r.par : isInt(r.par) && r.par >= 27 && r.par <= 40 ? 2 * r.par : 72
-  return r.score - par >= -10
-}
-
-// The best round every shared output may show (shareSafe.js, the share-
-// safe rule): pickHero's rule (the lowest 18, else the best nine against
-// par, else the lowest round), except that no round's records flag is
-// read and a tie always goes to a public round. Whether an 18 "counts"
-// needs a plausible differential (stats_layer.sql), and that moves with a
-// private round: a private round's own differential with its course's
-// rating and slope (the same private 148 counted at one course and not at
-// another, and friends saw either the private 148 or the public 152;
-// review of the rule, round 0), and a public hole-by-hole round's with
-// the golfer's index on its day, which counts private rounds (each hole
-// is capped by it, and a differential over 150 is none: a public 126 at a
-// par-54 course of slope 55 counted with a private 150 played on May 3,
-// and not with it on May 28 or at another course, and friends saw either
-// the public 126 with its course and card or the private 150; review of
-// the rule, round 2). So an 18 stands here when it could count on some
-// course, read off its own score and par alone (mayCount), public or
-// private. Of the rounds tied on the key, the latest public one; else the
-// tied private round with the lowest score, then the lowest id, never by
-// date: a private hero is shared with its score alone, and two private
-// nines tied on to-par can have different scores (a 41 on a par-35 nine,
-// a 42 on a par-36 one), so the later of them gave the private round's day
-// away (review of the rule, round 1). With no 18 standing, the lowest of
-// all the 18s (the same tie rule). -> { hero, eyebrow, standing } | null
-// (standing: picked from the 18s that stand; a picture's BEST ROUND is
-// only such a round, as v1's was only an 18 that counts)
-export function pickShareHero(rounds) {
-  if (!Array.isArray(rounds) || !rounds.length) return null
-  const lowest = (list, key, eyebrow) => {
-    const low = Math.min(...list.map(key))
-    const tied = list.filter((r) => key(r) === low)
-    const pub = tied.filter((r) => !r.private)
-    const priv = tied.slice().sort((x, y) => (x.score - y.score) || cmpId(x, y))
-    return { hero: pub.length ? pub[pub.length - 1] : priv[0], eyebrow: rounds.length === 1 ? EYEBROW_MINE : eyebrow, standing: false }
-  }
-  const eighteens = rounds.filter((r) => r.holes === 18)
-  const standing = eighteens.filter(mayCount)
-  if (standing.length) return { ...lowest(standing, (r) => r.score, EYEBROW_BEST), standing: true }
-  if (eighteens.length) return lowest(eighteens, (r) => r.score, EYEBROW_BEST)
-  const nines = rounds.filter((r) => r.holes === 9)
-  if (nines.length) {
-    const allPar = nines.every((r) => isInt(r.par))
-    return lowest(nines, (r) => (allPar ? r.score - r.par : r.score), EYEBROW_NINE)
-  }
-  return lowest(rounds, (r) => r.score, EYEBROW_MINE)
-}
-
 function bestFromV2(rounds, recap, tenure) {
   const picked = pickHero(rounds, recap?.best_round?.id ?? null)
   if (!picked) return null
@@ -302,9 +232,8 @@ function bestFromV1(recap) {
     if (hero.holes === null) hero.holes = 18
     eyebrow = recap.rounds === 1 ? EYEBROW_MINE : EYEBROW_BEST
   } else if (recap.best_dogleg_round && Number.isFinite(Number(recap.best_dogleg_round.total_score))) {
-    // (the app film only: best_dogleg_round is picked by Dogleg Score, which
-    // a private round's day or course moves, so it is never shared;
-    // shareSafe.js)
+    // (no v1 best round: the round with the year's best Dogleg Score,
+    // "My round")
     hero = v1Hero(recap.best_dogleg_round, { holesKey: 'holes_played' })
   }
   if (!hero) return null
@@ -371,14 +300,13 @@ export function deriveHoles(rounds, courses) {
         albatross: kind === 'eagle' && r.pars[i] - r.scores[i] >= 3,
         month: r.month,
         clubShort: r.clubShort,
-        private: r.private,
         si: isInt(si) ? si : null,
         yards: isInt(yards) ? yards : null,
         order,
       })
     }
     if (parsHere > 0) {
-      parRounds.push({ roundId: r.id, label: r.clubShort, pars: parsHere, private: r.private, roundNo: order + 1 })
+      parRounds.push({ roundId: r.id, label: r.clubShort, pars: parsHere, roundNo: order + 1 })
     }
   })
   let heroIndex = null
@@ -423,13 +351,10 @@ function deriveClubs(wrap) {
       name: c.name,
       short: shortName(c.name),
       rounds: c.rounds,
-      publicRounds: c.public_rounds,
-      privateOnly: c.private_only === true,
       state,
       abroad: isAbroad(c.country, state),
       lat: c.lat,
       lng: c.lng,
-      firstOn: c.first_on,
       lastOn: c.last_on,
       skyline: skylineFor(firstCourse.get(c.club_key)),
       order: i,
@@ -440,10 +365,9 @@ function deriveClubs(wrap) {
     || a.order - b.order)
 }
 
-export function deriveStates(clubs, { publicOnly = false } = {}) {
-  const list = publicOnly ? clubs.filter((c) => c.publicRounds > 0 && !c.privateOnly) : clubs
+export function deriveStates(clubs) {
   const codes = []
-  for (const c of list) {
+  for (const c of clubs) {
     if (!c.abroad && c.state && !codes.includes(c.state)) codes.push(c.state)
   }
   const onlyCode = codes.length === 1 ? codes[0] : null
@@ -451,7 +375,7 @@ export function deriveStates(clubs, { publicOnly = false } = {}) {
     count: codes.length,
     onlyCode,
     onlyName: onlyCode ? stateName(onlyCode) : null,
-    abroad: list.filter((c) => c.abroad).length,
+    abroad: clubs.filter((c) => c.abroad).length,
   }
 }
 
@@ -487,8 +411,7 @@ export function deriveHandicap({ recap, wrap, year, today, rounds, lite }) {
 
   // (the 1 January point is v1's start index, marked as such: get_year_wrap
   // also gives a point dated 1 January when a rated round was played that
-  // day, private ones included, and only this one is the year's start for
-  // the share film; audience.js shareHandicap, final pass round 4)
+  // day)
   const series = []
   if (v1Start !== null) series.push({ on: `${year}-01-01`, index: v1Start, start: true })
   for (const p of wrap?.handicap_series || []) {
@@ -516,7 +439,7 @@ export function deriveHandicap({ recap, wrap, year, today, rounds, lite }) {
 
   // A9: "Built from {k} rounds" only when every differential behind the
   // first index is one of this year's rounds (builtFrom: the same whatever
-  // the kind, for the share film, whose kind can differ: audience.js)
+  // the kind)
   let builtFrom = null
   if (!wrap?.truncated && (wrap?.tenure?.rounds_before_year || 0) === 0
     && rounds.length > 0 && rounds.every((r) => r.holes === 18)) {
@@ -558,53 +481,26 @@ export const REGIONAL_MILES = 900
 // flashed by in 0.36 s; verify round 2)
 export { MAX_STOPS }
 
-const cmpAsc = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
-const cmpDesc = (a, b) => cmpAsc(b, a)
-
-// clubKey -> the day of the newest public round there (the film's rounds)
-export function lastPublicDays(rounds) {
-  const days = new Map()
-  for (const r of rounds || []) {
-    if (r.private || !r.on || !r.clubKey) continue
-    if (!days.has(r.clubKey) || r.on > days.get(r.clubKey)) days.set(r.clubKey, r.on)
-  }
-  return days
-}
-
-// rounds / clubs: the film's own (private flags kept). audience 'share' keeps
-// only clubs and stops from non-private rounds, and pins are all equal.
-export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app', names = true } = {}) {
-  const share = audience === 'share'
+// rounds / clubs: the film's own (every round, private ones included).
+// `names` false: no pin or stop names, no labels, captions or end line (the
+// same as the Course names switch does to the map: switches.js)
+export function deriveMap(rounds, clubs, { datesReliable = true, names = true } = {}) {
   const pins = []
   for (const c of clubs || []) {
     if (!onMap(c)) continue
-    if (share && !(c.publicRounds > 0) ) continue
     pins.push({
       clubKey: c.clubKey,
       short: names ? c.short : null,
-      // (its state: a close-up's corner says where it is; in the shared
-      // film only clubs with public rounds have a pin)
+      // (its state: a close-up's corner says where it is)
       state: typeof c.state === 'string' && c.state ? c.state : null,
       lat: c.lat,
       lng: c.lng,
-      rounds: share ? c.publicRounds : c.rounds,
-      privateOnly: share ? false : c.privateOnly === true,
+      rounds: c.rounds,
     })
   }
   if (pins.length < 2) return null
-  if (share) {
-    // Shared: public rounds first, then the newest public round's day, then
-    // the key. Never the clubs' own order, which get_year_wrap ranks by every
-    // round, private ones included (pin and label order gave away which club
-    // a private round was played at; final pass round 2)
-    const lastPublic = lastPublicDays(rounds)
-    pins.sort((a, b) => (b.rounds - a.rounds)
-      || cmpDesc(lastPublic.get(a.clubKey) || '', lastPublic.get(b.clubKey) || '')
-      || cmpAsc(a.clubKey, b.clubKey))
-  } else {
-    // Most rounds first (stable: the clubs already come most played first)
-    pins.sort((a, b) => b.rounds - a.rounds)
-  }
+  // Most rounds first (stable: the clubs already come most played first)
+  pins.sort((a, b) => b.rounds - a.rounds)
 
   let span = 0
   for (let i = 0; i < pins.length; i++) {
@@ -616,9 +512,9 @@ export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app
   if (datesReliable) {
     const seq = []
     for (const r of rounds || []) {
-      if (!r.on || (share && r.private) || !byKey.has(r.clubKey)) continue
+      if (!r.on || !byKey.has(r.clubKey)) continue
       if (seq.length && seq[seq.length - 1].clubKey === r.clubKey) continue
-      seq.push({ roundId: r.id, clubKey: r.clubKey, on: r.on, short: names ? byKey.get(r.clubKey).short : null, private: r.private === true })
+      seq.push({ roundId: r.id, clubKey: r.clubKey, on: r.on, short: names ? byKey.get(r.clubKey).short : null })
     }
     // One stop per place in a row, every trip to another group of courses
     // kept while there are at most MAX_STOPS (else that many trips sampled
@@ -631,30 +527,7 @@ export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app
   const anchor = pins[0]
   let farthest = null
   let within25 = null
-  if (names && share) {
-    // In the shared film no club is the centre of the map (a line measured
-    // from the most played club reads as "home"): the two named courses
-    // farthest apart, in alphabetical order, and no "within 25 miles of"
-    // (verify round 3). The clubs on the most played club's spot of the
-    // whole map (within SAME_SPOT there; they share its name, which rule 2
-    // keeps) count as that club: the end line named a club in that spot,
-    // a few miles farther off, whose pin had no name of its own while the
-    // only name on it was the most played club's (review round 7)
-    let far = null
-    const xy = tourGeometry(pins, span <= REGIONAL_MILES ? 'regional' : 'national').xy
-    const onAnchor = (i) => i > 0 && Math.hypot(xy[i][0] - xy[0][0], xy[i][1] - xy[0][1]) < SAME_SPOT
-    const named = pins.filter((p, i) => p.short && !onAnchor(i))
-    for (let i = 0; i < named.length; i++) {
-      for (let j = i + 1; j < named.length; j++) {
-        const miles = haversineMiles(named[i], named[j])
-        if (!far || miles > far.miles) far = { a: named[i], b: named[j], miles }
-      }
-    }
-    if (far && far.miles >= 10) {
-      const [a, b] = [far.a, far.b].sort((x, y) => (x.short < y.short ? -1 : x.short > y.short ? 1 : 0))
-      farthest = { apart: true, fromShort: a.short, toShort: b.short, miles: Math.round(far.miles), fromKey: a.clubKey, clubKey: b.clubKey }
-    }
-  } else if (names && anchor.short) {
+  if (names && anchor.short) {
     let far = null
     for (const p of pins.slice(1)) {
       const miles = haversineMiles(anchor, p)
@@ -673,13 +546,12 @@ export function deriveMap(rounds, clubs, { datesReliable = true, audience = 'app
     scope: span <= REGIONAL_MILES ? 'regional' : 'national',
     span,
     pins,
-    stops: stops.map(({ private: priv, ...s }) => (share ? s : { ...s, private: priv })),
+    stops,
     captions: names && stops.length >= 2,
     labels: names,
-    mostPlayedKey: share ? null : anchor.clubKey,
+    mostPlayedKey: anchor.clubKey,
     farthest,
     within25,
-    private: !share && (pins.some((p) => p.privateOnly) || stops.some((s) => s.private)),
   }
 }
 
@@ -717,7 +589,6 @@ export function buildFilmData({ recap, wrap = null, username = null, today = nul
       rounds: [],
       monthRounds: months,
       totals: { rounds: r1.rounds || 0, holes: r1.holes || 0, shots: r1.strokes || 0 },
-      hbhShare: 0,
       best: bestFromV1(r1),
       holes: emptyHoles({ birdies: r1.birdies || 0, eagles: r1.eagles || 0, aces: r1.aces || 0, pars: r1.pars || 0 }),
       clubs: [],
@@ -726,7 +597,6 @@ export function buildFilmData({ recap, wrap = null, username = null, today = nul
       handicap: deriveHandicap({ recap: r1, wrap: null, year, today: day, rounds: [], lite: true }),
       map: null,
       datesReliable: false,
-      audience: 'app',
       toggles: null,
     }
   }
@@ -751,10 +621,6 @@ export function buildFilmData({ recap, wrap = null, username = null, today = nul
   const clubs = deriveClubs(wrap)
   const datesReliable = datesReliableFor(rounds)
   const joined = wrap.tenure?.joined_on
-  // More than 150 rounds: get_year_wrap keeps the newest 150, and which
-  // ones moves with a private round's day, so the shared film is the lite
-  // film made from v1's numbers (shareSafe.js)
-  const liteTwin = wrap.truncated === true ? buildFilmData({ recap, wrap: null, username, today: day }) : undefined
 
   return {
     year,
@@ -767,19 +633,15 @@ export function buildFilmData({ recap, wrap = null, username = null, today = nul
     rounds,
     monthRounds,
     totals,
-    hbhShare: rounds.length ? rounds.filter((r) => scoredCount(r) > 0).length / rounds.length : 0,
     best: bestFromV2(rounds, r1, wrap.tenure),
     holes: deriveHoles(rounds, courses),
     clubs,
     clubsTotal: Math.max(wrap.clubs_total || 0, clubs.length),
     states: deriveStates(clubs),
     handicap: deriveHandicap({ recap: r1, wrap, year, today: day, rounds, lite: false }),
-    map: deriveMap(rounds, clubs, { datesReliable, audience: 'app', names: true }),
+    map: deriveMap(rounds, clubs, { datesReliable, names: true }),
     datesReliable,
-    audience: 'app',
     toggles: null,
-    courses: Object.fromEntries(courses),
-    ...(liteTwin ? { liteTwin } : {}),
   }
 }
 

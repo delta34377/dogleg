@@ -1,8 +1,9 @@
-// planFilm(film, { audience, reducedMotion, exclude }) -> Plan
-// notInVideo(appPlan, sharePlan) -> Set<BeatId>
+// planFilm(film, { toggles, exclude }) -> Plan
 //
-// Chooses the beats of one audience's film (the audience filter already ran:
-// recap/audience.js), and gives each beat its variant, duration, timing, the
+// The one film (recap/switches.js): the golfer's switches go on the film's
+// data first (withSwitches), so every plan is made with them; the player
+// plays it, the poster is its last frame and the video encodes it. Then it
+// chooses the film's beats and gives each its variant, duration, timing, the
 // facts it shows (for the no-repeat rule), its caption (screen readers and
 // "Show as text") and `data`: the beat's view model, with every string final.
 // The beat modules (film/beats/*.js) only lay out and draw `data`.
@@ -10,7 +11,7 @@
 // Pure. Shapes: Plan and Beat in recap/contracts.js.
 
 import {
-  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAPS, DROP_ORDER, MAP_MAX_DUR, PHOTOS, WIPE, XF,
+  BEAT_DURATIONS, BEAT_ORDER, CANNOT_EXCLUDE, CAP, DEFAULT_TOGGLES, DROP_ORDER, MAP_MAX_DUR, PHOTOS, WIPE, XF,
 } from './contracts'
 import {
   BRAND, CELL, CTA_LINE, EYEBROW_BEST, EYEBROW_NINE, IN, OUT, PARS_UNIT, PAR_UNIT, SHOTS_UNIT, SHOT_UNIT, SITE,
@@ -18,7 +19,7 @@ import {
   captionCover, captionCoursesLite, captionCoursesOne, captionCoursesTiles, captionEnd, captionHandicap,
   captionMap, captionPars, captionShots, cellLabelOne, chartMonthLabel, coursesTitle, coverSubtitle, downArrow,
   farthestParts, farthestText, handicapLine, handle, holeCapsLabel, holeOfYearLine, includingAces, lowLabel, monthRowLabel,
-  moreCell, mostParsLine, oneCountLine, oneHolesLine, parYardsLine, privateHoleLine, replayCaption, roundLabel, shotsFooter,
+  moreCell, mostParsLine, oneCountLine, oneHolesLine, parYardsLine, replayCaption, roundLabel, shotsFooter,
   soFarLine, statesLine, tileCount, underParCell, underParUnit, watermarkLeft, within25Line,
 } from './copy'
 import { dayLabel, dayLong, formatCount, formatIndex, monthLong, monthOf, monthShort } from './format'
@@ -27,6 +28,7 @@ import { drawnStrokes } from './derive'
 import { planTour } from './mapTour'
 import { photoPool, photosCaption, photosTiming, pickPhotos } from './photos'
 import { printedInviteLink } from '../utils/invite'
+import { withSwitches } from './switches'
 
 const r2 = (v) => Math.round(v * 1000) / 1000
 
@@ -44,8 +46,8 @@ const watermark = (film) => ({ left: watermarkLeft(film.username, film.year), ri
 // A hole's mark in golf notation, from the round's own score and par there:
 // circle a birdie, double circle an eagle or better, square a bogey,
 // double square a double bogey or worse (film/notation.js). `notation` is
-// the best round's (BestInfo): 'marks', or 'none' for a private round in
-// the shared film and a round without its pars. Founder, 2026-12-04:
+// the best round's (BestInfo): 'marks', or 'none' for a round without its
+// pars. Founder, 2026-12-04:
 // bogeys too, whatever the round's score (the marks used to stop at
 // birdies past +9 on an 18, +5 on a nine; the big to-par and the par
 // totals still do: derive.js toParFor)
@@ -213,7 +215,6 @@ function planBest(film) {
     id: 'best',
     variant: card ? 'card' : 'nocard',
     settle,
-    private: hero.private === true,
     facts,
     heroFact: `score:${hero.id}`,
     caption: captionBest({
@@ -265,20 +266,14 @@ export function birdieTiming(cells) {
 // The unit for each count on the way up, one per cell landing: the cells
 // landed so far, as B4 names them ("1 birdie", "2 birdies", then "3
 // birdies & eagles" once an eagle has landed); the "+N more" cell adds the
-// rest. `hidePrivate` (the share film, when the year mixes kinds): a private
-// round's cell counts as a birdie on the way up, so the moment the unit
-// changes never tells which private hole was the eagle (Privacy 3.6: a
-// private round's birdies show by hole number only); the true unit comes
-// with the last cell. (A year of one kind names that kind all the way: it
-// says nothing about any one cell.)
-export function countUnits(cells, { hidePrivate = false } = {}) {
+// rest.
+export function countUnits(cells) {
   const c = { birdies: 0, eagles: 0, aces: 0 }
   const out = []
   for (const cell of cells) {
     if (cell.more) break
-    const kind = hidePrivate && cell.private ? 'birdie' : cell.kind
-    if (kind === 'ace') c.aces += 1
-    else if (kind === 'eagle') c.eagles += 1
+    if (cell.kind === 'ace') c.aces += 1
+    else if (cell.kind === 'eagle') c.eagles += 1
     else c.birdies += 1
     out.push(underParUnit(c))
   }
@@ -317,28 +312,20 @@ function planBirdies(film) {
   const n = underPar.length
   if (n >= 1) {
     const hero = underPar[heroIndex ?? 0]
-    // Shared, a private hole of the year says what it was, never its par
-    // ("Birdie", not "Birdie on a par 4"; final pass round 3)
-    const bare = film.audience === 'share' && hero.private === true
-    const line = bare ? privateHoleLine(hero) : holeOfYearLine(hero)
+    const line = holeOfYearLine(hero)
     const unit = underParUnit(counts)
     const including = includingAces(counts)
     const facts = [`underpar:${n}`]
     if (n === 1) {
-      // Shared, one private hole: "1 birdie" already says what it was, so
-      // no line under it ("1 birdie ... Birdie" read twice; final pass
-      // round 4); an albatross still says so (its unit is "eagle")
-      const shown = bare && !(hero.kind === 'eagle' && hero.albatross === true) ? null : line
       facts.push(`hole:${hero.roundId}:${hero.slot}`)
-      if (shown) facts.push(`holeline:${shown}`)
+      if (line) facts.push(`holeline:${line}`)
       return {
         id: 'birdies',
         variant: 'one',
         settle: 3.8,
-        private: hero.private === true && !!(hero.clubShort || hero.month),
         facts,
         heroFact: `underpar:${n}`,
-        caption: captionBirdies({ n, unit, line: shown }),
+        caption: captionBirdies({ n, unit, line }),
         data: {
           n,
           nText: '1',
@@ -348,19 +335,15 @@ function planBirdies(film) {
           hole: String(hero.hole),
           kind: hero.kind,
           albatross: hero.albatross === true,
-          line1: shown,
-          line2: bare ? null : oneLine2(line, hero),
+          line1: line,
+          line2: oneLine2(line, hero),
           line3: hero.month ? monthLong(hero.month) : null,
           yards: Number.isInteger(hero.yards) ? hero.yards : null,
           watermark: watermark(film),
         },
       }
     }
-    // Shared, a private birdie in a year of birdies only: the line would be
-    // "Birdie" under "2 birdies" (and "2 birdies. Birdie." read out), so
-    // there is none; "Eagle", "Albatross" and "Hole in one" still say what
-    // it was (final pass round 5)
-    const gridLine = bare && hero.kind === 'birdie' && unit === 'birdies' ? null : line
+    const gridLine = line
     const variant = n <= 6 ? 'few' : 'grid'
     // More than 20: 19 cells and '+N more'. The hole of the year is always
     // one of the 19 (the first 18 and it, still in round order), so the
@@ -376,21 +359,17 @@ function planBirdies(film) {
       month: n <= 12 && h.month ? monthShort(h.month) : null,
       hero: h === hero,
       kind: h.kind,
-      private: h.private === true,
     }))
     if (n > 20) cells.push({ more: moreCell(n - 19) })
     drawn.forEach((h) => facts.push(`hole:${h.roundId}:${h.slot}`))
     if (gridLine) facts.push(`holeline:${gridLine}`)
     const yardsSuffix = gridLine && variant === 'few' && Number.isInteger(hero.yards) && !/yard/.test(gridLine) ? ` · ${hero.yards} yards` : null
     const timing = birdieTiming(cells.length)
-    // (a year of more than one kind: "birdies & eagles")
-    const mixedKinds = [counts.birdies, counts.eagles, counts.aces].filter((k) => k > 0).length > 1
     return {
       id: 'birdies',
       variant,
       dur: timing.dur,
       settle: r2(timing.settle),
-      private: cells.some((c) => c.private && (c.club || c.month)),
       facts,
       heroFact: `underpar:${n}`,
       caption: captionBirdies({ n, unit, line: gridLine }),
@@ -398,7 +377,7 @@ function planBirdies(film) {
         n,
         nText: formatCount(n),
         unit,
-        units: countUnits(cells, { hidePrivate: film.audience === 'share' && mixedKinds }),
+        units: countUnits(cells),
         including,
         cells,
         line: gridLine,
@@ -408,20 +387,17 @@ function planBirdies(film) {
     }
   }
   if (counts.pars >= 5 && parsRows.length) {
-    // One club down three rows reads as a list, not a grid (and, shared, as
-    // "where he plays lately"): ROUND n on every row then. Shared,
-    // a private round's row has no name, so with one of them every row is
-    // ROUND n (a club's name over ROUND 4 read oddly; final pass round 3)
+    // One club down three rows reads as a list, not a grid (and as "where
+    // he plays lately"): ROUND n on every row then. With course names off
+    // every row is ROUND n
     const perLabel = new Map()
     parsRows.forEach((p) => { if (p.label) perLabel.set(p.label, (perLabel.get(p.label) || 0) + 1) })
     const named = ![...perLabel.values()].some((k) => k >= 3)
-      && !(film.audience === 'share' && parsRows.some((p) => p.private))
-    const rows = parsRows.map((p) => ({ label: (named && p.label) || roundLabel(p.roundNo), pars: Math.min(18, p.pars), private: p.private === true }))
+    const rows = parsRows.map((p) => ({ label: (named && p.label) || roundLabel(p.roundNo), pars: Math.min(18, p.pars) }))
     return {
       id: 'birdies',
       variant: 'pars',
       settle: 3.8,
-      private: named && parsRows.some((p) => p.private && p.label),
       facts: [`pars:${counts.pars}`, ...parsRows.map((p) => `parsrow:${p.roundId}`)],
       heroFact: `pars:${counts.pars}`,
       caption: captionPars(counts.pars),
@@ -431,7 +407,7 @@ function planBirdies(film) {
         unit: PARS_UNIT,
         unitOne: PAR_UNIT,
         mostLine: mostParsInRound ? mostParsLine(mostParsInRound) : null,
-        rows: rows.map(({ label, pars }) => ({ label, pars })),
+        rows,
         watermark: watermark(film),
       },
     }
@@ -474,10 +450,9 @@ function planCourses(film) {
   }
   const n = film.clubsTotal
   if (n >= 2) {
-    const visible = film.clubs.filter((c) => !c.privateOnly || film.audience !== 'share')
-    const shownClubs = n > 12 ? visible.slice(0, 11) : visible.slice(0, 12)
-    // Share, every club private-only: no tile, no state, only the title on an
-    // empty frame for 6 s. Leave the part out (the end card still counts them)
+    const shownClubs = n > 12 ? film.clubs.slice(0, 11) : film.clubs.slice(0, 12)
+    // (no club list at all: no tile, no state, only the title on an empty
+    // frame for 6 s. Leave the part out; the end card still counts them)
     if (shownClubs.length === 0) return null
     // One row of the list per club: its name, its rounds ("14 rounds") and,
     // as a number, the length of its bar (the club's holes are no longer
@@ -499,7 +474,6 @@ function planCourses(film) {
       id: 'courses',
       variant: 'tiles',
       settle: r2(timing.settle),
-      private: shownClubs.some((c) => c.privateOnly),
       facts,
       heroFact: `clubs:${n}`,
       caption: captionCoursesTiles({
@@ -536,7 +510,6 @@ function planCourses(film) {
       id: 'courses',
       variant: 'one',
       settle: r2(oneTiming(h).settle),
-      private: c.privateOnly === true,
       facts,
       heroFact: facts[0],
       caption: captionCoursesOne({ title, stateCode: stateText ? c.state : null, titleIsState, h, yards }),
@@ -590,7 +563,6 @@ function planMap(film) {
     variant: m.scope,
     dur: tour.dur,
     settle: r2(tour.endAt + 0.4),
-    private: m.private === true,
     facts,
     heroFact: `map:${m.pins.length}`,
     caption: captionMap({ states: film.states, farthest: m.farthest, within25: m.farthest ? null : m.within25 }),
@@ -622,40 +594,17 @@ const dayNumber = (s) => {
   return Date.UTC(y, mo - 1, d) / 86400000
 }
 
-const monthNumber = (ym) => {
-  const [y, m] = String(ym).split('-').map(Number)
-  return y * 12 + (m - 1)
-}
-const pointMonth = (p) => (p.on ? monthOf(p.on) : Number(String(p.month).slice(5, 7)) || null)
-
-// Where each chart point sits across the box, 0 (first) to 1 (last). The
-// app film places points by day (SPEC 2.7). The share film knows only each
-// point's month (audience.js): a month's points are spread evenly across
-// it, and the 1 January start sits at the year's left edge, so nothing a
-// viewer measures off the video gives back the day of a round (or its
-// weekday). Months are absolute, so a January film day after the year
-// still sits after December.
+// Where each chart point sits across the box, 0 (first) to 1 (last), by
+// its day (SPEC 2.7): the 1 January start, then the index after each day
+// with a rated round, then the film's day. A January film day after the
+// year still sits after December.
 export function chartXs(series) {
   const n = series.length
   if (n < 2) return series.map(() => 0)
-  if (series.every((p) => typeof p.on === 'string')) {
-    const d0 = dayNumber(series[0].on)
-    const span = Math.max(1, dayNumber(series[n - 1].on) - d0)
-    return series.map((p) => (dayNumber(p.on) - d0) / span)
-  }
-  const perMonth = new Map()
-  series.forEach((p) => { if (!p.start) perMonth.set(p.month, (perMonth.get(p.month) || 0) + 1) })
-  const seen = new Map()
-  const pos = series.map((p) => {
-    const m = monthNumber(p.month)
-    if (p.start) return m
-    const j = seen.get(p.month) || 0
-    seen.set(p.month, j + 1)
-    return m + (j + 0.5) / perMonth.get(p.month)
-  })
-  if (!pos.every(Number.isFinite)) return series.map((_, i) => i / (n - 1))
-  const span = Math.max(1e-6, pos[n - 1] - pos[0])
-  return pos.map((v) => (v - pos[0]) / span)
+  const days = series.map((p) => dayNumber(p.on))
+  if (!days.every(Number.isFinite)) return series.map((_, i) => i / (n - 1))
+  const span = Math.max(1, days[n - 1] - days[0])
+  return days.map((d) => (d - days[0]) / span)
 }
 
 function planHandicap(film) {
@@ -679,8 +628,8 @@ function planHandicap(film) {
       lowIdx,
       startLabel: formatIndex(h.start),
       endLabel: formatIndex(h.end),
-      firstMonth: chartMonthLabel(pointMonth(h.series[0])),
-      lastMonth: chartMonthLabel(pointMonth(h.series[h.series.length - 1])),
+      firstMonth: chartMonthLabel(monthOf(h.series[0].on)),
+      lastMonth: chartMonthLabel(monthOf(h.series[h.series.length - 1].on)),
       lowLabel: showLow ? lowLabel(h.low) : null,
     }
   }
@@ -743,10 +692,8 @@ export function endCells(film, beats) {
     if (film.totals.shots > 0) add(CELL.SHOTS, formatCount(film.totals.shots))
   }
   if (rounds >= 3 && cells.length < 4) add(CELL.ROUNDS, formatCount(rounds))
-  // (the golfer's own film only: a Dogleg Score moves with a private
-  // round's day or course, so the shared film has none. shareSafe.js
-  // already drops every chip and score; this is a second lock)
-  if (film.audience !== 'share' && cells.length < 2 && best && best.data.chip) {
+  // (the best round's Dogleg Score, when the card would be nearly empty)
+  if (cells.length < 2 && best && best.data.chip) {
     const dog = film.best.hero.dog
     if (Number.isFinite(dog)) add(CELL.DOGLEG_SCORE, dog.toFixed(1))
   }
@@ -792,10 +739,9 @@ function planEnd(film, beats) {
 // before the end card: small prints around the page, oldest first, and the
 // best round's photo as the big print in the middle with its score, "Best
 // round" and its day (the best round part's own words). No course name is
-// ever drawn, so "Course names" changes nothing here. The film it is
-// planned from decides which photos may show (recap/photos.js): the share
-// film has only photos of rounds that aren't private, none with "Photos"
-// off. How many photos (`n`, at most PHOTOS.max) comes from fitPhotos.
+// ever drawn, so "Course names" changes nothing here. Every round's photo
+// may show (private rounds' too: recap/photos.js), none with "Photos" off.
+// How many photos (`n`, at most PHOTOS.max) comes from fitPhotos.
 
 function planPhotos(film, pool, n) {
   const picked = pickPhotos(pool, { max: n })
@@ -815,7 +761,6 @@ function planPhotos(film, pool, n) {
     variant: 'pile',
     dur: timing.dur,
     settle: timing.settle,
-    private: picked.some((r) => r.private === true),
     facts,
     heroFact: `photos:${items.length}`,
     // (the photos it will show; prepare says it again from the photos that
@@ -835,7 +780,7 @@ function planPhotos(film, pool, n) {
 // is planned (and after DROP_ORDER, which it is not in): it never pushes
 // another part out or makes one shorter, and without it the film is exactly
 // as it was. Up to PHOTOS.max photos (photos.js pickPhotos). The longest
-// film there can be still has room for all nine (contracts.js CAPS: 51.85 s
+// film there can be still has room for all nine (contracts.js CAP: 51.85 s
 // without the part, 57.35 s with it), so the fewer-photos steps below never
 // run with today's lengths: they only keep the cap should a part grow
 // later. With fewer than PHOTOS.min photos that fit, no part.
@@ -879,38 +824,34 @@ function retime(beats) {
   return last ? r2(last.start + last.dur) : 0
 }
 
-export function planFilm(film, { audience = 'app', reducedMotion = false, exclude = [] } = {}) {
+// `toggles`: the golfer's four switches (all on by default); `exclude`:
+// parts left out because they can't be drawn (FilmView)
+export function planFilm(data, { toggles = DEFAULT_TOGGLES, exclude = [] } = {}) {
   const blocked = (exclude || []).filter((id) => CANNOT_EXCLUDE.includes(id))
   if (blocked.length) throw cannotExclude(blocked)
   const skip = new Set(exclude || [])
-  const aud = audience === 'share' ? 'share' : 'app'
-  // The privacy boundary: a share plan (video, poster, preview) can only be
-  // made from a film that went through forAudience(film, 'share', toggles)
-  if (aud === 'share' && film.audience !== 'share') {
-    const err = new Error('A share plan needs the share film (forAudience)')
-    err.name = 'NotShareFilm'
-    throw err
-  }
+  // The switches first: nothing below ever sees what one turned off
+  const film = withSwitches(data, toggles)
 
   let beats = []
   for (const id of BEAT_ORDER) {
     // (the photos part is fitted last, into the room left: fitPhotos)
     if (id === 'end' || id === 'photos' || skip.has(id)) continue
-    const b = BUILDERS[id](film, aud)
+    const b = BUILDERS[id](film)
     if (!b) continue
     b.dur = durationOf(b)
     beats.push(b)
   }
   // B2's line ("8 rounds in 5 months") is fully in from 4.9 s; the best
   // round's wipe holds the part at full alpha until WIPE into B3. With
-  // another part next (the lite film's share has no best round and goes on
-  // to the handicap) it faded out WIPE sooner, after about 1.25 s: the part
-  // then runs WIPE longer, so the line reads as long either way (review of
-  // the share-safe rule, round 1). (The best round part is never dropped.)
+  // another part next (a lite film with no best round goes on to the
+  // handicap) it faded out WIPE sooner, after about 1.25 s: the part then
+  // runs WIPE longer, so the line reads as long either way. (The best
+  // round part is never dropped.)
   const shotsAt = beats.findIndex((b) => b.id === 'shots')
   if (shotsAt >= 0 && beats[shotsAt + 1]?.id !== 'best') beats[shotsAt].dur = r2(beats[shotsAt].dur + WIPE)
   const endDur = BEAT_DURATIONS.end.default
-  const cap = CAPS[aud]
+  const cap = CAP
   let total = retime([...beats, { dur: endDur }])
   for (const id of DROP_ORDER) {
     if (total <= cap + 1e-9) break
@@ -937,93 +878,18 @@ export function planFilm(film, { audience = 'app', reducedMotion = false, exclud
     facts: b.facts,
     heroFact: b.heroFact,
     caption: b.caption,
-    appOnly: false,
-    private: aud === 'app' ? b.private === true : false,
     data: b.data,
   }))
 
-  const toggles = aud === 'share' ? (film.toggles || null) : null
   return {
-    audience: aud,
     year: film.year,
     lite: film.lite === true,
-    reducedMotion: reducedMotion === true,
     beats,
     total,
     captions: beats.map((b) => b.caption),
-    toggles,
-    signature: JSON.stringify({
-      audience: aud,
-      lite: film.lite === true,
-      beats: beats.map((b) => `${b.id}:${b.variant}`),
-      toggles,
-    }),
+    // the switches it was made with
+    toggles: film.toggles,
   }
-}
-
-// What the handicap beat says: its kind, number, line and the chart's
-// labels. The shared one can say something else (audience.js shareHandicap:
-// without a 1 January index it is a first handicap), and the golfer must
-// not find that out from the video (final pass round 4).
-// What the shared chart simply leaves out is not counted, as elsewhere in
-// the film (the course names a switch takes off a beat are no chip either):
-// its points (the shared chart's month-end points are the same season at a
-// coarser step, with the same labels) and the season low (the shared film
-// has none, final pass round 5; counting it would mark nearly every chart
-// with a low). A shared chart that states another start, end or month
-// still counts.
-const handicapSays = (b) => JSON.stringify([
-  b.variant, b.caption, b.data.big, b.data.unit, b.data.line,
-  b.data.chart ? [b.data.chart.startLabel, b.data.chart.endLabel, b.data.chart.firstMonth, b.data.chart.lastMonth] : null,
-])
-
-// What the end card says: its cells (label, number, the small ↓ change).
-// The shared one can differ: a first handicap without the app film's
-// "↓7.0", no HANDICAP cell with "Your handicap" off, no Dogleg Score
-// (final pass round 5; since the share-safe rule, never one), only the
-// courses with public rounds
-const endSays = (b) => JSON.stringify((b.data.cells || []).map((c) => [c.label, c.value, c.extra ?? null]))
-
-// What the best round says: its eyebrow, score, to-par, milestone tag,
-// date and Dogleg Score chip. The shared one's tag is only what its score
-// says (shareSafe.js: never a badge's "First time under 80", "Personal
-// best" or "Course best"), so the golfer is told when the video says
-// another one; a public best round keeps its date in every share, so a
-// shared best round without the app's date (another round, or one shared
-// with its score alone) is told too. The shared one never has a Dogleg
-// Score chip, so a best round part that shows one in the app is marked
-// too: the end card's DOGLEG SCORE cell already was, and a golfer who
-// checks the marks should learn that the video leaves it out (review of
-// the share-safe rule, round 1). The course a switch takes off doesn't
-// count
-const bestSays = (b) => JSON.stringify([b.data.eyebrow, b.data.score, b.data.toPar, b.data.tag, b.data.date, b.data.chip ?? null])
-
-// What the photos part shows: which photos (and their months), and the big
-// print's score, words and day. A shared part of other photos (a private
-// round's left out, fewer photos in a shorter video) is told
-const photosSays = (b) => JSON.stringify([b.data.items.map((i) => [i.id, i.month, i.best]), b.data.best])
-
-// App beats the golfer won't see in the video, or will see differently:
-// app-only, a private detail (the photos part: a private round's photo),
-// not in the share plan at all (the photos part with "Photos" off), drawn
-// another way there (another variant: a year of more than 150 rounds shares the
-// lite film's shots part, every block the year's average, where the app
-// stacks its newest 150 rounds; review of the share-safe rule, round 1),
-// or a handicap beat, a best round or an end card that says something
-// else there
-export function notInVideo(appPlan, sharePlan) {
-  const shared = new Map((sharePlan?.beats || []).map((b) => [b.id, b]))
-  const out = new Set()
-  for (const b of appPlan?.beats || []) {
-    const s = shared.get(b.id)
-    if (b.appOnly || b.private || !s) out.add(b.id)
-    else if (b.variant !== s.variant) out.add(b.id)
-    else if (b.id === 'handicap' && handicapSays(b) !== handicapSays(s)) out.add(b.id)
-    else if (b.id === 'best' && bestSays(b) !== bestSays(s)) out.add(b.id)
-    else if (b.id === 'end' && endSays(b) !== endSays(s)) out.add(b.id)
-    else if (b.id === 'photos' && photosSays(b) !== photosSays(s)) out.add(b.id)
-  }
-  return out
 }
 
 export default planFilm

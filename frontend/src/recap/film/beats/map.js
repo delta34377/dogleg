@@ -1,4 +1,4 @@
-// The map (8.0-11.5 s, both audiences when it has 2+ pins): the courses of
+// The map (8.0-11.5 s, when it has 2+ pins): the courses of
 // the year on a map of the lower 48 (or of their region), then the season
 // replayed in date order, an arc from each course to the next, and one line
 // about distance. A camera (recap/mapTour.js) draws each arc where it reads:
@@ -6,8 +6,8 @@
 // of nearby courses it belongs to (or the two groups it joins), and comes
 // back to the whole map for the end line (founder feedback round 1: trips
 // between nearby clubs drew lines too short to see).
-// In the shared film every pin is the same size (no "home" spot); labels,
-// dated replay captions and the end line need course names on.
+// The most played club's pin is bigger and ringed; labels, dated replay
+// captions and the end line need course names on (recap/switches.js).
 //
 // Basemap: film/usStates.json, generated once from us-atlas 3.0.1
 // states-10m.json (US Census Bureau boundaries; us-atlas is ISC licensed,
@@ -70,8 +70,8 @@ export const crossings = (box, lines) => lines.filter((pts) => crossesLine(box, 
 //    PIN_AIR: a name on a pin's row, beside it, reads as that pin's name;
 //    verify round 2, `levelWith`). With no such place the name is left out
 //    (the replay's caption or the end line names the club).
-// 2. The most played club (the first pin, `keepFirst`: the app film's
-//    ringed pin, the anchor of "Farthest from ...") is named on the whole
+// 2. The most played club (the first pin, `keepFirst`: the film's ringed
+//    pin, the anchor of "Farthest from ...") is named on the whole
 //    map: it is placed first, so another name gives way to it, and where
 //    every place next to its pin lies over a line of its own it takes the
 //    one fewest of them cross, on a tag. Only where no place is next to its
@@ -93,9 +93,7 @@ export const crossings = (box, lines) => lines.filter((pts) => crossesLine(box, 
 //    orders the whole map's pins so), named where 1 to 4 allow. Under the
 //    end line, one left unnamed has no other club's name on its spot or
 //    over or under its pin (`endLabels`, as rule 3 for a bare ring; the
-//    most played club's name stays), and the shared film's end line never
-//    names a club on the most played club's spot but that club
-//    (derive.js).
+//    most played club's name stays).
 // Within those: a name never touches another name, a pin's ring (r 9) or
 // the map's edge; on the land map (`strict`) it keeps LABEL_GAP from the
 // names placed, while a close-up's card takes a place nearer than that
@@ -127,7 +125,7 @@ export const levelWith = (xy, b) => {
 export const ownLines = (xy, lines) => lines.filter((pts) => pts.length > 1
   && [pts[0], pts[pts.length - 1]].some((q) => Math.hypot(q[0] - xy[0], q[1] - xy[1]) < 10))
 // Pins closer than this on screen are one spot: they share one name
-// (mapTour.js, where the shared film's end line uses it too)
+// (mapTour.js)
 export { SAME_SPOT }
 // The places a name of width w can take round a pin at [x, y] (the app's
 // most played pin, `big`, is ringed wider), its text's anchor and its box
@@ -658,8 +656,8 @@ const mapBeat = {
       faded(ctx, base, out(seg(t, 0, 0.8)) * land, () => {
         // A resting camera's borders come from the layer cache; a moving
         // one's are drawn. The layer is keyed by the view it paints, never
-        // by its place in this film's tour: the app film and the share film
-        // share the cache, and their tours can differ at the same index
+        // by its place in this film's tour: a film made again after a switch
+        // shares the cache, and its tour can differ at the same index
         const layer = cam.at !== null && prep.layers
           ? prep.layers.get(`${p.layerKey}:${viewKey(view)}`, ctxScale(ctx), 360, 640, (lctx) => paintBorders(lctx, p.rings, view, d.scope))
           : null

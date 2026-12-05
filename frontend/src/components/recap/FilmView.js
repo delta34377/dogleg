@@ -1,7 +1,7 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { buildFilmData } from '../../recap/derive'
-import { forAudience, listShareToggles, shareHandicap } from '../../recap/audience'
-import { planFilm, notInVideo as notInVideoOf } from '../../recap/plan'
+import { listSwitches, withSwitches } from '../../recap/switches'
+import { planFilm } from '../../recap/plan'
 import { formatIndex, localDateString, monthShort } from '../../recap/format'
 import { loadFilmAssets } from '../../recap/film/fonts'
 import { loadBasemap, prepareFilm } from '../../recap/film/prepare'
@@ -12,42 +12,47 @@ import { renderPoster } from '../../recap/film/poster'
 import { probeVideo, exportFilm, preloadEncoder } from '../../recap/film/exportFilm'
 import { entryTime } from '../../recap/film/timeline'
 import { BEAT_ORDER, CANNOT_EXCLUDE, DEFAULT_TOGGLES } from '../../recap/contracts'
+import { CELL, EYEBROW_BEST, EYEBROW_NINE } from '../../recap/copy'
 import { buildShortInviteUrl } from '../../utils/invite'
 import { SITE_ORIGIN } from '../../utils/siteUrl'
 import { reportError } from '../../utils/monitoring'
 import { trackEvent } from '../../utils/track'
 import FilmPlayer from './FilmPlayer'
 import EndScreen from './EndScreen'
-import { shareSafeRecap } from '../../recap/shareSafe'
-import StoryFallback, { drawRecapImage, canvasToBlob } from './StoryFallback'
+import StoryFallback, { drawRecapImage, canvasToBlob, storyPicture } from './StoryFallback'
 
 // The year film's conductor (SPEC 5.2-5.8, build plan 3.8 and 3.9).
 //
-// It builds the film data once (recap/derive.js), then two plans from it:
-//   the app plan    what the golfer watches here (private details included,
-//                   marked "Not in your video");
-//   the share plan  what the video and the poster show, through the privacy
-//                   boundary (recap/audience.js) and the golfer's four
-//                   switches (Course names, Map, Your handicap, Photos).
-// Each plan is prepared (fonts, the logo, measured text) and validated: a
-// part that can't draw is dropped and the plan made again; if the cover or
-// the end card can't draw, or anything else in the engine fails (or takes
-// more than 8 s), the golfer gets the v1 story instead (StoryFallback), and
-// Sentry gets the error. Nothing here ever leaves a spinner or a frozen
-// frame.
+// ONE FILM (founder, 2026-12-05): what the golfer watches here is exactly
+// what the video and the poster show. The film data is built once
+// (recap/derive.js), and one plan is made from it with the golfer's four
+// switches (Course names, Map, Your handicap, Photos; recap/switches.js),
+// then prepared once (fonts, the logo, measured text, the photos) and
+// validated. That one { plan, prep } is what the player plays, what the
+// poster is drawn from (its last frame, recap/film/poster.js) and what the
+// MP4 encodes (recap/film/exportFilm.js). Private rounds are in it like any
+// other round.
 //
-// The poster is the share film's last frame (recap/film/poster.js), drawn
-// in an idle moment after the film starts, and again after every switch.
-// The MP4 (recap/film/exportFilm.js) is made only once the end screen is
-// open, only when the video switch is on (wrap.settings.video), never for
-// the lite film, and only after a quick check that this phone can encode
-// H.264 and share a file (probeVideo). The poster and the video are never
-// drawn at the same time (one job queue). Any failure falls back to the
-// poster on its own: an unsupported phone, an encoder error, a stall (no
-// progress for 8 s), a part that can't draw (dropped, then made again), or
-// the phone locking while it works (made again when it comes back, up to
-// twice). While "Preview what friends see" or "Watch again" plays, the
-// encode waits.
+// A switch on the end screen makes the film again (rebuild): a new plan,
+// prepared again, a new poster, and the video made again; "Watch again"
+// plays that new film (and waits for it while it is being made). A part
+// that can't draw (in the player, the poster or the video) is dropped from
+// the one film, and the film made again without it; if the cover or the end
+// card can't draw, or anything else in the engine fails (or takes more than
+// 8 s), the golfer gets the v1 story instead (StoryFallback), and Sentry
+// gets the error. Nothing here ever leaves a spinner or a frozen frame.
+//
+// The poster is drawn in an idle moment after the film starts (or, when the
+// end screen opens first, before the video), and again after every
+// rebuild. The MP4 is made only once the end screen is open,
+// only when the video switch is on (wrap.settings.video), never for the
+// lite film, and only after a quick check that this phone can encode H.264
+// and share a file (probeVideo). The poster and the video are never drawn
+// at the same time (one job queue). Any failure falls back to the poster on
+// its own: an unsupported phone, an encoder error, a stall (no progress for
+// 8 s), a part that can't draw (dropped, then made again), or the phone
+// locking while it works (made again when it comes back, up to twice).
+// While "Watch again" plays, the encode waits.
 
 const PREPARE_CAP_MS = 8000
 // The photos part's prepare waits for its photos no longer than this before
@@ -111,24 +116,57 @@ export function fallbackHandicapTile(handicap, on) {
   return { label: 'HANDICAP', value: formatIndex(h.end), sub }
 }
 
-// The tile from the handicap as the shared film has it (audience.js
-// shareHandicap), never the app film's: without a 1 January index the app
-// film's start is the first rated day's index, which moves with a private
-// round's day (final pass round 4)
-export function shareHandicapTile(film, on) {
-  return fallbackHandicapTile(film?.handicap ? shareHandicap(film.handicap, film.year, true) : null, on)
-}
-
-// The picture that stands in for the film's (the poster's fallback, the v1
-// story's picture after any engine failure): shareSafeRecap
-// (recap/shareSafe.js), so it shows nothing a private round's day or course
-// could change (no WEEK STREAK, BADGES or BEST DOGLEG SCORE tile; the best
-// round, its to-par only when it isn't private, the birdies and the courses
-// with public rounds only from the film's rounds, never without them or in
-// a year of more than 150 rounds), follows "Your handicap" and says what
-// the film says about it
-export function standInShare(film, recap, handicapOn = true) {
-  return shareSafeRecap(recap, { film, handicap: film ? shareHandicapTile(film, handicapOn) : undefined })
+// The picture that stands in for the film's poster when its last frame
+// can't be drawn (v1's share card, StoryFallback drawRecapImage). It says
+// what the film's end card says (endCells, plan.js), never more: `plan` is
+// the film's plan and `film` its data with the same switches
+// (withSwitches(data, plan.toggles)).
+//   year, rounds, holes, strokes   the film's totals;
+//   courses   the film's course count, when the end card has COURSES;
+//   best      the best round part's score and its to-par as the film shows
+//             it, labelled as the end card labels it (BEST ROUND, BEST
+//             NINE, MY ROUND); none without the part;
+//   handicap  the film's reading (fallbackHandicapTile), only when the film
+//             has its handicap part ("Your handicap" on);
+//   birdies   the end card's under-par count: with its eagles and holes in
+//             one (the lite film: v1's birdies alone, as its end card);
+//   Dogleg Score   only when the end card has its DOGLEG SCORE cell.
+// Never a name, a date, reactions, badges or weeks in a row (the film never
+// shows them).
+export function filmPicture(plan, film) {
+  const beats = plan?.beats || []
+  const best = beats.find((b) => b.id === 'best')
+  const end = beats.find((b) => b.id === 'end')
+  const cells = end?.data?.cells || []
+  const has = (label) => cells.some((c) => c.label === label)
+  const totals = film?.totals || {}
+  const c = film?.holes?.counts || {}
+  const under = film?.lite ? (c.birdies || 0) : (film?.holes?.underPar?.length || 0)
+  const n = (v) => (Number.isInteger(v) && v > 0 ? v : 0)
+  const eyebrow = best?.data?.eyebrow
+  const dog = cells.find((x) => x.label === CELL.DOGLEG_SCORE)
+  return Object.freeze({
+    picture: true,
+    year: film?.year ?? plan?.year,
+    rounds: n(totals.rounds),
+    holes: n(totals.holes),
+    strokes: n(totals.shots),
+    courses: has(CELL.COURSES) ? n(film?.clubsTotal) : 0,
+    best: best ? Object.freeze({
+      score: best.data.score,
+      toPar: best.data.toPar || null,
+      label: eyebrow === EYEBROW_BEST ? CELL.BEST_ROUND : eyebrow === EYEBROW_NINE ? CELL.BEST_NINE : CELL.MY_ROUND,
+    }) : null,
+    handicap: null,
+    handicapTile: beats.some((b) => b.id === 'handicap') ? fallbackHandicapTile(film?.handicap, true) : false,
+    birdies: under >= 1 ? n(c.birdies) : 0,
+    eagles: under >= 1 && !film?.lite ? n(c.eagles) + n(c.aces) : 0,
+    aces: under >= 1 && !film?.lite ? n(c.aces) : 0,
+    dogleg: dog ? Object.freeze({ label: CELL.DOGLEG_SCORE, value: dog.value }) : null,
+    reactions: 0,
+    badges: 0,
+    streak: 0,
+  })
 }
 
 // The photos part's caption, said again from the photos that loaded
@@ -158,12 +196,11 @@ export function warmFilmAssets() {
   }
 }
 
-// Start loading the photos part's photos (the golfer's own film's, which
-// holds the shared film's too unless a private round's was swapped in);
-// never throws
+// Start loading the photos part's photos (the film's, as planned with
+// every switch on); never throws
 export function warmFilmPhotos(makePlan) {
   try {
-    const photos = makePlan('app').beats.find((b) => b.id === 'photos')
+    const photos = makePlan().beats.find((b) => b.id === 'photos')
     if (photos) warmPhotos(photos.data.items)
   } catch {
     // the film itself reports any planning failure
@@ -228,31 +265,38 @@ function Preparing({ year, onClose }) {
   )
 }
 
+// The part that now follows a dropped one, in a plan made without it
+function following(plan, beatId) {
+  const order = BEAT_ORDER.indexOf(beatId)
+  const at = plan.beats.findIndex((b) => BEAT_ORDER.indexOf(b.id) > order)
+  return Math.max(0, at)
+}
+
+// The switches a dropped part takes away (the switch would change nothing)
+const SWITCH_OF = Object.freeze({ map: 'map', handicap: 'handicap', photos: 'photos' })
+
 function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playOnceRef = null, storyShareRef = null }) {
   const reducedMotion = useMemo(prefersReducedMotion, [])
   const link = useMemo(() => buildShortInviteUrl(username, 'recap') || SITE_ORIGIN, [username])
 
   // phase: loading | film (the player) | end (the end screen)
   const [phase, setPhase] = useState('loading')
-  const [app, setApp] = useState(null) // { plan, prep }
-  const [sharePlanned, setSharePlanned] = useState(null) // the share plan as planned (prep pending)
-  const [share, setShare] = useState(null) // { plan, prep }, prepared and validated
+  const [ready, setReady] = useState(null) // the one film as it stands: { plan, prep, gen }, null while it is made again
+  const [planned, setPlanned] = useState(null) // the last plan made (prep pending): the poster's words meanwhile
   const [toggles, setToggles] = useState(() => ({ ...DEFAULT_TOGGLES }))
   const [listed, setListed] = useState({ courseNames: false, map: false, handicap: false, photos: false })
   const [poster, setPoster] = useState({ status: 'pending', blob: null, url: null })
   const [video, setVideo] = useState({ status: 'off', progress: 0, file: null, res: null })
-  const [player, setPlayer] = useState(null) // { mode, plan, prep, startAt, key }
-  const [previewWaiting, setPreviewWaiting] = useState(false)
+  const [player, setPlayer] = useState(null) // { plan, prep, startAt, key }
+  const [replayWaiting, setReplayWaiting] = useState(false)
 
   const mountedRef = useRef(true)
   const filmRef = useRef(null)
   const assetsRef = useRef(null)
-  const appExcludeRef = useRef(new Set())
-  const shareExcludeRef = useRef(new Set())
+  const excludeRef = useRef(new Set())
   const reportedRef = useRef(new Set())
   const togglesRef = useRef({ ...DEFAULT_TOGGLES })
-  const appRef = useRef(null)
-  const shareRef = useRef(null) // { plan, prep, gen }
+  const readyRef = useRef(null) // { plan, prep, gen }
   const genRef = useRef(0)
   const queueRef = useRef(Promise.resolve())
   const encodeRef = useRef(null) // { controller, gen, reason }
@@ -265,9 +309,12 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
   const waitersRef = useRef([])
   const debounceRef = useRef(null)
   const posterUrlRef = useRef(null)
+  const posterGenRef = useRef(0) // the film whose poster is drawn (or being drawn)
+  const idleRef = useRef(false) // the first poster's idle moment, asked for once
   const finishedRef = useRef(false)
   const fellBackRef = useRef(false)
-  const shareStartedRef = useRef(false)
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
 
   const film = filmRef.current
   const videoAllowed = wrap?.settings?.video === true && !!film && film.lite !== true
@@ -298,28 +345,25 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     }
   }, [year])
 
-  // ---- Plans ----
+  // ---- The one film ----
 
-  const makePlan = useCallback((audience) => {
-    const f = filmRef.current
-    if (audience === 'app') {
-      return planFilm(forAudience(f, 'app'), { audience: 'app', reducedMotion, exclude: [...appExcludeRef.current] })
-    }
-    return planFilm(forAudience(f, 'share', togglesRef.current), { audience: 'share', reducedMotion: false, exclude: [...shareExcludeRef.current] })
-  }, [reducedMotion])
+  // The plan as the switches stand, without the parts that can't draw
+  const makePlan = useCallback(() => planFilm(filmRef.current, {
+    toggles: togglesRef.current,
+    exclude: [...excludeRef.current],
+  }), [])
 
   // Plan, prepare and validate; a part that can't draw is dropped and the
   // plan made once more. Throws (with .stage) when the film can't be made.
   // `startedAt` (Date.now()): when the PREPARE_CAP_MS limit around this
   // started; the photos part waits for its photos until PHOTOS_MARGIN_MS
   // before it runs out, at most.
-  const preparePlan = useCallback(async (audience, startedAt = Date.now()) => {
-    const exclude = audience === 'app' ? appExcludeRef.current : shareExcludeRef.current
+  const preparePlan = useCallback(async (startedAt = Date.now()) => {
     const assets = assetsRef.current || {}
     const photoOptions = { deadline: startedAt + PREPARE_CAP_MS - PHOTOS_MARGIN_MS }
     let plan
     try {
-      plan = makePlan(audience)
+      plan = makePlan()
     } catch (error) {
       throw Object.assign(error, { stage: 'derive' })
     }
@@ -332,8 +376,12 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     if (bad.some((id) => CANNOT_EXCLUDE.includes(id))) {
       throw named('ValidateError', `year film: ${bad.join(', ')} can't be drawn`, { stage: 'validate' })
     }
-    bad.forEach((id) => exclude.add(id))
-    plan = makePlan(audience)
+    bad.forEach((id) => excludeRef.current.add(id))
+    try {
+      plan = makePlan()
+    } catch (error) {
+      throw Object.assign(error, { stage: 'derive' })
+    }
     prep = await prepareFilm(plan, { fonts: assets.fonts, logo: assets.logo, photoOptions })
     const still = validatePlan(plan, prep)
     if (still.length) {
@@ -342,6 +390,21 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     }
     return withLoadedCaptions(plan, prep)
   }, [makePlan, reportBeats])
+
+  // The film as it now stands. A part dropped from it (it couldn't draw, or
+  // the photos part's photos weren't there in time) stays out, so its
+  // switch would change nothing and is no longer offered (review of the
+  // photos part, round 1)
+  const adopt = useCallback((next, gen) => {
+    const value = { ...next, gen }
+    readyRef.current = value
+    setReady(value)
+    setPlanned(next.plan)
+    const gone = Object.keys(SWITCH_OF).filter((id) => excludeRef.current.has(id)).map((id) => SWITCH_OF[id])
+    if (gone.length) {
+      setListed((prev) => (gone.some((k) => prev[k]) ? { ...prev, ...Object.fromEntries(gone.map((k) => [k, false])) } : prev))
+    }
+  }, [])
 
   // ---- The job queue: the poster and the encode never run together ----
 
@@ -371,18 +434,71 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     }
   }, [])
 
+  // ---- The poster ----
+
+  const setPosterBlob = useCallback((blob, status) => {
+    const url = objectUrl(blob)
+    revokeUrl(posterUrlRef.current)
+    posterUrlRef.current = url
+    setPoster({ status, blob: blob || null, url })
+  }, [])
+
+  // The film's last frame, from the very plan and prep the player plays (a
+  // queue job: never while the video is drawn). A part that can't draw
+  // there is dropped from the film; anything else gives the stand-in
+  // picture (filmPicture: what the end card says)
+  const drawPoster = useCallback(async (current, gen) => {
+    if (!current || gen !== genRef.current || !mountedRef.current) return
+    posterGenRef.current = gen
+    let blob = null
+    let status = 'ready'
+    try {
+      blob = await renderPoster(current.plan, current.prep)
+    } catch (error) {
+      if (error?.name === 'BeatError' && error.beatId) {
+        beatErrorRef.current?.(error.beatId, 'poster', error)
+        return
+      }
+      // The film's poster can't be drawn: v1's share card instead, no note
+      status = 'fallback'
+      reportError(error)
+      trackEvent('recap_film_error', { year, stage: 'poster' })
+      try {
+        const canvas = await drawRecapImage({
+          picture: filmPicture(current.plan, withSwitches(filmRef.current, current.plan.toggles)),
+          username,
+          inviteUrl: buildShortInviteUrl(username, 'recap'),
+          scale: 3,
+        })
+        blob = await canvasToBlob(canvas)
+        canvas.width = 0
+        canvas.height = 0
+      } catch {
+        blob = null
+      }
+    }
+    if (gen !== genRef.current || !mountedRef.current) return
+    setPosterBlob(blob, status)
+  }, [setPosterBlob, username, year])
+
   // ---- The video ----
 
   const startEncode = useCallback(() => {
     clearTimeout(debounceRef.current)
-    const ready = shareRef.current
+    const current = readyRef.current
     const v = videoRef.current
-    if (!ready || !endOpenRef.current || encodeRef.current || fellBackRef.current) return
+    if (!current || !endOpenRef.current || encodeRef.current || fellBackRef.current) return
     if (!(wrap?.settings?.video === true) || filmRef.current?.lite) return
     const probe = probeResultRef.current
     if (!probe?.ok) return
     if (v.status === 'ready' || v.status === 'failed' || v.status === 'stopped' || v.status === 'unsupported') return
-    const gen = ready.gen
+    const gen = current.gen
+    // The poster first: an end screen reached before its idle moment would
+    // otherwise wait for the whole video
+    if (posterGenRef.current !== gen) {
+      posterGenRef.current = gen
+      enqueue(() => drawPoster(current, gen))
+    }
     const controller = new AbortController()
     const job = { controller, gen, reason: null }
     encodeRef.current = job
@@ -413,8 +529,8 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
       const params = (extra) => ({ year, res: null, ms: Math.round(nowMs() - started), restarts: restartsRef.current, ...extra })
       try {
         const encoding = Promise.resolve().then(() => exportFilm({
-          plan: ready.plan,
-          prep: ready.prep,
+          plan: current.plan,
+          prep: current.prep,
           year,
           size: probe,
           signal: controller.signal,
@@ -433,7 +549,7 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
         if (file === 'aborted' || controller.signal.aborted) {
           const reason = job.reason
           if (reason === 'stall') throw named('EncodeError', 'The video stopped making progress')
-          return // replaced by a newer share plan, or the screen closed
+          return // replaced by a film made again, or the screen closed
         }
         if (!mountedRef.current || gen !== genRef.current) return
         const res = file?.res || (probe.height === 1920 ? 1080 : 720)
@@ -455,8 +571,8 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
         }
         if (error?.name === 'BeatError' && error.beatId) {
           trackEvent('recap_video', params({ ok: false, stage: 'beat' }))
-          // the share film is made again without it (its jobs queue after this one)
-          shareBeatErrorRef.current?.(error.beatId, 'poster', error)
+          // the film is made again without it (its jobs queue after this one)
+          beatErrorRef.current?.(error.beatId, 'poster', error)
           return
         }
         console.error('Making the year film video failed:', error)
@@ -474,7 +590,7 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
         startEncodeRef.current?.()
       }
     })
-  }, [wrap, year, enqueue, updateVideo, waitIfPaused, abortEncode])
+  }, [wrap, year, enqueue, drawPoster, updateVideo, waitIfPaused, abortEncode])
 
   const startEncodeRef = useRef(startEncode)
   startEncodeRef.current = startEncode
@@ -505,31 +621,28 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
       })
   }, [wrap, year, updateVideo])
 
-  // ---- The share film: plan, prepare, poster ----
+  // ---- Making the film again: after a switch, or a part that can't draw ----
 
-  const setPosterBlob = useCallback((blob, status) => {
-    const url = objectUrl(blob)
-    revokeUrl(posterUrlRef.current)
-    posterUrlRef.current = url
-    setPoster({ status, blob: blob || null, url })
-  }, [])
-
-  // (re)make the share film after a switch or a dropped part. restart:
-  // 'debounce' after a switch, 'now' after a dropped part, null at start
-  const refreshShare = useCallback((restart = null) => {
+  // restart: 'debounce' after a switch, 'now' after a dropped part.
+  // keepPlaceAfter: the part the player couldn't draw; the player then goes
+  // on with the film made without it, from the part that now follows it
+  const rebuild = useCallback((restart, keepPlaceAfter = null) => {
     const gen = genRef.current + 1
     genRef.current = gen
+    posterGenRef.current = gen
+    // (a paused encode never holds the queue: the export is raced against
+    // this abort)
     abortEncode('replan')
-    shareRef.current = null
-    setShare(null)
+    readyRef.current = null
+    setReady(null)
     clearTimeout(debounceRef.current)
-    // The file made from the old share film is thrown away
+    // The file made from the old film is thrown away
     const v = videoRef.current
     if (v.status === 'ready' || v.status === 'encoding') {
       updateVideo({ status: 'encoding', progress: 0, file: null, res: null })
     }
     try {
-      setSharePlanned(makePlan('share'))
+      setPlanned(makePlan())
     } catch (error) {
       fallBack('derive', error)
       return
@@ -540,53 +653,22 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
 
     enqueue(async () => {
       if (gen !== genRef.current) return
-      let ready
+      let next
       try {
-        ready = await withTimeout(preparePlan('share', Date.now()), PREPARE_CAP_MS, 'year film: the share film took too long')
+        next = await withTimeout(preparePlan(Date.now()), PREPARE_CAP_MS, 'year film: preparing took too long')
       } catch (error) {
         if (gen === genRef.current) fallBack(error?.stage || 'prepare', error)
         return
       }
       if (gen !== genRef.current || !mountedRef.current) return
-      // The photos part left out of the shared film (too few of its photos
-      // came in time, or it couldn't draw): it stays out, so the Photos
-      // switch would change nothing and is not offered (review of the
-      // photos part, round 1)
-      if (shareExcludeRef.current.has('photos')) setListed((prev) => (prev.photos ? { ...prev, photos: false } : prev))
-      shareRef.current = { ...ready, gen }
-      setSharePlanned(ready.plan)
-      setShare(ready)
-
-      let blob = null
-      let status = 'ready'
-      try {
-        blob = await renderPoster(ready.plan, ready.prep)
-      } catch (error) {
-        if (error?.name === 'BeatError' && error.beatId) {
-          shareBeatErrorRef.current?.(error.beatId, 'poster', error)
-          return
-        }
-        // The film's poster can't be drawn: v1's share card instead, no note
-        status = 'fallback'
-        reportError(error)
-        trackEvent('recap_film_error', { year, stage: 'poster' })
-        try {
-          const canvas = await drawRecapImage({
-            // only what shareSafeRecap allows (recap/shareSafe.js)
-            share: standInShare(filmRef.current, recap, togglesRef.current.handicap !== false),
-            username,
-            inviteUrl: buildShortInviteUrl(username, 'recap'),
-            scale: 3,
-          })
-          blob = await canvasToBlob(canvas)
-          canvas.width = 0
-          canvas.height = 0
-        } catch {
-          blob = null
-        }
+      adopt(next, gen)
+      if (keepPlaceAfter) {
+        // Keep the golfer's place: the part that now follows the dropped one
+        setPlayer((prev) => (phaseRef.current === 'film' && prev
+          ? { plan: next.plan, prep: next.prep, startAt: entryTime(next.plan, following(next.plan, keepPlaceAfter)), key: prev.key + 1 }
+          : prev))
       }
-      if (gen !== genRef.current || !mountedRef.current) return
-      setPosterBlob(blob, status)
+      await drawPoster(readyRef.current, gen)
     }).then(() => {
       if (gen !== genRef.current || !mountedRef.current) return
       if (restart === 'debounce') {
@@ -596,25 +678,29 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
         startEncodeRef.current()
       }
     })
-  }, [abortEncode, enqueue, fallBack, makePlan, preparePlan, recap, setPosterBlob, updateVideo, username, year])
+  }, [abortEncode, adopt, drawPoster, enqueue, fallBack, makePlan, preparePlan, updateVideo])
 
-  // A part of the share film can't draw (poster, video or the preview)
-  const onShareBeatError = useCallback((beatId, stage, error) => {
+  // A part of the film can't draw: in the player ('play'), the poster or
+  // the video ('poster'). It is left out of the one film, which is made
+  // again; the player already skips it. Only a part the player couldn't
+  // draw moves the player on to the film made without it (the golfer is
+  // there); after the poster or the video, "Watch again" plays it
+  const onBeatError = useCallback((beatId, stage, error) => {
     if (!mountedRef.current || fellBackRef.current) return
     reportBeats([beatId], stage)
     if (CANNOT_EXCLUDE.includes(beatId)) {
       fallBack(stage, error)
       return
     }
-    if (shareExcludeRef.current.has(beatId)) return
-    shareExcludeRef.current.add(beatId)
-    refreshShare('now')
-  }, [fallBack, refreshShare, reportBeats])
+    if (excludeRef.current.has(beatId)) return
+    excludeRef.current.add(beatId)
+    rebuild('now', stage === 'play' ? beatId : null)
+  }, [fallBack, rebuild, reportBeats])
 
-  const shareBeatErrorRef = useRef(onShareBeatError)
-  shareBeatErrorRef.current = onShareBeatError
+  const beatErrorRef = useRef(onBeatError)
+  beatErrorRef.current = onBeatError
 
-  // ---- Start: data, plans, assets, the app film ----
+  // ---- Start: data, the plan, assets, the film ----
 
   useEffect(() => {
     mountedRef.current = true
@@ -622,10 +708,10 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     ;(async () => {
       try {
         filmRef.current = buildFilmData({ recap, wrap, username, today: localDateString(new Date()) })
-        // From here on, a failure's v1 picture says what the film says
+        // From here on, a failure's v1 picture says what its cards say
         rememberStoryShare()
-        setListed(listShareToggles(filmRef.current))
-        setSharePlanned(makePlan('share'))
+        setListed(listSwitches(filmRef.current))
+        setPlanned(makePlan())
       } catch (error) {
         fallBack('derive', error)
         return
@@ -637,21 +723,22 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
       // map's outlines are usually loaded already (YearRecap started them
       // as the page opened: warmFilmAssets); this waits for the same loads
       warmFilmPhotos(makePlan)
-      let ready
+      const gen = genRef.current + 1
+      genRef.current = gen
+      let first
       const startedAt = Date.now()
       try {
-        ready = await withTimeout((async () => {
+        first = await withTimeout((async () => {
           assetsRef.current = await loadFilmAssets()
-          return preparePlan('app', startedAt)
+          return preparePlan(startedAt)
         })(), PREPARE_CAP_MS, 'year film: preparing took too long')
       } catch (error) {
         if (!cancelled) fallBack(error?.stage || 'prepare', error)
         return
       }
       if (cancelled || !mountedRef.current) return
-      appRef.current = ready
-      setApp(ready)
-      setPlayer({ mode: 'app', plan: ready.plan, prep: ready.prep, startAt: 0, key: 1 })
+      adopt(first, gen)
+      setPlayer({ plan: first.plan, prep: first.prep, startAt: 0, key: 1 })
       setPhase('film')
     })()
     return () => {
@@ -661,30 +748,36 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // After the first frame, in an idle moment: the share film and the poster
+  // After the first frame, in an idle moment: the poster, from the film the
+  // golfer is watching (a film made again in the meantime draws its own)
   useEffect(() => {
-    if (phase === 'loading' || shareStartedRef.current) return
-    shareStartedRef.current = true
+    if (phase === 'loading' || idleRef.current) return
+    idleRef.current = true
     const run = () => {
-      if (mountedRef.current) refreshShare(null)
+      const current = readyRef.current
+      if (!mountedRef.current || !current || posterGenRef.current === current.gen) return
+      const gen = current.gen
+      posterGenRef.current = gen
+      enqueue(() => drawPoster(current, gen)).then(() => {
+        if (gen === genRef.current && mountedRef.current) startEncodeRef.current()
+      })
     }
     if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
       window.requestIdleCallback(run, { timeout: 1500 })
     } else {
       setTimeout(run, 500)
     }
-  }, [phase, refreshShare])
+  }, [phase, drawPoster, enqueue])
 
   // What the v1 story's share picture shows if the engine fails from here
-  // on: the poster fallback's numbers (standInShare: share-safe, the
-  // switches, the film's reading of the handicap). Set once the film's data
-  // is built, and again at the end screen and after each switch (final pass
-  // round 1: after a switch, a failure showed the v1 story's picture with
-  // the HANDICAP tile back; review round 4: set only from the end screen
-  // on, a failure before it drew v1's own picture)
+  // on: what its own cards say (storyPicture), with the golfer's "Your
+  // handicap" switch kept. Set once the film's data is built, and again at
+  // the end screen and after each switch (final pass round 1: after a
+  // switch, a failure showed the v1 story's picture with the HANDICAP tile
+  // back)
   const rememberStoryShare = useCallback(() => {
     if (!storyShareRef) return
-    storyShareRef.current = standInShare(filmRef.current, recap, togglesRef.current.handicap !== false)
+    storyShareRef.current = storyPicture(recap, { handicap: togglesRef.current.handicap !== false })
   }, [storyShareRef, recap])
 
   // The end screen opens and closes
@@ -727,58 +820,29 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     releasePhotos()
   }, [abortEncode])
 
-  // A preview asked for before the share film was ready starts when it is
+  // "Watch again" tapped while the film was being made again (after a
+  // switch): it plays as soon as it is ready, never the film before it
   useEffect(() => {
-    if (!previewWaiting || !share) return
-    setPreviewWaiting(false)
-    setPlayer((prev) => ({ mode: 'preview', plan: share.plan, prep: share.prep, startAt: 0, key: (prev?.key || 0) + 1 }))
+    if (!replayWaiting || !ready) return
+    setReplayWaiting(false)
+    setPlayer((prev) => ({ plan: ready.plan, prep: ready.prep, startAt: 0, key: (prev?.key || 0) + 1 }))
     setPhase('film')
-  }, [previewWaiting, share])
+  }, [replayWaiting, ready])
 
   // ---- The player's events ----
 
-  const onAppBeatError = useCallback(async (beatId, error) => {
-    if (!mountedRef.current || fellBackRef.current) return
-    reportBeats([beatId], 'play')
-    if (CANNOT_EXCLUDE.includes(beatId)) {
-      fallBack('play', error)
-      return
-    }
-    if (appExcludeRef.current.has(beatId)) return
-    appExcludeRef.current.add(beatId)
-    let ready
-    try {
-      ready = await withTimeout(preparePlan('app', Date.now()), PREPARE_CAP_MS, 'year film: preparing took too long')
-    } catch (failure) {
-      fallBack('play', failure)
-      return
-    }
-    if (!mountedRef.current) return
-    appRef.current = ready
-    setApp(ready)
-    // Keep the golfer's place: the part that now follows the dropped one
-    const order = BEAT_ORDER.indexOf(beatId)
-    const following = ready.plan.beats.findIndex((b) => BEAT_ORDER.indexOf(b.id) > order)
-    setPlayer((prev) => (prev?.mode === 'app'
-      ? { mode: 'app', plan: ready.plan, prep: ready.prep, startAt: entryTime(ready.plan, Math.max(0, following)), key: prev.key + 1 }
-      : prev))
-  }, [fallBack, preparePlan, reportBeats])
-
-  const onPlayerBeatError = useCallback((beatId, error) => {
-    if (player?.mode === 'preview') onShareBeatError(beatId, 'play', error)
-    else onAppBeatError(beatId, error)
-  }, [player?.mode, onShareBeatError, onAppBeatError])
+  const onPlayerBeatError = useCallback((beatId, error) => onBeatError(beatId, 'play', error), [onBeatError])
 
   const onEnd = useCallback(() => {
-    if (player?.mode === 'app' && !finishedRef.current) {
+    if (!finishedRef.current) {
       finishedRef.current = true
       trackEvent('recap_finish', { year })
     }
     setPhase('end')
-  }, [player?.mode, year])
+  }, [year])
 
   const onFirstPlay = useCallback(() => {
-    if (player?.mode !== 'app' || player.key !== 1) return
+    if (player?.key !== 1) return
     // Once per page view: YearRecap mounts the film again when a late
     // profile brings the @username (verify round 3: two plays for one view)
     if (playOnceRef) {
@@ -803,28 +867,23 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
     togglesRef.current = next
     rememberStoryShare()
     setToggles(next)
-    refreshShare('debounce')
-  }, [refreshShare, rememberStoryShare])
+    rebuild('debounce')
+  }, [rebuild, rememberStoryShare])
 
+  // The film as it now stands: exactly what the poster and the video are
+  // made from
   const watchAgain = useCallback(() => {
-    const a = appRef.current
-    if (!a) return
-    setPlayer((prev) => ({ mode: 'app', plan: a.plan, prep: a.prep, startAt: 0, key: (prev?.key || 0) + 1 }))
-    setPhase('film')
-  }, [])
-
-  const previewShare = useCallback(() => {
-    const ready = shareRef.current
-    if (!ready) {
-      setPreviewWaiting(true)
+    const current = readyRef.current
+    if (!current) {
+      setReplayWaiting(true)
       return
     }
-    setPlayer((prev) => ({ mode: 'preview', plan: ready.plan, prep: ready.prep, startAt: 0, key: (prev?.key || 0) + 1 }))
+    setPlayer((prev) => ({ plan: current.plan, prep: current.prep, startAt: 0, key: (prev?.key || 0) + 1 }))
     setPhase('film')
   }, [])
 
-  // × or Escape while "Preview what friends see" (or a replay after the
-  // film's end) plays: back to the end screen, the switches as they were
+  // × or Escape while a replay after the film's end plays: back to the end
+  // screen, the switches as they were
   const backToEnd = useCallback(() => setPhase('end'), [])
 
   const makeAgain = useCallback(() => {
@@ -836,12 +895,6 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
 
   // ---- What's on screen ----
 
-  const chips = useMemo(
-    () => (app?.plan && sharePlanned ? notInVideoOf(app.plan, sharePlanned) : new Set()),
-    [app, sharePlanned],
-  )
-  const inVideo = useMemo(() => new Set((sharePlanned?.beats || []).map((b) => b.id)), [sharePlanned])
-
   const filmRounds = useMemo(() => (film?.rounds || []).slice(0, MAX_FILM_ROUNDS).map((r) => ({
     on: r.on,
     course: r.displayName || null,
@@ -849,10 +902,10 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
   })), [film])
 
   const endCaption = useMemo(() => {
-    const plan = share?.plan || sharePlanned
+    const plan = ready?.plan || planned
     const end = plan?.beats?.find((b) => b.id === 'end')
     return end?.caption || ''
-  }, [share, sharePlanned])
+  }, [ready, planned])
 
   if (phase === 'loading' || !player) return <Preparing year={year} onClose={onClose} />
 
@@ -873,7 +926,6 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
         endCaption={endCaption}
         onWatchAgain={watchAgain}
         onDone={onClose}
-        onPreview={previewShare}
         onMakeAgain={makeAgain}
       />
     )
@@ -885,13 +937,10 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
       plan={player.plan}
       prep={player.prep}
       year={year}
-      mode={player.mode}
-      notInVideo={player.mode === 'app' ? chips : undefined}
-      inVideo={player.mode === 'app' ? inVideo : undefined}
       reducedMotion={reducedMotion}
       startAt={player.startAt}
       onEnd={onEnd}
-      onClose={player.mode === 'preview' || finishedRef.current ? backToEnd : onClose}
+      onClose={finishedRef.current ? backToEnd : onClose}
       onBeatError={onPlayerBeatError}
       onFirstPlay={onFirstPlay}
       onTextView={onTextView}
@@ -903,17 +952,12 @@ export default function FilmView(props) {
   const { recap, year, username, onClose } = props
   const [fallback, setFallback] = useState(false)
   const onFallback = useCallback(() => setFallback(true), [])
-  // The v1 story here always stands in for the film's picture, so its
-  // picture is share-safe from the start (shareSafeRecap): before the
-  // film's data is built, v1's rounds, holes, strokes, handicap and
-  // reactions only (no best round, birdies or course count: each of v1's
-  // moves with a private round's course). FilmViewInner fills in the rest
-  // (the switches, the film's own reading of the handicap, the best round
-  // and its to-par, the birdies, the courses with public rounds) once it
-  // has that data
+  // The v1 story here always stands in for the film, and its picture says
+  // what its own cards say (storyPicture). FilmViewInner keeps it up to
+  // date with the golfer's "Your handicap" switch
   const storyShareRef = useRef(null)
-  if (storyShareRef.current === null) storyShareRef.current = standInShare(null, recap)
-  const story = <StoryFallback recap={recap} year={year} username={username} onClose={onClose} shareOptionsRef={storyShareRef} />
+  if (storyShareRef.current === null) storyShareRef.current = storyPicture(recap)
+  const story = <StoryFallback recap={recap} year={year} username={username} onClose={onClose} pictureRef={storyShareRef} />
   if (fallback) return story
   return (
     <FilmBoundary year={year} fallback={story}>

@@ -59,7 +59,8 @@ const RENDER_PATH = '/storage/v1/render/image/public/'
 const SIZE_PARAMS = ['width', 'height', 'resize', 'quality']
 
 // url -> { maxPx, promise, value }: value is the shrunk photo once loaded
-// (undefined while loading), shared by the app film and the share film
+// (undefined while loading), shared by every prepare of the film (a switch
+// or a dropped part makes it again)
 const cache = new Map()
 // the full-size downloads waiting for a slot
 const queue = []
@@ -283,8 +284,8 @@ export async function loadPhotos(items, { budgetMs = PHOTOS_BUDGET_MS, timeoutMs
     new Promise((resolve) => { timer = setTimeout(resolve, wait) }),
   ])
   clearTimeout(timer)
-  // (one still loading is left out here; it goes on loading, for the
-  // share film's prepare a moment later)
+  // (one still loading is left out here; it goes on loading, for a later
+  // prepare of the film)
   return (items || []).map((it) => (it && got.get(it.url)) || null)
 }
 

@@ -4,7 +4,6 @@ import { PERSONAS, YEAR, loadPersona } from './personas'
 import { normalizeRecap } from '../../services/recapService'
 import { normalizeWrap } from '../normalizeWrap'
 import { buildFilmData } from '../derive'
-import { forAudience } from '../audience'
 import { planFilm } from '../plan'
 import { prepareFilm } from '../film/prepare'
 import { createLayerCache } from '../film/layers'
@@ -16,20 +15,18 @@ export const TEST_FONTS = Object.freeze({ display: 'TestSerif', sans: 'TestSans'
 
 export const filmOf = (id) => buildFilmData(loadPersona(id))
 
-export function audienceFilm(id, audience = 'app', toggles = DEFAULT_TOGGLES) {
-  return forAudience(filmOf(id), audience, toggles)
-}
-
-export function planOf(id, audience = 'app', toggles = DEFAULT_TOGGLES, opts = {}) {
-  return planFilm(audienceFilm(id, audience, toggles), { audience, ...opts })
+// The persona's one film, with these switches (all on by default)
+export function planOf(id, toggles = DEFAULT_TOGGLES, opts = {}) {
+  return planFilm(filmOf(id), { toggles, ...opts })
 }
 
 export async function prepOf(plan, extra = {}) {
   return prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: createLayerCache(3), ...extra })
 }
 
-// Every combination of the three share switches
-export const ALL_TOGGLES = [true, false].flatMap((courseNames) => [true, false].flatMap((map) => [true, false].map((handicap) => ({ courseNames, map, handicap }))))
+// Every combination of the four switches (16)
+export const ALL_TOGGLES = [true, false].flatMap((courseNames) => [true, false].flatMap((map) => [true, false]
+  .flatMap((handicap) => [true, false].map((photos) => ({ courseNames, map, handicap, photos })))))
 
 // Draw a prep's plan every `step` seconds on one recording ctx; returns
 // every fillText (with its font and time) and every beat error
@@ -52,7 +49,7 @@ export function drawAll(prep, { step = 0.25, scale = 1 } = {}) {
 // A persona with some rounds made private (mutate(raw) flips round.private
 // on the raw get_year_wrap JSON); the clubs' and courses' public_rounds and
 // private_only are recomputed so the aggregates match the rounds. Returns
-// the app film.
+// the film data.
 export function privateVariant(id, mutate) {
   const p = PERSONAS[id]
   const raw = JSON.parse(JSON.stringify(p.raw))
@@ -67,23 +64,4 @@ export function privateVariant(id, mutate) {
     }
   }
   return buildFilmData({ recap: normalizeRecap(raw, YEAR), wrap: normalizeWrap(raw.wrap), username: p.username, today: p.today })
-}
-
-// Read a frame's narrow bars back into strokes. B2 used to draw a
-// hole-by-hole round as one bar per hole (`strokes * p - min(0.35p, 0.6)`
-// wide), and the end card had a season print; neither does now (B2 draws
-// one block per round, its total), but the privacy test still reads back
-// every narrow bar on B2's still and the poster, in case one returns.
-// Returns the decoded stroke run as 'a,b,c,...' (what a viewer could
-// measure off a video frame or the poster).
-export function decodeBars(widths) {
-  const ws = widths.filter((w) => w > 0.3)
-  const distinct = [...new Set(ws.map((w) => w.toFixed(2)))].map(Number).sort((a, b) => a - b)
-  const diffs = []
-  for (let i = 1; i < distinct.length; i++) diffs.push(distinct[i] - distinct[i - 1])
-  const steps = diffs.filter((d) => d > 0.05)
-  if (!steps.length) return ''
-  const p = Math.min(...steps)
-  const c = Math.min(0.35 * p, 0.6)
-  return ws.map((w) => Math.round((w + c) / p)).join(',')
 }

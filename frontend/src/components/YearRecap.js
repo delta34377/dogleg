@@ -6,20 +6,21 @@ import { recapYearFor, parseRecapYear } from '../services/recapService'
 import { getYearWrap } from '../recap/wrapService'
 import { buildFilmData } from '../recap/derive'
 import { localDateString } from '../recap/format'
-import { shareSafeRecap } from '../recap/shareSafe'
 import { filmSupport } from '../recap/film/support'
 import { lockBodyScroll } from '../utils/scrollLock'
 import { trackEvent } from '../utils/track'
-import StoryFallback from './recap/StoryFallback'
+import StoryFallback, { storyPicture } from './recap/StoryFallback'
 import FilmView, { warmFilmAssets, warmFilmPhotos } from './recap/FilmView'
 import { planFilm } from '../recap/plan'
 import { releasePhotos } from '../recap/film/photoLoader'
 
 // "Your 2026 film" (/recap): the golfer's year as a short silent film,
 // drawn on a canvas, that ends on a poster they can share as a video or a
-// picture with their invite link. This file is the route shell; the film is
-// components/recap/FilmView.js (player, end screen, sharing) on top of the
-// engine in src/recap/ (data, plan, drawing, export).
+// picture with their invite link. There is one film: what the golfer watches
+// is what the video and the poster show (recap/switches.js). This file is
+// the route shell; the film is components/recap/FilmView.js (player, end
+// screen, sharing) on top of the engine in src/recap/ (data, plan, drawing,
+// export).
 //
 // What renders (SPEC 5.4):
 //   loading                       a spinner, "Adding up your year…"
@@ -101,34 +102,16 @@ function RecapFrame({ year, onClose, children }) {
   )
 }
 
-// The simpler version's picture, on a phone that can't play the film: only
-// what shareSafeRecap allows (recap/shareSafe.js: nothing a private round's
-// day or course could change, the handicap excepted). With the year's
-// rounds (get_year_wrap) it shows the best round (its to-par when it isn't
-// private), the birdies and eagles, and the courses with public rounds;
-// without them (the lite reply, or the film data can't be built), none of
-// those: v1's best round, hole counts and course count each move with a
-// private round's course
-export function simplerPicture(recap, wrap, username) {
-  let film = null
-  try {
-    film = wrap ? buildFilmData({ recap, wrap, username, today: localDateString(new Date()) }) : null
-  } catch {
-    film = null
-  }
-  return shareSafeRecap(recap, { film })
-}
-
 // How long the film waits for the golfer's profile (their @username and
 // personal link go into the cover, the end card, the poster and the video)
 const PROFILE_WAIT_MS = 4000
 
-// The photos the golfer's own film's photos part will load (FilmView
-// prepares it the same way); never throws
+// The photos the film's photos part will load (FilmView prepares it the
+// same way); never throws
 function warmYearPhotos(recap, wrap) {
   try {
     const film = buildFilmData({ recap, wrap, username: null, today: localDateString(new Date()) })
-    warmFilmPhotos(() => planFilm(film, { audience: 'app' }))
+    warmFilmPhotos(() => planFilm(film))
   } catch {
     // the film itself reports it
   }
@@ -163,10 +146,11 @@ function YearRecap() {
 
   const username = profile?.username || null
   const recap = load.recap
-  // (only on a phone that can't play the film)
+  // The simpler version's picture, on a phone that can't play the film: what
+  // its own cards say (storyPicture, from v1's numbers)
   const picture = useMemo(
-    () => (!canPlayFilm && load.status === 'ready' && recap ? simplerPicture(recap, load.wrap, username) : null),
-    [canPlayFilm, load.status, load.wrap, recap, username],
+    () => (!canPlayFilm && load.status === 'ready' && recap ? storyPicture(recap) : null),
+    [canPlayFilm, load.status, recap],
   )
 
   // The film is built once, with the username it has then: on a cold load
@@ -229,7 +213,7 @@ function YearRecap() {
   if (load.status === 'ready' && recap?.rounds > 0 && !waitingForProfile) {
     return canPlayFilm
       ? <FilmView key={username || 'no-username'} recap={recap} wrap={load.wrap} year={year} username={username} onClose={close} playOnceRef={filmPlayedRef} />
-      : <StoryFallback recap={recap} year={year} username={username} onClose={close} share={picture} />
+      : <StoryFallback recap={recap} year={year} username={username} onClose={close} picture={picture} />
   }
 
   let body

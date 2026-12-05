@@ -7,8 +7,8 @@ beforeEach(() => { mock = installCanvasMock() })
 afterEach(() => mock.restore())
 
 describe('renderPoster', () => {
-  test('draws the share film\'s last frame at x3, fully opaque, as a PNG', async () => {
-    const plan = planOf('typical', 'share')
+  test('draws the film\'s last frame at x3, fully opaque, as a PNG', async () => {
+    const plan = planOf('typical')
     const prep = await prepOf(plan)
     const before = mock.contexts.length
     const blob = await makePoster(plan, prep)
@@ -18,8 +18,8 @@ describe('renderPoster', () => {
     const log = ctx.__log
     expect(log[0]).toEqual(['setTransform', 3, 0, 0, 3, 0, 0])
     const strings = log.filter((e) => e[0] === 'fillText').map((e) => e[1])
-    // (typical has no 1 January index: a first handicap in the share film,
-    // under HANDICAP; final pass round 5)
+    // (typical's handicap came down: HANDICAP with its ↓2.1, never FIRST
+    // HANDICAP; final pass round 5)
     expect(strings).toEqual(expect.arrayContaining(['BEST ROUND', 'HOLES', 'BIRDIES', 'COURSES', 'HANDICAP', 'SHOTS', 'www.dogleg.io/j/alex_fairway/r']))
     expect(strings).not.toContain('FIRST HANDICAP')
     const alphas = log.filter((e) => e[0] === 'set:globalAlpha').map((e) => e[1])
@@ -31,14 +31,23 @@ describe('renderPoster', () => {
     expect(ctx.__state.canvas.height).toBe(0)
   })
 
-  test('an app plan is refused', async () => {
-    const plan = planOf('typical', 'app')
-    const prep = await prepOf(plan)
-    await expect(makePoster(plan, prep)).rejects.toMatchObject({ name: 'NotSharePlan' })
+  // One film: the poster is the last frame of the very plan the golfer
+  // watches, whatever the switches (a private round's data too)
+  test('the poster is the plan\'s own end card, with the switches it was made with', async () => {
+    for (const [id, toggles] of [['allPrivate', undefined], ['typical', { handicap: false }]]) {
+      const plan = planOf(id, toggles)
+      const prep = await prepOf(plan)
+      const before = mock.contexts.length
+      await makePoster(plan, prep)
+      const strings = mock.contexts[before].__log.filter((e) => e[0] === 'fillText').map((e) => e[1])
+      const cells = plan.beats.find((b) => b.id === 'end').data.cells.map((c) => c.label)
+      expect(strings).toEqual(expect.arrayContaining(cells))
+      expect(strings.includes('HANDICAP')).toBe(cells.includes('HANDICAP'))
+    }
   })
 
   test('a beat that fails is reported with its id', async () => {
-    const plan = planOf('typical', 'share')
+    const plan = planOf('typical')
     const prep = await prepOf(plan)
     const broken = { ...prep, byBeat: { ...prep.byBeat, end: null } }
     await expect(makePoster(plan, broken)).rejects.toMatchObject({ name: 'BeatError', beatId: 'end' })

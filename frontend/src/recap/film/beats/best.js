@@ -39,18 +39,16 @@ function centred(L, top, bottom) {
 // What the round has decides how low it sits. A Dogleg Score chip keeps
 // its place at the card's foot (y 500-525), with everything where it was.
 // Without the chip:
-// - with a scorecard (a shared one always: a share plan has no chip), the
-//   block from the eyebrow's top to the scorecard's foot is centred in the
-//   green card: 43 u of green over it and under it, where the shared film
-//   had 22 u over the eyebrow and 64 u of bare green under the scorecard,
-//   the chip's strip (review of the share-safe rule, round 4);
+// - with a scorecard, the block from the eyebrow's top to the scorecard's
+//   foot is centred in the green card: 43 u of green over it and under it,
+//   where it had 22 u over the eyebrow and 64 u of bare green under the
+//   scorecard, the chip's strip (review of the share-safe rule, round 4);
 // - without one, the block from the eyebrow's top to its last line is
-//   centred (a private best round in the shared film has no course, date
-//   or nines, and its eyebrow and score used to sit in the top half over
-//   194 u of empty green).
+//   centred (a best round with no course, date or nines, Course names off
+//   or none known, had its eyebrow and score in the top half over 194 u of
+//   empty green).
 // Only the beat's own data decides it (the chip, and how many blocks the
-// card has: the round's own holes), so a private round's day or course
-// can't move it
+// card has: the round's own holes)
 export function bestLayout(hasCard, d = null) {
   if (hasCard) {
     const blocks = Array.isArray(d?.card) ? d.card.length : 0

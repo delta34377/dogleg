@@ -1,15 +1,16 @@
 // The photos part, "My year in photos" (recap/photos.js, plan.js
 // planPhotos / fitPhotos, film/beats/photos.js): which photos, the Photos
-// switch, the share-safe rule for photos, and the 60 s cap.
+// switch, private rounds' photos (in the one film like any other), and the
+// 60 s cap.
 
-import { BEAT_DURATIONS, CAPS, PHOTOS, SETTLE_MARGIN, XF } from './contracts'
+import { BEAT_DURATIONS, CAP, PHOTOS, SETTLE_MARGIN, XF } from './contracts'
 import { PHOTO_PACE, photoPool, photosCaption, photosTiming, pickPhotos } from './photos'
-import { forAudience, listShareToggles } from './audience'
-import { planFilm, notInVideo } from './plan'
+import { listSwitches, withSwitches } from './switches'
+import { planFilm } from './plan'
 import { normalizeWrap, photoBase, photoUrlOf } from './normalizeWrap'
 import { PERSONA_IDS, YEAR } from './__fixtures__/personas'
 import { ALL_TOGGLES, TEST_FONTS, drawAll } from './__fixtures__/films'
-import { fakePhoto, filmFromRaw, photoUrl, rawWithPhotos, withoutPhotos } from './__fixtures__/photos'
+import { fakePhoto, filmFromRaw, rawWithPhotos, withoutPhotos } from './__fixtures__/photos'
 import { calls, createRecordingCtx, installCanvasMock, texts } from './__fixtures__/recordingCtx'
 import { prepareFilm } from './film/prepare'
 import { createLayerCache } from './film/layers'
@@ -31,14 +32,12 @@ beforeEach(() => {
   loadPhotos.mockImplementation(async (items) => items.map((_, i) => (i % 2 ? fakePhoto(360, 480) : fakePhoto(480, 360))))
 })
 
-const sharePlan = (film, toggles = {}, opts = {}) => planFilm(forAudience(film, 'share', toggles), { audience: 'share', ...opts })
-const appPlan = (film, opts = {}) => planFilm(forAudience(film, 'app'), { audience: 'app', ...opts })
+// The one film with these switches (all on by default)
+const planWith = (film, toggles = {}, opts = {}) => planFilm(film, { toggles, ...opts })
 // (what is drawn and when: every part, its timing and view model, the
-// length; the plan's `toggles` and its cache key say which switches made it)
+// length; the plan's `toggles` say which switches made it)
 const planText = (plan) => JSON.stringify({ beats: plan.beats, total: plan.total, captions: plan.captions })
 const photosOf = (plan) => plan.beats.find((b) => b.id === 'photos') || null
-// (with the Photos switch, all four switches)
-const ALL_FOUR = ALL_TOGGLES.flatMap((t) => [{ ...t, photos: true }, { ...t, photos: false }])
 
 // ---- Which photos ----------------------------------------------------------------
 
@@ -128,10 +127,7 @@ describe('in the film', () => {
       const raw = rawWithPhotos(id)
       const film = filmFromRaw(raw, id)
       const bare = filmFromRaw(withoutPhotos(raw), id)
-      const runs = [
-        [appPlan(film), appPlan(bare)],
-        ...ALL_TOGGLES.map((t) => [sharePlan(film, t), sharePlan(bare, t)]),
-      ]
+      const runs = ALL_TOGGLES.map((t) => [planWith(film, t), planWith(bare, t)])
       for (const [withP, without] of runs) {
         expect([id, withP.total <= 60 + 1e-9]).toEqual([id, true])
         const ids = withP.beats.map((b) => b.id).filter((b) => b !== 'photos')
@@ -140,7 +136,7 @@ describe('in the film', () => {
         if (!ph) continue
         // just before the end card, with every photo it can have (up to 9)
         expect(withP.beats[withP.beats.length - 2].id).toBe('photos')
-        expect([id, ph.variant, ph.data.items.length]).toEqual([id, 'pile', Math.min(PHOTOS.max, photoPool(withP.audience === 'share' ? forAudience(film, 'share', withP.toggles) : film).rounds.length)])
+        expect([id, ph.variant, ph.data.items.length]).toEqual([id, 'pile', Math.min(PHOTOS.max, photoPool(withSwitches(film, withP.toggles)).rounds.length)])
         // every other part exactly as it was, the map and the end card too
         for (const b of withP.beats) {
           if (b.id === 'photos') continue
@@ -156,8 +152,8 @@ describe('in the film', () => {
     const raw = rawWithPhotos('richPrivate')
     const film = filmFromRaw(raw, 'richPrivate')
     const bare = filmFromRaw(withoutPhotos(raw), 'richPrivate')
-    expect(appPlan(bare).total).toBe(51.85)
-    const plan = appPlan(film)
+    expect(planWith(bare).total).toBe(51.85)
+    const plan = planWith(film)
     expect(plan.total).toBe(57.35)
     expect(plan.beats.map((b) => b.id)).not.toContain('bestball')
     const ph = photosOf(plan)
@@ -165,7 +161,7 @@ describe('in the film', () => {
     expect(plan.beats.find((b) => b.id === 'map').dur).toBe(11.5)
     expect(plan.beats.find((b) => b.id === 'end').dur).toBe(BEAT_DURATIONS.end.default)
     // a light film: the same page
-    const light = appPlan(filmFromRaw(rawWithPhotos('typical'), 'typical'))
+    const light = planWith(filmFromRaw(rawWithPhotos('typical'), 'typical'))
     expect([photosOf(light).variant, photosOf(light).data.items.length]).toEqual(['pile', 9])
     expect(light.beats.find((b) => b.id === 'end').dur).toBe(BEAT_DURATIONS.end.default)
   })
@@ -174,7 +170,7 @@ describe('in the film', () => {
     for (const id of PERSONA_IDS) {
       const raw = rawWithPhotos(id)
       for (const film of [filmFromRaw(raw, id), filmFromRaw(withoutPhotos(raw), id)]) {
-        for (const plan of [appPlan(film), ...ALL_FOUR.map((t) => sharePlan(film, t))]) {
+        for (const plan of ALL_TOGGLES.map((t) => planWith(film, t))) {
           const end = plan.beats.find((b) => b.id === 'end')
           expect([id, end.dur]).toEqual([id, BEAT_DURATIONS.end.default])
         }
@@ -188,15 +184,14 @@ describe('in the film', () => {
   test('under a smaller cap: fewer photos first, then no part; never another part shortened', () => {
     const raw = rawWithPhotos('richPrivate')
     const film = filmFromRaw(raw, 'richPrivate')
-    const bare = appPlan(filmFromRaw(withoutPhotos(raw), 'richPrivate'))
-    expect(CAPS.app - 57.35).toBeCloseTo(2.65, 6)
+    const bare = planWith(filmFromRaw(withoutPhotos(raw), 'richPrivate'))
+    expect(CAP - 57.35).toBeCloseTo(2.65, 6)
     const capped = (cap) => {
       let plan = null
       jest.isolateModules(() => {
-        jest.doMock('./contracts', () => ({ ...jest.requireActual('./contracts'), CAPS: Object.freeze({ share: cap, app: cap }) }))
+        jest.doMock('./contracts', () => ({ ...jest.requireActual('./contracts'), CAP: cap }))
         const { planFilm: plan2 } = require('./plan')
-        const { forAudience: aud2 } = require('./audience')
-        plan = plan2(aud2(film, 'app'), { audience: 'app' })
+        plan = plan2(film)
       })
       jest.dontMock('./contracts')
       return plan
@@ -216,76 +211,56 @@ describe('in the film', () => {
     }
   })
 
-  test('Photos off: the shared film is exactly as it is without photos (every part at the same time), and the part is marked "Not in your video"', () => {
+  test('Photos off: the film is exactly as it is without photos (every part at the same time)', () => {
     for (const id of PERSONA_IDS) {
       const raw = rawWithPhotos(id)
       const film = filmFromRaw(raw, id)
       const bare = filmFromRaw(withoutPhotos(raw), id)
       for (const t of ALL_TOGGLES) {
-        expect([id, planText(sharePlan(film, { ...t, photos: false }))]).toEqual([id, planText(sharePlan(bare, t))])
+        expect([id, planText(planWith(film, { ...t, photos: false }))]).toEqual([id, planText(planWith(bare, { ...t, photos: true }))])
       }
-      const app = appPlan(film)
-      expect([id, !photosOf(app) || notInVideo(app, sharePlan(film, { photos: false })).has('photos')]).toEqual([id, true])
     }
   })
 
   test('a part that can\'t be drawn (its photos didn\'t load) leaves the film exactly as without photos', () => {
     for (const id of ['richPrivate', 'rich', 'typical']) {
       const raw = rawWithPhotos(id)
-      expect(planText(appPlan(filmFromRaw(raw, id), { exclude: ['photos'] }))).toEqual(planText(appPlan(filmFromRaw(withoutPhotos(raw), id))))
-      expect(planText(sharePlan(filmFromRaw(raw, id), {}, { exclude: ['photos'] }))).toEqual(planText(sharePlan(filmFromRaw(withoutPhotos(raw), id))))
+      expect(planText(planWith(filmFromRaw(raw, id), {}, { exclude: ['photos'] }))).toEqual(planText(planWith(filmFromRaw(withoutPhotos(raw), id))))
+      expect(planText(planWith(filmFromRaw(raw, id), { courseNames: false }, { exclude: ['photos'] }))).toEqual(planText(planWith(filmFromRaw(withoutPhotos(raw), id), { courseNames: false })))
     }
   })
 
-  test('the shared part only ever has photos of rounds that aren\'t private; the golfer\'s own film has them all, marked', () => {
-    const raw = rawWithPhotos('richPrivate')
-    const film = filmFromRaw(raw, 'richPrivate')
+  // One film (founder, 2026-12-05): a private round's photo is in the part
+  // like any other round's, in the app and in the video alike
+  test('a private round\'s photo is in the part like any other; none with Photos off', () => {
+    // (six photos: richPrivate's private round's and five others)
+    const film = filmFromRaw(rawWithPhotos('richPrivate', { pick: (r, i) => r.private || i % 10 === 0 }), 'richPrivate')
     const privateIds = new Set(film.rounds.filter((r) => r.private).map((r) => r.id))
-    const privateUrls = new Set(film.rounds.filter((r) => r.private).map((r) => r.photo))
     expect(privateIds.size).toBeGreaterThan(0)
-    for (const t of ALL_FOUR) {
-      const share = forAudience(film, 'share', t)
-      expect(share.rounds.filter((r) => r.photo && r.private)).toEqual([])
-      const ph = photosOf(planFilm(share, { audience: 'share' }))
-      if (!ph) continue
-      expect(JSON.stringify(ph).split('"').filter((s) => privateUrls.has(s))).toEqual([])
-      expect(ph.data.items.some((i) => privateIds.has(i.id))).toBe(false)
+    expect(photoPool(film).rounds.some((r) => privateIds.has(r.id))).toBe(true)
+    const ph = photosOf(planWith(film))
+    expect(ph.data.items).toHaveLength(6)
+    expect(ph.data.items.some((i) => privateIds.has(i.id))).toBe(true)
+    // the same photos with names, map or handicap off; none with Photos off
+    for (const t of ALL_TOGGLES) {
+      const p = photosOf(planWith(film, t))
+      expect(JSON.stringify(t.photos ? p?.data.items : null)).toBe(JSON.stringify(t.photos ? ph.data.items : p))
     }
-    // a year where the app's part takes a private round's photo
-    const allPhotosPrivateBest = rawWithPhotos('richPrivate', {
-      mutate: (x) => { x.wrap.rounds.filter((r) => r.private).forEach((r) => { r.photo = photoUrl(`priv-${r.id}`) }) },
-    })
-    const f2 = filmFromRaw(allPhotosPrivateBest, 'richPrivate')
-    const app = appPlan(f2)
-    const share = sharePlan(f2)
-    const tookPrivate = photosOf(app).data.items.some((i) => privateIds.has(i.id))
-    expect(!tookPrivate || (app.beats.find((b) => b.id === 'photos').private === true && notInVideo(app, share).has('photos'))).toBe(true)
-    // every photo public and the same in both: no mark
-    const pub = filmFromRaw(rawWithPhotos('typical'), 'typical')
-    expect(notInVideo(appPlan(pub), sharePlan(pub)).has('photos')).toBe(false)
-  })
-
-  test('a private round\'s day moved within its month, or its photo taken away, changes nothing in the shared part', () => {
-    const base = rawWithPhotos('richPrivate')
-    const mirrored = rawWithPhotos('richPrivate', {
-      mutate: (x) => x.wrap.rounds.filter((r) => r.private).forEach((r) => {
-        r.on = `${r.on.slice(0, 8)}${String(29 - Number(r.on.slice(8, 10))).padStart(2, '0')}`
-      }),
-    })
-    const noPrivatePhotos = rawWithPhotos('richPrivate', { mutate: (x) => x.wrap.rounds.filter((r) => r.private).forEach((r) => { delete r.photo }) })
-    for (const t of ALL_FOUR) {
-      const want = JSON.stringify(photosOf(sharePlan(filmFromRaw(base, 'richPrivate'), t)))
-      expect(JSON.stringify(photosOf(sharePlan(filmFromRaw(mirrored, 'richPrivate'), t)))).toBe(want)
-      expect(JSON.stringify(photosOf(sharePlan(filmFromRaw(noPrivatePhotos, 'richPrivate'), t)))).toBe(want)
-    }
+    // a private best round's photo is the big print, with its score and day
+    const allPrivate = filmFromRaw(rawWithPhotos('allPrivate'), 'allPrivate')
+    const big = photosOf(planWith(allPrivate))
+    expect(allPrivate.best.hero.private).toBe(true)
+    expect(big.data.items.find((i) => i.best)).toEqual(expect.objectContaining({ id: allPrivate.best.hero.id }))
+    expect(big.data.best).toEqual(expect.objectContaining({ score: String(allPrivate.best.hero.score) }))
+    expect(big.data.best.date).toMatch(/^[A-Z][a-z]{2} \d{1,2}$/)
   })
 
   test('no course name anywhere on the part: "Course names" changes nothing there', () => {
     for (const id of ['typical', 'rich', 'roadTrip']) {
       const film = filmFromRaw(rawWithPhotos(id), id)
       const names = new Set(film.rounds.flatMap((r) => [r.courseName, r.clubName, r.displayName, r.clubShort]).filter(Boolean))
-      const on = photosOf(sharePlan(film, { courseNames: true }))
-      const off = photosOf(sharePlan(film, { courseNames: false }))
+      const on = photosOf(planWith(film, { courseNames: true }))
+      const off = photosOf(planWith(film, { courseNames: false }))
       expect(JSON.stringify(off)).toBe(JSON.stringify(on))
       const text = JSON.stringify([on.caption, on.data])
       for (const n of names) expect([n, text.includes(n)]).toEqual([n, false])
@@ -302,34 +277,40 @@ describe('in the film', () => {
       const raw = withoutPhotos(rawWithPhotos(id))
       expect([id, !!raw.wrap && raw.wrap.rounds.some((r) => 'photo' in r)]).toEqual([id, false])
       const film = filmFromRaw(raw, id)
-      expect([id, listShareToggles(film).photos]).toEqual([id, false])
-      for (const plan of [appPlan(film), ...ALL_FOUR.map((t) => sharePlan(film, t))]) {
+      expect([id, listSwitches(film).photos]).toEqual([id, false])
+      for (const plan of ALL_TOGGLES.map((t) => planWith(film, t))) {
         expect([id, photosOf(plan), plan.total <= 60 + 1e-9]).toEqual([id, null, true])
       }
-      for (const plan of [appPlan(film), sharePlan(film)]) {
+      for (const plan of [planWith(film), planWith(film, { courseNames: false, map: false, handicap: false })]) {
         const prep = await prepOf(plan)
-        expect([id, plan.audience, validatePlan(plan, prep)]).toEqual([id, plan.audience, []])
+        expect([id, validatePlan(plan, prep)]).toEqual([id, []])
       }
     }
     expect(loadPhotos).not.toHaveBeenCalled()
   })
 
-  test('the Photos switch is listed when the shared film has 3 photos of rounds that aren\'t private, whatever its own value', () => {
+  test('the Photos switch is listed when the film has 3 photos, private rounds\' included, whatever its own value', () => {
     const film = filmFromRaw(rawWithPhotos('richPrivate'), 'richPrivate')
-    expect(listShareToggles(film).photos).toBe(true)
-    // two public photos (and any number of private ones): not listed
-    const two = filmFromRaw(rawWithPhotos('richPrivate', {
+    expect(listSwitches(film).photos).toBe(true)
+    // two photos: not listed, and no part
+    const keepTwo = (pick) => filmFromRaw(rawWithPhotos('richPrivate', {
       mutate: (x) => {
         let kept = 0
         x.wrap.rounds.forEach((r) => {
-          if (!r.private && r.photo && kept++ >= 2) delete r.photo
+          if (!(pick(r) && kept++ < 2)) delete r.photo
         })
       },
     }), 'richPrivate')
-    expect(listShareToggles(two).photos).toBe(false)
-    expect(photosOf(sharePlan(two))).toBeNull()
-    expect(listShareToggles(filmFromRaw(withoutPhotos(rawWithPhotos('typical')), 'typical')).photos).toBe(false)
-    expect(listShareToggles(null).photos).toBe(false)
+    const two = keepTwo(() => true)
+    expect(listSwitches(two).photos).toBe(false)
+    expect(photosOf(planWith(two))).toBeNull()
+    // three, every one a private round's: listed, and the part has all three
+    const three = filmFromRaw(rawWithPhotos('allPrivate', { pick: (r, i) => i < 3 }), 'allPrivate')
+    expect(three.rounds.filter((r) => r.photo).every((r) => r.private)).toBe(true)
+    expect(listSwitches(three).photos).toBe(true)
+    expect(photosOf(planWith(three)).data.items).toHaveLength(3)
+    expect(listSwitches(filmFromRaw(withoutPhotos(rawWithPhotos('typical')), 'typical')).photos).toBe(false)
+    expect(listSwitches(null).photos).toBe(false)
   })
 })
 
@@ -342,7 +323,7 @@ async function prepOf(plan) {
 describe('the page', () => {
   test('it draws at every moment, its words at 13 u or more, the months and the best round\'s score and day, nothing else', async () => {
     for (const id of ['typical', 'richPrivate', 'backfill', 'onlyNines']) {
-      const plan = sharePlan(filmFromRaw(rawWithPhotos(id), id))
+      const plan = planWith(filmFromRaw(rawWithPhotos(id), id))
       const ph = photosOf(plan)
       const prep = await prepOf(plan)
       expect([id, prep.failed]).toEqual([id, []])
@@ -400,7 +381,7 @@ describe('the page', () => {
   })
 
   test('the page comes in after the cross-fade and goes out in the first 0.15 s of the next one', async () => {
-    const plan = sharePlan(filmFromRaw(rawWithPhotos('typical'), 'typical'))
+    const plan = planWith(filmFromRaw(rawWithPhotos('typical'), 'typical'))
     const ph = photosOf(plan)
     const prep = await prepOf(plan)
     const { BEATS } = jest.requireActual('./film/beats')
@@ -427,7 +408,7 @@ describe('the page', () => {
   })
 
   test('a photo that didn\'t load is left out; under 3 the part drops out quietly (no error reported)', async () => {
-    const plan = sharePlan(filmFromRaw(rawWithPhotos('typical'), 'typical'))
+    const plan = planWith(filmFromRaw(rawWithPhotos('typical'), 'typical'))
     const ph = photosOf(plan)
     loadPhotos.mockImplementation(async (items) => items.map((it, i) => (i === 0 || it.best ? null : fakePhoto())))
     const some = await prepOf(plan)

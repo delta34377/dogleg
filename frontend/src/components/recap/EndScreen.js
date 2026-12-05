@@ -5,7 +5,9 @@ import { isRecapSeason, recapYearFor } from '../../services/recapService'
 import { trackEvent } from '../../utils/track'
 
 // The end of the film (SPEC 5.8, build plan 3.8, O5): the real poster, the
-// share switches and the share buttons.
+// switches and the share buttons. There is one film (FilmView): the poster
+// and the video are the film the golfer just watched, and a switch changes
+// that one film ("Watch again" plays it as it will be sent).
 //
 // What is shared is the golfer's own: the video (or the poster) and their
 // short invite link, www.dogleg.io/j/<username>/r, and nothing else. No
@@ -19,10 +21,10 @@ import { trackEvent } from '../../utils/track'
 //             with no poster at all, "Send my link"). While the video is
 //             being made it says so, and "Share the poster" works at once.
 //   secondary "Share the poster" (while the video is the primary),
-//             "Send my link", "Preview what friends see"
+//             "Send my link"
 // Order on screen: the poster, the primary (and "Share the poster") right
 // under it so it's above the fold on a small phone, then the switches, then
-// "Send my link" and the preview.
+// "Send my link".
 //
 // One share at a time: iOS rejects a second share() while its sheet is
 // open, so every share button (and Copy link) waits for the one in flight.
@@ -32,12 +34,12 @@ import { trackEvent } from '../../utils/track'
 // download elsewhere. A video is never downloaded.
 
 // (Photos: the photos part, "My year in photos", on by default; listed when
-// the shared film has 3 photos of rounds that aren't private, and not once
-// the shared film has had to leave the part out (FilmView). Its line under
-// it: the photos are in the video only, never the poster, and "Course
-// names" can't take a place or people off a photo (review of the photos
-// part, round 1; "or who with", as Privacy Policy 3.6 says, since film v2's
-// final check). A switch's name is its label alone.)
+// the film has 3 photos, and not once the film has had to leave the part
+// out (FilmView). Its line under it: the photos are in the video only,
+// never the poster, and "Course names" can't take a place or people off a
+// photo (review of the photos part, round 1; "or who with", as Privacy
+// Policy 3.6 says, since film v2's final check). A switch's name is its
+// label alone.)
 const SWITCHES = [
   { key: 'courseNames', label: 'Course names', item: 'course_names' },
   { key: 'map', label: 'Map', item: 'map' },
@@ -93,7 +95,6 @@ export default function EndScreen({
   endCaption = '',
   onWatchAgain,
   onDone,
-  onPreview,
   onMakeAgain,
   onTryVideoAgain,
 }) {
@@ -266,11 +267,6 @@ export default function EndScreen({
     else sharePoster()
   }
 
-  const preview = () => {
-    trackEvent('recap_preview_friends', { year })
-    onPreview?.()
-  }
-
   const toggle = (sw, on) => {
     trackEvent('recap_toggle', { year, item: sw.item, on })
     onToggle?.(sw.key, on)
@@ -421,9 +417,6 @@ export default function EndScreen({
               Send my link
             </button>
           )}
-          <button type="button" onClick={preview} className="min-h-[44px] text-sm font-semibold underline underline-offset-4 text-green-700">
-            Preview what friends see
-          </button>
         </div>
 
         {linkBox && (
@@ -448,7 +441,7 @@ export default function EndScreen({
         </p>
 
         <p className="mt-3 text-[13px] leading-snug text-gray-600">
-          What you share shows your own golf: no friends' names, and from a private round only its numbers and its month. Nothing is posted unless you share it.
+          What you share is this film as you set it here, private rounds included. Watch again to see it. It never shows other golfers' names. Nothing is posted unless you share it.
         </p>
 
         {addRounds && (

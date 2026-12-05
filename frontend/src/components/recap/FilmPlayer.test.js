@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import FilmPlayer, { frameLayout } from './FilmPlayer'
 import { installCanvasMock } from '../../recap/__fixtures__/recordingCtx'
 import { planOf, prepOf } from '../../recap/__fixtures__/films'
-import { notInVideo } from '../../recap/plan'
 import { BEATS } from '../../recap/film/beats'
 import { XF } from '../../recap/contracts'
 import { FULL_VIEW, drawFilm } from '../../recap/film/drawFilm'
@@ -14,7 +13,7 @@ import { createRecordingCtx, fontPx } from '../../recap/__fixtures__/recordingCt
 // The film player with the real engine (persona plans, recording canvas)
 // and Jest's fake clock, which drives requestAnimationFrame and
 // performance.now: autoplay, the controls, holds, keys, captions, reduced
-// motion, the chips, and a part that throws mid-play.
+// motion, the bottom bar, and a part that throws mid-play.
 
 let canvasMock
 beforeEach(() => {
@@ -26,8 +25,8 @@ afterEach(() => {
   jest.restoreAllMocks()
 })
 
-async function setup(id = 'typical', { audience = 'app', toggles, reducedMotion = false, ...props } = {}) {
-  const plan = planOf(id, audience, toggles, { reducedMotion })
+async function setup(id = 'typical', { toggles, reducedMotion = false, ...props } = {}) {
+  const plan = planOf(id, toggles)
   const prep = await prepOf(plan)
   const handlers = {
     onEnd: jest.fn(),
@@ -49,7 +48,6 @@ const caption = () => screen.getByTestId('film-caption').textContent
 const part = () => /Part (\d+) of (\d+)/.exec(screen.getByRole('region').textContent)?.[1]
 const pauseButton = () => screen.getByRole('button', { name: /^(Pause|Play) film$/ })
 const tapLayer = () => screen.getByTestId('film-tap')
-const captionOf = (plan, id) => plan.beats.find((b) => b.id === id).caption
 
 function tapAt(x) {
   jest.spyOn(tapLayer(), 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 300, height: 600, right: 300, bottom: 600 })
@@ -138,7 +136,7 @@ describe('playback', () => {
     })
 
     test.each([[390, 664], [375, 553]])('%i x %i: every word of the end card is between the bars, the tiles under the header', async (w, h) => {
-      const plan = planOf('rich', 'app')
+      const plan = planOf('rich')
       const prep = await prepOf(plan)
       const v = frameLayout(w, h).view
       const ctx = createRecordingCtx()
@@ -350,47 +348,18 @@ test('unmounting gives the canvas\'s memory back (iOS has a total canvas budget)
   expect(canvas.height).toBe(0)
 })
 
-describe('the chips', () => {
-  test('"Not in your video" on a part the shared video leaves out (the handicap, switched off)', async () => {
-    const share = planOf('typical', 'share', { courseNames: true, map: true, handicap: false })
-    const app = planOf('typical', 'app')
-    const missing = notInVideo(app, share)
-    expect(missing.has('handicap')).toBe(true)
-    const inVideo = new Set(share.beats.map((b) => b.id))
-    const { plan } = await setup('typical', { notInVideo: missing, inVideo })
-    expect(screen.queryByText('Not in your video')).not.toBeInTheDocument()
-    const at = plan.beats.findIndex((b) => b.id === 'handicap')
-    for (let i = 0; i < at; i++) fireEvent.keyDown(document.body, { key: 'ArrowRight' })
-    expect(caption()).toBe(captionOf(plan, 'handicap'))
-    expect(screen.getByText('Not in your video')).toBeInTheDocument()
-    // the end card is in the video, without its HANDICAP cell (final pass
-    // round 5)
-    fireEvent.keyDown(document.body, { key: 'ArrowRight' })
-    expect(caption()).toBe(captionOf(plan, 'end'))
-    expect(screen.queryByText('Not in your video')).not.toBeInTheDocument()
-    expect(screen.getByText('Different in your video')).toBeInTheDocument()
-  })
-
-  test('"Different in your video" on the app\'s map when it shows a private club (the video has the map, with fewer pins)', async () => {
-    const app = planOf('mapMixed', 'app')
-    const share = planOf('mapMixed', 'share')
-    const missing = notInVideo(app, share)
-    expect(missing.has('map')).toBe(true)
-    const inVideo = new Set(share.beats.map((b) => b.id))
-    const { plan } = await setup('mapMixed', { notInVideo: missing, inVideo })
-    const at = plan.beats.findIndex((b) => b.id === 'map')
-    for (let i = 0; i < at; i++) fireEvent.keyDown(document.body, { key: 'ArrowRight' })
-    expect(caption()).toBe(captionOf(plan, 'map'))
-    expect(screen.getByText('Different in your video')).toBeInTheDocument()
-    expect(screen.queryByText('Not in your video')).not.toBeInTheDocument()
-  })
-
-  test('"What friends see" all through the share preview', async () => {
-    const { plan } = await setup('typical', { audience: 'share', mode: 'preview' })
-    expect(screen.getByText('What friends see')).toBeInTheDocument()
-    plan.beats.slice(1).forEach(() => fireEvent.keyDown(document.body, { key: 'ArrowRight' }))
-    expect(screen.getByText('What friends see')).toBeInTheDocument()
-    expect(screen.queryByText('Not in your video')).not.toBeInTheDocument()
+// One film (founder, 2026-12-05): what plays is what the video shows, so
+// nothing under the film says a part is different there
+describe('the bottom bar', () => {
+  test.each(['allPrivate', 'richPrivate', 'mapMixed', 'typical'])('%s: Back and Next only, on every part', async (id) => {
+    const { plan } = await setup(id)
+    const bar = screen.getByTestId('film-bottom-bar')
+    for (let i = 0; i < plan.beats.length; i++) {
+      expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['‹ Back', 'Next ›'])
+      expect(bar.textContent).toBe('‹ BackNext ›')
+      fireEvent.keyDown(document.body, { key: 'ArrowRight' })
+    }
+    for (const text of ['Not in your video', 'Different in your video', 'What friends see']) expect(screen.queryByText(text)).not.toBeInTheDocument()
   })
 })
 

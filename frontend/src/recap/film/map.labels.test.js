@@ -4,7 +4,7 @@
 // planned films (the fixture personas with a map, a season shaped like a
 // real golfer's: a home metro with two clubs a mile apart and a winter trip
 // to three clubs near each other, a three-club season, and seeded synthetic
-// seasons), app and share, every view and every replay caption:
+// seasons), every view and every replay caption:
 // 1. A name is only ever next to its own pin: nearer it than any other pin
 //    (pins within 10 u are one spot), on no other club's row (another
 //    pin's centre on its rows within ROW_AIR, or its dot reaching them
@@ -29,13 +29,11 @@
 // Every club and name here is made up.
 
 import { buildPersona, CLUBS, COURSES, YEAR } from '../__fixtures__/personas'
-import { DEFAULT_TOGGLES } from '../contracts'
 import { TEST_FONTS, filmOf } from '../__fixtures__/films'
 import { createRecordingCtx, installCanvasMock, texts } from '../__fixtures__/recordingCtx'
 import { normalizeRecap } from '../../services/recapService'
 import { normalizeWrap } from '../normalizeWrap'
 import { buildFilmData } from '../derive'
-import { forAudience } from '../audience'
 import { planFilm } from '../plan'
 import { cameraAt, toScreen } from '../mapTour'
 import { prepareFilm } from './prepare'
@@ -285,16 +283,15 @@ function auditMap(name, beat, p) {
   return bad
 }
 
+// The film's map (one film: the one the golfer watches is the video's), as
+// a list: none when the film has no map. (With course names off it has no
+// names at all to place)
 async function mapsOf(film) {
-  const out = []
-  for (const audience of ['app', 'share']) {
-    const plan = planFilm(audience === 'app' ? forAudience(film, 'app') : forAudience(film, 'share', DEFAULT_TOGGLES), { audience })
-    const beat = plan.beats.find((b) => b.id === 'map')
-    if (!beat) continue
-    const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
-    out.push({ audience, plan, beat, prep, p: prep.byBeat.map })
-  }
-  return out
+  const plan = planFilm(film)
+  const beat = plan.beats.find((b) => b.id === 'map')
+  if (!beat) return []
+  const prep = await prepareFilm(plan, { fonts: TEST_FONTS, logo: null, layers: null })
+  return [{ plan, beat, prep, p: prep.byBeat.map }]
 }
 
 // A season shaped like a real golfer's (all made up): a home metro of five
@@ -364,28 +361,28 @@ test('every name in every view and under every caption keeps the rules: the pers
   let maps = 0
   const films = [...PERSONAS_WITH_MAPS.map((id) => [id, filmOf(id)]), ['real-shaped', realShape()], ['three clubs', threeClubs()]]
   for (const [id, film] of films) {
-    for (const { audience, beat, p } of await mapsOf(film)) {
+    for (const { beat, p } of await mapsOf(film)) {
       maps += 1
-      bad.push(...auditMap(`${id} ${audience}`, beat, p))
+      bad.push(...auditMap(id, beat, p))
       // (these seasons all name their most played club on the whole map)
-      if (p.pins[0].label && !p.labels[0].some((l) => l.clubKey === p.pins[0].clubKey)) bad.push(`${id} ${audience}: the most played club unnamed on the whole map`)
+      if (p.pins[0].label && !p.labels[0].some((l) => l.clubKey === p.pins[0].clubKey)) bad.push(`${id}: the most played club unnamed on the whole map`)
     }
   }
   expect(bad).toEqual([])
-  expect(maps).toBeGreaterThanOrEqual(19)
+  expect(maps).toBe(films.length)
 }, 60000)
 
 test('...and in 40 seeded synthetic seasons', async () => {
   const bad = []
   let maps = 0
   for (let seed = 1; seed <= 40; seed++) {
-    for (const { audience, beat, p } of await mapsOf(synthetic(seed))) {
+    for (const { beat, p } of await mapsOf(synthetic(seed))) {
       maps += 1
-      bad.push(...auditMap(`season ${seed} ${audience}`, beat, p))
+      bad.push(...auditMap(`season ${seed}`, beat, p))
     }
   }
   expect(bad).toEqual([])
-  expect(maps).toBeGreaterThan(40)
+  expect(maps).toBe(40)
 }, 120000)
 
 // ---- As drawn ------------------------------------------------------------------------
@@ -404,7 +401,7 @@ function drawnAt(beat, prep, t) {
 // name, placed first, took its only room) and from the last stop to the end
 // of the map, under "Farthest from (it): ..."
 test('three clubs: the most played club\'s name is drawn whenever the camera rests on the whole map', async () => {
-  for (const { audience, beat, prep, p } of await mapsOf(threeClubs())) {
+  for (const { beat, prep, p } of await mapsOf(threeClubs())) {
     const name = p.pins[0].label
     expect(name).toBe('Synthetic Club Home')
     let checked = 0
@@ -415,7 +412,7 @@ test('three clubs: the most played club\'s name is drawn whenever the camera res
       checked += 1
       if (!drawn.includes(name)) missing.push(+t.toFixed(2))
     }
-    expect([audience, missing]).toEqual([audience, []])
+    expect(missing).toEqual([])
     expect(checked).toBeGreaterThan(40)
     // through the end line
     const end = drawnAt(beat, prep, p.tour.endAt + 0.5)
@@ -423,12 +420,12 @@ test('three clubs: the most played club\'s name is drawn whenever the camera res
   }
 })
 
-// Review round 5: richPrivate's app film, stop 3 ("Jul 25 · Papago") on the
+// Review round 5: richPrivate's film, stop 3 ("Jul 25 · Papago") on the
 // whole map. Papago's pin sits on the most played club's spot (1.2 u off);
 // the ring wore the most played club's name ("Kierland", on a tag) while the
 // caption said Papago. The spot now wears Papago's name or none
 test('richPrivate: while a caption is on, the ring never wears another club\'s name', async () => {
-  const [{ beat, prep, p }] = (await mapsOf(filmOf('richPrivate'))).filter((m) => m.audience === 'app')
+  const [{ beat, prep, p }] = await mapsOf(filmOf('richPrivate'))
   const i = p.stops.findIndex((st, j) => j > 0 && st.clubKey === 'club-papago')
   expect(i).toBe(3)
   expect(p.captions[i].text).toBe('Jul 25 · Papago')
@@ -500,11 +497,11 @@ const noLand = (prep) => ({ ...prep, byBeat: { ...prep.byBeat, map: { ...prep.by
 async function auditDrawn(name, film) {
   const bad = []
   let frames = 0
-  for (const { audience, beat, prep: full } of await mapsOf(film)) {
+  for (const { beat, prep: full } of await mapsOf(film)) {
     const prep = noLand(full)
     const p = prep.byBeat.map
     const tour = p.tour
-    const where = `${name} ${audience}`
+    const where = name
     const lead = p.pins[0].clubKey
     const endKeys = beat.data.endKeys || []
     let prev = new Map()
@@ -577,46 +574,34 @@ test('as drawn, frame by frame: no name pops, a bare ring wears no neighbour\'s 
     frames += r.frames
   }
   expect(bad).toEqual([])
-  expect(frames).toBeGreaterThan(20000)
+  expect(frames).toBeGreaterThan(12000)
 }, 180000)
 
 // The cases the review found: the stop's set comes in with its ring and the
 // map's own names come back as the last ring fades (0.2 s). Review round
 // 7: on one spot the swap was a cross-fade, "Kierland" and "Papago" printed
-// over each other for about 0.1 s in the shared film; now the name going
-// is out (NAME_SWAP) before the one coming fades in (NAME_SWAP), out
-// before the ring is fully in (CAPTION_IN)
-test('richPrivate: on their spot Kierland\'s name is out before Papago\'s comes in; a season\'s last stop gives its spot back as its ring fades', async () => {
+// over each other for about 0.1 s; now the name going is out (NAME_SWAP)
+// before the one coming fades in (NAME_SWAP), out before the ring is fully
+// in (CAPTION_IN)
+test('richPrivate: at the Papago stop Kierland\'s name is out before Bobby Jones\'s comes back; a season\'s last stop gives its spot back as its ring fades', async () => {
   expect(NAME_SWAP).toBe(0.1)
-  const maps = await mapsOf(filmOf('richPrivate'))
+  const [film] = await mapsOf(filmOf('richPrivate'))
   const name = (beat, prep, key) => (t) => namesDrawnAt(beat, prep, t).filter((n) => n.clubKey === key).reduce((a, n) => Math.max(a, n.a), 0)
-  // the shared film's first stop, Papago, on the whole map
-  const share = maps.find((m) => m.audience === 'share')
-  const sp = share.p
-  expect(sp.captions[0].text).toBe('Feb 7 · Papago')
-  const s = sp.tour.stopAt[0]
-  const kier = name(share.beat, noLand(share.prep), 'club-kierland')
-  const papago = name(share.beat, noLand(share.prep), 'club-papago')
-  expect(kier(s - 0.01)).toBe(1)
-  expect(papago(s - 0.01)).toBe(0)
-  expect(kier(s + NAME_SWAP / 2)).toBeCloseTo(0.5, 6)
-  expect(kier(s + NAME_SWAP)).toBe(0)
-  expect(papago(s + NAME_SWAP)).toBe(0)
-  expect(papago(s + 1.5 * NAME_SWAP)).toBeCloseTo(0.5, 6)
-  expect(papago(s + 2 * NAME_SWAP)).toBe(1)
-  for (let t = s - 0.05; t < s + 0.3; t += 0.005) expect([+t.toFixed(3), kier(t) > 0 && papago(t) > 0]).toEqual([+t.toFixed(3), false])
-  // the app film's Papago stop (3): Kierland's name goes, Papago's spot
-  // stays bare, and Bobby Jones's, hidden by the Winter Park stop before
-  // it, comes back only once Kierland's is out
-  const app = maps.find((m) => m.audience === 'app')
+  // the Papago stop (3), on the whole map: Kierland's name goes, out in
+  // NAME_SWAP, Papago's spot stays bare, and Bobby Jones's, hidden by the
+  // Winter Park stop before it, comes back only once Kierland's is out
+  const app = film
   const p = app.p
   const i = p.stops.findIndex((st, j) => j > 0 && st.clubKey === 'club-papago')
   expect(p.captions[i].text).toBe('Jul 25 · Papago')
   const a = p.tour.stopAt[i]
   const kierApp = name(app.beat, noLand(app.prep), 'club-kierland')
+  const papago = name(app.beat, noLand(app.prep), 'club-papago')
   const bobby = name(app.beat, noLand(app.prep), 'club-bobbyjones')
   expect(bobby(a - 0.01)).toBe(0)
+  expect(kierApp(a + NAME_SWAP / 2)).toBeLessThan(1)
   expect(kierApp(a + NAME_SWAP)).toBe(0)
+  for (let t = a; t < a + 0.3; t += 0.005) expect([+t.toFixed(3), papago(t)]).toEqual([+t.toFixed(3), 0])
   expect(bobby(a + 2 * NAME_SWAP)).toBe(1)
   for (let t = a - 0.05; t < a + 0.3; t += 0.005) expect([+t.toFixed(3), kierApp(t) > 0 && bobby(t) > 0]).toEqual([+t.toFixed(3), false])
   expect(focusAt(p.tour, p.stops.map((st, j) => (p.captions[j] ? st.clubKey : null)), p.tour.replayEnd + 0.1)).toEqual(expect.objectContaining({ now: null, end: true, k: 0.5 }))
@@ -628,7 +613,9 @@ test('richPrivate: on their spot Kierland\'s name is out before Papago\'s comes 
 // close-up and hides a name there: while the camera leaves, only the names
 // on screen as it began to move are drawn, each fading out
 test('a name the last stop hid stays hidden while the camera flies out of the close-up', async () => {
-  const [{ beat, prep: full, p }] = (await mapsOf(synthetic(7))).filter((m) => m.audience === 'share')
+  // (seed 77: a season whose last stop is in a close-up, where its ring
+  // hides a name)
+  const [{ beat, prep: full, p }] = await mapsOf(synthetic(77))
   const prep = noLand(full)
   const tour = p.tour
   const back = tour.moves[tour.moves.length - 1]

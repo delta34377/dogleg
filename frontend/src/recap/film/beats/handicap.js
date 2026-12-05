@@ -7,7 +7,7 @@
 //   steady "Steady all season"
 // Chart: lower values lower on screen, over at least 2.0 strokes (MIN_RANGE);
 // start value at the first point, end value at the last; the season low
-// marked when it sits below both (the golfer's own film only).
+// marked when it sits below both.
 
 import { COLORS } from '../theme'
 import { inout, inoutTimeAt, out, seg } from '../ease'

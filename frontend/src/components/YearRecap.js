@@ -11,7 +11,7 @@ import { filmSupport } from '../recap/film/support'
 import { lockBodyScroll } from '../utils/scrollLock'
 import { trackEvent } from '../utils/track'
 import StoryFallback from './recap/StoryFallback'
-import FilmView, { warmFilmPhotos } from './recap/FilmView'
+import FilmView, { warmFilmAssets, warmFilmPhotos } from './recap/FilmView'
 import { planFilm } from '../recap/plan'
 import { releasePhotos } from '../recap/film/photoLoader'
 
@@ -35,6 +35,14 @@ import { releasePhotos } from '../recap/film/photoLoader'
 // The whole page is lazy (App.js lazyPage), so all of this, the film
 // engine included, stays out of the main bundle. Mediabunny (the MP4
 // encoder) is a further lazy chunk, loaded only when a video is made.
+//
+// What starts when (the film starts sooner, review of the slow start):
+//   first render      get_year_wrap (for this golfer, year and Retry), and,
+//                     when this browser can play the film, its font, the
+//                     dog and the map's outlines (FilmView warmFilmAssets;
+//                     the film's own calls wait for the same loads)
+//   the data is in    the photos part's photos (warmYearPhotos), before
+//                     the film is built and before a late profile
 
 // Kept for YearRecap.test.js and anyone else who imported them from here
 export { buildStoryCards, recapShareTiles, drawRecapImage } from './recap/StoryFallback'
@@ -136,8 +144,22 @@ function YearRecap() {
   // status: loading | ready | missing (the database doesn't have it yet) | error
   const [load, setLoad] = useState({ status: 'loading', recap: null, wrap: null })
   const [attempt, setAttempt] = useState(0)
-  // Checked once: can this browser play the canvas film?
-  const [canPlayFilm] = useState(() => filmSupport())
+  // Checked once: can this browser play the canvas film? If it can, the
+  // film's fixed assets start loading now, while the year's data does
+  const [canPlayFilm] = useState(() => {
+    const can = filmSupport()
+    if (can) warmFilmAssets()
+    return can
+  })
+
+  // The year's data, asked for during this render, not after it (React
+  // holds a lazy page's first paint for up to 300 ms, and the effect only
+  // runs after that). One request per signed-in golfer, year and Retry
+  // (`key`), kept by this page alone: another golfer signing in, signing
+  // out or Retry makes a new one, and the effect below never uses an old
+  // one's answer
+  const requestKey = `${user?.id || ''}|${year}|${attempt}`
+  const wrapRequest = useMemo(() => ({ key: requestKey, answer: getYearWrap(year) }), [requestKey, year])
 
   const username = profile?.username || null
   const recap = load.recap
@@ -165,7 +187,7 @@ function YearRecap() {
   useEffect(() => {
     let cancelled = false
     setLoad({ status: 'loading', recap: null, wrap: null })
-    getYearWrap(year).then(({ data, error }) => {
+    wrapRequest.answer.then(({ data, error }) => {
       if (cancelled) return
       if (error || !data) {
         setLoad({ status: error?.missing ? 'missing' : 'error', recap: null, wrap: null })
@@ -186,7 +208,7 @@ function YearRecap() {
       })
     })
     return () => { cancelled = true }
-  }, [year, attempt, user?.id, canPlayFilm])
+  }, [wrapRequest, year, canPlayFilm])
 
   // The page sits over the app: the page under it must not scroll
   useEffect(() => lockBodyScroll(), [])

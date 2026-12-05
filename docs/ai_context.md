@@ -1414,8 +1414,9 @@ season's dates, the banner's hide flag and `checkRecapReady`, one
   cleared when `FilmView` unmounts),
   `poster.js`, `fonts.js` with `fonts/Outfit-ExtraBold.woff2` (OFL) and
   `art/dogleg-dog.png` (the dog, cut out of `public/icon-512.png`),
-  `albers.js` and `usStates.json` (lower 48 + DC, its own chunk, loaded only
-  for a map), and one module per part in `film/beats/`: cover, shots,
+  `albers.js` and `usStates.json` (lower 48 + DC, its own chunk, started
+  as /recap opens on a phone that can play the film and waited for only by
+  a plan with a map), and one module per part in `film/beats/`: cover, shots,
   best, birdies, courses, map, handicap, photos, end).
 - Video: `recap/film/exportFilm.js` (`probeVideo`: WebCodecs, sharing an
   MP4 file (`navigator.canShare` with a `video/mp4` file) and H.264
@@ -1575,12 +1576,21 @@ cover. The parts (seconds; each cross-fades into the next over 0.35 s,
   last, just before the end card, and never shortens or drops another
   part: the longest film has room for all nine (`plan.js` `fitPhotos`;
   under a smaller cap it would take fewer photos, then leave the page
-  out). Photos load in `prepare` (`film/photoLoader.js`: two at a time,
-  at most 4 s each and 5 s in all; fewer than 3 loaded, no page). The
-  page starts them as soon as the year's data is there (YearRecap
+  out). Photos load in `prepare` (`film/photoLoader.js`): a film-sized
+  copy of each from Supabase Storage's image service
+  (`/storage/v1/render/image/public/...?width=720&height=720&resize=contain&quality=80`,
+  `filmSizedUrl`: about 30-90 KB instead of a 4 MB camera JPEG, upright,
+  metadata stripped, one size for every print), all at once; the full-size
+  original when a copy fails or is late, two at a time (its slot free as
+  soon as it has decoded); at most 4 s per request and 5 s in all; fewer
+  than 3 loaded, no page. Image transformations are billed per distinct
+  source photo per billing cycle (Pro: 100 included, then $5 per 1,000);
+  if they stop, the originals keep the page working. The page starts the
+  photos as soon as the year's data is there (YearRecap
   `warmYearPhotos`), and frees them when the film closes (FilmView) or
   the page closes (YearRecap), whether or not a film was shown
-  (`releasePhotos`). Only the project's own round photos are ever
+  (`releasePhotos`, which also stops every download under way). Only the
+  project's own round photos are ever
   fetched (`normalizeWrap.js` `photoUrlOf`: an address in the
   round-photos bucket, with no `..` and no %-escapes in its path, that
   still points inside the bucket once the browser reads it).
@@ -1597,8 +1607,16 @@ parts, about 17 s, without a hole-by-hole scorecard or a handicap part;
 up to 6 (about 31 s) with a scorecard that has a birdie and an index from
 earlier rounds.
 
-**Data flow.** `getYearWrap` → `buildFilmData({ recap, wrap, username,
-today })` → `forAudience(film, 'app')` and `forAudience(film, 'share',
+**Data flow.** YearRecap asks for `get_year_wrap` during its first
+render, not in an effect (React holds a lazy page's first paint for up to
+300 ms): one request per signed-in golfer, year and Retry, and an answer
+for anyone else is never used. In the same render, on a phone that can
+play the film, it starts the film's font, the dog and the map's outlines
+(`FilmView` `warmFilmAssets`); the film's own `loadFilmAssets` and
+`loadBasemap` calls get those same loads (one kept once complete; a
+fallback is tried again by the next film). `getYearWrap` →
+`buildFilmData({ recap, wrap, username, today })` →
+`forAudience(film, 'app')` and `forAudience(film, 'share',
 toggles)` → `planFilm` each → `prepareFilm` + `validatePlan` (a part that
 can't draw is dropped and the plan made again; cover or end failing, or
 anything else in the engine, → StoryFallback) → `FilmPlayer` plays the app

@@ -12,6 +12,8 @@ import { PERSONAS } from '../recap/__fixtures__/personas'
 import { installCanvasMock } from '../recap/__fixtures__/recordingCtx'
 import { rawWithPhotos } from '../recap/__fixtures__/photos'
 import { loadPhoto, releasePhotos } from '../recap/film/photoLoader'
+import { loadFilmAssets } from '../recap/film/fonts'
+import { loadBasemap } from '../recap/film/prepare'
 
 // /recap, with get_year_wrap / get_year_recap faked. jsdom can't play the
 // canvas film (no Path2D or FontFace), so most of these run the v1 story
@@ -24,6 +26,17 @@ jest.mock('../services/supabase', () => ({ supabase: { rpc: jest.fn() } }))
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 jest.mock('../utils/monitoring', () => ({ reportError: jest.fn() }))
 jest.mock('../recap/film/support', () => ({ filmSupport: jest.fn() }))
+// (the film's fixed assets, watched: the real loads run)
+jest.mock('../recap/film/fonts', () => {
+  const actual = jest.requireActual('../recap/film/fonts')
+  return { ...actual, loadFilmAssets: jest.fn(), actualLoadFilmAssets: actual.loadFilmAssets }
+})
+jest.mock('../recap/film/prepare', () => {
+  const actual = jest.requireActual('../recap/film/prepare')
+  return { ...actual, loadBasemap: jest.fn(), actualLoadBasemap: actual.loadBasemap }
+})
+const { actualLoadFilmAssets } = jest.requireMock('../recap/film/fonts')
+const { actualLoadBasemap } = jest.requireMock('../recap/film/prepare')
 // (mockAuth: what useAuth answers; a test can make the profile come late)
 const SIGNED_IN = { user: { id: 'me' }, profile: { id: 'me', username: 'alex_fairway' }, profileLoading: false }
 let mockAuth = SIGNED_IN
@@ -127,6 +140,8 @@ beforeEach(() => {
   setNavigatorShare(undefined, undefined)
   document.body.style.overflow = ''
   filmSupport.mockReturnValue(false)
+  loadFilmAssets.mockImplementation(actualLoadFilmAssets)
+  loadBasemap.mockImplementation(actualLoadBasemap)
 })
 
 afterEach(() => {
@@ -183,6 +198,9 @@ describe('the story', () => {
     expect(screen.getByText('Busiest month: July, with 7 rounds')).toBeInTheDocument()
     expect(screen.getByText('6 weeks in a row with a round')).toBeInTheDocument()
     expect(screen.getByText('Card 1 of 7')).toBeInTheDocument()
+    // (a phone that can't play the film never loads the film's assets)
+    expect(loadFilmAssets).not.toHaveBeenCalled()
+    expect(loadBasemap).not.toHaveBeenCalled()
     // (FULL has v1 keys only: the lite film's data, the story in this browser;
     // a get_year_wrap answer without a usable wrap says so: bad_wrap)
     expect(trackEvent).toHaveBeenCalledWith('recap_view', { year: 2026, has_rounds: true, source: 'v2', film: false, fallback: 'bad_wrap' })
@@ -1054,6 +1072,59 @@ describe('the film', () => {
     expect(document.body.style.overflow).toBe('hidden')
   })
 
+  // The film starts sooner (review of the slow start): its font, the dog
+  // and the map's outlines load while the year's data does, and the film
+  // waits for those same loads instead of starting its own
+  test('the film\'s font, dog and map outlines start loading as the page opens, and the film uses those same loads', async () => {
+    let answer
+    supabase.rpc.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    // (the dog loads)
+    global.Image = class {
+      set src(value) {
+        this._src = value
+        if (value) setTimeout(() => this.onload && this.onload(), 0)
+      }
+
+      get src() { return this._src }
+    }
+    renderRecap()
+    // the year's data not in yet: already asked for, and the assets with it
+    expect(screen.getByRole('status')).toHaveTextContent('Adding up your year…')
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    expect(loadFilmAssets).toHaveBeenCalledTimes(1)
+    expect(loadBasemap).toHaveBeenCalledTimes(1)
+    const early = loadFilmAssets.mock.results[0].value
+    await act(async () => { answer({ data: PERSONAS.typical.raw, error: null }) })
+    expect(await screen.findByTestId('film-canvas')).toBeInTheDocument()
+    // the film's own call: the same load, not a second one
+    expect(loadFilmAssets).toHaveBeenCalledTimes(2)
+    expect(loadFilmAssets.mock.results[1].value).toBe(early)
+    expect(trackEvent).not.toHaveBeenCalledWith('recap_film_error', expect.anything())
+  })
+
+  test('get_year_wrap: asked for once per golfer, year and Retry; a golfer\'s answer that comes after someone else signed in is never shown', async () => {
+    const answers = []
+    supabase.rpc.mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+    const { rerenderRecap } = renderRecap()
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    // (the same golfer, drawn again: no new request)
+    rerenderRecap()
+    expect(supabase.rpc).toHaveBeenCalledTimes(1)
+    mockAuth = { user: { id: 'someone-else' }, profile: { id: 'someone-else', username: 'pat_links' }, profileLoading: false }
+    rerenderRecap()
+    expect(supabase.rpc).toHaveBeenCalledTimes(2)
+    // the first golfer's year comes back now: dropped
+    await act(async () => { answers[0]({ data: PERSONAS.typical.raw, error: null }) })
+    expect(screen.queryByTestId('film-canvas')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Adding up your year…')
+    expect(trackEvent).not.toHaveBeenCalledWith('recap_view', expect.anything())
+    // the golfer signed in now: theirs
+    await act(async () => { answers[1]({ data: EMPTY, error: null }) })
+    expect(await screen.findByRole('heading', { name: 'No rounds in 2026 yet' })).toBeInTheDocument()
+    expect(screen.queryByTestId('film-canvas')).not.toBeInTheDocument()
+    expect(trackEvent).toHaveBeenCalledWith('recap_view', expect.objectContaining({ has_rounds: false }))
+  })
+
   test('a profile that loads after the year\'s data: the film waits for it, and has the @username and link', async () => {
     mockAuth = { user: { id: 'me' }, profile: null, profileLoading: true }
     supabase.rpc.mockResolvedValue({ data: PERSONAS.typical.raw, error: null })
@@ -1111,11 +1182,14 @@ describe('the film', () => {
       supabase.rpc.mockResolvedValue({ data: rawWithPhotos('typical'), error: null })
       const { unmount } = renderRecap()
       await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('recap_view', expect.objectContaining({ film: true })))
-      await waitFor(() => expect(started.length).toBeGreaterThan(0))
-      const first = started[0]
-      expect(first).toMatch(/\/storage\/v1\/object\/public\/round-photos\//)
+      const photos = () => started.filter((src) => /round-photos/.test(src))
+      await waitFor(() => expect(photos().length).toBeGreaterThan(0))
+      const first = photos()[0]
+      // (its film-sized copy, from storage's image service)
+      expect(first).toMatch(/\/storage\/v1\/render\/image\/public\/round-photos\/[^?]+\?width=720&height=720&resize=contain&quality=80$/)
+      const url = first.replace('/storage/v1/render/image/public/', '/storage/v1/object/public/').split('?')[0]
       // the page's own copy (no second download), shrunk and kept
-      const photo = await loadPhoto(first)
+      const photo = await loadPhoto(url)
       expect(photo.canvas.width).toBeGreaterThan(0)
       expect(started.filter((src) => src === first)).toHaveLength(1)
       // still waiting for the profile: no film was ever shown
@@ -1123,7 +1197,7 @@ describe('the film', () => {
       unmount()
       expect(photo.canvas.width).toBe(0)
       // and a later film downloads it again
-      await loadPhoto(first)
+      await loadPhoto(url)
       expect(started.filter((src) => src === first)).toHaveLength(2)
     } finally {
       releasePhotos()

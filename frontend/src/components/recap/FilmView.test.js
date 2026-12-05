@@ -957,8 +957,9 @@ describe('the photos part', () => {
     await act(async () => { jest.advanceTimersByTime(3000) })
     expect(screen.queryByText('rounds posted')).not.toBeInTheDocument()
     expect(screen.getByTestId('film-canvas')).toBeInTheDocument()
-    // (let every photo's own 4 s limit run out, one pair after another, so
-    // no load is left waiting on a fake timer)
+    // (let every photo's own 4 s limits run out: the film-sized copies' all
+    // at once, then the originals', one pair after another, so no load is
+    // left waiting on a fake timer)
     for (let i = 0; i < 60; i++) await act(async () => { jest.advanceTimersByTime(1000) })
     // (many steps of the fake clock, each preparing for real: a busy machine
     // needs more than Jest's 5 s)
@@ -978,9 +979,20 @@ describe('the photos part', () => {
   })
 
   test('photos that load: the part is in the film and the shared film, its caption says what it shows, and Photos is offered', async () => {
-    global.Image = loadingImage
+    const asked = []
+    global.Image = class extends loadingImage {
+      set src(value) {
+        if (value) asked.push(value)
+        super.src = value
+      }
+    }
     renderPhotos('typical')
     await screen.findByTestId('film-canvas')
+    // (each photo's film-sized copy from storage's image service, never the
+    // full-size original)
+    const photos = asked.filter((src) => /round-photos/.test(src))
+    expect(photos.length).toBeGreaterThanOrEqual(3)
+    expect(photos.every((src) => /\/storage\/v1\/render\/image\/public\/round-photos\/[^?]+\?width=720&height=720&resize=contain&quality=80$/.test(src))).toBe(true)
     await waitFor(() => expect(renderPoster).toHaveBeenCalled())
     const share = renderPoster.mock.calls[renderPoster.mock.calls.length - 1][0]
     const ph = photosBeat(share)

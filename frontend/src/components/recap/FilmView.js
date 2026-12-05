@@ -4,7 +4,7 @@ import { forAudience, listShareToggles, shareHandicap } from '../../recap/audien
 import { planFilm, notInVideo as notInVideoOf } from '../../recap/plan'
 import { formatIndex, localDateString, monthShort } from '../../recap/format'
 import { loadFilmAssets } from '../../recap/film/fonts'
-import { prepareFilm } from '../../recap/film/prepare'
+import { loadBasemap, prepareFilm } from '../../recap/film/prepare'
 import { sharedLayers } from '../../recap/film/layers'
 import { releasePhotos, warmPhotos } from '../../recap/film/photoLoader'
 import { validatePlan } from '../../recap/film/validate'
@@ -142,6 +142,20 @@ export function withLoadedCaptions(plan, prep) {
   const beats = plan.beats.map((b, i) => (i === at ? { ...b, caption: said } : b))
   const next = { ...plan, beats, captions: beats.map((b) => b.caption) }
   return { plan: next, prep: { ...prep, plan: next } }
+}
+
+// Start loading the film's fixed assets: its font, the dog and the map's
+// state outlines. The page calls it as it opens (YearRecap), while the
+// year's data loads; the film's own calls (the start effect's
+// loadFilmAssets, prepareFilm's loadBasemap) get the same promises. Never
+// throws
+export function warmFilmAssets() {
+  try {
+    loadFilmAssets()
+    loadBasemap()
+  } catch {
+    // the film itself loads them again
+  }
 }
 
 // Start loading the photos part's photos (the golfer's own film's, which
@@ -619,7 +633,9 @@ function FilmViewInner({ recap, wrap, year, username, onClose, onFallback, playO
       // The photos part's photos start loading now (YearRecap may have
       // started them already), alongside the fonts: its prepare waits for
       // them (at most photoLoader's 5 s budget, and never past
-      // PHOTOS_MARGIN_MS before the 8 s limit)
+      // PHOTOS_MARGIN_MS before the 8 s limit). The fonts, the dog and the
+      // map's outlines are usually loaded already (YearRecap started them
+      // as the page opened: warmFilmAssets); this waits for the same loads
       warmFilmPhotos(makePlan)
       let ready
       const startedAt = Date.now()

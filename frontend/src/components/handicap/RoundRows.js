@@ -8,6 +8,29 @@ import { MAX_ROUNDS, emptyRow, holesFor } from '../../utils/handicapRounds'
 // still count as blank (skipped), and "Change" picks another course.
 const untouched = (row) => !row.date && String(row.score ?? '').trim() === '' && (!row.course || row.autoCourse)
 
+// The Date box's classes (2026-12-06). On an iPhone the empty Date box was
+// drawn wider than its half of the row and ran into the Score box. Safari
+// on iPhone sizes a date box its own way and ignores "as wide as the
+// column" unless the box's built-in look is switched off. So:
+// - DATE_IPHONE_FIX switches that look off, on iPhone and iPad only (the
+//   "supports-[-webkit-touch-callout:none]" part is true only there), so
+//   Android and desktop are left as they were. Add Round's date box
+//   (ScoreEntry.js) switches it off everywhere;
+// - BOX_HEIGHT gives the Date and Score boxes one fixed height (46px, what
+//   the Score box already was): with its look switched off, an empty date
+//   box can collapse on iPhone. "align-top" keeps the row the same height
+//   whether the date is empty or picked;
+// - a picked date stays on one line, and if it is ever too long it is cut
+//   off inside its own box, not drawn over the Score box (overflow-hidden,
+//   whitespace-nowrap);
+// - phones under 360 wide get less side padding (max-[359px]:px-1), so the
+//   date fits.
+// The tests can't measure a layout and don't run in an iPhone's browser:
+// they only check these classes are still on the box. After changing them,
+// look at /handicap on a real iPhone.
+const DATE_IPHONE_FIX = 'supports-[-webkit-touch-callout:none]:appearance-none'
+const BOX_HEIGHT = 'h-[46px]'
+
 // The rows of rounds on the handicap calculator and "Add your recent
 // rounds": course and tees, date played, gross score. Phones first: every
 // box and button is at least 44px tall, the score box brings up the number
@@ -95,7 +118,8 @@ function RoundRows({ rows, onChange, errors = {}, dateMin, dateMax, disabled = f
                   max={dateMax}
                   disabled={rowDisabled}
                   onChange={(e) => update(row.key, { date: e.target.value })}
-                  className="w-full min-h-[44px] px-2 py-2 text-base border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-green-500"
+                  // iPhone: see "The Date box's classes" at the top of this file
+                  className={`w-full min-w-0 max-w-full box-border ${BOX_HEIGHT} align-top ${DATE_IPHONE_FIX} overflow-hidden whitespace-nowrap px-2 max-[359px]:px-1 py-2 text-base border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-green-500`}
                 />
               </div>
               <div className="min-w-0">
@@ -113,7 +137,7 @@ function RoundRows({ rows, onChange, errors = {}, dateMin, dateMax, disabled = f
                   value={row.score}
                   disabled={rowDisabled}
                   onChange={(e) => update(row.key, { score: e.target.value.replace(/[^0-9]/g, '') })}
-                  className="w-full min-h-[44px] px-3 py-2 text-lg font-semibold text-center border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
+                  className={`w-full ${BOX_HEIGHT} px-3 py-2 text-lg font-semibold text-center border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500`}
                 />
               </div>
             </div>

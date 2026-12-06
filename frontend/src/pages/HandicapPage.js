@@ -39,24 +39,60 @@ import {
 // "USGA" or "GHIN" as a claim.
 //
 // The live "Handicap calculator" ads promise what this page shows
-// (docs/google_ads.md, "What the /handicap ads promise"): free, no sign-up
-// to calculate, 3-5 recent rounds, pick the course and tees, course rating
-// and slope, an estimate, "keep it automatic" with a free account, and
-// (APP_LINE, for signed-out visitors) a free golf app that tracks every
-// round. Change any of these only after the founder has had the ads edited. The address is never changed here, so gclid
-// and utm tags stay for Google's tag and the first-visit record
-// (utils/firstVisit.js), which notes the landing page itself.
+// (docs/google_ads.md, "What the /handicap ads promise"), and each promise
+// is on the page before a visitor calculates:
+// - "Calculate your golf handicap": the heading.
+// - Free, no sign-up to calculate: INTRO_LINE under the heading, and the
+//   note under the Calculate button.
+// - 3-5 recent rounds: INTRO_LINE, the three rows, and the how-section.
+// - Pick the course and tees: the rows, and the how-section.
+// - Course rating and slope: the how-section (HOW_HEADING, HOW_TEXT), below
+//   the calculator and the result.
+// - An estimate: INTRO_LINE, the note under the button, the how-section
+//   ("WHS-style estimate"), and the result.
+// - "Keep it automatic" with a free account, and a free golf app that
+//   tracks every round: APP_LINE (signed-out visitors); after calculating,
+//   "Save these and keep it automatic" and its note.
+// Change any of these only after the founder has had the ads edited. The
+// address is never changed here, so gclid and utm tags stay for Google's
+// tag and the first-visit record (utils/firstVisit.js), which notes the
+// landing page itself.
+//
+// The top is short on purpose (the founder, 2026-12-06): most visitors are
+// on a phone, and the first round's boxes should start as high on the first
+// screen as they can. So the explanation of how a handicap is worked out,
+// which used to sit under the heading, is now the last thing on the page.
+// It shows in every state (loading, the calculator, "coming soon"), for
+// people who searched "how to calculate a golf handicap" and for the ad
+// headline "Uses Course Rating and Slope".
 //
 // Until handicap_page.sql is in, the page says the calculator is coming
-// soon and still offers a free account. (Only when the database says the
+// soon and still offers a free account; INTRO_LINE is left out then (it
+// asks for rounds there is no form for). (Only when the database says the
 // function is missing: on a bad connection the form still shows, and
 // "Calculate" says if it couldn't reach us.)
 
 export const PAGE_TITLE = 'Golf Handicap Calculator (Free) | Dogleg'
+// The one line under the heading: what to do, what you get, and that it
+// costs nothing. Not shown in "coming soon".
+export const INTRO_LINE = 'Enter 3 to 5 recent rounds and get your handicap estimate. Free, no sign-up needed.'
 // What Dogleg is, for a visitor from an ad (the ads say "Free Golf Handicap
 // App" and "Track Every Golf Round", so the page says so too)
 export const APP_LINE =
   'Dogleg is a free golf app: track every round, and your handicap updates itself each time you post one.'
+// How a handicap is worked out: the section at the bottom of the page, one
+// paragraph per entry. The numbers are the database's own
+// (dogleg_index_from_diffs in database/stats_layer.sql and dogleg_hcp_table
+// in database/handicap_page.sql): change them there first, never only here.
+// The order matters: "That is the ... method" points at the two paragraphs
+// of sums, so it comes straight after them.
+export const HOW_HEADING = 'How a golf handicap is calculated'
+export const HOW_TEXT = [
+  'Each round gets a score differential: your score minus the course rating, times 113, divided by the slope of the tees you played. That puts rounds on easy and hard courses on the same scale.',
+  'Your handicap is the average of your best (lowest) differentials from your recent rounds: the best 8 of your last 20. With fewer rounds, fewer count. With 3 to 5 rounds it is your best one (minus 2.0 with 3 rounds, minus 1.0 with 4).',
+  "That is the World Handicap System (WHS) method. Dogleg's number is a WHS-style estimate, not a handicap issued by a golf association.",
+  "You don't need to know the course rating or slope. Dogleg looks them up when you pick your course and tees.",
+]
 export const PAGE_DESCRIPTION =
   'Free golf handicap calculator: enter your recent scores with the course and tees you played and get a WHS-style handicap estimate in seconds. No sign-up needed.'
 export const ESTIMATE_LABEL = 'WHS-style estimate, not an official Handicap Index'
@@ -293,15 +329,15 @@ function HandicapPage() {
   return (
     <div className="max-w-xl mx-auto px-4 pb-10">
       <h1 className="text-3xl font-bold text-gray-900 mt-2">Calculate your golf handicap</h1>
-      <p className="text-gray-700 mt-3">
-        A handicap is worked out from your score differentials: for each round, your score minus the
-        course rating, times 113, divided by the slope of the tees you played. Your handicap is the
-        average of your best differentials from your recent rounds (the best 8 of your last 20; fewer
-        when you have fewer rounds).{ready === false ? '' : ' Enter 3 to 5 recent rounds to see yours.'}
-      </p>
+      {/* Short, so the first round starts high on a phone's first screen */}
+      {ready !== false && <p className="text-gray-900 mt-2">{INTRO_LINE}</p>}
       {!user && <p className="text-sm text-gray-600 mt-2">{APP_LINE}</p>}
 
-      {ready === null && <p className="mt-6 text-gray-500" role="status">Loading...</p>}
+      {/* One screen tall while the page checks the calculator is there: the
+          how-section below stays off the first screen, so it doesn't show
+          under the heading for a moment and then jump down when the rounds
+          appear */}
+      {ready === null && <p className="mt-4 min-h-screen text-gray-500" role="status">Loading...</p>}
 
       {ready === false && (
         <section className="mt-6 rounded-xl border border-green-200 bg-green-50 p-5 text-center">
@@ -324,7 +360,7 @@ function HandicapPage() {
 
       {ready && (
         <>
-          <div className="mt-6">
+          <div className="mt-4">
             <RoundRows
               rows={rows}
               onChange={(update) => { setRows(update); setFormError(''); setResult(null) }}
@@ -351,6 +387,14 @@ function HandicapPage() {
           )}
         </>
       )}
+
+      {/* Always the last thing on the page, in every state */}
+      <section aria-labelledby="how-heading" className="mt-8 border-t border-gray-200 pt-6">
+        <h2 id="how-heading" className="text-base font-semibold text-gray-900">{HOW_HEADING}</h2>
+        {HOW_TEXT.map((paragraph) => (
+          <p key={paragraph} className="mt-2 text-sm text-gray-600">{paragraph}</p>
+        ))}
+      </section>
     </div>
   )
 }

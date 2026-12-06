@@ -12,9 +12,60 @@ Last updated: 2026-12-06
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
+- **Handicap calculator: a shorter top, and the Date box fixed on iPhone
+  (live since 2026-12-06: merged as PR #31 the day the founder asked for
+  it and said to merge):** the founder looked at `/handicap` on a phone
+  and asked for two things.
+  - **The top text.** The long grey paragraph about how a handicap is
+    worked out is gone from under the heading. In its place is one line:
+    "Enter 3 to 5 recent rounds and get your handicap estimate. Free, no
+    sign-up needed." The line about what Dogleg is stays under it,
+    unchanged. On a 390 by 844 phone screen the first round's card now
+    starts 156px higher (measured in Chromium: 429px down before, 273px
+    now), so all of Round 1 is on the first screen and Round 2 starts
+    under it. Before, Round 1's Date and Score boxes were near the bottom
+    of the first screen. (In a 390 by 844 Chromium window Round 2 fits as
+    well; a real iPhone shows a little less, because Safari's bars take
+    room.)
+  - **The explanation is still on the page**, as the last thing on it,
+    under the heading "How a golf handicap is calculated": below the
+    calculator and the result, and also in "coming soon". It is there for
+    people who searched how to calculate a handicap and for the ad
+    headline "Uses Course Rating and Slope". Every promise the ads make is
+    still shown before a visitor calculates; `docs/google_ads.md` ("Where
+    the page shows each one") lists where, and the tests check it.
+  - **The Date box.** On an iPhone the empty "Date played" box was drawn
+    wider than its half of the row and ran into the Score box. iPhone
+    Safari sizes a date box its own way unless the box's built-in look is
+    switched off; the box now switches it off on iPhone and iPad only, and
+    the Date and Score boxes share one fixed height (46px). The same rows
+    are used by "Add your recent rounds", so it is fixed there too.
+    Android and desktop are left as they were, except that the Date box is
+    2px taller (now level with the Score box). **This could not be tried
+    on an iPhone here** (no iPhone browser in the session): the cause was
+    read in the source code of iPhone Safari's engine, and Add Round's
+    date box, which has its built-in look switched off everywhere (here
+    it is switched off on iPhone and iPad only), has had no such report.
+  - **Checked:** lint, all the frontend tests and the production build
+    pass. Pictures from Chromium at phone size are in the session's
+    scratch folder, not in the repo.
+  - **Left for the founder:** (1) look at `/handicap` on your iPhone, on
+    the live site: an empty row (the Date and Score boxes the same size
+    with a clear gap), then pick a date (it stays on one line and the row
+    doesn't jump). The founder was sent a preview link for this before the
+    merge; whether it was looked at on an iPhone is not recorded. If the
+    two boxes still touch, say so: the fallback is one word
+    in `RoundRows.js` (`DATE_IPHONE_FIX` becomes `'appearance-none'`, what
+    Add Round uses) and the matching line in `HandicapPage.test.js`;
+    (2) pass the note in `docs/google_ads.md` ("App
+    changes that touch ads", last row) to the ads session (the founder was
+    given it, ready to paste, on 2026-12-06): no ad or
+    address needs to change. One wording choice is yours:
+    the new section spells out "World Handicap System (WHS)" once. It is
+    not on the banned list ("official", "USGA", "GHIN", "Handicap Index"),
+    and it can be cut back to "That is the WHS method." if you prefer.
 - **Course search finds several words (live in production since
-  2026-12-06; the code is on the branch
-  `claude/beautiful-heisenberg-56xqqc`, not yet merged):**
+  2026-12-06; merged as PR #30, `4ffe5d0`, after CI passed):**
   the search behind the calculator's course picker (`/handicap`) and "Add
   your recent rounds" wanted the whole typed phrase inside one of club
   name, course name or city, so "torrey pines south", "bethpage black" and

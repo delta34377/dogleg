@@ -658,11 +658,27 @@ entry points to "Add your recent rounds" (`isHandicapPageReady()`) only
 show on 'ready').
 
 - **`/handicap`** (`pages/HandicapPage.js`): heading "Calculate your golf
-  handicap", a short plain answer, then rows (`components/handicap/
-  RoundRows.js` with `CoursePicker.js`: course search, tees, date, gross
-  score; 3 rows, up to 20; a course picked on one row is filled in on the
-  untouched rows below and on added rows, `autoCourse`, which stay blank
-  until a date or score goes in). "Calculate my handicap" checks the rows
+  handicap", then a short top (the founder's ask, 2026-12-06, so the first
+  round starts high on a phone's first screen): one line, `INTRO_LINE`
+  ("Enter 3 to 5 recent rounds and get your handicap estimate. Free, no
+  sign-up needed."; left out in "coming soon", where there is no form), and
+  for signed-out visitors `APP_LINE` (what Dogleg is). Then rows
+  (`components/handicap/RoundRows.js` with `CoursePicker.js`: course
+  search, tees, date, gross score; 3 rows, up to 20; a course picked on one
+  row is filled in on the untouched rows below and on added rows,
+  `autoCourse`, which stay blank until a date or score goes in). The
+  explanation of how a handicap is
+  worked out, which used to sit under the heading, is the last thing on the
+  page: a section with the h2 `HOW_HEADING` ("How a golf handicap is
+  calculated") and the paragraphs of `HOW_TEXT`, below the calculator and
+  the result, in every state (while the page is checking, "Loading..." is
+  one screen tall so the section doesn't show under the heading and then
+  jump down). Its numbers (best 8 of 20; minus 2.0 with 3 rounds, minus 1.0
+  with 4) are the database's own: change `dogleg_index_from_diffs` and
+  `dogleg_hcp_table` first. Every ad promise must stay on the page before a
+  visitor calculates: the file's header and `docs/google_ads.md` ("Where
+  the page shows each one") list where, and `HandicapPage.test.js` checks
+  it. "Calculate my handicap" checks the rows
   (`utils/handicapRounds.js` `checkRows`: at least 3; 18-hole scores
   45-160, nines 25-90, the range the handicap rates) and calls
   `get_handicap_estimate`. The result: "Your handicap estimate: 14.2" with
@@ -678,6 +694,25 @@ show on 'ready').
   address (gclid and utm tags stay for gtag and the first-visit record,
   which notes `landing_path: '/handicap'`). `vercel.json` sends it no
   noindex (`api/_lib/handicapPage.test.js`).
+- **The Date box in the rows** (`RoundRows.js`, used by `/handicap` and
+  "Add your recent rounds"; 2026-12-06). On an iPhone the empty Date box
+  was drawn wider than its half of the row and ran into the Score box:
+  iPhone Safari sizes a date box its own way (wider than `w-full`) unless
+  the box's built-in look is switched off. The box therefore carries
+  `supports-[-webkit-touch-callout:none]:appearance-none` (off on iPhone
+  and iPad only, so Android and desktop look as before), a fixed height
+  shared with the Score box (`h-[46px]`; an empty date box with its look
+  off can collapse on iPhone), `align-top`, `overflow-hidden
+  whitespace-nowrap` (a long date is cut off inside its box, never drawn
+  over the Score box) and `max-[359px]:px-1` (less side padding on the
+  narrowest phones). The comment at the top of `RoundRows.js` says what
+  each is for. Tests can only check the classes are there
+  (`HandicapPage.test.js`); the layout itself has to be looked at on a real
+  iPhone. Add Round's date box (`ScoreEntry.js`) has plain
+  `appearance-none` (everywhere, not only on iPhone) and a fixed height,
+  and has had no such report. If the boxes still touch on an iPhone, the
+  fallback is that plain `appearance-none` here too (`DATE_IPHONE_FIX` in
+  `RoundRows.js`, and the matching line in `HandicapPage.test.js`).
 - **The course search** (`CoursePicker.js` → `handicapService.searchCourses`
   → `search_courses_public(p_query, p_limit)`; the SQL is
   `dogleg_hcp_course_search` in `handicap_page.sql`, and the comment above

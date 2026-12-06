@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
-import HandicapPage, { APP_LINE, ESTIMATE_LABEL, PAGE_TITLE, PAGE_DESCRIPTION, explainEstimate } from './HandicapPage'
+import HandicapPage, { APP_LINE, ESTIMATE_LABEL, HOW_HEADING, HOW_TEXT, INTRO_LINE, PAGE_TITLE, PAGE_DESCRIPTION, explainEstimate } from './HandicapPage'
 import { handicapService, checkHandicapPage } from '../services/handicapService'
 import { trackEvent } from '../utils/track'
 import { CARRY_KEY, addDays, latestRecentRoundDate } from '../utils/handicapRounds'
@@ -50,6 +50,10 @@ function renderPage() {
 }
 
 const round = (n) => screen.getByRole('group', { name: new RegExp(`^Round ${n}`) })
+// "How a golf handicap is calculated": the explanation, below the calculator
+const howSection = () => screen.getByRole('region', { name: HOW_HEADING })
+// true when `later` comes after `earlier` on the page
+const isBelow = (later, earlier) => Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 // Dates in the last 12 months, whenever the tests run
 const D1 = addDays(localDateString(), -90)
 const D2 = addDays(localDateString(), -60)
@@ -88,7 +92,7 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks())
 
-test('answers the search: its own title and description, the heading, and a short plain answer', async () => {
+test('answers the search: its own title and description, the heading, and how a handicap is worked out (below the calculator)', async () => {
   document.title = 'Dogleg.io - The Strava for Golf'
   const meta = document.createElement('meta')
   meta.setAttribute('name', 'description')
@@ -100,10 +104,23 @@ test('answers the search: its own title and description, the heading, and a shor
   expect(PAGE_TITLE).toBe('Golf Handicap Calculator (Free) | Dogleg')
   expect(meta.getAttribute('content')).toBe(PAGE_DESCRIPTION)
   expect(screen.getByRole('heading', { level: 1, name: 'Calculate your golf handicap' })).toBeInTheDocument()
-  expect(screen.getByText(/course rating, times 113, divided by the slope/)).toBeInTheDocument()
+  // the explanation is on the page from the start, under its own heading
+  expect(HOW_HEADING).toBe('How a golf handicap is calculated')
+  expect(within(howSection()).getByRole('heading', { level: 2, name: HOW_HEADING })).toBeInTheDocument()
+  expect(within(howSection()).getByText(/course rating, times 113, divided by the slope/)).toBeInTheDocument()
+  expect(within(howSection()).getByText(/the best 8 of your last 20/)).toBeInTheDocument()
+  for (const paragraph of HOW_TEXT) expect(within(howSection()).getByText(paragraph)).toBeInTheDocument()
+  // "That is the ... method" is about the two paragraphs of sums, so it comes
+  // straight after them (not after the line about Dogleg looking up the rating)
+  expect(HOW_TEXT[0]).toMatch(/course rating, times 113, divided by the slope/)
+  expect(HOW_TEXT[1]).toMatch(/the best 8 of your last 20/)
+  expect(HOW_TEXT[2]).toMatch(/^That is the .*WHS\)? method\./)
   expect(trackEvent).toHaveBeenCalledWith('handicap_page_view')
   expect(await screen.findByRole('group', { name: /^Round 1/ })).toBeInTheDocument()
   expect(screen.getAllByRole('group')).toHaveLength(3) // three rows to start
+  // ...and below the calculator, not between the heading and the first round
+  expect(isBelow(howSection(), screen.getByRole('button', { name: 'Calculate my handicap' }))).toBe(true)
+  expect(isBelow(howSection(), screen.getByText(/^Free, no sign-up\./))).toBe(true)
 
   unmount()
   expect(document.title).toBe('Dogleg.io - The Strava for Golf')
@@ -111,16 +128,32 @@ test('answers the search: its own title and description, the heading, and a shor
   meta.remove()
 })
 
+// The founder, 2026-12-06: the top is short, so a visitor from an ad reaches
+// the first round's boxes fast (the long explanation used to sit here)
+test('the top is short: the heading, one line that asks for rounds, what Dogleg is, then the first round', async () => {
+  expect(INTRO_LINE).toBe('Enter 3 to 5 recent rounds and get your handicap estimate. Free, no sign-up needed.')
+  const { unmount } = renderPage()
+  // the line shows while the page is still checking the calculator is there
+  expect(screen.getByText(INTRO_LINE)).toBeInTheDocument()
+  // ...and "Loading..." is one screen tall, so the explanation at the bottom
+  // of the page doesn't show under the heading for a moment
+  expect(screen.getByText('Loading...')).toHaveClass('min-h-screen')
+  await screen.findByRole('group', { name: /^Round 1/ })
+  // everything on the page above the first round, word for word
+  expect(document.body.textContent.split('Round 1')[0]).toBe(`Calculate your golf handicap${INTRO_LINE}${APP_LINE}`)
+  unmount()
+
+  // signed in: the same, without the line about what Dogleg is
+  mockAuth = { user: { id: 'me' } }
+  renderPage()
+  await screen.findByRole('group', { name: /^Round 1/ })
+  expect(document.body.textContent.split('Round 1')[0]).toBe(`Calculate your golf handicap${INTRO_LINE}`)
+})
+
 test('says what Dogleg is, for visitors from the ads ("Free Golf Handicap App", "Track Every Golf Round")', async () => {
   expect(APP_LINE).toBe('Dogleg is a free golf app: track every round, and your handicap updates itself each time you post one.')
   const { unmount } = renderPage()
   expect(screen.getByText(APP_LINE)).toBeInTheDocument()
-  // the rest of what the ads promise is on the page before calculating
-  expect(await screen.findByRole('group', { name: /^Round 1/ })).toBeInTheDocument()
-  expect(screen.getByText(/Enter 3 to 5 recent rounds/)).toBeInTheDocument()
-  expect(screen.getByText(/course rating, times 113, divided by the slope/)).toBeInTheDocument()
-  expect(screen.getByText(/^Free, no sign-up\./)).toBeInTheDocument()
-  expect(within(round(1)).getByLabelText('Course')).toBeInTheDocument()
   unmount()
 
   // a signed-in golfer already has the app: no pitch
@@ -130,13 +163,55 @@ test('says what Dogleg is, for visitors from the ads ("Free Golf Handicap App", 
   expect(screen.queryByText(APP_LINE)).not.toBeInTheDocument()
 })
 
+// docs/google_ads.md, "What the /handicap ads promise": the table there says
+// where the page shows each one. Change the page and that table together.
+test('everything the ads promise is on the page before a visitor calculates', async () => {
+  renderPage()
+  expect(await screen.findByRole('group', { name: /^Round 1/ })).toBeInTheDocument()
+  expect(screen.queryByTestId('estimate')).not.toBeInTheDocument() // nothing calculated yet
+  const how = within(howSection())
+
+  // "Calculate Your Golf Handicap"
+  expect(screen.getByRole('heading', { level: 1, name: 'Calculate your golf handicap' })).toBeInTheDocument()
+  // free, and no sign-up needed to calculate: the line under the heading, and the note under the button
+  expect(screen.getByText(/Free, no sign-up needed\.$/)).toBe(screen.getByText(INTRO_LINE))
+  expect(screen.getByText(/^Free, no sign-up\./)).toBeInTheDocument()
+  expect(isBelow(screen.getByText(/^Free, no sign-up\./), screen.getByRole('button', { name: 'Calculate my handicap' }))).toBe(true)
+  // 3-5 recent rounds / recent scores: the line under the heading, three rows, each with a Score box
+  expect(screen.getByText(/Enter 3 to 5 recent rounds/)).toBe(screen.getByText(INTRO_LINE))
+  expect(screen.getAllByRole('group')).toHaveLength(3)
+  for (const n of [1, 2, 3]) expect(within(round(n)).getByLabelText('Score')).toBeInTheDocument()
+  expect(how.getByText(/With 3 to 5 rounds it is your best one/)).toBeInTheDocument()
+  // pick the course and tees: the rows (the Tees list opens once a course is picked), and the how-section
+  expect(within(round(1)).getByLabelText('Course')).toBeInTheDocument()
+  expect(how.getByText(/when you pick your course and tees/)).toBeInTheDocument()
+  // uses course rating and slope: the how-section
+  expect(how.getByText(/course rating, times 113, divided by the slope/)).toBeInTheDocument()
+  expect(how.getByText(/You don't need to know the course rating or slope/)).toBeInTheDocument()
+  // an estimate: the line under the heading, the note under the button, the how-section
+  expect(screen.getByText(/get your handicap estimate/)).toBe(screen.getByText(INTRO_LINE))
+  expect(screen.getByText(/only to work out the estimate/)).toBeInTheDocument()
+  expect(how.getByText(/Dogleg's number is a WHS-style estimate/)).toBeInTheDocument()
+  // keep it automatic with a free account; a free golf app that tracks every round
+  expect(screen.getByText(/free golf app: track every round, and your handicap updates itself/)).toBe(screen.getByText(APP_LINE))
+
+  // the copy rules: an estimate, never "official", "USGA", "GHIN" or "Handicap Index"
+  expect(document.body.textContent).not.toMatch(/official|USGA|GHIN|handicap index/i)
+})
+
 test('until handicap_page.sql is in: "coming soon", and still offers a free account', async () => {
   checkHandicapPage.mockResolvedValue('missing')
   renderPage()
   expect(await screen.findByRole('heading', { name: 'The calculator is coming soon' })).toBeInTheDocument()
   expect(screen.queryByRole('group')).not.toBeInTheDocument()
-  // the answer above it no longer asks for rounds there's no form for
+  // the top doesn't ask for rounds there's no form for
+  expect(screen.queryByText(INTRO_LINE)).not.toBeInTheDocument()
   expect(screen.queryByText(/Enter 3 to 5 recent rounds/)).not.toBeInTheDocument()
+  expect(document.body.textContent).not.toMatch(/\benter\b.*\brounds/i)
+  // what Dogleg is, and how a handicap is worked out, are still there
+  expect(screen.getByText(APP_LINE)).toBeInTheDocument()
+  expect(within(howSection()).getByText(/course rating, times 113, divided by the slope/)).toBeInTheDocument()
+  expect(isBelow(howSection(), screen.getByRole('heading', { name: 'The calculator is coming soon' }))).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Create a free account' }))
   expect(screen.getByTestId('where')).toHaveTextContent('/login {"mode":"signup","from":"/"}')
 })
@@ -195,6 +270,26 @@ test('the score box brings up the number keyboard; rows can be added up to 20', 
   expect(screen.queryByRole('button', { name: '+ Add another round' })).not.toBeInTheDocument()
 })
 
+// On an iPhone the Date box was drawn wider than its half of the row and ran
+// into the Score box (the founder's screenshot, 2026-12-06). These classes
+// are the fix (RoundRows.js says what each is for). A test can't measure the
+// layout, so this only stops them being taken off by accident.
+test('the Date box keeps the classes that hold it inside its half of the row on an iPhone', async () => {
+  renderPage()
+  const box = within(await screen.findByRole('group', { name: /^Round 1/ }))
+  const date = box.getByLabelText('Date played')
+  // iPhone only: its built-in look off, so "as wide as its column" is obeyed
+  expect(date).toHaveClass('supports-[-webkit-touch-callout:none]:appearance-none')
+  expect(date).toHaveClass('w-full', 'min-w-0', 'max-w-full', 'box-border')
+  // a long date is cut off inside the box, never drawn over the Score box
+  expect(date).toHaveClass('overflow-hidden', 'whitespace-nowrap')
+  // both boxes the same fixed height, 46px (at least 44 for a thumb): an empty date box can't collapse
+  expect(date).toHaveClass('h-[46px]', 'align-top')
+  expect(box.getByLabelText('Score')).toHaveClass('h-[46px]')
+  // the narrowest phones: less side padding, so the date fits
+  expect(date).toHaveClass('px-2', 'max-[359px]:px-1')
+})
+
 test('checks the form first: 3 rounds needed, and each problem shown on its round', async () => {
   renderPage()
   await screen.findByRole('group', { name: /^Round 1/ })
@@ -240,6 +335,10 @@ test('shows the estimate with its label right next to it, each round\'s differen
 
   // brought into view and focused (on a phone it appears below the keyboard)
   await waitFor(() => expect(screen.getByRole('region', { name: 'Your estimate' })).toHaveFocus())
+
+  // how a handicap is worked out is still on the page, below the result
+  expect(within(howSection()).getByText(/course rating, times 113, divided by the slope/)).toBeInTheDocument()
+  expect(isBelow(howSection(), screen.getByRole('region', { name: 'Your estimate' }))).toBe(true)
 
   // Never claims to be official, USGA or GHIN (the label itself says it isn't)
   const text = document.body.textContent.split(ESTIMATE_LABEL).join('')
@@ -329,6 +428,9 @@ test('the function disappears after the page opened: back to "coming soon"', asy
   await fillThree()
   fireEvent.click(screen.getByRole('button', { name: 'Calculate my handicap' }))
   expect(await screen.findByRole('heading', { name: 'The calculator is coming soon' })).toBeInTheDocument()
+  // the line that asks for rounds goes with the form
+  expect(screen.queryByText(INTRO_LINE)).not.toBeInTheDocument()
+  expect(within(howSection()).getByText(/course rating, times 113, divided by the slope/)).toBeInTheDocument()
 })
 
 test('explainEstimate', () => {

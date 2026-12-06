@@ -581,15 +581,22 @@ Three things, built together (the growth plan the founder approved):
      **saves nothing**: Postgres itself refuses any write in it.
    - `search_courses_public(words)` and `get_course_tees_public(course)`:
      course names, places, tees, ratings and slopes. Only public course
-     data; never anything about a golfer.
+     data; never anything about a golfer. The search finds the courses
+     that have every typed word somewhere in their club name, course name,
+     city or state, in any order ("torrey pines south", "bethpage black",
+     "papago az"); see [The course search](#the-course-search) below.
    Postgres can't rate-limit callers, so instead every input is small and
    checked (at most 20 rounds and 8,000 characters, real tee ids, scores
-   9-200, dates in the last 12 months, search words of 2-60 letters, at most
-   25 results and 30 tees). An estimate or a tee list reads only the
+   9-200, dates in the last 12 months, search text of 2-60 characters of
+   which at most 8 words have to be found, at most 25 results and 30
+   tees; of a longer search text only the first 8,000 characters are
+   read). An estimate or a tee list reads only the
    courses and tees it names: the file adds an index on `tees.course_id`
    (`tees_course_id_idx`, only if there is none yet; a few seconds to
    build), which nothing had. A course search reads the course list once
-   (a few tens of milliseconds). Supabase's own API limits apply on top.
+   (about 30 ms on the test machine, up to about 100 ms when nearly
+   every course has the words typed). Supabase's own API limits apply
+   on top.
 2. **"Add your recent rounds"** in the app: a golfer adds a few rounds from
    earlier in the year (played 9 or more days ago, so they notify nobody and
    score nothing on the Weekly Card) and gets a handicap straight away. They are saved as normal rounds (a total only), only when the
@@ -650,6 +657,10 @@ select oid::regprocedure from pg_proc where proname in ('dogleg_round_backdated'
 -- 3. A course search: ONE row holding a list of up to 20 courses
 --    ([{"course_id": ..., "course_name": ..., "club_name": ...}, ...])
 select public.search_courses_public('pebble');
+--    ...and several words in any order: a list with one course, Torrey
+--    Pines Golf Course, "South" (an empty list, [], means the file in
+--    production is still the version from before 2026-12-05)
+select public.search_courses_public('torrey pines south');
 
 -- 4. An estimate for three made-up 18-hole rounds on one rated tee of an
 --    18-hole course (saves nothing): "ok": true and an "index"
@@ -675,6 +686,91 @@ search a course you know, pick the tees, type three rounds and tap
 "Calculate my handicap". You should see the estimate with its label and a
 table of differentials. If the page says "coming soon", `handicap_page.sql`
 isn't in yet.
+
+### The course search
+
+The search behind the calculator's course picker and "Add your recent
+rounds" (`search_courses_public`; the work is in `dogleg_hcp_course_search`
+in `handicap_page.sql`, and the comment above it has every rule). Since
+2026-12-05:
+
+- **Every typed word must be found** somewhere in the course's club name,
+  course name, city or state, in any order: "torrey pines south",
+  "bethpage black", "papago phoenix", "papago az", "papago arizona",
+  "pinehurst no. 2". (Before, the whole phrase had to sit inside one of
+  club name, course name or city, so all of these found nothing.)
+- A word of three letters or more is found anywhere ("torr" finds Torrey
+  Pines while the golfer is typing). A word of one or two letters must
+  start a word or be the state ("portland or" is Portland in Oregon, not
+  in Maine).
+- **Little words never rule a course out:** golf, course, club, country,
+  links, resort, gc, cc, the, at, of, and, no. "papago golf course" finds
+  Papago Golf Club. Nor does the last word while it is being typed
+  towards one of them: "bethpage black c", "... co" and "... cou" all keep
+  Bethpage Black in the list. ("denver co" is still Denver in Colorado:
+  one or two such letters are only left out when no course has them.)
+- Capitals, apostrophes (straight or curly) and signs don't matter
+  ("palmers", "we-ko-pa", "pinehurst #2"), and "&" is the same as "and"
+  ("aberdeen golf and country club" finds Aberdeen Golf & Country Club).
+  Spelling is not corrected ("tory pines" finds nothing) and an accent
+  makes another letter ("montreal" does not find Montréal).
+- **The order**, for the 8 rows the picker shows: first the courses that
+  have the typed words in one piece in their club name, course name or
+  city (those are the courses the search found before 2026-12-05, so
+  "little club" still starts with The Little Club and "kansas city" with
+  the clubs of Kansas City); then courses with the words in their own
+  name, before courses that are only in a city of that name, before
+  courses that needed their state's full name ("nevada": the towns called
+  Nevada before the state); the state typed as its code first ("columbus
+  in": Indiana); whole words before parts of words ("bay hill": Bay Hill
+  before Bay Hills); names that start with what was typed; then A to Z by
+  club, a club's courses together with numbers in order (#2 before #10).
+
+Changing it only takes pasting `handicap_page.sql` again (the whole file;
+it is safe to re-run and ends with its usual report). Nothing else has to
+be pasted and **the app needs no deploy**: the function keeps its name,
+what it is given and what it answers, so the live page uses the new search
+at once. To go back, paste the earlier `handicap_page.sql` from git
+history the same way.
+
+It was checked against a copy of production's course list (22,587
+courses): typed as "club + course", "club + city", "club, city, ST" and
+similar, the course meant is in the first 8 rows 96 to 99 times in 100,
+and 89 in 100 when the last word of the club's name is swapped for "golf
+course" (0 to 1 in 100 before for all of those, except a club's name
+typed alone, 96 before and after). What the search found before is still
+listed first: a club called "The ..." typed without "The" is in the
+first 8 rows 91 times in 100, as before.
+
+How long one search takes (test machine, the real course list):
+
+- an ordinary search: about 30 ms, about the same as before (31 against
+  29 for a few words; a fully typed name is a little quicker than before,
+  30 against 35 to 40);
+- the first letters of a name: 38 ms against 29 before, on average over
+  16 names typed letter by letter, because "go", "golf c" or "country c"
+  are in nearly every club's name;
+- such a search that nearly every course matches: 75 to 105 ms, against
+  30 before, because every course found is put in order before the best
+  25 are kept. That is about the most a search can cost: a text typed
+  to be slow ("c c c c c c c c") takes about 100 ms.
+
+These figures are from a test database of the kind that lower-cases
+text the quick way. Production is the other kind (`datlocprovider` is
+`i` in `select datlocprovider, datcollate from pg_database where datname =
+current_database();`), where the old search was slower: 45 to 50 ms on
+the test machine, so there every ordinary search got quicker.
+
+On production itself (measured on 2026-12-06 by reading only: the new
+search was run as a plain query next to the old one, and nothing was
+changed): an ordinary search took about 65 ms against about 105 ms for
+the old search, and a search that nearly every course matches ("golf c",
+"go", "the c") 150 to 195 ms against 105 to 115. A signed-out visitor's
+call may take 3 seconds at most (`statement_timeout`). Production's
+server is small and its speed changes from one moment to the next
+(during one measurement a plain read of the course list took 70 times
+longer than usual), so read these as old against new, not as fixed
+numbers.
 
 ### How to roll it back
 

@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ## Where things stand
 
@@ -12,6 +12,47 @@ Last updated: 2026-12-05
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
+- **Course search finds several words (live in production since
+  2026-12-06; the code is on the branch
+  `claude/beautiful-heisenberg-56xqqc`, not yet merged):**
+  the search behind the calculator's course picker (`/handicap`) and "Add
+  your recent rounds" wanted the whole typed phrase inside one of club
+  name, course name or city, so "torrey pines south", "bethpage black" and
+  "papago phoenix" found nothing. Now every typed word only has to be
+  found somewhere in the club name, course name, city or state, in any
+  order: "torrey pines south", "bethpage black", "papago phoenix", "papago
+  az" and "pinehurst no. 2" find their course, and little words never rule
+  one out ("papago golf course" finds Papago Golf Club). Only
+  `database/handicap_page.sql` changes (the search inside it; the app
+  calls it the same way and gets the same kind of list), so **the app
+  needs no deploy**: the live page uses the new search as soon as the file
+  is pasted. Checked on a copy of the real course list (22,587 courses):
+  typed as club and course, or club and city, the course meant is in the
+  picker's 8 rows 97 to 99 times in 100 (0 before), 89 in 100 with "golf
+  course" typed in place of the club name's last word. What the old
+  search found is still listed first ("little club" starts with The
+  Little Club, "kansas city" with the clubs of Kansas City). On the live
+  server (timed on 2026-12-06 by reading only, old and new side by side)
+  an ordinary search took about 65 ms against about 105 for the old one;
+  the first letters of a name that nearly every club shares ("go", "golf
+  c") took 150 to 195 ms against about 110. The rules are in the comment above
+  `dogleg_hcp_course_search` and in
+  [database/README.md](../database/README.md#the-course-search). **Applied on
+  2026-12-06** after the founder said to: the three functions the file
+  changes (`dogleg_hcp_limits`, `dogleg_hcp_pattern`,
+  `dogleg_hcp_course_search`) were replaced in one step. Before, the
+  other eight functions of the file were checked to be the same in
+  production as in the file, so production now matches the whole file
+  and pasting it again changes nothing. After, the three were checked to
+  be letter for letter the file's, with the same owner and the same
+  permissions as before, and the live search was called the way the page
+  calls it, signed out: "torrey pines south", "bethpage black", "papago
+  phoenix", "papago golf course" and "pinehurst no. 2" each return their
+  course, and a tee list and an estimate still work. **Left for the
+  founder:** type "torrey pines south" on the live calculator once; and
+  pass the note in `docs/google_ads.md` ("App changes that touch ads") to
+  the ads session, which this session could not reach. Nothing an ad
+  measures changed: no page, address, sign-up step, tag or conversion.
 - **iPhone "A problem repeatedly occurred" on /admin (2026-12-01):** this
   appeared after /admin was left open for about an hour. It was not
   reproduced in Chromium (cold loads with an expired token, resume after an

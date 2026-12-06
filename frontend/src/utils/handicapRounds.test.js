@@ -12,7 +12,6 @@ import {
   holesFor,
   isBlankRow,
   isRecentRoundsSeason,
-  isRecentlyPlayed,
   latestRecentRoundDate,
   pendingCarryRounds,
   readCarryOver,
@@ -234,12 +233,6 @@ describe('carrying rounds over to sign-up', () => {
     expect(staleCarryMetadata({ created_at: '2026-10-30T00:00:00Z', user_metadata: { handicap_rounds: null } }, now)).toBe(false)
     expect(staleCarryMetadata({ created_at: '2026-10-30T00:00:00Z', user_metadata: {} }, now)).toBe(false)
   })
-})
-
-test('played in the last 8 days: after the latest date "Add your recent rounds" takes', () => {
-  expect(isRecentlyPlayed('2026-11-22', '2026-11-21')).toBe(true)
-  expect(isRecentlyPlayed('2026-11-21', '2026-11-21')).toBe(false)
-  expect(isRecentlyPlayed('soon', '2026-11-21')).toBe(false)
 })
 
 test('a course filled in from the round above is still a blank row until a date or score goes in', () => {

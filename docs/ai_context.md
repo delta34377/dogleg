@@ -131,8 +131,20 @@ picks the frame:
   your first round" (plus "Add your recent rounds" from December to
   February, `RECENT_ROUNDS_MONTHS` in `utils/handicapRounds.js`, and always,
   first, when the golfer brings rounds from `/handicap`; only once
-  `handicap_page.sql` is in). The page underneath (e.g. a shared round)
-  shows after it. Exceptions: a new golfer who opens `/recent-rounds` with
+  `handicap_page.sql` is in). A golfer who already has a handicap index
+  when they reach that last screen (they saved their calculator rounds on
+  "Add your recent rounds" first; `hasIndex` in `WelcomeFlow.js`
+  `StartStep`) reads, with their own number, "Your handicap index is 14.2,
+  and every round you post updates it. Your followers will see your rounds
+  in their feed." The button reads "Post a round" (still `/add`, still
+  `welcome_done` with choice `first_round`), and the winter line "No round
+  this week? Add a few from earlier this year and get your handicap now."
+  is not shown. They are not told to post their last round to start a
+  handicap: that round is already saved, and Add Round would save it a
+  second time. Everyone else reads the words as before. (Part of the
+  one-Save change: "Handicap calculator and recent rounds" below.) The page
+  underneath (e.g. a shared round) shows after it.
+  Exceptions: a new golfer who opens `/recent-rounds` with
   calculator rounds waiting sees that page first, and the welcome screen on
   the next page they open; the same while a claim is under way (on `/c/...`,
   on `/add?claim=1` and while they stay on `/add`, or with a claim the shell
@@ -657,6 +669,19 @@ other failure. The calculator shows "coming soon" only on 'missing'; the
 entry points to "Add your recent rounds" (`isHandicapPageReady()`) only
 show on 'ready').
 
+**One Save after sign-up.** On a visit to "Add your recent rounds" that
+opens with rounds from the calculator, every round is a row in the form
+whatever its date, one tap on Save saves them all, and the same screen
+shows the handicap. Before, a calculator round played in the last 8 days
+was left out of that Save and listed apart with "Post with Add Round", a
+second form; a new golfer could end one round short of the number the
+calculator showed, and the round could be lost behind the welcome screens.
+The bullets below describe the app with this change in: it was built on
+the working branch on 2026-12-06 and is not live yet (it waits for the
+founder's go-ahead to merge and their yes on the Privacy Policy wording,
+section 1.5). No database change: the Save is the same insert as before,
+and the database has no rule against recent dates.
+
 - **`/handicap`** (`pages/HandicapPage.js`): heading "Calculate your golf
   handicap", then a short top (the founder's ask, 2026-12-06, so the first
   round starts high on a phone's first screen): one line, `INTRO_LINE`
@@ -685,9 +710,12 @@ show on 'ready').
   the label "WHS-style estimate, not an official Handicap Index" right next
   to it, "An official index comes from a golf association.", how it was
   worked out and a table of differentials (scrolled into view and
-  focused). The note under "Save these" says a round from the last 8 days
-  will be posted with Add Round, and drops "after signing in" for a
-  signed-in golfer. Copy rules
+  focused). The note under "Save these" (`saveNote`) is the same whatever
+  the rounds' dates. Signed out: "Free account. Your handicap updates
+  itself every time you post a round. These rounds are saved only when you
+  tap Save after signing in." Signed in: "These rounds are saved only when
+  you tap Save on the next screen." It no longer has a sentence about
+  rounds from the last 8 days and Add Round. Copy rules
   (`docs/google_ads.md`): never "official handicap", "USGA" or "GHIN" as a
   claim. It sets `document.title` ("Golf Handicap Calculator (Free) |
   Dogleg") and the meta description while open, and never changes the
@@ -791,33 +819,116 @@ show on 'ready').
   on an account over 30 days old (`staleCarryMetadata`).
 - **`/recent-rounds`** (`components/RecentRounds.js`): pre-filled from the
   account's `handicap_rounds` (accounts under 30 days) or the browser copy;
-  else 3 empty rows. Dates from 12 months ago to 9 days ago
-  (`latestRecentRoundDate`, `RECENT_MIN_DAYS_AGO`, by the earlier of the
-  local and UTC date), so every round is "entered after the fact" by the
-  database's rule (no notifications, never a Welcome Committee place) and
-  older than anything the Weekly Card scores (`posted_within_days`, 8). Saved only on Save,
-  oldest first, through `roundsService.saveRound` as Add Round's Quick
-  Score does (a total only; a nine as the front nine), one id per row so a
-  retry never doubles a round. Then `trackFirstRoundIfFirst` per round,
-  `recent_rounds_saved`, and "Your handicap index: 14.2" (or "2 more rated
-  rounds until your handicap index.", as after posting). Reached from the
-  welcome screen and the Stats tab (while there is no handicap).
-  - A carried round played in the last 8 days (`isRecentlyPlayed`) is not
-    an error: it is listed apart with "Post with Add Round", which opens
-    `/add` with router state `recentRound` (CourseSearch `readRecentRound`;
-    ScoreEntry's prefill takes the course, tees, date, holes and score) so
-    it posts like any new round, on Save Round.
+  else 3 empty rows. Saved only on Save, oldest first (same-day rounds in
+  the order typed, `sortForSaving`), through `roundsService.saveRound` as
+  Add Round's Quick Score does (a total only; a nine as the front nine),
+  one id per row so a retry never doubles a round. Then
+  `trackFirstRoundIfFirst` per round, `recent_rounds_saved`, and "Your
+  handicap index: 14.2" (or "2 more rated rounds until your handicap
+  index.", as after posting). Reached from the welcome screen and the
+  Stats tab (while there is no handicap).
+  - **The date rule for rounds typed there:** dates from 12 months ago to
+    9 days ago (`latestRecentRoundDate`, `RECENT_MIN_DAYS_AGO`, by the
+    earlier of the local and UTC date), so every round is "entered after
+    the fact" by the database's rule (no notifications, never a Welcome
+    Committee place) and older than anything the Weekly Card scores
+    (`posted_within_days`, 8). A newer date is refused: "Played in the
+    last 8 days? Post it with Add Round instead." (`rowError`). The grey
+    note reads: "These are rounds from more than a week ago, saved by the
+    date you played them, so nobody gets a notification. Played in the
+    last 8 days? Post it with Add Round, like any new round."
+  - **A visit that opens with calculator rounds** (`carried > 0`) takes
+    any date up to today. It is one line, `const latest = carried > 0 ?
+    today : latestRecentRoundDate()`, and that one value feeds the check
+    at Save, the button's count and the date boxes. Every carried round
+    is a row in the form, whatever its date, and one Save takes them all.
+    A round the golfer adds by hand on that visit may be from the last 8
+    days too. A date after today is still refused ("The date can't be in
+    the future."). The grey note reads: "Rounds are saved by the date you
+    played them. For a round from the last 8 days, golfers who follow you
+    can get a notification, like any new round." The rule is lifted per
+    visit, not per row: `rowError` and `RoundRows.js` (shared with
+    `/handicap`) are unchanged. Clear sets `carried` back to 0, so the
+    9-day rule and the first note come back. The year film's version of
+    the page (`?from=recap`) does the same when the golfer brings
+    calculator rounds.
+  - **What a round from the last week then is to the database.** No
+    database change was made, so a round played in the last 7 days and
+    saved here is a fresh round, like one posted with Add Round: followers
+    can be told (a friend hears from one golfer at most once in 12 hours,
+    so one Save sends each of them at most one note), it can take one of a
+    new golfer's three Welcome Committee places, and it counts on the
+    Weekly Card. For a new golfer it is also their "first round" for the
+    "posted their first round" welcome. That note is used up at this Save
+    even when nobody follows them yet, and the next round they post is
+    announced as an ordinary round. A round played exactly 8 days ago
+    tells nobody but still counts on the Weekly Card; the app says "the
+    last 8 days" to be on the safe side.
   - A carried round already in the account (same course, date played and
-    score) is left out (`alreadySaved`), so nothing is saved twice.
+    score) is left out (`alreadySaved`), so nothing is saved twice. The
+    page asks the account when it opens.
+  - **The check at Save (the same page open in a second tab).** A second
+    tab still shows the calculator rounds after the first tab has saved
+    them. So before the page saves its first round (`nowSaved.size ===
+    0`), `save()` asks `alreadySaved` once more. A row found there counts
+    as saved and is not sent again. The details that matter:
+    - the rounds left out when the page opened (`leftOutRef`) go first in
+      the list, so one saved round is never matched to two carried ones;
+    - the ids of the rounds this page sent itself (`ownIds`) are not
+      counted, so a retry after a lost reply still goes through
+      `saveRound` (which knows its own id) and the first-round call still
+      fires;
+    - once the page has saved a round itself it does not ask again;
+    - rows typed by hand are not checked and cause no request;
+    - it fails open: if the check can't be read, every round is sent.
+
+    Rows found this way (`elsewhereRef`) are in the done card's count but
+    not in `recent_rounds_saved`, which counts only the rounds the page
+    sent and is not sent when that is none. Not covered: a row whose
+    course, date or score was changed in the stale tab, and Save tapped
+    in two tabs at the same moment.
   - The carried copies shrink round by round (`removeFromBrowserCarry`,
     and one `updateUser` for the sign-up details): a round leaves both
-    once it is saved (even if a later one fails), handed to Add Round, or
-    found already saved; after a full Save only the rounds still waiting
-    for Add Round stay; Clear empties both.
+    once it is saved (even if a later one fails) or found already saved;
+    Clear empties both.
+  - **After a full Save the order matters.** The handicap is read first
+    (`countRatedRounds` and `loadProfile`). Only then is the sign-up
+    details' copy emptied (`tidyAccountCarry`, an `updateUser`), and the
+    done card waits for that, 3 seconds at most (`TIDY_WAIT_MS`,
+    `atMost`). The wait is there so the welcome screens that come next
+    don't read the old copy and say the rounds are "ready to save". The
+    reason for the order: supabase-js runs `updateUser` under its sign-in
+    lock, and every table read waits for that lock first. Started before
+    the two reads, a slow update would hold them back for as long as it
+    takes, and the 3 seconds would mean nothing. The update is started
+    before the "is the page still open?" check on purpose, so it still
+    goes out if the golfer has left. The comment in `save()` says the
+    same. The tests use a stand-in for the database, so they pin the
+    order of the calls, not the lock itself.
+  - **The done card:** "3 rounds saved", "Your handicap index: 14.2"
+    and "From here it's automatic: every round you post updates your
+    handicap." When the account has more rated rounds than this page
+    saved (`otherRounds`), one small line under the number: "Worked out
+    from all your rounds on Dogleg, not only these."
+  - **Add Round no longer gets rounds from here.** The amber "Post with
+    Add Round" box and `isRecentlyPlayed` are gone. Add Round still reads
+    the router state `recentRound` (`readRecentRound` in
+    `CourseSearch.js`, ScoreEntry's prefill), for a golfer who is mid-way
+    on the day the change goes live, and for tests. Removing that reader
+    is a later tidy-up.
+  - **Tests:** `RecentRounds.test.js` (the Save screen), `WelcomeFlow.test.js`
+    (the last welcome screen) and `App.oneSave.test.js`, the only test
+    that puts the Save and the welcome screens together (the real router,
+    `ProtectedRoute`, `RecentRounds` and `WelcomeFlow`, with stand-ins for
+    sign-in and the database).
 - **Parity:** the estimate and the saved rounds give the same index for a
   golfer with no other rounds and no handicap of their own (the stats
   engine's own functions, the same order). A golfer with older rounds or a
-  manual handicap sees the engine's real number after saving.
+  manual handicap sees the engine's real number after saving. The SQL
+  test (`database/tests/test_handicap_10_estimate.sql`, section 8) now
+  covers rounds from the last 8 days too: six rounds played 0, 1, 1, 7, 8
+  and 8 days ago, two of them nine-hole rounds, and three rounds with one
+  played 3 days ago.
 
 ## Claim your round
 

@@ -17,12 +17,11 @@
 // in another browser. After sign-in, "Add your recent rounds" opens with
 // them filled in; nothing is saved until the golfer taps Save, and every
 // value is checked again then (the browser and the sign-up details are both
-// untrusted). A carried round played in the last 8 days isn't one of those:
-// it is handed to Add Round, filled in, to post like any new round. Each
-// round leaves both copies once it is saved, handed to Add Round or found
-// already in the account; Clear removes them all, and so does the 30-day
-// limit (the sign-up details' copy the next time the golfer opens Dogleg,
-// staleCarryMetadata).
+// untrusted). Every carried round is filled in there and saved by that one
+// Save, whatever its date. Each round leaves both copies once it is saved
+// or found already in the account; Clear removes them all, and so does the
+// 30-day limit (the sign-up details' copy the next time the golfer opens
+// Dogleg, staleCarryMetadata).
 
 import { localDateString, parseScore } from './scoreValidation'
 
@@ -45,15 +44,17 @@ export const RATED_SCORE = Object.freeze({
 // Rounds from the last 12 months (the database allows a few days more)
 export const DAYS_BACK = 365
 
-// "Add your recent rounds" takes only rounds played at least 9 days before
-// they're posted. Then every one is "entered after the fact" by the
-// database's rule (social_growth.sql dogleg_round_backdated: played more
-// than 7 days before the UTC date it was posted), so it notifies nobody and
-// never takes a new golfer's Welcome Committee place, and it is also older
-// than anything the Weekly Card scores at all (a round counts there only if
-// posted within 8 days of play, posted_within_days in weekly_card.sql), so
-// these rounds never earn card points. A round from the last 8 days is
-// posted with Add Round instead.
+// The rule for rounds typed on "Add your recent rounds": only rounds played
+// at least 9 days before they're posted. Then every one is "entered after
+// the fact" by the database's rule (social_growth.sql
+// dogleg_round_backdated: played more than 7 days before the UTC date it
+// was posted), so it notifies nobody and never takes a new golfer's Welcome
+// Committee place, and it is also older than anything the Weekly Card
+// scores at all (a round counts there only if posted within 8 days of play,
+// posted_within_days in weekly_card.sql), so these rounds never earn card
+// points. The rule is lifted on a visit that opens with rounds from the
+// calculator: that visit takes any date up to today
+// (components/RecentRounds.js).
 export const RECENT_MIN_DAYS_AGO = 9
 
 // 'YYYY-MM-DD' plus n days (n may be negative), by the calendar
@@ -67,20 +68,15 @@ export function earliestRoundDate(today = localDateString()) {
   return addDays(today, -DAYS_BACK)
 }
 
-// The latest date "Add your recent rounds" accepts. Counted from the earlier
-// of the golfer's own date and the UTC date (the database's), so a round
-// posted in the evening in Asia is still "entered after the fact" there.
+// The latest date "Add your recent rounds" accepts for a round typed there
+// (a visit that opens with rounds from the calculator takes any date up to
+// today, see RECENT_MIN_DAYS_AGO). Counted from the earlier of the golfer's
+// own date and the UTC date (the database's), so a round posted in the
+// evening in Asia is still "entered after the fact" there.
 export function latestRecentRoundDate(now = new Date()) {
   const local = localDateString(now)
   const utc = now.toISOString().slice(0, 10)
   return addDays(local < utc ? local : utc, -RECENT_MIN_DAYS_AGO)
-}
-
-// A round "Add your recent rounds" doesn't take: played in the last 8 days
-// (after latestRecentRoundDate). The calculator takes it; once the golfer
-// signs up it is posted with Add Round, like any new round.
-export function isRecentlyPlayed(date, latest = latestRecentRoundDate()) {
-  return typeof date === 'string' && DATE_PATTERN.test(date) && date > latest
 }
 
 // 9 on a nine-hole course, else 18

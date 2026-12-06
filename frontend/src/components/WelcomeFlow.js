@@ -11,6 +11,7 @@ import FollowButton from './FollowButton'
 import InviteButton from './InviteButton'
 import { markWelcomeDoneLocally, PRESELECT_COUNT } from '../utils/welcome'
 import { trackEvent } from '../utils/track'
+import { formatHandicap } from '../utils/handicap'
 import { isRecentRoundsSeason, pendingCarryRounds } from '../utils/handicapRounds'
 import { isHandicapPageReady } from '../services/handicapService'
 
@@ -313,6 +314,12 @@ function StartStep({ followedCount, hasAvatar, onFinish, offerRecent = false, ca
   const { profile } = useAuth()
   const firstName = (profile?.full_name || '').trim().split(/\s+/)[0]
   const recentFirst = offerRecent && carriedCount > 0
+  // A golfer who already has a handicap index (they saved their calculator
+  // rounds on "Add your recent rounds" before this screen) is shown it here.
+  // They are not told to post their last round to start a handicap: that
+  // round is already saved, and posting it again would save it twice.
+  const index = profile?.handicap_index
+  const hasIndex = index !== null && index !== undefined && index !== ''
   const recentButton = offerRecent && (
     <button
       type="button"
@@ -332,15 +339,16 @@ function StartStep({ followedCount, hasAvatar, onFinish, offerRecent = false, ca
         {followedCount > 0
           ? `You're following ${followedCount} golfer${followedCount === 1 ? '' : 's'}. `
           : ''}
-        Post your last round and Dogleg starts your handicap and gives it a Dogleg Score. Your
-        followers will see it in their feed.
+        {hasIndex
+          ? `Your handicap index is ${formatHandicap(index)}, and every round you post updates it. Your followers will see your rounds in their feed.`
+          : 'Post your last round and Dogleg starts your handicap and gives it a Dogleg Score. Your followers will see it in their feed.'}
       </p>
       {recentFirst ? (
         <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900">
           Your {carriedCount} {carriedCount === 1 ? 'round' : 'rounds'} from the handicap calculator{' '}
           {carriedCount === 1 ? 'is' : 'are'} ready to save.
         </p>
-      ) : offerRecent && (
+      ) : offerRecent && !hasIndex && (
         <p className="mt-3 text-sm text-gray-600">
           No round this week? Add a few from earlier this year and get your handicap now.
         </p>
@@ -354,7 +362,7 @@ function StartStep({ followedCount, hasAvatar, onFinish, offerRecent = false, ca
             ? 'w-full py-2.5 rounded-lg border border-gray-300 text-gray-700 font-medium hover:bg-gray-50'
             : 'w-full py-3 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700'}
         >
-          Post my first round
+          {hasIndex ? 'Post a round' : 'Post my first round'}
         </button>
         {!recentFirst && recentButton}
         {!hasAvatar && (

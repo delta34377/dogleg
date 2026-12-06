@@ -5,11 +5,10 @@ import { supabase } from '../services/supabase'
 import { roundsService, createRoundId } from '../services/roundsService'
 import { handicapService, isHandicapPageReady } from '../services/handicapService'
 import RoundRows from './handicap/RoundRows'
-import { courseLabel } from './handicap/CoursePicker'
 import { trackFirstRoundIfFirst } from '../utils/adsConversion'
 import { trackEvent } from '../utils/track'
 import { formatHandicap } from '../utils/handicap'
-import { formatDate, parseLocalDate } from '../utils/dateFormat'
+import { parseLocalDate } from '../utils/dateFormat'
 import { recapYearFor } from '../services/recapService'
 import { localDateString, parseScore } from '../utils/scoreValidation'
 import {
@@ -20,7 +19,6 @@ import {
   earliestRoundDate,
   emptyRow,
   holesFor,
-  isRecentlyPlayed,
   latestRecentRoundDate,
   pendingCarryRounds,
   removeFromBrowserCarry,
@@ -38,24 +36,42 @@ import {
 // there is no handicap yet.
 //
 // They are saved as normal rounds with only a total (Add Round's Quick
-// Score), oldest first, and only when the golfer taps Save. Only rounds
-// played 9 or more days ago are taken: the database counts those as
-// "entered after the fact" (social_growth.sql dogleg_round_backdated), so
-// they notify nobody, never take a new golfer's Welcome Committee place and
-// score nothing on the Weekly Card (utils/handicapRounds.js
-// RECENT_MIN_DAYS_AGO). A round from the last 8 days goes through Add Round.
-// After saving, the handicap index the stats engine worked out is shown,
-// in the same words as the screen after posting a round.
+// Score), oldest first, and only when the golfer taps Save. After saving,
+// the handicap index the stats engine worked out is shown, in the same
+// words as the screen after posting a round.
 //
-// Rounds carried over from the calculator (utils/handicapRounds.js) are
-// filled in here; they come from the browser or the sign-up details, so
-// they are checked like anything typed, and the course and tees are looked
-// up again. A carried round the golfer already has in their account (same
-// course, date and score) is left out, so nothing is saved twice. A carried
-// round played in the last 8 days is listed apart, with "Post with Add
-// Round": Add Round opens with it filled in, and it is posted like any new
-// round (friends see it). Each round leaves both copies once it is saved,
-// handed to Add Round or found already saved; Clear removes them all.
+// The date rule. A round typed here must be 9 or more days old. The
+// database counts such a round as "entered after the fact"
+// (social_growth.sql dogleg_round_backdated), so it notifies nobody, never
+// takes a new golfer's Welcome Committee place and scores nothing on the
+// Weekly Card (utils/handicapRounds.js RECENT_MIN_DAYS_AGO). The page tells
+// the golfer to post a newer round with Add Round.
+//
+// A visit that opens with rounds from the calculator is different. It
+// takes any date up to today. Every carried round is a row in the form,
+// whatever its date, and one Save takes them all. A round played in the
+// last 7 days is then a fresh round to the database, like one posted with
+// Add Round: followers can be told, it can take a Welcome Committee place,
+// it counts on the Weekly Card, and for a new golfer it is their "first
+// round" for the first-round welcome. The grey note on the page tells the
+// golfer about the notification before the tap. (A round played exactly 8
+// days ago tells nobody, but still counts on the Weekly Card. The page says
+// "the last 8 days" to be on the safe side.) Clear brings the 9-day rule
+// back.
+//
+// Rounds carried over from the calculator (utils/handicapRounds.js) come
+// from the browser or the sign-up details, so they are checked like
+// anything typed, and the course and tees are looked up again. A carried
+// round the golfer already has in their account (same course, date and
+// score) is left out, so nothing is saved twice. The page asks the account
+// for these when it opens. It asks once more before it saves its first
+// round, because the same page left open in a second tab still shows
+// rounds the other tab has saved. Each round leaves both copies once it is
+// saved or found already saved; Clear removes them all.
+//
+// After a full Save the handicap is read first. Then the sign-up details'
+// copy is emptied, and the done card waits for that, 3 seconds at most.
+// The order matters; the comment in save() says why.
 //
 // Hidden until database/handicap_page.sql is in (it checks for the
 // December versions of social_growth.sql and weekly_card.sql, which these
@@ -114,6 +130,20 @@ function AlreadyInFilm({ rounds }) {
   )
 }
 
+// The longest the done card waits for the sign-up details to be emptied
+const TIDY_WAIT_MS = 3000
+
+// Wait for a request, but never longer than ms. No request (null): no wait.
+// A request that fails ends the wait too.
+function atMost(promise, ms) {
+  if (!promise) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    const finish = () => { clearTimeout(timer); resolve() }
+    Promise.resolve(promise).then(finish, finish)
+  })
+}
+
 function describeSaveError(error) {
   const code = error?.code
   const message = typeof error?.message === 'string' ? error.message : ''
@@ -151,22 +181,25 @@ async function rowsFromCarry(carried) {
 
 // The carried rounds this golfer already has in their account: same
 // course, date played and score (posted with Add Round since, or saved here
-// from another browser or an earlier visit). Best effort: [] if the check
-// fails.
-async function alreadySaved(userId, carried) {
+// from another browser, another tab or an earlier visit). Asked when the
+// page opens, and again at Save (see save()). ownIds: the ids of the rounds
+// this page sent itself. They are not counted, so a retry after a lost
+// reply still goes through saveRound, which knows its own id. Best effort:
+// [] if the check fails.
+async function alreadySaved(userId, carried, ownIds = null) {
   if (carried.length === 0) return []
   const courseIds = [...new Set(carried.map((r) => r.c))]
   const earliest = carried.reduce((min, r) => (r.d < min ? r.d : min), carried[0].d)
   try {
     const { data, error } = await supabase
       .from('rounds')
-      .select('course_id, played_at, total_score')
+      .select('id, course_id, played_at, total_score')
       .eq('user_id', userId)
       .in('course_id', courseIds)
       .gte('played_at', earliest)
       .or('is_deleted.is.null,is_deleted.eq.false')
     if (error || !Array.isArray(data)) return []
-    const unmatched = [...data]
+    const unmatched = data.filter((x) => !ownIds || !ownIds.has(x.id))
     return carried.filter((r) => {
       const at = unmatched.findIndex((x) => String(x.course_id) === r.c
         && String(x.played_at || '').slice(0, 10) === r.d && Number(x.total_score) === r.s)
@@ -214,45 +247,6 @@ async function countRoundsInYear(userId, year) {
   }
 }
 
-// Carried rounds played in the last 8 days: posted with Add Round, filled in
-function PostWithAddRound({ rows, onPost, afterSave, onClear = null }) {
-  if (rows.length === 0) return null
-  const one = rows.length === 1
-  return (
-    <section aria-labelledby="recent-addround-heading" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3">
-      <h2 id="recent-addround-heading" className="text-sm font-semibold text-amber-900">
-        {one ? 'Your round from the last 8 days' : `Your ${rows.length} rounds from the last 8 days`}
-      </h2>
-      <p className="text-sm text-amber-900 mt-1">
-        {one ? 'A round this recent is' : 'Rounds this recent are'} posted with Add Round, like any new round, so
-        your friends see {one ? 'it' : 'them'} in their feed. Add Round opens with the course, tees, date and score
-        filled in.{afterSave ? '' : ' Save the rounds above first.'}
-      </p>
-      <ul className="mt-2 space-y-2">
-        {rows.map((row) => (
-          <li key={row.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-amber-100 px-3 py-2">
-            <span className="text-sm text-gray-800 min-w-0 break-words">
-              {row.course ? courseLabel(row.course) : 'Your course'} · {formatDate(row.date)} · {row.score}
-            </span>
-            <button
-              type="button"
-              onClick={() => onPost(row)}
-              className="min-h-[44px] px-4 bg-green-600 text-white rounded-lg text-sm font-semibold hover:bg-green-700"
-            >
-              Post with Add Round
-            </button>
-          </li>
-        ))}
-      </ul>
-      {onClear && (
-        <button type="button" onClick={onClear} className="mt-1 min-h-[40px] text-sm font-medium text-amber-900 underline">
-          Clear
-        </button>
-      )}
-    </section>
-  )
-}
-
 function RecentRounds() {
   const { user, profile, loadProfile } = useAuth()
   const navigate = useNavigate()
@@ -282,8 +276,6 @@ function RecentRounds() {
   const [ready, setReady] = useState(null) // null while asking
   const [rows, setRows] = useState(() => startRows())
   const [carried, setCarried] = useState(0)
-  // Carried rounds from the last 8 days, for Add Round (see PostWithAddRound)
-  const [recentRows, setRecentRows] = useState([])
   const [loadingCarry, setLoadingCarry] = useState(false)
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
@@ -299,9 +291,15 @@ function RecentRounds() {
   // and the sign-up details' copy as this page last left it (undefined: none)
   const carryFromRef = useRef(null)
   const accountCarryRef = useRef(undefined)
-  // The carried rounds this page opened with (each row's carry, the ones
-  // from the last 8 days included)
+  // The carried rounds this page opened with (each row's carry)
   const loadedCarryRef = useRef([])
+  // The carried rounds left out when the page opened, because they were
+  // already in the account. Kept for the check at Save, so one saved round
+  // is never matched to two carried ones.
+  const leftOutRef = useRef([])
+  // Rows found already in the account at Save (saved somewhere else since
+  // this page opened). They count as saved, but this page didn't send them.
+  const elsewhereRef = useRef(new Set())
 
   useEffect(() => {
     mountedRef.current = true
@@ -325,22 +323,28 @@ function RecentRounds() {
   }, [askRoundsInYear, golferId, recapYear])
 
   const today = localDateString()
-  const latest = latestRecentRoundDate()
+  // The latest date the form takes. Rounds typed here are 9 or more days
+  // old. On a visit that opened with rounds from the calculator: any date
+  // up to today, so one Save takes them all. (carried goes back to 0 on
+  // Clear, and the 9-day rule with it.)
+  const latest = carried > 0 ? today : latestRecentRoundDate()
 
   // Take carried rounds out of the sign-up details' copy (best effort; the
   // browser copy is handled by removeFromBrowserCarry). remove: a list, or
-  // 'all'.
+  // 'all'. Returns the request, for a caller that wants to wait for it, or
+  // null when there was nothing to send.
   const tidyAccountCarry = (remove) => {
     const current = accountCarryRef.current
-    if (current === undefined) return
+    if (current === undefined) return null
     const rest = remove === 'all' ? [] : withoutCarryRounds(current, remove)
-    if (remove !== 'all' && rest.length === current.length) return
+    if (remove !== 'all' && rest.length === current.length) return null
     accountCarryRef.current = rest.length > 0 ? rest : undefined
     try {
-      Promise.resolve(supabase.auth.updateUser({ data: { [CARRY_METADATA_KEY]: rest.length > 0 ? rest : null } }))
+      return Promise.resolve(supabase.auth.updateUser({ data: { [CARRY_METADATA_KEY]: rest.length > 0 ? rest : null } }))
         .catch((error) => console.error('Could not tidy the sign-up details:', error))
     } catch (error) {
       console.error('Could not tidy the sign-up details:', error)
+      return null
     }
   }
 
@@ -364,6 +368,7 @@ function RecentRounds() {
       if (cancelled || !mountedRef.current) return
       // Already in the account: left out, and out of both copies
       if (saved.length > 0) tidyCarry(saved)
+      leftOutRef.current = saved
       let unmatched = [...saved]
       const fresh = filled.filter((row) => {
         const at = unmatched.findIndex((r) => sameCarryRound(r, row.carry))
@@ -372,11 +377,9 @@ function RecentRounds() {
         return false
       })
       loadedCarryRef.current = fresh.map((row) => row.carry)
-      const recent = fresh.filter((row) => isRecentlyPlayed(row.date, latest))
-      const older = fresh.filter((row) => !isRecentlyPlayed(row.date, latest))
-      setRows(older.length > 0 ? older : startRows())
-      setCarried(older.length)
-      setRecentRows(recent)
+      // Every one of them is a row in the form, whatever its date
+      setRows(fresh.length > 0 ? fresh : startRows())
+      setCarried(fresh.length)
       setLoadingCarry(false)
     })
     return () => { cancelled = true }
@@ -388,35 +391,9 @@ function RecentRounds() {
     tidyCarry('all')
     loadedCarryRef.current = []
     setCarried(0)
-    setRecentRows([])
     setRows(startRows())
     setErrors({})
     setFormError('')
-  }
-
-  // A round from the last 8 days: Add Round opens with it filled in (it
-  // leaves both copies now; the golfer saves it there)
-  const postWithAddRound = (row) => {
-    if (row.carry) {
-      tidyCarry([row.carry])
-      loadedCarryRef.current = withoutCarryRounds(loadedCarryRef.current, [row.carry])
-    }
-    setRecentRows((prev) => prev.filter((r) => r.key !== row.key))
-    if (!row.course) {
-      navigate('/add')
-      return
-    }
-    navigate('/add', {
-      state: {
-        recentRound: {
-          course: row.course,
-          teeId: row.teeId || null,
-          date: row.date,
-          holes: holesFor(row.course),
-          score: parseScore(row.score),
-        },
-      },
-    })
   }
 
   const save = async () => {
@@ -438,6 +415,37 @@ function RecentRounds() {
     const nowSaved = new Set(savedKeys)
     let savedThisTime = 0
     const savedCarry = [] // carried rounds saved on this tap
+    // The same page left open in a second tab still shows the calculator
+    // rounds after the other tab has saved them. (The sign-up tab moves here
+    // by itself when the email link is opened in a new tab.) So until this
+    // page has saved a round itself, it asks the account once more which
+    // calculator rounds are already there. Such a row counts as saved and is
+    // not sent again. Rows are compared as they read now (course, date,
+    // score). Best effort, like the check when the page opens: if it can't
+    // be read, every round is sent.
+    // - Only while nothing is saved from here, so a retry never takes a
+    //   round this page just saved for a second row that reads the same.
+    // - The rounds left out when the page opened go first in the list, so
+    //   one saved round is never matched to two carried ones.
+    // - Rounds this page sent itself are not counted (see alreadySaved).
+    // - Rows typed by hand are not checked, and cause no request.
+    if (nowSaved.size === 0) {
+      const asked = filled.filter((row) => row.carry).map((row) => ({
+        c: String(row.course.course_id), d: row.date, s: parseScore(row.score), row,
+      }))
+      if (asked.length > 0) {
+        const there = await alreadySaved(user.id, [...leftOutRef.current, ...asked],
+          new Set(roundIdsRef.current.values()))
+        if (!mountedRef.current) return
+        for (const hit of there) {
+          if (!hit.row) continue // (one that was left out when the page opened)
+          nowSaved.add(hit.row.key)
+          elsewhereRef.current.add(hit.row.key)
+          removeFromBrowserCarry([hit.row.carry])
+          savedCarry.push(hit.row.carry)
+        }
+      }
+    }
     for (const row of sortForSaving(filled)) {
       if (nowSaved.has(row.key)) continue
       if (!roundIdsRef.current.has(row.key)) roundIdsRef.current.set(row.key, createRoundId())
@@ -498,23 +506,34 @@ function RecentRounds() {
     }
 
     setSavedKeys(nowSaved)
-    trackEvent('recent_rounds_saved', { count: nowSaved.size })
-    // All saved: the calculator rounds are done with, except those from the
-    // last 8 days still waiting for Add Round. (A sign-up details' copy that
-    // the newer browser copy replaced goes too.)
-    const waiting = recentRows.map((r) => r.carry).filter(Boolean)
-    const finished = withoutCarryRounds(loadedCarryRef.current, waiting)
+    // (the rounds this page sent, not the ones found already saved)
+    const sent = nowSaved.size - elsewhereRef.current.size
+    if (sent > 0) trackEvent('recent_rounds_saved', { count: sent })
+    // All saved: every calculator round this page opened with is done with,
+    // and leaves this browser's copy
+    const finished = loadedCarryRef.current
     removeFromBrowserCarry(finished)
-    tidyAccountCarry(carryFromRef.current === 'browser'
-      ? withoutCarryRounds(accountCarryRef.current || [], waiting)
-      : finished)
-    loadedCarryRef.current = waiting
+    loadedCarryRef.current = []
     // The new handicap index (the stats engine works it out as each round
     // is saved), and how many rounds count
     const [ratedRounds] = await Promise.all([
       countRatedRounds(user.id),
       Promise.resolve(loadProfile?.(user.id)).catch(() => {}),
     ])
+    // Only now the sign-up details' copy is emptied. (A copy that the newer
+    // browser copy replaced goes too.) The done card waits for it, 3 seconds
+    // at most (TIDY_WAIT_MS), so the welcome screens that come next don't
+    // read the old copy and say the rounds are "ready to save".
+    // THE ORDER MATTERS: start this update only after the two reads above
+    // have answered. supabase-js runs updateUser under its sign-in lock, and
+    // every table read waits for that lock first. Started before the reads,
+    // a slow update would hold them back for as long as it takes, and the
+    // 3 seconds would mean nothing.
+    // It is started before the check below on purpose: it still goes out if
+    // the golfer has left the page.
+    const tidied = tidyAccountCarry(carryFromRef.current === 'browser' ? 'all' : finished)
+    if (!mountedRef.current) return
+    await atMost(tidied, TIDY_WAIT_MS)
     if (!mountedRef.current) return
     savingRef.current = false
     setSaving(false)
@@ -546,8 +565,13 @@ function RecentRounds() {
   if (done) {
     const index = profile?.handicap_index
     let indexLine = null
+    // The account has more rated rounds than this page saved: the handicap
+    // counts those too, so the card says so (the number can differ from the
+    // calculator's estimate)
+    let otherRounds = false
     if (index !== null && index !== undefined && index !== '') {
       indexLine = `Your handicap index: ${formatHandicap(index)}`
+      otherRounds = done.ratedRounds !== null && done.ratedRounds > done.count
     } else if (done.ratedRounds !== null && done.ratedRounds < ROUNDS_FOR_INDEX) {
       const more = ROUNDS_FOR_INDEX - done.ratedRounds
       indexLine = `${more} more rated ${more === 1 ? 'round' : 'rounds'} until your handicap index.`
@@ -560,12 +584,12 @@ function RecentRounds() {
             {done.count} {done.count === 1 ? 'round' : 'rounds'} saved
           </h1>
           {indexLine && <p className="text-2xl font-semibold text-green-700 mt-3">{indexLine}</p>}
+          {otherRounds && (
+            <p className="text-sm text-gray-600 mt-1">Worked out from all your rounds on Dogleg, not only these.</p>
+          )}
           <p className="text-sm text-gray-600 mt-3">
             From here it's automatic: every round you post updates your handicap.
           </p>
-          <div className="text-left">
-            <PostWithAddRound rows={recentRows} onPost={postWithAddRound} afterSave onClear={clearForm} />
-          </div>
           <div className="mt-5 flex flex-col gap-2">
             {fromRecap && (
               <button
@@ -616,10 +640,19 @@ function RecentRounds() {
             out your handicap now. Just the course, tees, date and your score.
           </p>
         )}
-        <p className="text-sm text-gray-500 mt-2">
-          These are rounds from more than a week ago, saved by the date you played them, so nobody
-          gets a notification. Played in the last 8 days? Post it with Add Round, like any new round.
-        </p>
+        {/* With rounds from the calculator on the page, a round from the
+            last 8 days is saved here too, so the note says what that means */}
+        {loadingCarry || carried > 0 ? (
+          <p className="text-sm text-gray-500 mt-2">
+            Rounds are saved by the date you played them. For a round from the last 8 days, golfers
+            who follow you can get a notification, like any new round.
+          </p>
+        ) : (
+          <p className="text-sm text-gray-500 mt-2">
+            These are rounds from more than a week ago, saved by the date you played them, so nobody
+            gets a notification. Played in the last 8 days? Post it with Add Round, like any new round.
+          </p>
+        )}
 
         {filmState && <AlreadyInFilm rounds={filmState.rounds} />}
         {/* A golfer who already has rounds in the film's year (signed in
@@ -669,11 +702,6 @@ function RecentRounds() {
             : filledCount > 1 ? `Save ${filledCount} rounds` : 'Save'}
         </button>
         <p className="text-xs text-gray-500 mt-2 text-center">3 rounds give you a handicap. Nothing is saved until you tap Save.</p>
-
-        {!loadingCarry && (
-          <PostWithAddRound rows={recentRows} onPost={postWithAddRound} afterSave={filledCount === 0}
-            onClear={carried === 0 ? clearForm : null} />
-        )}
       </div>
     </div>
   )

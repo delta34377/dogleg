@@ -598,10 +598,21 @@ Three things, built together (the growth plan the founder approved):
    every course has the words typed). Supabase's own API limits apply
    on top.
 2. **"Add your recent rounds"** in the app: a golfer adds a few rounds from
-   earlier in the year (played 9 or more days ago, so they notify nobody and
-   score nothing on the Weekly Card) and gets a handicap straight away. They are saved as normal rounds (a total only), only when the
-   golfer taps Save. A calculator round from the last 8 days goes to Add
-   Round instead, filled in, and is posted like any new round. The welcome screen offers it from December to
+   earlier in the year and gets a handicap straight away. Rounds typed
+   there are 9 or more days old, so they notify nobody and score nothing on
+   the Weekly Card. They are saved as normal rounds (a total only), only
+   when the golfer taps Save. **The one-Save change** (built on the working
+   branch on 2026-12-06 and not live yet: it waits for the founder's
+   go-ahead to merge and their yes on the Privacy Policy wording): a golfer
+   who arrives with rounds from the calculator saves all of them there with
+   one Save, whatever their dates. Before it, a calculator round from the
+   last 8 days went to Add Round instead. A calculator round played in the
+   last 7 days is a fresh round to the database, like one posted with Add
+   Round: it can notify followers, take a Welcome Committee place, score on
+   the Weekly Card and be the golfer's first round. The change is in the
+   app only. None of the SQL files you paste changed, and there is nothing
+   to paste: the database has no rule against recent dates, and both forms
+   save a round the same way. The welcome screen offers it from December to
    February, and always to a golfer who brings rounds from the calculator
    ("Save these and keep it automatic" carries them through sign-up); the
    Stats tab offers it while there is no handicap yet.
@@ -615,7 +626,18 @@ Three things, built together (the growth plan the founder approved):
    round, which told nobody; a long-time golfer who always logs late never
    gets it). That's a change to `social_growth.sql` (the
    notification) and `weekly_card.sql` (the card), which now share one rule,
-   `dogleg_round_backdated`.
+   `dogleg_round_backdated`. With the one-Save change (item 2) this still
+   holds for typed-in old rounds. But a calculator round from the last 7
+   days saved on "Add your recent rounds" is a fresh round. So for a new
+   golfer it takes the first-round welcome at that Save, usually before
+   anyone follows them, and their next round is announced as an ordinary
+   round.
+
+With the one-Save change, some comments in the SQL files are out of date:
+they still describe "Add your recent rounds" as old rounds only (in
+`handicap_page.sql`, `first_round_notes.sql`, `weekly_card.sql` and
+`social_growth.sql`). They are stale on purpose: the files are left
+unedited, so they still match what is live.
 
 No new tables or columns (just one index on `tees`), so you do **not**
 need to re-run `security_hardening.sql` afterwards.
@@ -1163,9 +1185,13 @@ The rules the database keeps:
   with no rounds at all is told whenever they post (unlike the welcome,
   which stops after 30 days).
 - **Never** for a private or hidden round, or a round entered after the
-  fact ("Add your recent rounds" saves those; they don't use the note up,
-  so the next fresh round still counts). A private first round uses it up
-  quietly. Never if either golfer is banned.
+  fact (rounds typed on "Add your recent rounds" are those; they don't use
+  the note up, so the next fresh round still counts). With the one-Save
+  change ("The handicap calculator", item 2), "Add your recent rounds" can
+  also save calculator rounds from the last 7 days. Those are fresh
+  rounds: one of them can be the golfer's first round and use the note up.
+  A private first round uses it up quietly. Never if either golfer is
+  banned.
 - **Switch:** Profile → Notifications → "Invited friends' first rounds"
   (and Mute all). A note that was switched off when it was due is never
   sent later.

@@ -16,9 +16,9 @@
 --   you (not welcomed this week or on a stored card, no scoring comment
 --   from you before this week), one round each.
 -- * Rounds entered after the fact (played more than 7 days before they
---   were posted: "Add your recent rounds") are never one of a new golfer's
---   first 3: they score nothing and are never offered, and the golfer's
---   first real rounds after them still do (part 8).
+--   were posted, as rounds typed on "Add your recent rounds" are) are never
+--   one of a new golfer's first 3: they score nothing and are never
+--   offered, and the golfer's first real rounds after them still do (part 8).
 -- Rows are written with triggers off (session_replication_role = replica);
 -- holes come from dogleg_card_compute(golfer, week, zone) as the owner.
 -- ============================================================================

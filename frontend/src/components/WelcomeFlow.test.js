@@ -228,6 +228,36 @@ describe('"Add your recent rounds" on the last step', () => {
     expect(order.indexOf('Add your recent rounds')).toBeLessThan(order.indexOf('Post my first round'))
   })
 
+  test('a golfer who already has a handicap index is shown it, and is not told to post a round to start one', async () => {
+    // (they saved their calculator rounds on "Add your recent rounds" before the welcome)
+    mockAuth = { ...mockAuth, profile: { ...mockAuth.profile, handicap_index: 14.2 } }
+    const onDone = jest.fn()
+    await toLastStep(onDone, new Date(2026, 11, 6))
+    // December: the page is still offered, so the winter line would show if it were kept
+    expect(await screen.findByRole('button', { name: 'Add your recent rounds' })).toBeInTheDocument()
+    expect(screen.getByText('Your handicap index is 14.2, and every round you post updates it. Your followers will see your rounds in their feed.')).toBeInTheDocument()
+    expect(screen.queryByText(/Post your last round/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/starts your handicap/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/get your handicap now/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Post my first round' })).not.toBeInTheDocument()
+
+    // the same button as before, with new words: it finishes the welcome and opens Add Round
+    fireEvent.click(screen.getByRole('button', { name: 'Post a round' }))
+    expect(onDone).toHaveBeenCalled()
+    expect(trackEvent).toHaveBeenCalledWith('welcome_done', { choice: 'first_round' })
+    expect(screen.getByTestId('path')).toHaveTextContent('/add')
+  })
+
+  test('a golfer without a handicap index reads the same words as before', async () => {
+    await toLastStep(jest.fn(), new Date(2026, 11, 6))
+    expect(await screen.findByRole('button', { name: 'Add your recent rounds' })).toBeInTheDocument()
+    expect(screen.getByText('Post your last round and Dogleg starts your handicap and gives it a Dogleg Score. Your followers will see it in their feed.')).toBeInTheDocument()
+    expect(screen.getByText('No round this week? Add a few from earlier this year and get your handicap now.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Post my first round' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Post a round' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Your handicap index is/)).not.toBeInTheDocument()
+  })
+
   test('until handicap_page.sql is in: never offered, even in winter', async () => {
     isHandicapPageReady.mockResolvedValue(false)
     await toLastStep(jest.fn(), new Date(2026, 11, 5))

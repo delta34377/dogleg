@@ -12,7 +12,6 @@ import {
   ROUNDS_FOR_INDEX,
   checkRows,
   earliestRoundDate,
-  isRecentlyPlayed,
   saveCarryOver,
   startRows,
   toEstimateRounds,
@@ -30,9 +29,8 @@ import {
 // "Save these and keep it automatic" keeps the rounds in this browser,
 // opens sign-up (AuthContext.signUp also puts them in the sign-up details),
 // and after sign-in "Add your recent rounds" opens with them filled in; the
-// golfer taps Save there (utils/handicapRounds.js). A round played in the
-// last 8 days is handed to Add Round from there, filled in, and posted like
-// any new round; the note under the button says so.
+// golfer taps Save there (utils/handicapRounds.js). That one Save takes
+// every round, whatever its date.
 //
 // Copy rules (docs/google_ads.md): the number is always labelled "WHS-style
 // estimate, not an official Handicap Index"; never "official handicap",
@@ -141,24 +139,17 @@ export function explainEstimate(result) {
   return `${base}${adjusted} (the WHS method for ${n} rounds).`
 }
 
-// The note under "Save these": what happens next. A round from the last 8
-// days isn't saved with the others ("Add your recent rounds" takes only
-// rounds from before then): it is posted with Add Round, filled in.
-function saveNote(signedIn, recentCount) {
-  const first = signedIn
+// The note under "Save these": what happens next. The same words whatever
+// the rounds' dates: one Save on "Add your recent rounds" takes them all.
+function saveNote(signedIn) {
+  return signedIn
     ? 'These rounds are saved only when you tap Save on the next screen.'
     : 'Free account. Your handicap updates itself every time you post a round. These rounds are saved only when you tap Save after signing in.'
-  if (recentCount === 0) return first
-  const recent = recentCount === 1
-    ? 'Your round from the last 8 days is posted with Add Round instead (filled in for you), like any new round, so friends see it.'
-    : `Your ${recentCount} rounds from the last 8 days are posted with Add Round instead (filled in for you), like any new round, so friends see them.`
-  return `${first} ${recent}`
 }
 
 function ResultCard({ result, rows, onSave, signedIn, sectionRef }) {
   const hasIndex = result.index !== null && result.index !== undefined
   const byPosition = new Map((result.rounds || []).map((r) => [r.i, r]))
-  const recentCount = rows.filter((row) => isRecentlyPlayed(row.date)).length
   return (
     <section
       ref={sectionRef}
@@ -232,7 +223,7 @@ function ResultCard({ result, rows, onSave, signedIn, sectionRef }) {
       >
         Save these and keep it automatic
       </button>
-      <p className="mt-2 text-xs text-gray-500 text-center">{saveNote(signedIn, recentCount)}</p>
+      <p className="mt-2 text-xs text-gray-500 text-center">{saveNote(signedIn)}</p>
     </section>
   )
 }

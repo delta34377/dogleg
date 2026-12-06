@@ -678,8 +678,8 @@ second form; a new golfer could end one round short of the number the
 calculator showed, and the round could be lost behind the welcome screens.
 The bullets below describe the app with this change in: it was built on
 the working branch on 2026-12-06 and is not live yet (it waits for the
-founder's go-ahead to merge and their yes on the Privacy Policy wording,
-section 1.5). No database change: the Save is the same insert as before,
+founder's go-ahead to merge; the founder approved the Privacy Policy
+wording, section 1.5, on 2026-12-06). No database change: the Save is the same insert as before,
 and the database has no rule against recent dates.
 
 - **`/handicap`** (`pages/HandicapPage.js`): heading "Calculate your golf

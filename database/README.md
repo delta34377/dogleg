@@ -603,7 +603,7 @@ Three things, built together (the growth plan the founder approved):
    the Weekly Card. They are saved as normal rounds (a total only), only
    when the golfer taps Save. **The one-Save change** (built on the working
    branch on 2026-12-06 and not live yet: it waits for the founder's
-   go-ahead to merge and their yes on the Privacy Policy wording): a golfer
+   go-ahead to merge): a golfer
    who arrives with rounds from the calculator saves all of them there with
    one Save, whatever their dates. Before it, a calculator round from the
    last 8 days went to Add Round instead. A calculator round played in the

@@ -13,8 +13,7 @@ Last updated: 2026-12-06
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
 - **Course search finds several words (live in production since
-  2026-12-06; the code is on the branch
-  `claude/beautiful-heisenberg-56xqqc`, not yet merged):**
+  2026-12-06; merged as PR #30, `4ffe5d0`, after CI passed):**
   the search behind the calculator's course picker (`/handicap`) and "Add
   your recent rounds" wanted the whole typed phrase inside one of club
   name, course name or city, so "torrey pines south", "bethpage black" and

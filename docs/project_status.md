@@ -12,8 +12,9 @@ Last updated: 2026-12-06
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
-- **Course search finds several words (2026-12-05; on the branch
-  `claude/beautiful-heisenberg-56xqqc`, NOT yet applied to production):**
+- **Course search finds several words (live in production since
+  2026-12-06; the code is on the branch
+  `claude/beautiful-heisenberg-56xqqc`, not yet merged):**
   the search behind the calculator's course picker (`/handicap`) and "Add
   your recent rounds" wanted the whole typed phrase inside one of club
   name, course name or city, so "torrey pines south", "bethpage black" and
@@ -36,11 +37,22 @@ Last updated: 2026-12-06
   the first letters of a name that nearly every club shares ("go", "golf
   c") took 150 to 195 ms against about 110. The rules are in the comment above
   `dogleg_hcp_course_search` and in
-  [database/README.md](../database/README.md#the-course-search). **Left
-  for the founder:** tell the ads session; then paste the whole
-  `handicap_page.sql` into Supabase (safe to paste again; it ends with its
-  usual report and `done`); then type "torrey pines south" on the live
-  calculator and check the South course is there.
+  [database/README.md](../database/README.md#the-course-search). **Applied on
+  2026-12-06** after the founder said to: the three functions the file
+  changes (`dogleg_hcp_limits`, `dogleg_hcp_pattern`,
+  `dogleg_hcp_course_search`) were replaced in one step. Before, the
+  other eight functions of the file were checked to be the same in
+  production as in the file, so production now matches the whole file
+  and pasting it again changes nothing. After, the three were checked to
+  be letter for letter the file's, with the same owner and the same
+  permissions as before, and the live search was called the way the page
+  calls it, signed out: "torrey pines south", "bethpage black", "papago
+  phoenix", "papago golf course" and "pinehurst no. 2" each return their
+  course, and a tee list and an estimate still work. **Left for the
+  founder:** type "torrey pines south" on the live calculator once; and
+  pass the note in `docs/google_ads.md` ("App changes that touch ads") to
+  the ads session, which this session could not reach. Nothing an ad
+  measures changed: no page, address, sign-up step, tag or conversion.
 - **iPhone "A problem repeatedly occurred" on /admin (2026-12-01):** this
   appeared after /admin was left open for about an hour. It was not
   reproduced in Chromium (cold loads with an expired token, resume after an

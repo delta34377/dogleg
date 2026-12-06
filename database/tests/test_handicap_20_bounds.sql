@@ -10,9 +10,10 @@
 --   functions; the dogleg_hcp_* helpers are internal. The public ones pin
 --   their search_path and are STABLE (Postgres refuses any write in them).
 -- * Nothing is written: no table changes in a transaction that calls them.
--- * Course search: by club, course or city name, 2-60 characters, % and _
---   taken literally, at most 25 results, public course fields only. Tees:
---   one course's tees with the ratings the handicap uses, at most 30.
+-- * Course search: by club, course, city or state (what the words find and
+--   in which order is in test_handicap_30_search.sql), 2-60 characters, %
+--   and _ taken literally, at most 25 results, public course fields only.
+--   Tees: one course's tees with the ratings the handicap uses, at most 30.
 -- * Cheap at production size: tees are indexed by course (handicap_page.sql
 --   adds tees_course_id_idx once, never a second copy), so an estimate on
 --   tees without ratings and a tee list read only their own course's tees,

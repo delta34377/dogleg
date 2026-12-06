@@ -255,7 +255,9 @@ reconstruction, not a copy. The parts below are the ones the code relies on.
   `services/handicapService.js`, same missing-function rule; anyone may
   call them, signed in or not): `get_handicap_estimate(p_rounds)` (an
   estimate for 1-20 `{tee_id, date, score, holes}`, saving nothing),
-  `search_courses_public(p_query, p_limit)` and
+  `search_courses_public(p_query, p_limit)` (every typed word found in the
+  club name, course name, city or state, in any order; see [Handicap
+  calculator and recent rounds](#handicap-calculator-and-recent-rounds)) and
   `get_course_tees_public(p_course_id)` (public course data only).
 - **Weekly Card RPCs** (`weekly_card.sql`, all through
   `services/cardService.js`, same missing-function rule; pure copy and
@@ -676,6 +678,71 @@ show on 'ready').
   address (gclid and utm tags stay for gtag and the first-visit record,
   which notes `landing_path: '/handicap'`). `vercel.json` sends it no
   noindex (`api/_lib/handicapPage.test.js`).
+- **The course search** (`CoursePicker.js` → `handicapService.searchCourses`
+  → `search_courses_public(p_query, p_limit)`; the SQL is
+  `dogleg_hcp_course_search` in `handicap_page.sql`, and the comment above
+  it is the full rule list). The picker waits 300 ms after the last
+  keystroke, asks for 20 and shows the first 8. Since 2026-12-05:
+  - every typed word must be found somewhere in the club name, course
+    name, city or state, in any order ("torrey pines south", "bethpage
+    black", "papago phoenix", "papago az", "papago arizona", "pinehurst no.
+    2"). Words of three letters or more match anywhere ("torr"); words of
+    one or two letters must start a word or be the state ("portland or" is
+    Oregon only; "we-ko-pa" does not find Weber Park in Skokie);
+  - the little words golf, course, club, country, links, resort, gc, cc,
+    the, at, of, and, no never rule a course out ("papago golf course"
+    finds Papago Golf Club); typed alone they are searched normally. The
+    last word, while it is the start of a little word, never empties the
+    list: three letters or more ("cou") count as a little word, one or
+    two ("c", "co") are searched like any word and only left out when no
+    course has them ("bethpage black co" keeps Bethpage Black; "denver
+    co" is Colorado);
+  - apostrophes (straight, curly, backtick) are dropped and "&" is the
+    word "and", in what is typed and in the names ("dyes valley" finds
+    Dye’s Valley, "golf and country club" finds a Golf & Country Club); a
+    name with an accent is lower-cased by the database's own rules, like
+    the typed text ("île" finds Île);
+  - the order, in eight rules: the typed text in one piece in club name,
+    course name or city first (what the search found before 2026-12-05:
+    "little club" starts with The Little Club, "kansas city" with the
+    clubs of Kansas City); all words in the course's own name (its state
+    code counts), then courses that needed their city, then their
+    state's full name; the exact state code ("columbus in": Indiana
+    before an Indian Springs in Columbus, Ohio; not among courses with
+    every word in their own name, so "club de golf" is not Delaware);
+    whole words ("bay hill" before "Bay Hills"); names that start with
+    what was typed; courses that have the little words; A to Z by club
+    (same name: the one in a typed city first); and inside a club the
+    course that has a typed word, then number order (#2 before #10);
+  - limits: 2-60 characters, 20 results by default and never more than
+    25, `%` `_` `\` literal, never an error (all as before), and at most
+    8 different words that have to be found (`search_words` in
+    `dogleg_hcp_limits`; little words that may be missing don't count).
+    Only the first 8,000 characters typed are read (`max_chars`), and
+    the typed text is cleaned once per search;
+  - not done: spelling correction, accents ("montreal" for "Montréal"),
+    other spellings ("saint" for "St.", "bayhill" for "Bay Hill").
+    "Unknown Course" (the course list's name for about 4,000 clubs' only
+    course) is not searched.
+
+  It is one `LANGUAGE sql STABLE` function that reads the course list once
+  (on production, timed on 2026-12-06 by reading only: about 65 ms
+  against about 105 for the old search; 150 to 195 ms, against about 110,
+  when nearly every course matches, such as "go" or "golf c", because all
+  courses found are put in order before the best 25 are kept; a
+  signed-out caller's limit is 3 seconds); no index, no extension. A quick
+  first pass (`loose`, the words anywhere in the lower-cased names) picks
+  the candidates, and only those get their signs cleaned and the exact
+  word-start check. Same name, parameters and JSON as before, so a change to it
+  needs only `handicap_page.sql` pasted again, never a deploy. Tests:
+  `database/tests/test_handicap_30_search.sql` (clubs and courses named as
+  production has them, plus a few marked "Fixture"; a section for the
+  order with every rule, one for typing a search letter by letter, one for
+  22,500 courses). Measured on a copy of production's course list (22,587
+  courses) before it went on the branch: typed as "club + course", "club +
+  city" or "club, city, ST", the course meant was in the first 8 rows 97
+  to 99 times in 100 (0 before), and 89 in 100 for "... golf course" in
+  place of the club name's last word.
 - **"Save these and keep it automatic"** keeps the rounds in localStorage
   (`dogleg_handicap_rounds`: `{ savedAt, rounds: [{ c, t, d, s, h }] }`, 30
   days) and opens sign-up (`/login`, `from: '/recent-rounds'`).

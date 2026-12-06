@@ -38,10 +38,10 @@ Last updated: 2026-12-06
     automatic" lost its sentence about the last 8 days. On the Save
     screen a grey note says, before the tap: "Rounds are saved by the
     date you played them. For a round from the last 8 days, golfers who
-    follow you can get a notification, like any new round." When the
-    account has more rated rounds than this page saved, the card adds
-    under the number: "Worked out from all your rounds on Dogleg, not
-    only these."
+    follow you can get a notification, like any new round." On such a
+    visit, when the account has more rated rounds than this page saved,
+    the card adds under the number: "Worked out from all your rounds on
+    Dogleg, not only these."
   - **What stays the same.** Without calculator rounds (from Stats, the
     welcome screens or the year film), and after Clear, the page is as
     before. Rounds typed there must be 9 or more days old, the grey note
@@ -52,11 +52,18 @@ Last updated: 2026-12-06
     second tab still shows the rounds after the first tab has saved them.
     (The sign-up tab moves to that page by itself when the email link
     opens in a new tab.) Tapping Save there would save every round a
-    second time. So before the page saves its first round, it asks the
-    account which calculator rounds are already there, and does not send
-    those again. If that check can't be read, every round is sent. Not
-    covered: a round changed in the second tab, rounds typed by hand, and
-    Save tapped in both tabs at the same moment.
+    second time. So on a Save tap, until the page has saved a round
+    itself, it asks the account which calculator rounds are already
+    there, and does not send those again. If that check can't be read,
+    every round is sent. Not covered:
+    - a round whose course, date or score differs between the two tabs
+      (changed in either one);
+    - rounds typed by hand;
+    - Save tapped in both tabs at the same moment;
+    - a Save that stopped part-way in one tab after that tab had saved a
+      round itself, was finished in the other tab, and is then tapped
+      again in the first. The first tab no longer asks, so it sends its
+      unsaved rounds again.
   - **After the Save.** The handicap is read first. Then the copy of the
     rounds kept in the sign-up details is emptied, and the card waits for
     that, 3 seconds at most. The wait is there so the welcome screens
@@ -73,15 +80,23 @@ Last updated: 2026-12-06
     Golfers without a handicap read the same words as before.
   - **Known, and built this way on purpose.** A calculator round played
     in the last 7 days is now a normal post, like one from Add Round.
+    (The database counts the 7 days from its own UTC date on the day of
+    the Save. When the golfer's own date is a different one, for example
+    in the evening in the Americas or in the morning in Asia and
+    Australia, the line sits a day earlier or later on their calendar.
+    The words golfers read say "the last 8 days", which covers both.)
     Followers can be told (each follower gets at most one note from one
     Save). It can take one of a new golfer's three Welcome Committee
     places, and it counts on the Weekly Card. And for a new golfer who
     comes from the calculator, the "posted their first round on Dogleg"
     note is now used up at this Save. Usually nobody follows them yet at
     that moment, so nobody receives it, and the next round they post is
-    announced as an ordinary round. Keeping that note for their next
-    round would need a database change; it is not in this build. The
-    founder was told this and said yes on 2026-12-06.
+    no longer announced as their first round. It goes out as an ordinary
+    round, or as a big moment (a personal best and so on) if it is one.
+    Keeping that note for their next round would need a database change;
+    it is not in this build. The founder was told that these rounds are
+    posted like any new round, and that this note is used up at the Save,
+    and said yes on 2026-12-06.
   - **Privacy Policy.** Section 1.5 has two new sentences, and the date
     at the top reads "December 6, 2026": "A round you played in the last
     8 days is saved there too, and is posted like any new round, so the
@@ -90,23 +105,25 @@ Last updated: 2026-12-06
     you save it (or if it is already in your account)."
   - **Checked.** The tests for every changed screen pass in CI's time
     zone: the Save screen (`RecentRounds.test.js`), the calculator page,
-    the welcome screens, the Privacy Policy, and a walk through the real
-    app from landing on the Save screen to the last welcome screen
-    (`App.oneSave.test.js`). For the Save screen, each new behaviour was
-    undone once to see a test fail. The database tests pass with the
-    date-played column as a plain date and as a date with a time. A new
+    the welcome screens, the Privacy Policy, and a walk through the app's
+    own screens put together, from landing on the Save screen to the last
+    welcome screen (`App.oneSave.test.js`). For the Save screen, the main new behaviours
+    were each undone once to see a test fail. The database tests pass
+    with the date-played column as a plain date and as a date with a
+    time. A new
     section there (`test_handicap_10_estimate.sql`, section 8) saves
     rounds from the last 8 days the way the app does. It checks that the
     estimate still equals the saved handicap, that a friend is told once
     for the whole Save, and that a friend who follows afterwards hears
     about the next round as an ordinary round.
-  - **Not checked.** The live site, the live database, a real phone and
-    two real browser tabs. The tests use a stand-in for the database, so
-    they pin the order of the calls after the Save, not the reason for
-    it (the Supabase client makes a table read wait while the account's
-    details are being updated; that was read in its code). That the
-    sign-up tab moves on by itself was also read in the code, not tried
-    in a browser.
+  - **Not checked.** The live site, the live database and a real phone.
+    A desktop browser was used only on a local copy of the app with a
+    stand-in for sign-in and the database: the whole path, two open tabs,
+    and the sign-up tab moving on by itself all behaved as described
+    here. The tests use a stand-in for the database too, so they pin the
+    order of the calls after the Save, not the reason for it (the
+    Supabase client makes a table read wait while the account's details
+    are being updated; that was read in its code).
   - **With the founder:** (1) the go-ahead to merge. (On 2026-12-06 the
     founder said yes to rounds from the last week being posted like any
     new round, the item above, and to the Privacy Policy wording that

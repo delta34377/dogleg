@@ -54,20 +54,23 @@ import {
 // Add Round: followers can be told, it can take a Welcome Committee place,
 // it counts on the Weekly Card, and for a new golfer it is their "first
 // round" for the first-round welcome. The grey note on the page tells the
-// golfer about the notification before the tap. (A round played exactly 8
-// days ago tells nobody, but still counts on the Weekly Card. The page says
-// "the last 8 days" to be on the safe side.) Clear brings the 9-day rule
-// back.
+// golfer about the notification before the tap. The database counts these
+// days from its own UTC date on the day of the Save. By that count a round
+// played exactly 8 days ago tells nobody, but still counts on the Weekly
+// Card. The page says "the last 8 days", and that must stay 8, not 7: for
+// a golfer whose date is ahead of UTC, a round 8 days old on their calendar
+// is 7 days old to the database and does notify. Clear brings the 9-day
+// rule back.
 //
 // Rounds carried over from the calculator (utils/handicapRounds.js) come
 // from the browser or the sign-up details, so they are checked like
 // anything typed, and the course and tees are looked up again. A carried
 // round the golfer already has in their account (same course, date and
 // score) is left out, so nothing is saved twice. The page asks the account
-// for these when it opens. It asks once more before it saves its first
-// round, because the same page left open in a second tab still shows
-// rounds the other tab has saved. Each round leaves both copies once it is
-// saved or found already saved; Clear removes them all.
+// for these when it opens. It asks again at Save, until it has saved a
+// round itself, because the same page left open in a second tab still
+// shows rounds the other tab has saved. Each round leaves both copies once
+// it is saved or found already saved; Clear removes them all.
 //
 // After a full Save the handicap is read first. Then the sign-up details'
 // copy is emptied, and the done card waits for that, 3 seconds at most.
@@ -276,7 +279,10 @@ function RecentRounds() {
   const [ready, setReady] = useState(null) // null while asking
   const [rows, setRows] = useState(() => startRows())
   const [carried, setCarried] = useState(0)
-  const [loadingCarry, setLoadingCarry] = useState(false)
+  // True from the first time the form is drawn when calculator rounds are
+  // waiting, so the grey note is the right one from the start and the form
+  // never shows blank rows that can be typed in first
+  const [loadingCarry, setLoadingCarry] = useState(() => !!user?.id && pendingCarryRounds(user).rounds.length > 0)
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -361,7 +367,10 @@ function RecentRounds() {
     accountCarryRef.current = raw === undefined || raw === null ? undefined : cleanCarryRounds(raw)
     const { rounds, from } = pendingCarryRounds(user)
     carryFromRef.current = from
-    if (rounds.length === 0) return
+    if (rounds.length === 0) {
+      setLoadingCarry(false)
+      return
+    }
     let cancelled = false
     setLoadingCarry(true)
     Promise.all([rowsFromCarry(rounds), alreadySaved(userId, rounds)]).then(([filled, saved]) => {
@@ -417,28 +426,33 @@ function RecentRounds() {
     const savedCarry = [] // carried rounds saved on this tap
     // The same page left open in a second tab still shows the calculator
     // rounds after the other tab has saved them. (The sign-up tab moves here
-    // by itself when the email link is opened in a new tab.) So until this
-    // page has saved a round itself, it asks the account once more which
-    // calculator rounds are already there. Such a row counts as saved and is
-    // not sent again. Rows are compared as they read now (course, date,
-    // score). Best effort, like the check when the page opens: if it can't
-    // be read, every round is sent.
-    // - Only while nothing is saved from here, so a retry never takes a
-    //   round this page just saved for a second row that reads the same.
-    // - The rounds left out when the page opened go first in the list, so
-    //   one saved round is never matched to two carried ones.
+    // by itself when the email link is opened in a new tab.) So on a Save
+    // tap, until this page has saved a round itself, it asks the account
+    // again which calculator rounds are already there. Such a row counts as
+    // saved and is not sent again. Rows are compared as they read now
+    // (course, date, score). Best effort, like the check when the page
+    // opens: if it can't be read, every round is sent.
+    // - Only while this page has saved nothing itself (rows found already
+    //   saved don't count), so a retry never takes a round this page just
+    //   saved for a second row that reads the same.
+    // - The rounds left out when the page opened go first in the list, then
+    //   the rows found already saved on an earlier tap, so one saved round
+    //   is never matched to two carried ones.
     // - Rounds this page sent itself are not counted (see alreadySaved).
     // - Rows typed by hand are not checked, and cause no request.
-    if (nowSaved.size === 0) {
+    if (nowSaved.size === elsewhereRef.current.size) {
       const asked = filled.filter((row) => row.carry).map((row) => ({
         c: String(row.course.course_id), d: row.date, s: parseScore(row.score), row,
       }))
-      if (asked.length > 0) {
-        const there = await alreadySaved(user.id, [...leftOutRef.current, ...asked],
+      const counted = asked.filter((r) => nowSaved.has(r.row.key)) // on an earlier tap
+      const rest = asked.filter((r) => !nowSaved.has(r.row.key))
+      if (rest.length > 0) {
+        const there = await alreadySaved(user.id, [...leftOutRef.current, ...counted, ...rest],
           new Set(roundIdsRef.current.values()))
         if (!mountedRef.current) return
         for (const hit of there) {
-          if (!hit.row) continue // (one that was left out when the page opened)
+          // (left out when the page opened, or counted on an earlier tap)
+          if (!hit.row || nowSaved.has(hit.row.key)) continue
           nowSaved.add(hit.row.key)
           elsewhereRef.current.add(hit.row.key)
           removeFromBrowserCarry([hit.row.carry])
@@ -565,13 +579,14 @@ function RecentRounds() {
   if (done) {
     const index = profile?.handicap_index
     let indexLine = null
-    // The account has more rated rounds than this page saved: the handicap
-    // counts those too, so the card says so (the number can differ from the
-    // calculator's estimate)
+    // On a visit with calculator rounds, when the account has more rated
+    // rounds than this page saved: the handicap counts those too, so the
+    // card says so (the number can differ from the calculator's estimate).
+    // Without calculator rounds the card is as it always was.
     let otherRounds = false
     if (index !== null && index !== undefined && index !== '') {
       indexLine = `Your handicap index: ${formatHandicap(index)}`
-      otherRounds = done.ratedRounds !== null && done.ratedRounds > done.count
+      otherRounds = carried > 0 && done.ratedRounds !== null && done.ratedRounds > done.count
     } else if (done.ratedRounds !== null && done.ratedRounds < ROUNDS_FOR_INDEX) {
       const more = ROUNDS_FOR_INDEX - done.ratedRounds
       indexLine = `${more} more rated ${more === 1 ? 'round' : 'rounds'} until your handicap index.`
@@ -673,7 +688,8 @@ function RecentRounds() {
           <div className="mt-4 rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-900" role="status">
             Your {carried} {carried === 1 ? 'round' : 'rounds'} from the handicap calculator {carried === 1 ? 'is' : 'are'} filled
             in. Check {carried === 1 ? 'it' : 'them'} and tap Save.{' '}
-            <button type="button" onClick={clearForm} className="font-medium underline min-h-[40px]">Clear</button>
+            {/* (not while saving: the rounds would be saved all the same) */}
+            <button type="button" onClick={clearForm} disabled={saving} className="font-medium underline min-h-[40px]">Clear</button>
           </div>
         )}
 

@@ -370,11 +370,15 @@ test('signed in, "Save these" goes straight to "Add your recent rounds" (and the
   mockAuth = { user: { id: 'me' } }
   renderPage()
   await screen.findByRole('group', { name: /^Round 1/ })
-  await fillThree()
+  // one of the three was played 6 days ago: the note is the same whatever the dates
+  await fillRow(1, { date: D1, score: '92' })
+  await fillRow(2, { date: D2, score: '88' })
+  await fillRow(3, { date: addDays(latestRecentRoundDate(), 3), score: '95' })
   fireEvent.click(screen.getByRole('button', { name: 'Calculate my handicap' }))
   const button = await screen.findByRole('button', { name: 'Save these and keep it automatic' })
   expect(screen.getByText('These rounds are saved only when you tap Save on the next screen.')).toBeInTheDocument()
   expect(screen.queryByText(/after signing in/)).not.toBeInTheDocument()
+  expect(document.body.textContent).not.toMatch(/Add Round|last 8 days/)
   fireEvent.click(button)
   expect(screen.getByTestId('where')).toHaveTextContent(/^\/recent-rounds$/)
 })

@@ -99,8 +99,9 @@ export function isBlankRow(row) {
   return (!row?.course || !!row?.autoCourse) && String(row?.score ?? '').trim() === '' && !row?.date
 }
 
-// What's wrong with one row, or null. mode 'recent' also refuses rounds
-// from the last 8 days (see RECENT_MIN_DAYS_AGO).
+// What's wrong with one row, or null. mode 'recent' also refuses a date
+// after `latest`: 9 days ago, unless the Save screen passes today (a visit
+// that opened with calculator rounds; see RECENT_MIN_DAYS_AGO).
 export function rowError(row, { mode = 'estimate', today = localDateString(), latest = null } = {}) {
   if (!row?.course) return 'Pick the course.'
   if (!row.teeId) return 'Pick the tees you played.'

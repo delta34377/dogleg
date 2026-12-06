@@ -251,7 +251,7 @@ test('a Google sign-up (the rounds are only in the browser): the same one tap, t
   expectTheHandicapOnTheLastWelcomeScreen()
 })
 
-test('the account update is slow: the button reads "Saving..." until it answers, so the welcome never says the rounds are "ready to save"', async () => {
+test('the account update is slow to answer: the button reads "Saving..." until it does, and the welcome then does not say the rounds are "ready to save"', async () => {
   mockAccount.hold = true
   arriveAfterSignUp('email')
   await expectAllThreeRoundsInTheForm()

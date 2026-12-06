@@ -609,10 +609,17 @@ Three things, built together (the growth plan the founder approved):
    last 8 days went to Add Round instead. A calculator round played in the
    last 7 days is a fresh round to the database, like one posted with Add
    Round: it can notify followers, take a Welcome Committee place, score on
-   the Weekly Card and be the golfer's first round. The change is in the
-   app only. None of the SQL files you paste changed, and there is nothing
-   to paste: the database has no rule against recent dates, and both forms
-   save a round the same way. The welcome screen offers it from December to
+   the Weekly Card and be the golfer's first round. (The 7 days are counted
+   from the server's UTC date on the day of the Save. When the golfer's own
+   date is a different one, for example in the evening in the Americas or
+   in the morning in Asia and Australia, the line sits a day earlier or
+   later on their calendar. The app's own words say "the last 8 days",
+   which covers both.) On such a visit a round the golfer adds by hand can
+   be this recent too, and is then treated the same way. The change is in
+   the app only. None of the SQL files you paste changed, and there is
+   nothing to paste: the database has no rule against recent dates, and
+   both forms save a round the same way. The welcome screen offers it from
+   December to
    February, and always to a golfer who brings rounds from the calculator
    ("Save these and keep it automatic" carries them through sign-up); the
    Stats tab offers it while there is no handicap yet.
@@ -630,8 +637,9 @@ Three things, built together (the growth plan the founder approved):
    holds for typed-in old rounds. But a calculator round from the last 7
    days saved on "Add your recent rounds" is a fresh round. So for a new
    golfer it takes the first-round welcome at that Save, usually before
-   anyone follows them, and their next round is announced as an ordinary
-   round.
+   anyone follows them, and their next round is no longer announced as
+   their first round. It goes out as an ordinary round, or as a big moment
+   (a personal best and so on) if it is one.
 
 With the one-Save change, some comments in the SQL files are out of date:
 they still describe "Add your recent rounds" as old rounds only (in

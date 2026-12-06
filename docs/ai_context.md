@@ -846,9 +846,12 @@ and the database has no rule against recent dates.
     days too. A date after today is still refused ("The date can't be in
     the future."). The grey note reads: "Rounds are saved by the date you
     played them. For a round from the last 8 days, golfers who follow you
-    can get a notification, like any new round." The rule is lifted per
-    visit, not per row: `rowError` and `RoundRows.js` (shared with
-    `/handicap`) are unchanged. Clear sets `carried` back to 0, so the
+    can get a notification, like any new round." It is on screen from
+    the first time the form is drawn (`loadingCarry` starts true when
+    calculator rounds are waiting), so the first note and blank rows
+    that can be typed in never show for a moment first. The rule is lifted per visit, not per
+    row: `rowError` and `RoundRows.js` (shared with `/handicap`) are
+    unchanged. Clear sets `carried` back to 0, so the
     9-day rule and the first note come back. The year film's version of
     the page (`?from=recap`) does the same when the golfer brings
     calculator rounds.
@@ -860,20 +863,31 @@ and the database has no rule against recent dates.
     new golfer's three Welcome Committee places, and it counts on the
     Weekly Card. For a new golfer it is also their "first round" for the
     "posted their first round" welcome. That note is used up at this Save
-    even when nobody follows them yet, and the next round they post is
-    announced as an ordinary round. A round played exactly 8 days ago
-    tells nobody but still counts on the Weekly Card; the app says "the
-    last 8 days" to be on the safe side.
+    even when nobody follows them yet, and the next round they post is no
+    longer announced as their first round. It goes out as an ordinary
+    round, or as a big moment (a personal best and so on) if it is one.
+    The days are counted from the server's UTC date on the day of the
+    Save (`dogleg_round_backdated`). When the golfer's own date is a
+    different one (for example evenings in the Americas, mornings in Asia
+    and Australia), the line sits a day earlier or later on their calendar.
+    By the UTC count, a round played exactly 8 days ago tells nobody but
+    still counts on the Weekly Card. The app says "the last 8 days", and
+    that must stay 8, not 7: for a golfer whose date is ahead of UTC, a
+    round 8 days old on their calendar is 7 days old to the database and
+    does notify.
   - A carried round already in the account (same course, date played and
     score) is left out (`alreadySaved`), so nothing is saved twice. The
     page asks the account when it opens.
   - **The check at Save (the same page open in a second tab).** A second
     tab still shows the calculator rounds after the first tab has saved
-    them. So before the page saves its first round (`nowSaved.size ===
-    0`), `save()` asks `alreadySaved` once more. A row found there counts
-    as saved and is not sent again. The details that matter:
+    them. So on a Save tap, until the page has saved a round itself
+    (`nowSaved.size === elsewhereRef.current.size`: every row counted so
+    far was found already saved, none was sent from here), `save()` asks
+    `alreadySaved` again. A row found there counts as saved and is not
+    sent again. The details that matter:
     - the rounds left out when the page opened (`leftOutRef`) go first in
-      the list, so one saved round is never matched to two carried ones;
+      the list, then the rows found already saved on an earlier tap, so
+      one saved round is never matched to two carried ones;
     - the ids of the rounds this page sent itself (`ownIds`) are not
       counted, so a retry after a lost reply still goes through
       `saveRound` (which knows its own id) and the first-round call still
@@ -884,13 +898,17 @@ and the database has no rule against recent dates.
 
     Rows found this way (`elsewhereRef`) are in the done card's count but
     not in `recent_rounds_saved`, which counts only the rounds the page
-    sent and is not sent when that is none. Not covered: a row whose
-    course, date or score was changed in the stale tab, and Save tapped
-    in two tabs at the same moment.
+    sent and is not sent when that is none. Not covered: a round whose
+    course, date or score differs between the two tabs (changed in either
+    one); Save tapped in two tabs at the same moment; and a Save that
+    stopped part-way in one tab after that tab had saved a round itself,
+    was finished in the other tab, and is then tapped again in the first
+    (the first tab no longer asks, so it sends its unsaved rounds again).
   - The carried copies shrink round by round (`removeFromBrowserCarry`,
     and one `updateUser` for the sign-up details): a round leaves both
     once it is saved (even if a later one fails) or found already saved;
-    Clear empties both.
+    Clear empties both. Clear can't be tapped while a Save is running
+    (the rounds would be saved all the same).
   - **After a full Save the order matters.** The handicap is read first
     (`countRatedRounds` and `loadProfile`). Only then is the sign-up
     details' copy emptied (`tidyAccountCarry`, an `updateUser`), and the
@@ -907,9 +925,11 @@ and the database has no rule against recent dates.
     order of the calls, not the lock itself.
   - **The done card:** "3 rounds saved", "Your handicap index: 14.2"
     and "From here it's automatic: every round you post updates your
-    handicap." When the account has more rated rounds than this page
-    saved (`otherRounds`), one small line under the number: "Worked out
-    from all your rounds on Dogleg, not only these."
+    handicap." On a visit with calculator rounds (`carried > 0`), when
+    the account has more rated rounds than this page saved
+    (`otherRounds`), one small line under the number: "Worked out from
+    all your rounds on Dogleg, not only these." Without calculator rounds
+    the card is as it was before.
   - **Add Round no longer gets rounds from here.** The amber "Post with
     Add Round" box and `isRecentlyPlayed` are gone. Add Round still reads
     the router state `recentRound` (`readRecentRound` in

@@ -1,3 +1,4 @@
+import { Profiler } from 'react'
 import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import RecentRounds from './RecentRounds'
@@ -145,10 +146,62 @@ test('opens with the rounds from the handicap calculator filled in, and saves no
   expect(within(round(2)).getByLabelText('Score (9 holes)')).toHaveValue('44')
   // with calculator rounds on the page, the date boxes go up to today
   expect(within(round(1)).getByLabelText('Date played')).toHaveAttribute('max', today)
+  // ...and the grey note is the one about the notification, also when every
+  // calculator round is older than 8 days (a round added by hand may not be)
+  expect(screen.getByText(NOTE_WITH_CALCULATOR_ROUNDS)).toBeInTheDocument()
+  expect(screen.queryByText(/nobody gets a notification/)).not.toBeInTheDocument()
   // the courses and tees were looked up again, once per course
   expect(handicapService.getCourseTees).toHaveBeenCalledTimes(2)
   expect(roundsService.saveRound).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Save 3 rounds' })).toBeInTheDocument()
+})
+
+test('while the calculator rounds are being filled in, the grey note is already the one about the notification', async () => {
+  mockAuth.user = newGolfer({ handicap_rounds: [carried[0], sixDaysAgo] })
+  let answer
+  handicapService.getCourseTees.mockImplementation(() => new Promise((resolve) => {
+    answer = () => resolve({ data: { course: TORREY, tees: TEES.c1 }, error: null })
+  }))
+  renderPage()
+  expect(await screen.findByText('Filling in your rounds...')).toBeInTheDocument()
+  expect(screen.getByText(NOTE_WITH_CALCULATOR_ROUNDS)).toBeInTheDocument()
+  expect(screen.queryByText(/nobody gets a notification/)).not.toBeInTheDocument()
+  await act(async () => { answer() })
+  expect(await screen.findByText(/Your 2 rounds from the handicap calculator are filled/)).toBeInTheDocument()
+})
+
+test('with calculator rounds waiting, the old grey note and a blank form are never on screen, not even for one screen update', async () => {
+  mockAuth.user = newGolfer({ handicap_rounds: carried })
+  const seen = [] // the page's text at every screen update
+  render(
+    <MemoryRouter initialEntries={['/recent-rounds']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <Profiler id="page" onRender={() => { seen.push(document.body.textContent) }}>
+        <Routes>
+          <Route path="/recent-rounds" element={<RecentRounds />} />
+        </Routes>
+      </Profiler>
+    </MemoryRouter>
+  )
+  await screen.findByText(/Your 3 rounds from the handicap calculator are filled/)
+  const forms = seen.filter((text) => text.includes('Add your recent rounds'))
+  expect(forms.length).toBeGreaterThan(1)
+  expect(forms.filter((text) => text.includes('nobody gets a notification'))).toEqual([])
+  // each time the form was drawn it either said the rounds were being filled in, or showed them
+  expect(forms.filter((text) => !text.includes('Filling in your rounds...') && !text.includes('are filled'))).toEqual([])
+})
+
+test('calculator rounds that are gone by the time the form is ready (cleared or saved in another tab): the form is not left waiting for them', async () => {
+  localStorage.setItem(CARRY_KEY, JSON.stringify({ savedAt: Date.now(), rounds: carried }))
+  let pageReady
+  isHandicapPageReady.mockImplementation(() => new Promise((resolve) => { pageReady = () => resolve(true) }))
+  renderPage()
+  expect(await screen.findByText('Loading...')).toBeInTheDocument()
+  localStorage.removeItem(CARRY_KEY)
+  await act(async () => { pageReady() })
+  await screen.findByRole('group', { name: /^Round 1/ })
+  expect(screen.queryByText('Filling in your rounds...')).not.toBeInTheDocument()
+  expect(screen.getByText(NOTE_WITHOUT)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
 })
 
 test('tapping Save saves them oldest first, as normal total-only rounds, then shows the new handicap', async () => {
@@ -424,6 +477,34 @@ describe('one Save for every calculator round, whatever its date', () => {
     expect(roundsService.saveRound).toHaveBeenCalledTimes(3)
   })
 
+  test('two taps before the page has drawn the "Saving..." button: still three rounds, three saves', async () => {
+    mockAuth.user = newGolfer({ handicap_rounds: [carried[0], sixDaysAgo, carried[1]] })
+    renderPage()
+    const button = await screen.findByRole('button', { name: 'Save 3 rounds' })
+    // both land while the button is still enabled, so only the check inside save() stops the second
+    act(() => { button.click(); button.click() })
+    expect(await screen.findByRole('heading', { name: '3 rounds saved' })).toBeInTheDocument()
+    expect(roundsService.saveRound).toHaveBeenCalledTimes(3)
+  })
+
+  test('the browser copy is newer than the copy in the sign-up details (the calculator used again while signed in): after the Save the whole sign-up copy is emptied', async () => {
+    const old = { c: 'c1', t: 'w', d: d(20), s: 99, h: 18 }
+    mockAuth.user = {
+      id: 'me',
+      created_at: new Date(Date.now() - 3600000).toISOString(),
+      user_metadata: { handicap_rounds: [old, carried[0]] },
+    }
+    localStorage.setItem(CARRY_KEY, JSON.stringify({ savedAt: Date.now(), rounds: [carried[0], sixDaysAgo] }))
+    renderPage()
+    await screen.findByText(/Your 2 rounds from the handicap calculator are filled/)
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 rounds' }))
+    expect(await screen.findByRole('heading', { name: '2 rounds saved' })).toBeInTheDocument()
+    // the browser's rounds were the ones saved
+    expect(roundsService.saveRound.mock.calls.map(([r]) => [r.date.slice(0, 10), r.total])).toEqual([[d(30), 92], [sixDaysAgo.d, 86]])
+    // the older list in the sign-up details goes too, so its other round is not offered later
+    expect(supabase.auth.updateUser).toHaveBeenLastCalledWith({ data: { handicap_rounds: null } })
+  })
+
   test('from the year film too: a calculator round from the last 8 days is saved with the rest, and the note says so', async () => {
     mockAuth.user = newGolfer({ handicap_rounds: [carried[0], sixDaysAgo] })
     renderPage('/recent-rounds?from=recap')
@@ -469,6 +550,33 @@ describe('one Save for every calculator round, whatever its date', () => {
 })
 
 describe('the same page left open in a second tab (the check at Save)', () => {
+  // saveRound from now on: fails when which(n) says so for the n-th call
+  const failWhen = (which) => {
+    let calls = 0
+    roundsService.saveRound.mockImplementation(async (r) => {
+      calls += 1
+      if (which(calls)) return { data: null, error: new Error('network'), stage: 'round' }
+      return { data: { id: r.id, achievements: [] }, error: null }
+    })
+  }
+  // Hold the next check at Save open. Returns { asked(), answer() }.
+  const holdTheCheck = () => {
+    const usual = supabase.from.getMockImplementation()
+    let release = null
+    supabase.from.mockImplementation(() => {
+      const chain = usual()
+      const count = chain.or
+      const pickCourses = chain.in
+      let listing = false
+      chain.in = (...args) => { listing = true; return pickCourses(...args) }
+      chain.or = (...args) => (listing
+        ? new Promise((resolve) => { release = () => resolve({ data: mockExisting, error: null }) })
+        : count(...args))
+      return chain
+    })
+    return { asked: () => release !== null, answer: () => release() }
+  }
+
   test('the other tab saved all three: tapping Save here sends nothing again, and the handicap shows', async () => {
     const all = [carried[0], sixDaysAgo, carried[1]]
     mockAuth.user = newGolfer({ handicap_rounds: all })
@@ -503,6 +611,125 @@ describe('the same page left open in a second tab (the check at Save)', () => {
     expect(trackEvent).toHaveBeenCalledWith('recent_rounds_saved', { count: 1 })
     expect(localStorage.getItem(CARRY_KEY)).toBeNull()
     expect(supabase.auth.updateUser).toHaveBeenLastCalledWith({ data: { handicap_rounds: null } })
+  })
+
+  test('two found already saved and the third fails: both copies hold only the third', async () => {
+    const all = [carried[0], sixDaysAgo, carried[1]]
+    mockAuth.user = newGolfer({ handicap_rounds: all })
+    localStorage.setItem(CARRY_KEY, JSON.stringify({ savedAt: Date.now() - 60000, rounds: all }))
+    failWhen(() => true)
+    renderPage()
+    await screen.findByText(/Your 3 rounds from the handicap calculator are filled/)
+    mockExisting = [inAccount(carried[1], { id: 'other-tab-1' }), inAccount(carried[0], { id: 'other-tab-2' })]
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save 3 rounds' }))
+    expect(await screen.findByText("That round didn't save. Tap Save to try again.")).toBeInTheDocument()
+    // the two found in the account are done with, though the Save stopped
+    expect(JSON.parse(localStorage.getItem(CARRY_KEY)).rounds).toEqual([sixDaysAgo])
+    expect(supabase.auth.updateUser).toHaveBeenLastCalledWith({ data: { handicap_rounds: [sixDaysAgo] } })
+  })
+
+  test('two found already saved and the third fails here, then the other tab saves it: the next tap here asks again and sends nothing', async () => {
+    const all = [carried[0], sixDaysAgo, carried[1]]
+    mockAuth.user = newGolfer({ handicap_rounds: all })
+    failWhen(() => true)
+    renderPage()
+    await screen.findByText(/Your 3 rounds from the handicap calculator are filled/)
+    mockExisting = [inAccount(carried[1], { id: 'other-tab-1' }), inAccount(carried[0], { id: 'other-tab-2' })]
+    fireEvent.click(screen.getByRole('button', { name: 'Save 3 rounds' }))
+    expect(await screen.findByText("That round didn't save. Tap Save to try again.")).toBeInTheDocument()
+    expect(roundsService.saveRound).toHaveBeenCalledTimes(1) // the third, refused
+
+    // the other tab saves the third round too
+    mockExisting = [...mockExisting, inAccount(sixDaysAgo, { id: 'other-tab-3' })]
+    failWhen(() => false)
+    supabase.from.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Save 3 rounds' }))
+    expect(await screen.findByRole('heading', { name: '3 rounds saved' })).toBeInTheDocument()
+    // this page has still saved nothing itself, so it asked the account again
+    expect(supabase.from).toHaveBeenCalledTimes(2) // the check, and the count of rated rounds
+    expect(roundsService.saveRound).toHaveBeenCalledTimes(1) // nothing more was sent
+    expect(trackEvent).not.toHaveBeenCalledWith('recent_rounds_saved', expect.anything())
+  })
+
+  test('two rows that read the same, the other tab saved one, the second fails here: it stays in both copies, and a later tap still sends it', async () => {
+    const twin = { ...sixDaysAgo }
+    const all = [carried[0], sixDaysAgo, twin]
+    mockAuth.user = newGolfer({ handicap_rounds: all })
+    localStorage.setItem(CARRY_KEY, JSON.stringify({ savedAt: Date.now() - 60000, rounds: all }))
+    failWhen(() => true)
+    renderPage()
+    await screen.findByText(/Your 3 rounds from the handicap calculator are filled/)
+    mockExisting = [inAccount(carried[0], { id: 'other-tab-1' }), inAccount(sixDaysAgo, { id: 'other-tab-2' })]
+    fireEvent.click(screen.getByRole('button', { name: 'Save 3 rounds' }))
+    expect(await screen.findByText("That round didn't save. Tap Save to try again.")).toBeInTheDocument()
+    expect(roundsService.saveRound).toHaveBeenCalledTimes(1)
+
+    // it fails a second time: the row counted on the first tap is not counted again
+    fireEvent.click(screen.getByRole('button', { name: 'Save 3 rounds' }))
+    await waitFor(() => expect(roundsService.saveRound).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText("That round didn't save. Tap Save to try again.")).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(CARRY_KEY)).rounds).toEqual([twin])
+    expect(supabase.auth.updateUser).toHaveBeenLastCalledWith({ data: { handicap_rounds: [twin] } })
+
+    failWhen(() => false)
+    fireEvent.click(screen.getByRole('button', { name: 'Save 3 rounds' }))
+    expect(await screen.findByRole('heading', { name: '3 rounds saved' })).toBeInTheDocument()
+    // the account holds one of the two: the row counted before keeps it, the other goes in
+    expect(roundsService.saveRound.mock.calls.map(([r]) => [r.date.slice(0, 10), r.total, r.id]))
+      .toEqual([[sixDaysAgo.d, 86, 'round-1'], [sixDaysAgo.d, 86, 'round-1'], [sixDaysAgo.d, 86, 'round-1']])
+    expect(trackEvent).toHaveBeenCalledWith('recent_rounds_saved', { count: 1 })
+  })
+
+  test('a row that failed is changed to read like a row found already saved: it is still sent', async () => {
+    mockAuth.user = newGolfer({ handicap_rounds: [sixDaysAgo, carried[0]] })
+    failWhen(() => true)
+    renderPage()
+    await screen.findByText(/Your 2 rounds from the handicap calculator are filled/)
+    mockExisting = [inAccount(carried[0], { id: 'other-tab-1' })]
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 rounds' }))
+    expect(await screen.findByText("That round didn't save. Tap Save to try again.")).toBeInTheDocument()
+
+    // round 1 (not saved) now reads like round 2 (found in the account): the same course, date and score
+    fireEvent.change(within(round(1)).getByLabelText('Date played'), { target: { value: carried[0].d } })
+    fireEvent.change(within(round(1)).getByLabelText('Score'), { target: { value: String(carried[0].s) } })
+    failWhen(() => false)
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 rounds' }))
+    expect(await screen.findByRole('heading', { name: '2 rounds saved' })).toBeInTheDocument()
+    // the account holds one such round and the form has two: the one counted before keeps it
+    expect(roundsService.saveRound.mock.calls.map(([r]) => [r.date.slice(0, 10), r.total]))
+      .toEqual([[sixDaysAgo.d, 86], [carried[0].d, 92]])
+  })
+
+  test('the golfer leaves while the check at Save is being read: nothing is sent, and the rounds are still waiting', async () => {
+    const all = [carried[0], sixDaysAgo]
+    mockAuth.user = newGolfer({ handicap_rounds: all })
+    localStorage.setItem(CARRY_KEY, JSON.stringify({ savedAt: Date.now() - 60000, rounds: all }))
+    const { unmount } = renderPage()
+    await screen.findByText(/Your 2 rounds from the handicap calculator are filled/)
+    const check = holdTheCheck()
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 rounds' }))
+    await waitFor(() => expect(check.asked()).toBe(true))
+    unmount()
+    await act(async () => { check.answer() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(roundsService.saveRound).not.toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem(CARRY_KEY)).rounds).toEqual(all)
+  })
+
+  test('Clear cannot be tapped while saving', async () => {
+    mockAuth.user = newGolfer({ handicap_rounds: [carried[0], sixDaysAgo] })
+    renderPage()
+    await screen.findByText(/Your 2 rounds from the handicap calculator are filled/)
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeEnabled()
+    const check = holdTheCheck()
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 rounds' }))
+    await waitFor(() => expect(check.asked()).toBe(true))
+    expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled()
+    await act(async () => { check.answer() })
+    expect(await screen.findByRole('heading', { name: '2 rounds saved' })).toBeInTheDocument()
+    expect(roundsService.saveRound).toHaveBeenCalledTimes(2)
   })
 
   test('two calculator rounds that read the same, one already in the account: the other is still saved', async () => {
@@ -635,12 +862,24 @@ describe('after a full Save: the handicap first, then the sign-up details', () =
     mockAuth.user = newGolfer({ handicap_rounds: [carried[0], sixDaysAgo, carried[1]] })
     supabase.auth.updateUser.mockImplementation(() => new Promise(() => {}))
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Save 3 rounds' }))
-    const started = Date.now()
-    expect(await screen.findByRole('heading', { name: '3 rounds saved' }, { timeout: 6000 })).toBeInTheDocument()
-    expect(Date.now() - started).toBeGreaterThanOrEqual(2900)
-    expect(screen.getByText('Your handicap index: 12.3')).toBeInTheDocument()
-  }, 10000)
+    const button = await screen.findByRole('button', { name: 'Save 3 rounds' })
+    // a pretend clock from here, so the test can stand at 2.9 and at 3 seconds
+    jest.useFakeTimers()
+    try {
+      fireEvent.click(button)
+      // let the three saves and the two reads answer; the update is then waiting
+      for (let i = 0; i < 50; i += 1) await act(async () => { await Promise.resolve() })
+      expect(supabase.auth.updateUser).toHaveBeenCalledWith({ data: { handicap_rounds: null } })
+      await act(async () => { jest.advanceTimersByTime(2900) })
+      expect(screen.queryByRole('heading', { name: '3 rounds saved' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled()
+      await act(async () => { jest.advanceTimersByTime(100) })
+      expect(screen.getByRole('heading', { name: '3 rounds saved' })).toBeInTheDocument()
+      expect(screen.getByText('Your handicap index: 12.3')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 
   test('the sign-up details cannot be emptied at all: the done card still shows', async () => {
     mockAuth.user = newGolfer({ handicap_rounds: [carried[0], sixDaysAgo, carried[1]] })
@@ -673,6 +912,21 @@ describe('the done card when the account has other rounds', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Save 3 rounds' }))
     expect(await screen.findByText('Your handicap index: 12.3')).toBeInTheDocument()
     expect(screen.getByText('Worked out from all your rounds on Dogleg, not only these.')).toBeInTheDocument()
+  })
+
+  test('no calculator rounds (a round typed by hand, 12 rated rounds in the account): the card is as before, without that line', async () => {
+    mockRated = 12
+    renderPage()
+    const box = within(await screen.findByRole('group', { name: /^Round 1/ }))
+    fireEvent.change(box.getByLabelText('Course'), { target: { value: 'torrey' } })
+    fireEvent.click(await box.findByRole('button', { name: 'Torrey Pines · La Jolla, CA' }))
+    await waitFor(() => expect(box.getByLabelText('Tees')).toHaveValue('w'))
+    fireEvent.change(box.getByLabelText('Date played'), { target: { value: d(3) } })
+    fireEvent.change(box.getByLabelText('Score'), { target: { value: '91' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('heading', { name: '1 round saved' })).toBeInTheDocument()
+    expect(screen.getByText('Your handicap index: 12.3')).toBeInTheDocument()
+    expect(screen.queryByText(/Worked out from all your rounds/)).not.toBeInTheDocument()
   })
 
   test('a new golfer with only these three rounds does not see that line', async () => {

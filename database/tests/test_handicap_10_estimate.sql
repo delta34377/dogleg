@@ -17,9 +17,9 @@
 -- Also: the explanation (which differentials the WHS table averages)
 -- agrees with dogleg_index_from_diffs for every number of rounds.
 -- The rounds in sections 1 to 7 were all played more than a week before
--- they were posted, as rounds typed on "Add your recent rounds" always are
--- (those are 9 or more days old): they tell nobody and never take a new
--- golfer's Welcome Committee place (checked in section 1).
+-- they were posted, as rounds typed on "Add your recent rounds" are (those
+-- are 9 or more days old): they tell nobody and never take a new golfer's
+-- Welcome Committee place (checked in section 1).
 -- Section 8: a golfer who arrives with rounds from the calculator saves
 -- all of them there with one Save, whatever their dates. With rounds from
 -- the last 8 days the estimate still equals the saved index. A round
@@ -136,8 +136,8 @@ SELECT tests.assert_eq(
   '3 rounds: in the order given, the lowest marked as used, with the tee''s numbers');
 
 -- These three rounds were all played more than a week before they were
--- posted, as rounds typed on "Add your recent rounds" always are: nobody
--- heard (their friend followed them before the first one was saved), and
+-- posted, as rounds typed on "Add your recent rounds" are: nobody heard
+-- (their friend followed them before the first one was saved), and
 -- none is a new golfer's Welcome round. (Section 8 has rounds from the
 -- last 8 days, which a golfer can bring from the calculator.)
 SELECT tests.assert_eq((SELECT count(*) FROM public.notifications WHERE actor_id = :'u3' AND round_id IS NOT NULL), 0,
@@ -346,11 +346,12 @@ SELECT tests.assert_eq(
    WHERE actor_id = :'ur' AND user_id = :'urfan' AND round_id IS NOT NULL), 1,
   '...and their friend is told once for the whole Save (one note per golfer per 12 hours)');
 SELECT tests.assert_eq(
-  (SELECT count(*) FROM public.notifications
-   WHERE actor_id = :'ur' AND user_id = :'urfan' AND message LIKE '%posted their first round on Dogleg%'), 1,
-  '...as their first round: the round from 7 days ago is the first one anyone could be told about');
+  (SELECT count(*) FROM public.notifications n JOIN public.rounds r ON r.id = n.round_id
+   WHERE n.actor_id = :'ur' AND n.user_id = :'urfan' AND n.message LIKE '%posted their first round on Dogleg%'
+     AND r.total_score = 88), 1,
+  '...as their first round: the round from 7 days ago (the 88) is the first one anyone could be told about');
 
--- b. The usual visitor: three rounds, one played 3 days ago, typed newest
+-- b. An example: three rounds, one played 3 days ago, typed newest
 --    first, and nobody follows them yet. 90 / 88 / 92 are differentials
 --    16.1 / 17.6 / 17.8; three rounds use the lowest minus 2.0: 14.1
 SELECT jsonb_build_array(pg_temp.rnd('hp-a-white', 3, 90), pg_temp.rnd('hp-b-white', 30, 88),

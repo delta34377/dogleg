@@ -13,9 +13,9 @@ Last updated: 2026-12-06
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
 - **Handicap calculator: a shorter top, and the Date box fixed on iPhone
-  (2026-12-06; on the branch `claude/beautiful-heisenberg-56xqqc`, NOT
-  live yet):** the founder looked at `/handicap` on a phone and asked
-  for two things.
+  (live since 2026-12-06: merged as PR #31 the day the founder asked for
+  it and said to merge):** the founder looked at `/handicap` on a phone
+  and asked for two things.
   - **The top text.** The long grey paragraph about how a handicap is
     worked out is gone from under the heading. In its place is one line:
     "Enter 3 to 5 recent rounds and get your handicap estimate. Free, no
@@ -49,16 +49,18 @@ Last updated: 2026-12-06
   - **Checked:** lint, all the frontend tests and the production build
     pass. Pictures from Chromium at phone size are in the session's
     scratch folder, not in the repo.
-  - **Left for the founder:** (1) look at `/handicap` on your iPhone (on
-    the branch's Vercel preview, or on the live site right after the
-    merge): an empty row (the Date and Score boxes the same size with a
-    clear gap), then pick a date (it stays on one line and the row doesn't
-    jump). If the two boxes still touch, say so: the fallback is one word
+  - **Left for the founder:** (1) look at `/handicap` on your iPhone, on
+    the live site: an empty row (the Date and Score boxes the same size
+    with a clear gap), then pick a date (it stays on one line and the row
+    doesn't jump). The founder was sent a preview link for this before the
+    merge; whether it was looked at on an iPhone is not recorded. If the
+    two boxes still touch, say so: the fallback is one word
     in `RoundRows.js` (`DATE_IPHONE_FIX` becomes `'appearance-none'`, what
     Add Round uses) and the matching line in `HandicapPage.test.js`;
     (2) pass the note in `docs/google_ads.md` ("App
-    changes that touch ads", last row) to the ads session: no ad or
-    address needs to change; (3) say "merge". One wording choice is yours:
+    changes that touch ads", last row) to the ads session (the founder was
+    given it, ready to paste, on 2026-12-06): no ad or
+    address needs to change. One wording choice is yours:
     the new section spells out "World Handicap System (WHS)" once. It is
     not on the banned list ("official", "USGA", "GHIN", "Handicap Index"),
     and it can be cut back to "That is the WHS method." if you prefer.

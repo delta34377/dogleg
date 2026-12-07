@@ -21,6 +21,7 @@ jest.mock('../services/supabase', () => ({
       signUp: jest.fn(),
       updateUser: jest.fn(),
       verifyOtp: jest.fn(),
+      resend: jest.fn(),
     },
     from: jest.fn(),
     rpc: jest.fn(),
@@ -403,5 +404,66 @@ describe('verifySignupCode', () => {
       delete window.gtag
       sessionStorage.clear()
     }
+  })
+})
+
+// ---- "Didn't get it? Send it again" on the sign-in screen's check-your-email panel ----
+describe('resendSignupEmail', () => {
+  function grabAuth() {
+    let auth
+    function Grab() {
+      auth = useAuth()
+      return null
+    }
+    render(<AuthProvider><Grab /></AuthProvider>)
+    return () => auth
+  }
+
+  beforeEach(() => {
+    supabase.auth.resend.mockReset()
+    supabase.auth.getSession.mockResolvedValue({ data: { session: null } })
+  })
+
+  it('asks Supabase for a new "Confirm signup" email whose link opens the page it is given', async () => {
+    supabase.auth.resend.mockResolvedValue({ data: { user: null, session: null }, error: null })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+
+    let reply
+    await act(async () => { reply = await auth().resendSignupEmail('  jake@example.com ', '/recent-rounds') })
+
+    expect(supabase.auth.resend).toHaveBeenCalledTimes(1)
+    expect(supabase.auth.resend).toHaveBeenCalledWith({
+      type: 'signup',
+      email: 'jake@example.com',
+      options: { emailRedirectTo: `${window.location.origin}/recent-rounds` },
+    })
+    expect(reply).toEqual({ data: { user: null, session: null }, error: null })
+    // No new sign-up is sent
+    expect(supabase.auth.signUp).not.toHaveBeenCalled()
+  })
+
+  it('the home page, or an address on another site: the link opens the home page (as signUp does)', async () => {
+    supabase.auth.resend.mockResolvedValue({ data: {}, error: null })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+    await act(async () => { await auth().resendSignupEmail('jake@example.com') })
+    await act(async () => { await auth().resendSignupEmail('jake@example.com', 'https://evil.example/x') })
+    expect(supabase.auth.resend.mock.calls.map(([args]) => args.options.emailRedirectTo)).toEqual([window.location.origin, window.location.origin])
+  })
+
+  it("passes Supabase's error back as it is, and never throws", async () => {
+    const tooSoon = { status: 429, code: 'over_email_send_rate_limit', message: 'For security purposes, you can only request this after 47 seconds.' }
+    supabase.auth.resend.mockResolvedValueOnce({ data: { user: null, session: null }, error: tooSoon })
+    const offline = new TypeError('Failed to fetch')
+    supabase.auth.resend.mockRejectedValueOnce(offline)
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+    let first
+    let second
+    await act(async () => { first = await auth().resendSignupEmail('jake@example.com', '/') })
+    await act(async () => { second = await auth().resendSignupEmail(undefined) })
+    expect(first.error).toBe(tooSoon)
+    expect(second).toEqual({ data: null, error: offline })
   })
 })

@@ -92,7 +92,7 @@ Golf is played in groups of 2-4, mostly the same people every weekend, and every
   - **Preview** (chat apps, `api/og/invite.js`, 1 Dec to 15 Jan in New York time, code `r` only): "@mike's 2026 in golf", "Make yours: add a few rounds you remember and get your own film and a handicap estimate.", image `og-recap-v2.png` (the film's Daylight art: the dog and a dogleg hole on white, no year, names or scores; the first look's `og-recap.png` stays for previews made before). Other codes, `/join/` and other dates: the invite preview, unchanged. Our edge keeps the preview page for a day, or for an hour in the 24 hours before the season starts or ends (`s-maxage`); chat apps keep their own copies as long as they like (a message already sent keeps its preview).
   - **Landing** (`InvitePage`, signed out, code `r`, in season on New York's calendar, like the preview): "@mike's 2026 in golf", his name and photo as on any invite, the Make yours line and one button, **Make my film** → sign-up (the form says "Make your 2026 film: create your free account, then add a few rounds you remember. You'll follow @mike.") → "Add rounds you played in 2026" (`/recent-rounds?from=recap`: course, date and score, saved by date, no notifications; the handicap estimate on its done screen) → "Watch my 2026 film" → their own film → the 3-step welcome screen on the next page they open (never before the film; a golfer who never opens the film gets it on the first other page). The header's "Sign up free" on the landing goes the same way as Make my film. The invite (channel `recap`) is stored as before, so the new golfer follows Mike. Signed-in visitors get Mike's profile, as before. No film data and no public recap page.
   - **Measure:** GA4 `recap_landing_view` and `recap_landing_start` (year only), `recap_share` (`method`: video, poster, link, copy, download, save_sheet), sign-ups with invite channel `recap` (`referrals.channel`).
-  - **Known gaps:** a Google sign-up from the landing comes back to the home address, picks a username and goes on to "Add rounds you played in 2026"; in a real browser there is usually no welcome screen first (the profile is still loading when the app opens the saved page), and only rarely, when the profile has already loaded, does the welcome screen show first. Since the final pass (2026-12-03): the welcome screen waits until after the first film and its "Take me to my feed" then opens the Feed; the header's "Sign up free" on the landing follows Make my film; inside Instagram's and the other in-app browsers, where Google refuses to sign in, the film's sign-up offers email only (with "Want to use Google? Go back to the link and open it in Safari or Chrome…"). Since the final pass round 2: the add-rounds form links to the film only when the golfer already has a round of that year on Dogleg, so a brand-new golfer from the landing can't open an empty film there (and lose the guided path under the welcome screen); the empty film itself offers "Add rounds you played in 2026"; and the welcome screen over the film's own "Add past rounds" closes onto that page. Since the final pass round 3: the Feed's "Your 2026 film is ready" banner asks again after a new golfer saves their first rounds (a "no rounds yet" answer is no longer kept for the page load), when it next mounts (a reload, or the Feed switching from its empty view to its list; not on in-app navigation alone). From the final pass round 4 until one film (2026-12-05, not live yet): a golfer who had no handicap index on 1 January (most golfers the landing brings) shared their Dogleg handicap with the year's index, not the chart their own film showed (the chart's start moved with a private round's day), and their own film marked that part with a chip (since round 5 it reads "My Dogleg handicap: 19.0." and "HANDICAP" on the poster, not "first", which read as the first index being the year's end one). With one film the video shows the film's own handicap part, and there are no chips. Still open: inside Instagram's and Facebook's in-app browsers "Continue with Google" is hidden on every invite link (`/join/u`, `/j/u/c`, `/j/u/x`, `/j/u/r`), not only on the film's landing, because Google refuses sign-in there (worth a line in the ads heads-up); a reload on the film page itself shows the welcome screen first; the check-email message after sign-up sits above the fold; an unknown or renamed username's landing still says "You'll follow @…" (all in files on the do-not-touch list or for the founder).
+  - **Known gaps:** a Google sign-up from the landing comes back to the home address, picks a username and goes on to "Add rounds you played in 2026"; in a real browser there is usually no welcome screen first (the profile is still loading when the app opens the saved page), and only rarely, when the profile has already loaded, does the welcome screen show first. Since the final pass (2026-12-03): the welcome screen waits until after the first film and its "Take me to my feed" then opens the Feed; the header's "Sign up free" on the landing follows Make my film; inside Instagram's and the other in-app browsers, where Google refuses to sign in, the film's sign-up offers email only (with "Want to use Google? Go back to the link and open it in Safari or Chrome…"). Since the final pass round 2: the add-rounds form links to the film only when the golfer already has a round of that year on Dogleg, so a brand-new golfer from the landing can't open an empty film there (and lose the guided path under the welcome screen); the empty film itself offers "Add rounds you played in 2026"; and the welcome screen over the film's own "Add past rounds" closes onto that page. Since the final pass round 3: the Feed's "Your 2026 film is ready" banner asks again after a new golfer saves their first rounds (a "no rounds yet" answer is no longer kept for the page load), when it next mounts (a reload, or the Feed switching from its empty view to its list; not on in-app navigation alone). From the final pass round 4 until one film (2026-12-05, not live yet): a golfer who had no handicap index on 1 January (most golfers the landing brings) shared their Dogleg handicap with the year's index, not the chart their own film showed (the chart's start moved with a private round's day), and their own film marked that part with a chip (since round 5 it reads "My Dogleg handicap: 19.0." and "HANDICAP" on the poster, not "first", which read as the first index being the year's end one). With one film the video shows the film's own handicap part, and there are no chips. Still open: a reload on the film page itself shows the welcome screen first; an unknown or renamed username's landing still says "You'll follow @…" (in files on the do-not-touch list or for the founder). Two more items stood here and are dealt with by the sign-up screen fixes ([6.12 B](#612-loop-2-and-the-share-picture-as-built-dec-2-2026), where their status is). One: inside Instagram's and Facebook's in-app browsers "Continue with Google" was hidden on every invite link (`/join/u`, `/j/u/c`, `/j/u/x`, `/j/u/r`), not only on the film's landing, because Google refuses sign-in there; with the fixes the sign-up screen hides it in those browsers whichever page the golfer came from. Two: the check-email message after sign-up sat above the fold; with the fixes the check-your-email panel is placed so that its green box is near the top of the screen.
 
 **7. Ads follow the season north (the seed)**
 - **What happens:** The /handicap ad and page stay unchanged. The ads session moves the geography and the founder approves:
@@ -234,7 +234,7 @@ No comment text anywhere, and every share sends the URL only. Placeholders:
 - **Poster row:** avatar, `@{poster} · {score}`, and `See the round`, which goes to `/rounds/<code>?via={poster}&ch=partner` (as built: never `ch=claim`, see 6.11).
 - **Score:** `What did you shoot?` with the helper `{holes} holes · {tees} tees, from {poster}'s round`. If the score is out of range: `Enter a score between {min} and {max}.`
 - **Button:** `Claim my round`. Under it, either `Free. You and {poster} will follow each other. Nothing posts until you tap Post.` or, without mutual follow, `Free. You'll follow {poster}. Nothing posts until you tap Post.`
-- **Sign-up sheet:** titled `Save your round`. `Already on Dogleg? Sign in` comes first and full size, then `Continue with Google`, then `Sign up with email`. Google is hidden inside the Instagram, Facebook, TikTok and WhatsApp browsers.
+- **Sign-up sheet:** titled `Save your round`. `Already on Dogleg? Sign in` comes first and full size, then `Continue with Google`, then `Sign up with email`. Google is hidden inside the Instagram, Facebook, TikTok and WhatsApp browsers. Added with the sign-up screen fixes ([6.12 B](#612-loop-2-and-the-share-picture-as-built-dec-2-2026), where their status is): where the Google button shows, one small line under the three buttons, `By continuing with Google, you confirm you are at least 13 years old and agree to the Terms of Service and Privacy Policy.`, with nothing to tick.
 - **Footer:** `{poster} typed your first name when tagging this round. That's all Dogleg has about you. Not you, or don't want to be on it?` followed by the link `Remove my name`.
 - **Remove:** `Take "{name}" off {poster}'s round?` with [Remove my name] [Cancel]. Then: `Done. Your name is off this round.`
 - **Signed in as the poster:** `This is the claim link for {names}. Send it to your group chat.`
@@ -466,7 +466,20 @@ this spec, and why:
   hidden, the sheet says "Signed up with Google? Open this page in Safari
   or Chrome (in most apps: tap ••• and choose Open in browser)." and the
   sign-in screen says "Signed up with Google? Go back to the claim link
-  and open it in Safari or Chrome (…)"
+  and open it in Safari or Chrome (…)". With the sign-up screen fixes
+  ([6.12 B](#612-loop-2-and-the-share-picture-as-built-dec-2-2026), where
+  their status is), the sign-in screen hides Google in those browsers
+  whichever page the golfer came from, not only from a friend's link.
+  Away from a friend's link (the home page, the calculator) its sign-in
+  form uses the sheet's sentence, "Signed up with Google? Open this page
+  in Safari or Chrome (…)", and adds "Your calculator rounds stay in this
+  browser, so they won't be waiting there." when calculator rounds are
+  waiting; its sign-up form there shows just the email form. The same
+  fixes put one small line under the sheet's three buttons, above "Not
+  now", where the Google button shows: "By continuing with Google, you
+  confirm you are at least 13 years old and agree to the Terms of Service
+  and Privacy Policy." (The same line sits under the Google button on the
+  sign-in screen.)
 - Names saved together come back A to Z, not in typed order.
 - A claim also deletes an "x joined from your invite" note from the
   claimer to the poster (the page's "See the round" link is an invite link
@@ -597,15 +610,50 @@ send it by text or social. That is part D below.
 **B. The 6-digit email code**
 - After an email sign-up, the "check your email" panel has a code box
   ("Got a 6-digit code in the email? Type it here."), a Confirm button,
-  "Wrong email? Start again" and "Already confirmed? Sign in" (each 44 px
+  and three text buttons: "Didn't get it? Send it again", "Wrong email?
+  Start again" and "Already confirmed? Sign in" (each 44 px
   tall to tap). Focusing the code box brings Confirm into view (the number
   keypad has no return key). The code
   signs in in the same tab, so a claim, a tapped reaction or an invite
   waiting in this browser goes through. The link in the email still works.
-- No "resend" button: the app has never had one for sign-up, and the
-  plan said to add one only if it existed.
+- **The sign-up screen fixes** (the founder asked for the sign-up screen
+  to be fixed) changed this panel. They are live since 2026-12-07
+  (PR #33). All of it is in
+  [project_status.md](project_status.md), the entry at the top. For this
+  panel:
+  - It also opens when a golfer signs in with the right password before
+    confirming their email. They used to read "Invalid email or
+    password". Now the green box says "Your email isn't confirmed yet.
+    Tap the link in the email we sent you. Can't find it, or the link no
+    longer works? Send it again below.", and the code box and the three
+    buttons are there as after a sign-up.
+  - "Didn't get it? Send it again" is new (as built on Dec 2 there was no
+    resend button: the app had never had one for sign-up, and the plan
+    said to add one only if it existed). It asks for a new confirmation
+    email to the same address. After a sign-up the new email's link opens
+    the same page as the first one's. After a sign-in before confirming
+    it opens the page they were heading for this time. One line under
+    the button says how it went:
+    - for a minute after their sign-up or their own last send, the
+      button answers by itself and nothing is sent: "Too soon to send
+      another email. Wait a minute, then try again.";
+    - after a sign-up: "Asked for a new email. Use the newest one: older
+      ones stop working. Still nothing? You may already have an account:
+      sign in below.";
+    - after a sign-in before confirming: "Sent. Use the newest email:
+      older ones stop working.";
+    - when the sign-in service will not send one for now: "Can't send
+      another email right now. Try again later."; when it could not be
+      reached: "Couldn't send the email. Check your connection and try
+      again."
+  - The panel is placed so that its green box is near the top of the
+    screen, with the code box and Confirm in view.
+  - The line above the panel now says "Confirm your email…" from the
+    calculator and from a shared round too, as it did from a claim link,
+    an invite link and a year film.
 - Wrong or old code: "That code didn't work. Check the numbers and try
-  again, or tap the link in the email." Too many tries: "Too many tries.
+  again, or send the email again below." (Until the sign-up screen fixes
+  it ended "or tap the link in the email.") Too many tries: "Too many tries.
   Wait a minute, then try again." Supabase's own words never show. The
   message sits right under the digits, above Confirm, the box turns red
   (and stays red while it has focus), and Confirm is scrolled back into

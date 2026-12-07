@@ -176,6 +176,8 @@ describe('words on screen', () => {
   test('the line on the sign-in screen', () => {
     expect(pendingActionAuthLine(fire, 'signup')).toBe('Create a free account to send your 🔥 to @mike.')
     expect(pendingActionAuthLine(comment, 'signin')).toBe('Sign in to send your comment to @mike.')
+    // the check-your-email panel
+    expect(pendingActionAuthLine(fire, 'confirm')).toBe('Confirm your email to send your 🔥 to @mike.')
   })
 
   test('the emoji', () => {

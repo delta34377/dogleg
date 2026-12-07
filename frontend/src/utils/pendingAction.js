@@ -240,9 +240,11 @@ export function joinSheetTitle(action) {
 
 // For the sign-in screen (components/auth/AuthScreen.js), when the visitor
 // came from a shared round with a saved tap: "Create a free account to send
-// your 🔥 to @mike." / "Sign in to send your 🔥 to @mike."
+// your 🔥 to @mike." / "Sign in to send your 🔥 to @mike." / on the
+// check-your-email panel, "Confirm your email to send your 🔥 to @mike."
 export function pendingActionAuthLine(action, mode) {
   const what = `send ${yourThing(action)}${toAuthor(action)}`
+  if (mode === 'confirm') return `Confirm your email to ${what}.`
   return mode === 'signup' ? `Create a free account to ${what}.` : `Sign in to ${what}.`
 }
 

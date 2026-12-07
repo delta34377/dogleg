@@ -8,8 +8,9 @@ import { claimService } from '../../services/claimService'
 
 // The sign-in screen opened from a friend's claim link (/c/<token>,
 // ClaimPage.js): its own lines, the claim marked as this sign-in's (so the
-// app shell saves it straight away), Google hidden inside in-app browsers,
-// and the confirmation email coming back to the round.
+// app shell saves it straight away), Google hidden inside in-app browsers
+// (as it is from every other page, with the claim link's own line about
+// it), and the confirmation email coming back to the round.
 
 const mockAuth = {}
 jest.mock('../../context/AuthContext', () => ({
@@ -61,6 +62,8 @@ const fillSignUp = () => {
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
+  // (the screen starts at the top when it opens; the test browser has no scrolling)
+  window.scrollTo = jest.fn()
   jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(SAFARI)
   Object.assign(mockAuth, {
     user: null,
@@ -198,10 +201,18 @@ describe('in-app browsers', () => {
     expect(screen.getByText('Signed up with Google? Go back to the claim link and open it in Safari or Chrome (in most apps: tap ••• and choose Open in browser).')).toBeInTheDocument()
   })
 
-  test('inside Instagram from anywhere else: Google as before', () => {
+  test('inside Instagram from anywhere else (the home page): no Google button either', () => {
+    // Google refuses there whichever page they came from. Away from a
+    // friend's link there is no link to go back to: the sign-up form just
+    // offers email, and the sign-in form says to open this page. (More ways
+    // in: AuthScreen.fixes.test.js)
     jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(INSTAGRAM)
     renderLogin({ mode: 'signup' })
-    expect(screen.getByRole('button', { name: /Continue with Google/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Continue with Google/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create Account' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+    expect(screen.queryByRole('button', { name: /Continue with Google/ })).not.toBeInTheDocument()
+    expect(screen.getByText('Signed up with Google? Open this page in Safari or Chrome (in most apps: tap ••• and choose Open in browser).')).toBeInTheDocument()
   })
 
   test('a normal browser from a claim link keeps Google', () => {

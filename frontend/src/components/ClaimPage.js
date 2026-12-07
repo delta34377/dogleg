@@ -16,6 +16,7 @@ import { getInitials } from '../utils/avatarUtils'
 import { trackEvent } from '../utils/track'
 import { claimAddPath, claimAddState, isApplyingClaim } from './usePendingClaim'
 import { ClaimShareButton } from './ClaimLinks'
+import GoogleTermsNote from './auth/GoogleTermsNote'
 
 // /c/:token — "Claim your round" (see services/claimService.js).
 //
@@ -87,7 +88,10 @@ function ClaimedRows({ usernames }) {
 // "Save your round": the choices for a visitor who isn't signed in. Sign in
 // comes first and full size (golfers already on Dogleg shouldn't make a
 // second account); Google is left out inside Instagram, Facebook, TikTok and
-// WhatsApp, whose built-in browsers Google refuses.
+// WhatsApp, whose built-in browsers Google refuses. Where the Google button
+// shows, the line about the Terms, the Privacy Policy and "at least 13 years
+// old" sits under the buttons (auth/GoogleTermsNote.js, the same line as on
+// the sign-in screen).
 function SignUpSheet({ onSignIn, onGoogle, onEmail, onClose, googleError }) {
   const titleId = useId()
   const showGoogle = !isInAppBrowser()
@@ -110,6 +114,10 @@ function SignUpSheet({ onSignIn, onGoogle, onEmail, onClose, googleError }) {
             Sign up with email
           </button>
         </div>
+        {/* This Google button goes straight to Google and never passes the
+            sign-in screen, so the golfer reads the same line here. Nothing
+            to tick. */}
+        {showGoogle && <GoogleTermsNote className="mt-4" />}
         {!showGoogle && (
           <p className="mt-4 text-sm text-gray-600 text-center">
             Signed up with Google? Open this page in Safari or Chrome (in most apps: tap ••• and choose Open in browser).

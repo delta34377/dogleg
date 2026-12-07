@@ -4,7 +4,8 @@
 // opens in that app's own small browser, not in Safari or Chrome. Google
 // blocks its sign-in there ("disallowed_useragent"), so the claim page and
 // the sign-in screen hide "Continue with Google" in those browsers and offer
-// email instead. Every other browser keeps the Google button.
+// email instead. The sign-in screen hides it whichever page the golfer came
+// from. Every other browser keeps the Google button.
 //
 // The check reads the browser's user agent (the text a browser sends to say
 // what it is). It never throws: with no browser at all, the answer is false.

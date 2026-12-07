@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { Navigate, matchPath, useNavigate, useLocation } from 'react-router-dom'
 import FullPageSpinner from '../FullPageSpinner'
@@ -23,6 +23,7 @@ import { claimService } from '../../services/claimService'
 import { claimsKnownInstalled } from '../../utils/claimsInstalled'
 import { newYorkDay, recapYearFor } from '../../services/recapService'
 import { trackEvent } from '../../utils/track'
+import GoogleTermsNote from './GoogleTermsNote'
 
 // Google's multi-colour "G" (inline so we don't need an icon library)
 function GoogleIcon() {
@@ -41,12 +42,67 @@ function GoogleIcon() {
 // shown (they're technical and sometimes misleading); status is the
 // signup_code_verify analytics value.
 export const SIGNUP_CODE_LABEL = 'Got a 6-digit code in the email? Type it here.'
-const CODE_INVALID = "That code didn't work. Check the numbers and try again, or tap the link in the email."
+const CODE_INVALID = "That code didn't work. Check the numbers and try again, or send the email again below."
 const CODE_RATE_LIMITED = 'Too many tries. Wait a minute, then try again.'
 const CODE_FAILED = "Couldn't check the code. Check your connection and try again."
 // Supabase lets a project send 6 to 10 digits; the email says 6
 const SIGNUP_CODE_MIN = 6
 const SIGNUP_CODE_MAX = 10
+
+// A golfer signs in with the right password before they have confirmed
+// their email. They used to read "Invalid email or password". Now the
+// check-your-email panel opens with this sentence in its green box. (It
+// doesn't promise a code: the email carries one only when its template in
+// Supabase has it. The link in an old email may no longer work, so the
+// sentence says what to do then.)
+const NOT_CONFIRMED_YET = "Your email isn't confirmed yet. Tap the link in the email we sent you. Can't find it, or the link no longer works? Send it again below."
+
+// The panel's "Didn't get it? Send it again" button, and the one line under
+// it that says how it went.
+const RESEND_LABEL = "Didn't get it? Send it again"
+// After a sign-in: the password was right, so the account is waiting for
+// its email and a new one really goes out
+const RESEND_SENT = 'Sent. Use the newest email: older ones stop working.'
+// After a sign-up: Supabase answers the same whether or not it sent an
+// email. So this line is worded to be true either way, and it says what to
+// do when nothing comes.
+const RESEND_ASKED = 'Asked for a new email. Use the newest one: older ones stop working. Still nothing? You may already have an account: sign in below.'
+const RESEND_WAIT = 'Too soon to send another email. Wait a minute, then try again.'
+const RESEND_LATER = "Can't send another email right now. Try again later."
+const RESEND_FAILED = "Couldn't send the email. Check your connection and try again."
+// The app takes it that an address can be sent one email a minute (Supabase's
+// usual rule). For a minute after this screen's own sign-up or its own last
+// send, the button answers "too soon" itself and asks for nothing.
+const RESEND_HOLD_MS = 60 * 1000
+
+// Supabase gives this answer only when the password was right, so the screen
+// can say plainly that the email isn't confirmed yet
+const isEmailNotConfirmed = (error) =>
+  String(error?.code ?? '') === 'email_not_confirmed' || /email not confirmed/i.test(String(error?.message ?? ''))
+
+// "Send it again" was refused or failed: which plain line the golfer reads.
+// Supabase's own words are never shown. Only its one-a-minute answer says
+// how many seconds are left ("...after 47 seconds"), so only that one gets
+// "wait a minute". Its other limits don't lift in a minute, so they get a
+// line that doesn't promise that. Anything else reads as a lost connection.
+export function describeResendError(error) {
+  const status = Number(error?.status)
+  const code = String(error?.code ?? '')
+  if (status === 429 || code.startsWith('over_')) {
+    return /after \d+ seconds?/i.test(String(error?.message ?? '')) ? RESEND_WAIT : RESEND_LATER
+  }
+  return RESEND_FAILED
+}
+
+// Put the window at the top of the page. (A browser without window.scrollTo
+// is left as it is.)
+function scrollToTop() {
+  try {
+    window.scrollTo(0, 0)
+  } catch {
+    // nothing to scroll
+  }
+}
 
 export function describeSignupCodeError(error) {
   const status = Number(error?.status)
@@ -104,10 +160,12 @@ function AuthScreen({ onSuccess }) {
   // the invite line isn't shown too
   const inviteIsClaimPoster = !!(cameForClaim && pendingClaim?.poster && pendingInvite?.username
     && pendingInvite.username.toLowerCase() === pendingClaim.poster.toLowerCase())
-  // Google refuses to sign in inside Instagram's, Facebook's, TikTok's and
-  // WhatsApp's own browsers, where claim links, invite links and friends'
-  // year films (posted to Instagram with the Link sticker) are often opened
-  const [hideGoogle] = useState(() => (cameForClaim || cameForFilm || cameForInvite) && isInAppBrowser())
+  // Google refuses to sign in inside Instagram's, Facebook's, Messenger's,
+  // TikTok's and WhatsApp's own browsers (utils/inAppBrowser.js). So there
+  // is no "Continue with Google" button there, whichever page the golfer
+  // came from, and they sign up with email. Where it helps, a line says how
+  // to get Google back (googleHint, further down).
+  const [hideGoogle] = useState(() => isInAppBrowser())
 
   // From an invite link (/join/:username) that this browser remembered:
   // continue to the Feed, where the app shell follows the inviter. (Signed
@@ -137,16 +195,57 @@ function AuthScreen({ onSuccess }) {
   const [otpCode, setOtpCode] = useState('')
   const [showOtpInput, setShowOtpInput] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  // The red message (for example "Passwords do not match"). It sits just
+  // above the button of the form that is showing, where the golfer is
+  // looking when they tap it. Every time one is set, even the same words
+  // again, it is brought into view (the effect further down), so the count
+  // goes up each time.
+  const [error, setErrorText] = useState('')
+  const [errorCount, setErrorCount] = useState(0)
+  const errorRef = useRef(null)
+  const setError = (message) => {
+    setErrorText(message)
+    if (message) setErrorCount((n) => n + 1)
+  }
   const [success, setSuccess] = useState('')
   // After an email sign-up that needs confirming: the address it went to
   // (React state only, nothing stored), and the code typed from the email.
   // While set, the sign-up form gives way to the "check your email" panel.
+  // (The same after a sign-in before the email was confirmed: the sign-in
+  // form gives way to the panel.)
   const [confirmEmail, setConfirmEmail] = useState('')
   const [signupCode, setSignupCode] = useState('')
   const [codeError, setCodeError] = useState('')
   const [codeBusy, setCodeBusy] = useState(false)
   const codeBusyRef = useRef(false)
+  // "Didn't get it? Send it again" on that panel: the button reads
+  // "Sending…" while the new email is asked for, then one line under it
+  // says how it went ({ ok, text }: green when ok, red when not)
+  const [resendBusy, setResendBusy] = useState(false)
+  const resendBusyRef = useRef(false)
+  const [resendNote, setResendNote] = useState(null)
+  // When this screen last had a confirmation email sent (its own sign-up or
+  // its own "send it again"); 0 when it hasn't
+  const lastSentAtRef = useRef(0)
+  // Which showing of the panel a "send it again" was asked on. The number
+  // goes up each time they leave the panel ("Wrong email? Start again" or
+  // "Already confirmed? Sign in"). So a slow answer that comes back after
+  // they left says nothing on the next panel, and the button there is not
+  // left reading "Sending…".
+  const panelTurnRef = useRef(0)
+  const leavePanel = () => {
+    panelTurnRef.current += 1
+    resendBusyRef.current = false
+    setResendBusy(false)
+  }
+  // The panel's three text buttons. The line saying how it went appears
+  // among them and can push the last one ("Already confirmed? Sign in",
+  // which the line points to) off a small screen. So when the line appears,
+  // the group is brought back into view.
+  const panelButtonsRef = useRef(null)
+  useEffect(() => {
+    if (resendNote) panelButtonsRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [resendNote])
   // The Confirm button: the number keypad has no return key, so on a small
   // phone Confirm is brought into view above the keyboard
   const codeConfirmRef = useRef(null)
@@ -167,9 +266,71 @@ function AuthScreen({ onSuccess }) {
     signInWithPhone, 
     verifyPhoneOTP,
     verifySignupCode,
+    resendSignupEmail,
     signInWithGoogle,
     resetPassword 
   } = useAuth()
+
+  // The "check your email" panel takes the place of the sign-up form (or of
+  // the sign-in form, for an account whose email was never confirmed)
+  const checkingEmail = (authMode === 'signup' || authMode === 'signin') && !!confirmEmail
+  // The green box (the top of that panel)
+  const successRef = useRef(null)
+
+  // The screen opens at the top: logo, headline, "Continue with Google".
+  // Moving here from another page keeps that page's scroll position (the
+  // browser does that). So a golfer who tapped a button low on a long page,
+  // such as the handicap calculator's "Save these and keep it automatic",
+  // landed at the bottom of this screen with the headline and the Google
+  // button out of sight. The same goes for each swap of form on this screen
+  // (Sign Up, Sign In, Forgot password?): the next form starts at the top.
+  // The check-your-email panel is the exception. The logo and the lines
+  // under it stay above the panel, so the panel's green box is brought near
+  // the top of the screen instead. The box, the code box and Confirm are
+  // then all in view.
+  // This runs only when the form or panel changes, never while they type.
+  // It runs before the screen is drawn, so nothing is seen to jump. It only
+  // scrolls the window: the address and the Back button are untouched.
+  useLayoutEffect(() => {
+    try {
+      const box = checkingEmail ? successRef.current : null
+      window.scrollTo(0, box ? Math.max(0, Math.round(box.getBoundingClientRect().top + window.scrollY) - 16) : 0)
+    } catch {
+      // nothing to scroll
+    }
+  }, [authMode, checkingEmail])
+
+  // Leaving after a sign-in: the next page starts at the top too. This
+  // screen may have been scrolled (a long form on a small phone), and the
+  // signed-in app starts every page at the top except the Feed. Without
+  // this, a golfer's first screen after signing in opened part-way down.
+  const leave = () => {
+    scrollToTop()
+    navigate(from, { replace: true })
+  }
+  // (The same when the app notices the sign-in before this screen does, and
+  // the screen sends them on: see the <Navigate> below.)
+  const signedIn = !!user
+  useLayoutEffect(() => {
+    if (signedIn) scrollToTop()
+  }, [signedIn])
+
+  // A red message has just been set: bring it to the middle of the screen
+  // (it sits just above the button they tapped) and move focus to it.
+  // Moving focus off the text box should also put a phone's keyboard away,
+  // so the message isn't hidden under it. Focus is asked not to scroll: the
+  // one scroll is the one to the middle. This runs only when a message is
+  // set, never while they type (typing takes the message away).
+  useEffect(() => {
+    if (!error) return
+    const box = errorRef.current
+    try {
+      box?.focus?.({ preventScroll: true })
+      box?.scrollIntoView?.({ block: 'center' })
+    } catch {
+      // best effort
+    }
+  }, [error, errorCount])
 
   // Cleanup on unmount (and set again on mount: in development React mounts
   // twice, and without this every answer after the first was ignored)
@@ -200,6 +361,8 @@ function AuthScreen({ onSuccess }) {
   // send it without asking again (utils/pendingAction.js). Marked in this
   // tab only, just before the sign-in starts, and unmarked if it fails, so
   // anyone who signs in on this browser some other way is asked first.
+  // (One exception: when the password was right and only the email is not
+  // confirmed yet, the mark stays, as after a sign-up.)
   // The same for a round being claimed from a claim link.
   const armSavedTap = () => {
     if (cameForRound && pendingAction) armPendingAction(pendingAction)
@@ -222,6 +385,7 @@ function AuthScreen({ onSuccess }) {
     setConfirmEmail('')
     setSignupCode('')
     setCodeError('')
+    setResendNote(null)
   }, [authMode])
 
   // Safe state setter wrapper
@@ -286,13 +450,15 @@ function AuthScreen({ onSuccess }) {
     } else if (data?.session) {
       // Email confirmation is switched off in Supabase: already signed in,
       // so carry on as a sign-in does
-      navigate(from, { replace: true })
+      leave()
     } else {
       // The claim or saved tap armed above stays armed: the code from the
       // email, typed in this tab, signs in here and they're applied
       setConfirmEmail(String(email || '').trim())
       setSignupCode('')
       setCodeError('')
+      setResendNote(null)
+      lastSentAtRef.current = Date.now()
       setSuccess(cameForRound
         ? 'Check your email to confirm your account! The link will bring you back to this round.'
         : cameForClaim
@@ -341,32 +507,88 @@ function AuthScreen({ onSuccess }) {
     if (!reply.data?.session) {
       // Confirmed, but not signed in (not expected from Supabase): the
       // sign-in form, with their email already in
-      const confirmed = confirmEmail
       setCodeBusy(false)
-      switchAuthMode('signin')
-      setEmail(confirmed)
+      signInInstead()
       return
     }
     // Signed in: the auth listener would send the screen on too
-    navigate(from, { replace: true })
+    leave()
   }
 
-  // "Wrong email? Start again": back to an empty sign-up form. Submitting it
-  // arms the claim or saved tap again.
+  // "Wrong email? Start again": back to the sign-up form, with the email and
+  // the passwords empty. Submitting it arms the claim or saved tap again.
+  // (When a sign-in before confirming brought the panel up, this opens the
+  // sign-up form too, with whatever they had typed there before.)
   const startSignupAgain = () => {
+    leavePanel()
     disarmSaved()
     setConfirmEmail('')
     setSignupCode('')
     setCodeError('')
+    setResendNote(null)
     setSuccess('')
     setError('')
+    setEmail('')
+    if (authMode !== 'signup') switchAuthMode('signup')
+  }
+
+  // "Didn't get it? Send it again": asks for a new confirmation email to the
+  // same address. Its link opens the page this visit was heading for (after
+  // a sign-up, the same page as the first email's). A claim or saved tap
+  // stays armed, and nothing is stored or tracked.
+  //  - In the first minute after this screen's own sign-up or its own last
+  //    send, the golfer reads "Too soon…" and nothing is asked for.
+  //  - After a sign-up the line under the button is worded to be true
+  //    whether or not an email went out (RESEND_ASKED). After a sign-in one
+  //    really did (RESEND_SENT).
+  //  - A refusal or a failure gets a plain line (describeResendError).
+  // Tapping it also takes away an old "That code didn't work" message.
+  const handleResend = async () => {
+    if (resendBusyRef.current || !confirmEmail) return
+    setCodeError('')
+    if (Date.now() - lastSentAtRef.current < RESEND_HOLD_MS) {
+      setResendNote({ ok: false, text: RESEND_WAIT })
+      return
+    }
+    const turn = panelTurnRef.current
+    resendBusyRef.current = true
+    setResendBusy(true)
+    setResendNote(null)
+
+    let reply
+    try {
+      reply = await resendSignupEmail(confirmEmail, from)
+    } catch (err) {
+      reply = { data: null, error: err }
+    }
+    // They left the panel while this was on its way: the answer is not for
+    // the panel showing now, so it sets no line and starts no minute
+    if (turn !== panelTurnRef.current) return
+    resendBusyRef.current = false
+    if (!mountedRef.current) return
+
+    setResendBusy(false)
+    if (reply?.error || !reply) {
+      setResendNote({ ok: false, text: describeResendError(reply?.error) })
+    } else {
+      lastSentAtRef.current = Date.now()
+      setResendNote({ ok: true, text: authMode === 'signin' ? RESEND_SENT : RESEND_ASKED })
+    }
   }
 
   // "Already confirmed? Sign in" (e.g. they tapped the link on another
   // device): the sign-in form, with the email they just used already in
   const signInInstead = () => {
     const confirmed = confirmEmail
+    leavePanel()
     switchAuthMode('signin')
+    // The panel is closed here, not left to the change of form: when a
+    // sign-in before confirming brought it up, the form doesn't change
+    setConfirmEmail('')
+    setSignupCode('')
+    setCodeError('')
+    setResendNote(null)
+    setSuccess('')
     setEmail(confirmed)
   }
 
@@ -380,13 +602,26 @@ function AuthScreen({ onSuccess }) {
 
     if (!mountedRef.current) return
 
-    if (error) {
+    if (error && isEmailNotConfirmed(error)) {
+      // The password was right, but they never confirmed their email. They
+      // see the check-your-email panel for that address (the code box and
+      // "Didn't get it? Send it again"), not "Invalid email or password".
+      // The claim or saved tap armed above stays armed, as after a sign-up:
+      // the code typed here signs them in, in this tab.
+      setConfirmEmail(String(email || '').trim())
+      setSignupCode('')
+      setCodeError('')
+      setResendNote(null)
+      setSuccess(NOT_CONFIRMED_YET)
+      setPassword('')
+      setLoading(false)
+    } else if (error) {
       disarmSaved()
       setError('Invalid email or password')
       setLoading(false)
     } else {
       // Navigate will unmount, so no need to setLoading(false)
-      navigate(from, { replace: true })
+      leave()
     }
   }
 
@@ -425,7 +660,7 @@ function AuthScreen({ onSuccess }) {
           setError(error.message)
           setLoading(false)
         } else {
-          navigate(from, { replace: true })
+          leave()
         }
       }
     } catch (err) {
@@ -494,8 +729,49 @@ function AuthScreen({ onSuccess }) {
     return <Navigate to={from} replace />
   }
 
-  // The "check your email" panel takes the place of the sign-up form
-  const checkingEmail = authMode === 'signup' && !!confirmEmail
+  // Inside an app's own browser there is no Google button (hideGoogle,
+  // above). This line tells a golfer whose account uses Google how to get
+  // it back.
+  //  - From a friend's link (a claim, an invite, a year film, a shared
+  //    round) there is a link to go back to. Opening that link in Safari or
+  //    Chrome brings the invite, claim or round along.
+  //  - From anywhere else (the home page, the handicap calculator) there is
+  //    no link to go back to, so the sign-in form says to open this page.
+  //    The sign-up form says nothing there: email is the way in, and it
+  //    keeps what this browser is holding (rounds typed into the calculator
+  //    do not travel to another browser). For the same reason the sign-in
+  //    line adds, when calculator rounds are waiting, that they stay here.
+  // To someone making an account, "Signed up with Google?" reads oddly, so
+  // the sign-up form asks "Want to use Google?".
+  const OPEN_IN_BROWSER = 'in Safari or Chrome (in most apps: tap ••• and choose Open in browser).'
+  const googleHint = cameForClaim
+    ? `Signed up with Google? Go back to the claim link and open it ${OPEN_IN_BROWSER}`
+    : cameForInvite || cameForFilm || cameForRound
+      ? `${authMode === 'signup' ? 'Want to use Google?' : 'Signed up with Google?'} Go back to the link and open it ${OPEN_IN_BROWSER}`
+      : authMode === 'signin'
+        ? `Signed up with Google? Open this page ${OPEN_IN_BROWSER}${carriedRounds > 0 ? " Your calculator rounds stay in this browser, so they won't be waiting there." : ''}`
+        : null
+
+  // Changing anything in a form takes its red message away. The message was
+  // about their last try, and would otherwise sit above the button after
+  // the mistake is fixed.
+  const clearError = () => {
+    if (error) setError('')
+  }
+
+  // The red message. Each form draws it just above its own button, where
+  // the golfer is looking when they tap it. (It can take focus, so that it
+  // can be brought into view: see the effect further up.)
+  const errorBox = error && (
+    <div
+      ref={errorRef}
+      tabIndex={-1}
+      className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm focus:outline-none"
+      role="alert"
+    >
+      {error}
+    </div>
+  )
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-green-50 to-green-100 flex items-center justify-center p-4">
@@ -517,10 +793,12 @@ function AuthScreen({ onSuccess }) {
       {cameForRound && (
         <p className="text-sm font-medium text-gray-700 mb-3">
           {pendingAction
-            ? pendingActionAuthLine(pendingAction, authMode === 'signup' ? 'signup' : 'signin')
-            : authMode === 'signup'
-              ? 'Create a free account to react and comment on this round.'
-              : 'Sign in to react and comment on this round.'}
+            ? pendingActionAuthLine(pendingAction, checkingEmail ? 'confirm' : authMode === 'signup' ? 'signup' : 'signin')
+            : checkingEmail
+              ? 'Confirm your email to react and comment on this round.'
+              : authMode === 'signup'
+                ? 'Create a free account to react and comment on this round.'
+                : 'Sign in to react and comment on this round.'}
         </p>
       )}
       {cameForClaim && (
@@ -534,9 +812,7 @@ function AuthScreen({ onSuccess }) {
       )}
       {carriedRounds > 0 && (
         <p className="text-sm font-medium text-gray-700 mb-3">
-          {authMode === 'signup'
-            ? `Create your free account and your ${carriedRounds} ${carriedRounds === 1 ? 'round' : 'rounds'} will be waiting. Nothing is saved until you tap Save.`
-            : `Sign in and your ${carriedRounds} ${carriedRounds === 1 ? 'round' : 'rounds'} will be waiting. Nothing is saved until you tap Save.`}
+          {`${checkingEmail ? 'Confirm your email' : authMode === 'signup' ? 'Create your free account' : 'Sign in'} and your ${carriedRounds} ${carriedRounds === 1 ? 'round' : 'rounds'} will be waiting. Nothing is saved until you tap Save.`}
         </p>
       )}
       {pendingInvite && !inviteIsClaimPoster && (
@@ -571,22 +847,18 @@ function AuthScreen({ onSuccess }) {
           )}
         </div>
 
-        {/* Error and Success Messages */}
-        {error && (
-          <div className="mb-4 p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm" role="alert">
-            {error}
-          </div>
-        )}
-        
+        {/* The green message. (The red one sits inside each form, just above
+            its button: see errorBox.) On the check-your-email panel this
+            box is what the window is lined up with. */}
         {success && (
-          <div className="mb-4 p-4 bg-green-50 border border-green-200 text-green-700 rounded-lg text-sm" role="status" aria-live="polite">
+          <div ref={successRef} className="mb-4 p-4 bg-green-50 border border-green-200 text-green-700 rounded-lg text-sm" role="status" aria-live="polite">
             {success}
           </div>
         )}
 
-        {/* Google Sign In - FIRST for signin/signup (not inside the apps
-            whose own browsers Google refuses, when opened from a claim
-            link, an invite link or a friend's year film) */}
+        {/* "Continue with Google" comes first on the sign-in and sign-up
+            forms. It is left out inside the apps whose own browsers Google
+            refuses (hideGoogle), whichever page the golfer came from. */}
         {(authMode === 'signin' || authMode === 'signup') && !hideGoogle && !checkingEmail && (
           <>
             <div className="space-y-3">
@@ -599,6 +871,11 @@ function AuthScreen({ onSuccess }) {
                 <GoogleIcon />
                 <span>Continue with Google</span>
               </button>
+              {/* Email sign-ups tick a box for the Terms, the Privacy Policy
+                  and "at least 13 years old". A Google sign-up has no box,
+                  so the same is said here, before they leave for Google.
+                  Nothing to tick: Google still starts with one tap. */}
+              <GoogleTermsNote />
             </div>
 
             <div className="relative my-6">
@@ -612,20 +889,18 @@ function AuthScreen({ onSuccess }) {
           </>
         )}
         {/* Without the Google button, a golfer whose account uses Google
-            needs to know where it went */}
-        {(authMode === 'signin' || authMode === 'signup') && hideGoogle && !checkingEmail && (
+            needs to know how to get it back (googleHint, above; the sign-up
+            form away from a friend's link has no such line) */}
+        {(authMode === 'signin' || authMode === 'signup') && hideGoogle && !checkingEmail && googleHint && (
           <p className="mb-4 text-sm text-gray-600 text-center">
-            {/* (to someone making an account, "Signed up with Google?"
-                reads oddly: final pass round 2) */}
-            {cameForClaim
-              ? 'Signed up with Google? Go back to the claim link and open it in Safari or Chrome (in most apps: tap ••• and choose Open in browser).'
-              : `${authMode === 'signup' ? 'Want to use Google?' : 'Signed up with Google?'} Go back to the link and open it in Safari or Chrome (in most apps: tap ••• and choose Open in browser).`}
+            {googleHint}
           </p>
         )}
 
-        {/* Sign In Form */}
-        {authMode === 'signin' && (
-          <form onSubmit={handleEmailSignIn} className="space-y-4">
+        {/* Sign In Form (it gives way to the check-your-email panel when
+            they sign in before confirming their email) */}
+        {authMode === 'signin' && !checkingEmail && (
+          <form onSubmit={handleEmailSignIn} onChange={clearError} className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Email
@@ -668,6 +943,8 @@ function AuthScreen({ onSuccess }) {
                 Forgot password?
               </button>
             </div>
+
+            {errorBox}
 
             <button
               type="submit"
@@ -735,7 +1012,23 @@ function AuthScreen({ onSuccess }) {
               </button>
             </form>
             {/* Text buttons, but each a full 44px tall to tap */}
-            <div className="flex flex-col items-center gap-1 pt-1">
+            <div ref={panelButtonsRef} className="flex flex-col items-center gap-1 pt-1">
+              {/* The email never came, or its link no longer works: ask for
+                  a new one (it waits while a code is being checked) */}
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={codeBusy || resendBusy}
+                className="min-h-[44px] px-4 text-sm font-semibold text-green-600 hover:text-green-700 disabled:text-gray-400"
+              >
+                {resendBusy ? 'Sending…' : RESEND_LABEL}
+              </button>
+              {/* One line saying how that went. The paragraph is always on
+                  the page, empty until then, so a screen reader hears the
+                  words arrive. */}
+              <p aria-live="polite" className={`text-sm text-center ${resendNote?.ok ? 'text-green-700' : 'text-red-700'}`}>
+                {resendNote?.text}
+              </p>
               <button
                 type="button"
                 onClick={startSignupAgain}
@@ -758,7 +1051,7 @@ function AuthScreen({ onSuccess }) {
 
         {/* Sign Up Form */}
         {authMode === 'signup' && !checkingEmail && (
-          <form onSubmit={handleEmailSignUp} className="space-y-4">
+          <form onSubmit={handleEmailSignUp} onChange={clearError} className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Username
@@ -879,6 +1172,8 @@ function AuthScreen({ onSuccess }) {
               </label>
             </div>
 
+            {errorBox}
+
             <button
               type="submit"
               disabled={loading}
@@ -891,7 +1186,7 @@ function AuthScreen({ onSuccess }) {
 
         {/* Phone Sign In Form */}
         {authMode === 'phone' && (
-          <form onSubmit={handlePhoneSignIn} className="space-y-4">
+          <form onSubmit={handlePhoneSignIn} onChange={clearError} className="space-y-4">
             {!showOtpInput ? (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -949,6 +1244,8 @@ function AuthScreen({ onSuccess }) {
               </div>
             )}
 
+            {errorBox}
+
             <button
               type="submit"
               disabled={loading || (showOtpInput && otpCode.length !== 6)}
@@ -961,7 +1258,7 @@ function AuthScreen({ onSuccess }) {
 
         {/* Password Reset Form */}
         {authMode === 'reset' && (
-          <form onSubmit={handlePasswordReset} className="space-y-4">
+          <form onSubmit={handlePasswordReset} onChange={clearError} className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Email
@@ -981,6 +1278,8 @@ function AuthScreen({ onSuccess }) {
                 We'll send you instructions to reset your password
               </p>
             </div>
+
+            {errorBox}
 
             <button
               type="submit"

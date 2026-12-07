@@ -601,9 +601,8 @@ Three things, built together (the growth plan the founder approved):
    earlier in the year and gets a handicap straight away. Rounds typed
    there are 9 or more days old, so they notify nobody and score nothing on
    the Weekly Card. They are saved as normal rounds (a total only), only
-   when the golfer taps Save. **The one-Save change** (built on the working
-   branch on 2026-12-06 and not live yet: it waits for the founder's
-   go-ahead to merge): a golfer
+   when the golfer taps Save. **The one-Save change** (live since 2026-12-07,
+   PR #32): a golfer
    who arrives with rounds from the calculator saves all of them there with
    one Save, whatever their dates. Before it, a calculator round from the
    last 8 days went to Add Round instead. A calculator round played in the

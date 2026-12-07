@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ## Where things stand
 
@@ -12,10 +12,9 @@ Last updated: 2026-12-06
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
-- **One Save after sign-up (built on the working branch on 2026-12-06, not
-  live yet: it waits for the founder's go-ahead to merge):** the founder
-  asked for
-  this: one Save after sign-up, so a new golfer gets the handicap the
+- **One Save after sign-up (live since 2026-12-07: built on 2026-12-06 and
+  merged as PR #32 when the founder said to merge):** the founder asked
+  for this: one Save after sign-up, so a new golfer gets the handicap the
   calculator showed them.
   - **What was wrong.** A visitor works out an estimate on `/handicap`,
     taps "Save these and keep it automatic", signs up and lands on "Add
@@ -102,7 +101,7 @@ Last updated: 2026-12-06
     posted like any new round, and that this note is used up at the Save,
     and said yes on 2026-12-06.
   - **Privacy Policy.** Section 1.5 has two new sentences, and the date
-    at the top reads "December 6, 2026": "A round you played in the last
+    at the top reads "December 7, 2026": "A round you played in the last
     8 days is saved there too, and is posted like any new round, so the
     golfers who follow you can be told about it (section 3.1). Each round
     is removed from your browser and from your sign-up details as soon as
@@ -129,13 +128,13 @@ Last updated: 2026-12-06
     they pin the order of the calls after the Save, not the reason for
     it (the Supabase client makes a table read wait while the account's
     details are being updated; that was read in its code).
-  - **With the founder:** (1) the go-ahead to merge. (On 2026-12-06 the
+  - **With the founder:** (1) nothing more to approve. (On 2026-12-06 the
     founder said yes to rounds from the last week being posted like any
     new round, the item above, and to the Privacy Policy wording that
-    says so.) (2) the note for the ads session
+    says so, and then said to merge.) (2) the note for the ads session
     (`docs/google_ads.md`, "App changes that touch ads", last row): it
     was handed to the founder to pass on, and is not yet confirmed as
-    passed. No ad or address needs to change; (3) after it ships, one
+    passed. No ad or address needs to change; (3) now that it is live, one
     check on a real phone, an iPhone and an Android phone if possible:
     from a throwaway account, bring a round from this week through the
     calculator and tap Save once. Then open the Save screen in two tabs

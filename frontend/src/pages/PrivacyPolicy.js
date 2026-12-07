@@ -6,7 +6,7 @@ import { limitSavedFirstVisit } from '../utils/firstVisit'
 // Keep this page describing only what Dogleg actually does. If a feature
 // changes (new service, push notifications, self-serve account deletion...),
 // update the text here and the "Last updated" date.
-const LAST_UPDATED = 'December 6, 2026'
+const LAST_UPDATED = 'December 7, 2026'
 const CONTACT_EMAIL = 'hello@dogleg.io'
 
 function EmailLink() {

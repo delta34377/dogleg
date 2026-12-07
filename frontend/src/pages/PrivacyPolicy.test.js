@@ -87,7 +87,7 @@ it('Back goes back when there is an earlier page in the app', () => {
 it('covers Google Ads measurement and how you found Dogleg (growth tracking, 2026-11-30)', () => {
   renderPage()
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 6, 2026/)
+  expect(text).toMatch(/Last updated: December 7, 2026/)
   // the sign-up and first-round tag that fires from utils/adsConversion.js
   expect(text).toMatch(/when you create an account, and when you post your first round, the app tells Google Ads/)
   expect(text).toMatch(/Google Ads \(measuring which of our ads bring sign-ups and first rounds\)/)
@@ -152,7 +152,7 @@ it('the handicap calculator: typed scores are sent to calculate but not stored; 
 it('covers claim links and the notification switches ("Claim your round", 2026-12-02, founder approves)', () => {
   renderPage()
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 6, 2026/)
+  expect(text).toMatch(/Last updated: December 7, 2026/)
   // Spec 6.7, with the claimed usernames the group page shows
   expect(text).toMatch(/Names your playing partners type\. When a Dogleg golfer tags who they played with, they can type a friend's first name\. Dogleg stores only that name with the round, never a phone number, email or contact\./)
   expect(text).toMatch(/can see the names still waiting to be claimed and the usernames of golfers who already claimed theirs, with the course, date and the golfer's own score/)
@@ -185,7 +185,7 @@ it('covers the year film, its video and poster, and the /j/(username)/r preview 
   expect(screen.getByRole('heading', { name: /3\.5 Legal Requirements/ }).compareDocumentPosition(h36) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 6, 2026/)
+  expect(text).toMatch(/Last updated: December 7, 2026/)
   // the film is made from every round of the year, private ones included
   expect(text).toMatch(/made from the rounds you posted that year, private ones included:/)
   // made on the phone, never received, never posted for you

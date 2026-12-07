@@ -12,11 +12,10 @@ Last updated: 2026-12-07
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
-- **The sign-up screen, fixed in five places (built on the working branch
-  on 2026-12-07, not live yet: it waits for the founder's OK on the Google
-  line, their look at the email allowance, the note to the ads session,
-  and their go-ahead to merge):** the founder asked for the sign-up screen
-  to be fixed. This is the sign-up / sign-in screen at `/login`.
+- **The sign-up screen, fixed in five places (live since 2026-12-07,
+  PR #33):** the founder asked for the sign-up screen to be fixed, and on
+  2026-12-07, after being shown the Google line, said to go ahead and
+  merge. This is the sign-up / sign-in screen at `/login`.
   - **What was wrong.** Five things, each as a golfer met it:
     1. A golfer works out an estimate on `/handicap` and taps "Save these
        and keep it automatic". The sign-up screen opened scrolled part-way
@@ -175,15 +174,17 @@ Last updated: 2026-12-07
     focus to it, which should also put a phone's keyboard away; only a
     real phone can show that.
   - **With the founder:**
-    1. **The OK on the Google line** (item 6 above), before anything is
-       merged. The other new sentences are quoted above so the founder
-       can read them, and any word can be changed.
-    2. **Before the merge, a look at the email allowance of the sign-in
-       service, and at which sender its emails go out through** (Supabase
-       dashboard: Authentication → Rate Limits, and the email settings).
-       "Send it again" asks the same service for its emails as a new
-       sign-up does, so the allowance needs room for both. Nobody has
-       looked, and nothing here says what either is.
+    1. **The Google line** (item 6 above). The founder was shown it on
+       2026-12-07 and said to go ahead and merge. The other new sentences
+       are quoted above so the founder can read them, and any word can
+       still be changed.
+    2. **A look at the email allowance of the sign-in service, and at
+       which sender its emails go out through** (Supabase dashboard:
+       Authentication → Rate Limits, and the email settings). Still
+       open: it was not done before the merge. "Send it again" asks the
+       same service for its emails as a new sign-up does, so the
+       allowance needs room for both. Nobody has looked at those
+       settings, and nothing here says what either is.
     3. **Other looks in the same dashboard.** None is needed for the code
        to work. Nobody has looked, so nothing here says how any of them
        is set:
@@ -209,10 +210,11 @@ Last updated: 2026-12-07
          longer works; the new sentence after signing in and "Send it
          again" are their way back.
     4. **The note for the ads session** (`docs/google_ads.md`, "App
-       changes that touch ads", last row), before the merge, and one line
-       when it is live. It was handed to the founder to pass on, and is
-       not yet confirmed as passed. No ad or address needs to change.
-    5. **The go-ahead to merge.**
+       changes that touch ads", last row), with one line that it is live
+       since 2026-12-07 (PR #33). It was handed to the founder to pass
+       on, and is not yet confirmed as passed. No ad or address needs to
+       change.
+    5. **The go-ahead to merge:** given on 2026-12-07.
     6. **Checks by hand on a real iPhone and a real Android phone,**
        which nobody could do here:
        - on `/handicap`, calculate, tap "Save these and keep it

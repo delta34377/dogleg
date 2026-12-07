@@ -617,10 +617,8 @@ send it by text or social. That is part D below.
   signs in in the same tab, so a claim, a tapped reaction or an invite
   waiting in this browser goes through. The link in the email still works.
 - **The sign-up screen fixes** (the founder asked for the sign-up screen
-  to be fixed) changed this panel. They were built on the working branch
-  on 2026-12-07 and are not live yet: they wait for the founder's OK on
-  the Google line, their look at the email allowance, the note to the ads
-  session, and their go-ahead to merge. All of it is in
+  to be fixed) changed this panel. They are live since 2026-12-07
+  (PR #33). All of it is in
   [project_status.md](project_status.md), the entry at the top. For this
   panel:
   - It also opens when a golfer signs in with the right password before

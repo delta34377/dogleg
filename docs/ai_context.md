@@ -1459,11 +1459,12 @@ picks the "Confirm your email" form of each):
   keep still reads "Create a free account to claim your round." (or "Sign
   in to claim your round.") above the panel.
 
-**The sign-up screen fixes (December 2026).** Built on the working branch
-on 2026-12-07 and not live yet: it waits for the founder's OK on the
-Google line, their look at the email allowance of the sign-in service,
-the note to the ads session, and their go-ahead to merge. The founder
-asked for the sign-up screen to be fixed. All of it is in
+**The sign-up screen fixes (December 2026).** Live since 2026-12-07
+(PR #33). The founder asked for the sign-up screen to be fixed, and said
+to go ahead and merge after being shown the Google line. Still with the
+founder: their look at the email allowance of the sign-in service, the
+note to the ads session, and the checks on a real phone
+(`project_status.md`, the entry at the top). All of it is in
 `components/auth/AuthScreen.js` unless said. No SQL, and nothing new is
 tracked or stored.
 - **It opens at the top.** The app changes page without reloading, and the

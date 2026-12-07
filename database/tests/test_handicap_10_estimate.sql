@@ -15,9 +15,19 @@
 --   nine-hole course and on an 18-hole course (pending nines paired into an
 --   index, then converted), with 18s mixed in.
 -- Also: the explanation (which differentials the WHS table averages)
--- agrees with dogleg_index_from_diffs for every number of rounds, and
--- rounds saved this way (all played more than a week before they were
--- posted) tell nobody and never take a new golfer's Welcome Committee place.
+-- agrees with dogleg_index_from_diffs for every number of rounds.
+-- The rounds in sections 1 to 7 were all played more than a week before
+-- they were posted, as rounds typed on "Add your recent rounds" are (those
+-- are 9 or more days old): they tell nobody and never take a new golfer's
+-- Welcome Committee place (checked in section 1).
+-- Section 8: a golfer who arrives with rounds from the calculator saves
+-- all of them there with one Save, whatever their dates. With rounds from
+-- the last 8 days the estimate still equals the saved index. A round
+-- played in the last 7 days is then a fresh round to the database:
+-- followers can be told (once for the whole Save), it can take a Welcome
+-- Committee place and it counts on the Weekly Card. It is also the
+-- golfer's first round for the "posted their first round" welcome, which
+-- is used up at that Save even when nobody follows them yet.
 -- ============================================================================
 
 -- Course A: tee white 71.5 / 130 (front 35.8/128, back 35.7/132), par 72;
@@ -125,9 +135,11 @@ SELECT tests.assert_eq(
     {"i": 2, "d": 20.4, "in": false, "rating": 71.5, "slope": 130}]'::jsonb,
   '3 rounds: in the order given, the lowest marked as used, with the tee''s numbers');
 
--- Saved this way, the rounds were all played more than a week before they
--- were posted: nobody heard (their friend followed them before the first
--- one was saved), and none is a new golfer's Welcome round
+-- These three rounds were all played more than a week before they were
+-- posted, as rounds typed on "Add your recent rounds" are: nobody heard
+-- (their friend followed them before the first one was saved), and
+-- none is a new golfer's Welcome round. (Section 8 has rounds from the
+-- last 8 days, which a golfer can bring from the calculator.)
 SELECT tests.assert_eq((SELECT count(*) FROM public.notifications WHERE actor_id = :'u3' AND round_id IS NOT NULL), 0,
   'rounds added after the fact notify nobody, not even a mutual follow');
 SELECT tests.assert_eq(
@@ -138,7 +150,7 @@ SELECT tests.assert_eq(
   '(each is entered after the fact by its date)');
 SELECT tests.assert_eq(
   (SELECT bool_or(public.dogleg_card_counted(r)) FROM public.rounds r WHERE r.user_id = :'u3'), false,
-  '...and none scores on the Weekly Card (the app takes only rounds played 9 or more days ago)');
+  '...and none scores on the Weekly Card (rounds typed on "Add your recent rounds" are 9 or more days old)');
 
 
 -- ----------------------------------------------------------------------------
@@ -295,3 +307,84 @@ BEGIN
   END LOOP;
   PERFORM tests.assert_null(public.dogleg_hcp_table(2), 'no explanation under 3');
 END $$;
+
+
+-- ----------------------------------------------------------------------------
+-- 8. Rounds from the last 8 days. A golfer who arrives with rounds from the
+--    calculator saves every one of them with the one Save on "Add your
+--    recent rounds", whatever its date, the same way as the cases above.
+--    The estimate must still equal the saved index. A round played 0 to 7
+--    days before it is saved is a fresh round to the database, like one
+--    posted with Add Round.
+-- ----------------------------------------------------------------------------
+-- a. Six rounds played 0, 1, 1, 7, 8 and 8 days ago, typed newest first, two
+--    of them nine-hole rounds. A friend (a mutual follow) is there before
+--    anything is saved.
+SELECT jsonb_build_array(pg_temp.rnd('hp-a-white', 0, 86), pg_temp.rnd('hp-n-white', 1, 44),
+                         pg_temp.rnd('hp-b-white', 1, 93), pg_temp.rnd('hp-a-white', 7, 88),
+                         pg_temp.rnd('hp-n-white', 8, 46), pg_temp.rnd('hp-a-white', 8, 91))::text AS case_recent \gset
+SELECT tests.create_user('recent@hcp.test') AS ur \gset
+SELECT tests.create_user('recentfan@hcp.test') AS urfan \gset
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'urfan', :'ur'), (:'ur', :'urfan');
+SELECT tests.login_as(:'ur');
+SELECT * FROM pg_temp.save_statements(:'ur', :'case_recent') \gexec
+SELECT tests.logout();
+SELECT pg_temp.check_parity(:'ur', :'case_recent', 'rounds from the last 8 days');
+SELECT tests.assert_not_null((public.get_handicap_estimate(:'case_recent') ->> 'index')::numeric,
+  'rounds from the last 8 days: an index');
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.rounds r WHERE r.user_id = :'ur' AND NOT public.dogleg_card_backdated(r)), 4,
+  'played 0 to 7 days before saving: 4 of the 6 are fresh rounds, not entered after the fact');
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.rounds r WHERE r.user_id = :'ur' AND public.dogleg_card_new_golfer_round(r)), 3,
+  '...three of them take the new golfer''s Welcome Committee places');
+SELECT tests.assert_eq(
+  (SELECT bool_and(public.dogleg_card_counted(r)) FROM public.rounds r WHERE r.user_id = :'ur'), true,
+  '...and all six count on the Weekly Card (played within 8 days of saving)');
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications
+   WHERE actor_id = :'ur' AND user_id = :'urfan' AND round_id IS NOT NULL), 1,
+  '...and their friend is told once for the whole Save (one note per golfer per 12 hours)');
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications n JOIN public.rounds r ON r.id = n.round_id
+   WHERE n.actor_id = :'ur' AND n.user_id = :'urfan' AND n.message LIKE '%posted their first round on Dogleg%'
+     AND r.total_score = 88), 1,
+  '...as their first round: the round from 7 days ago (the 88) is the first one anyone could be told about');
+
+-- b. An example: three rounds, one played 3 days ago, typed newest
+--    first, and nobody follows them yet. 90 / 88 / 92 are differentials
+--    16.1 / 17.6 / 17.8; three rounds use the lowest minus 2.0: 14.1
+SELECT jsonb_build_array(pg_temp.rnd('hp-a-white', 3, 90), pg_temp.rnd('hp-b-white', 30, 88),
+                         pg_temp.rnd('hp-a-white', 60, 92))::text AS case_one \gset
+SELECT tests.create_user('onerecent@hcp.test') AS uo \gset
+SELECT tests.login_as(:'uo');
+SELECT * FROM pg_temp.save_statements(:'uo', :'case_one') \gexec
+SELECT tests.logout();
+SELECT pg_temp.check_parity(:'uo', :'case_one', '3 rounds, one from 3 days ago');
+SELECT tests.assert_eq((public.get_handicap_estimate(:'case_one') ->> 'index')::numeric, 14.1,
+  '3 rounds, one from 3 days ago: 16.1 - 2.0 = 14.1 (the round from this week counts)');
+SELECT tests.assert_eq((SELECT count(*) FROM public.notifications WHERE actor_id = :'uo'), 0,
+  'no followers: nobody is told');
+
+-- c. Nobody followed that golfer when the rounds were saved, so the "posted
+--    their first round" welcome reached nobody and is used up. A friend who
+--    follows afterwards hears about the next round as an ordinary round,
+--    not as a first round.
+SELECT tests.create_user('onefan@hcp.test') AS uofan \gset
+INSERT INTO public.follows (follower_id, following_id) VALUES (:'uofan', :'uo'), (:'uo', :'uofan');
+SELECT jsonb_build_array(pg_temp.rnd('hp-a-white', 0, 99))::text AS case_next \gset
+SELECT tests.login_as(:'uo');
+SELECT * FROM pg_temp.save_statements(:'uo', :'case_next') \gexec
+SELECT tests.logout();
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications
+   WHERE actor_id = :'uo' AND user_id = :'uofan' AND round_id IS NOT NULL), 1,
+  'the next round the golfer posts is told to a friend who followed since');
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications
+   WHERE actor_id = :'uo' AND user_id = :'uofan' AND type = 'friend_round'), 1,
+  '...as an ordinary round');
+SELECT tests.assert_eq(
+  (SELECT count(*) FROM public.notifications
+   WHERE actor_id = :'uo' AND message LIKE '%posted their first round%'), 0,
+  '...not as a first round: that welcome went with the calculator round from 3 days ago, when nobody followed');

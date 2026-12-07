@@ -12,10 +12,11 @@
 -- * A typed-in older round never claims a badge (it goes out as an ordinary
 --   round). One notification per friend per golfer per 12 hours; at most 500
 --   per round, mutual follows first.
--- * Rounds entered after the fact ("Add your recent rounds": played more
---   than 7 days before they were posted) tell nobody, and the golfer's
---   first round that wasn't is still their first round for their followers
---   (part 16). The rule is dogleg_round_backdated, shared with weekly_card.sql.
+-- * Rounds entered after the fact (played more than 7 days before they
+--   were posted, as rounds typed on "Add your recent rounds" are) tell
+--   nobody, and the golfer's first round that wasn't is still their first
+--   round for their followers (part 16). The rule is dogleg_round_backdated,
+--   shared with weekly_card.sql.
 -- * A failing notification never blocks the round, the helpers are not
 --   callable from the app, and the notifications disappear for their reader
 --   while the round is private or hidden or the golfer is banned.

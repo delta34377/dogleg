@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ## Where things stand
 
@@ -12,6 +12,134 @@ Last updated: 2026-12-06
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
+- **One Save after sign-up (live since 2026-12-07: built on 2026-12-06 and
+  merged as PR #32 when the founder said to merge):** the founder asked
+  for this: one Save after sign-up, so a new golfer gets the handicap the
+  calculator showed them.
+  - **What was wrong.** A visitor works out an estimate on `/handicap`,
+    taps "Save these and keep it automatic", signs up and lands on "Add
+    your recent rounds". A round played in the last 8 days was left out
+    of that Save. It sat apart in an amber box with a "Post with Add
+    Round" button, which opened a second form. So a new golfer could end
+    one round short of the number the calculator showed them; with three
+    rounds, that is two saved rounds and no handicap yet. For a new
+    golfer the round could also be lost behind the welcome screens: the
+    button took it out of both saved copies and opened Add Round, the
+    welcome screens came up over that page, and a button there could
+    lead away before it was posted.
+  - **What changes for the golfer.** When the page opens with calculator
+    rounds, every round is a row in the form, whatever its date. One tap
+    on "Save 3 rounds" saves them all, oldest first, and the same screen
+    shows "3 rounds saved" and "Your handicap index: 14.2". The amber box
+    and the hand-off to Add Round are gone. On such a visit the date
+    boxes go up to today, so a round added by hand there can be from this
+    week too. On `/handicap`, the note under "Save these and keep it
+    automatic" lost its sentence about the last 8 days. On the Save
+    screen a grey note says, before the tap: "Rounds are saved by the
+    date you played them. For a round from the last 8 days, golfers who
+    follow you can get a notification, like any new round." On such a
+    visit, when the account has more rated rounds than this page saved,
+    the card adds under the number: "Worked out from all your rounds on
+    Dogleg, not only these."
+  - **What stays the same.** Without calculator rounds (from Stats, the
+    welcome screens or the year film), and after Clear, the page is as
+    before. Rounds typed there must be 9 or more days old, the grey note
+    still says "so nobody gets a notification", and a newer round is
+    refused with "Played in the last 8 days? Post it with Add Round
+    instead." There is no database change and nothing to paste.
+  - **The check for a second open tab.** The same page left open in a
+    second tab still shows the rounds after the first tab has saved them.
+    (The sign-up tab moves to that page by itself when the email link
+    opens in a new tab.) Tapping Save there would save every round a
+    second time. So on every Save tap that still has a calculator round
+    to send, the page asks the account which calculator rounds are
+    already there, and does not send those again. It asks after it has
+    saved rounds itself too. So this is covered as well: a Save stops
+    part-way in one tab (say the newest round fails on a bad
+    connection), the golfer finishes in the other tab, and then taps
+    Save again in the first. The first tab finds the last round already
+    saved and does not send it again. That holds too when two of the
+    rounds read the same (same course, date and score) and the first tab
+    never got the answer back for one of them. If the check can't be
+    read, the rounds still to send are sent, so a round the other tab
+    saved can then go in twice. Not covered:
+    - a round whose course, date or score differs between the two tabs
+      (changed in either one);
+    - rounds typed by hand;
+    - Save tapped in both tabs at the same moment.
+  - **After the Save.** The handicap is read first. Then the copy of the
+    rounds kept in the sign-up details is emptied, and the card waits for
+    that, 3 seconds at most. The wait is there so the welcome screens
+    that follow don't say the rounds are "ready to save". If emptying it
+    takes longer or fails, the card still shows.
+  - **The last welcome screen.** A golfer who already has a handicap
+    when they reach it reads "Your handicap index is 14.2, and every
+    round you post updates it. Your followers will see your rounds in
+    their feed.", and the button says "Post a round". Before, that screen
+    told them "Post your last round and Dogleg starts your handicap and
+    gives it a Dogleg Score." with a "Post my first round" button, a few
+    taps after they were shown their handicap. Add Round does not notice
+    a repeat, so following it would have saved that round a second time.
+    Golfers without a handicap read the same words as before.
+  - **Known, and built this way on purpose.** A calculator round played
+    in the last 7 days is now a normal post, like one from Add Round.
+    (The database counts the 7 days from its own UTC date on the day of
+    the Save. When the golfer's own date is a different one, for example
+    in the evening in the Americas or in the morning in Asia and
+    Australia, the line sits a day earlier or later on their calendar.
+    The words golfers read say "the last 8 days", which covers both.)
+    Followers can be told (each follower gets at most one note from one
+    Save). It can take one of a new golfer's three Welcome Committee
+    places, and it counts on the Weekly Card. And for a new golfer who
+    comes from the calculator, the "posted their first round on Dogleg"
+    note is now used up at this Save. Usually nobody follows them yet at
+    that moment, so nobody receives it, and the next round they post is
+    no longer announced as their first round. It goes out as an ordinary
+    round, or as a big moment (a personal best and so on) if it is one.
+    Keeping that note for their next round would need a database change;
+    it is not in this build. The founder was told that these rounds are
+    posted like any new round, and that this note is used up at the Save,
+    and said yes on 2026-12-06.
+  - **Privacy Policy.** Section 1.5 has two new sentences, and the date
+    at the top reads "December 7, 2026": "A round you played in the last
+    8 days is saved there too, and is posted like any new round, so the
+    golfers who follow you can be told about it (section 3.1). Each round
+    is removed from your browser and from your sign-up details as soon as
+    you save it (or if it is already in your account)."
+  - **Checked.** The tests for every changed screen pass in CI's time
+    zone: the Save screen (`RecentRounds.test.js`), the calculator page,
+    the welcome screens, the Privacy Policy, and a walk through the app's
+    own screens put together, from landing on the Save screen to the last
+    welcome screen (`App.oneSave.test.js`). For the Save screen, the main new behaviours
+    were each undone once to see a test fail. The database tests pass
+    with the date-played column as a plain date and as a date with a
+    time. A new
+    section there (`test_handicap_10_estimate.sql`, section 8) saves
+    rounds from the last 8 days the way the app does. It checks that the
+    estimate still equals the saved handicap, that a friend is told once
+    for the whole Save, and that a friend who follows afterwards hears
+    about the next round as an ordinary round.
+  - **Not checked.** The live site, the live database and a real phone.
+    A desktop browser was used only on a local copy of the app with a
+    stand-in for sign-in and the database: the whole path, two open tabs
+    (also when the Save stops part-way in one tab and is finished in the
+    other), and the sign-up tab moving on by itself all behaved as
+    described here. The tests use a stand-in for the database too, so
+    they pin the order of the calls after the Save, not the reason for
+    it (the Supabase client makes a table read wait while the account's
+    details are being updated; that was read in its code).
+  - **With the founder:** (1) nothing more to approve. (On 2026-12-06 the
+    founder said yes to rounds from the last week being posted like any
+    new round, the item above, and to the Privacy Policy wording that
+    says so, and then said to merge.) (2) the note for the ads session
+    (`docs/google_ads.md`, "App changes that touch ads", last row): it
+    was handed to the founder to pass on, and is not yet confirmed as
+    passed. No ad or address needs to change; (3) now that it is live, one
+    check on a real phone, an iPhone and an Android phone if possible:
+    from a throwaway account, bring a round from this week through the
+    calculator and tap Save once. Then open the Save screen in two tabs
+    of one browser, save in one, tap Save in the other, and see that no
+    round is doubled.
 - **Handicap calculator: a shorter top, and the Date box fixed on iPhone
   (live since 2026-12-06: merged as PR #31 the day the founder asked for
   it and said to merge):** the founder looked at `/handicap` on a phone
@@ -3482,7 +3610,8 @@ feature just never appears.
     opens with it filled in and it posts like any new round); one already
     in the account is left out. Offered on the welcome screen from December
     to February (always, and first, with calculator rounds) and on the
-    Stats tab while there is no handicap.
+    Stats tab while there is no handicap. (The part about the last 8 days
+    is changed by "One Save after sign-up": see the top of this page.)
   - Weekly Card fix: rounds entered after the fact (played more than 7 days
     before posting, the notifications' rule) never take a new golfer's
     Welcome Committee places; the first real round still does, and (in the

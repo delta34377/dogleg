@@ -370,16 +370,20 @@ test('signed in, "Save these" goes straight to "Add your recent rounds" (and the
   mockAuth = { user: { id: 'me' } }
   renderPage()
   await screen.findByRole('group', { name: /^Round 1/ })
-  await fillThree()
+  // one of the three was played 6 days ago: the note is the same whatever the dates
+  await fillRow(1, { date: D1, score: '92' })
+  await fillRow(2, { date: D2, score: '88' })
+  await fillRow(3, { date: addDays(latestRecentRoundDate(), 3), score: '95' })
   fireEvent.click(screen.getByRole('button', { name: 'Calculate my handicap' }))
   const button = await screen.findByRole('button', { name: 'Save these and keep it automatic' })
   expect(screen.getByText('These rounds are saved only when you tap Save on the next screen.')).toBeInTheDocument()
   expect(screen.queryByText(/after signing in/)).not.toBeInTheDocument()
+  expect(document.body.textContent).not.toMatch(/Add Round|last 8 days/)
   fireEvent.click(button)
   expect(screen.getByTestId('where')).toHaveTextContent(/^\/recent-rounds$/)
 })
 
-test('a round from the last 8 days counts in the estimate, and the note says it is posted with Add Round', async () => {
+test('a round from the last 8 days counts in the estimate and carries over with the others, and the note says nothing about Add Round', async () => {
   const lastWeekend = addDays(latestRecentRoundDate(), 3) // played 6 days ago
   renderPage()
   await screen.findByRole('group', { name: /^Round 1/ })
@@ -389,10 +393,12 @@ test('a round from the last 8 days counts in the estimate, and the note says it 
   fireEvent.click(screen.getByRole('button', { name: 'Calculate my handicap' }))
   expect(await screen.findByTestId('estimate')).toHaveTextContent('12.3')
   expect(handicapService.getEstimate.mock.calls[0][0][2]).toEqual({ tee_id: 'w', date: lastWeekend, score: 95, holes: 18 })
-  expect(screen.getByText(/after signing in\. Your round from the last 8 days is posted with Add Round instead \(filled in for you\), like any new round, so friends see it\./))
+  // the note is the plain sentence, whatever the rounds' dates
+  expect(screen.getByText('Free account. Your handicap updates itself every time you post a round. These rounds are saved only when you tap Save after signing in.'))
     .toBeInTheDocument()
+  expect(document.body.textContent).not.toMatch(/Add Round|last 8 days/)
   fireEvent.click(screen.getByRole('button', { name: 'Save these and keep it automatic' }))
-  // all three carry over ("Add your recent rounds" hands that one to Add Round)
+  // all three carry over (one Save on "Add your recent rounds" takes them all)
   expect(JSON.parse(localStorage.getItem(CARRY_KEY)).rounds).toHaveLength(3)
 })
 

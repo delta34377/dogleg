@@ -87,7 +87,7 @@ it('Back goes back when there is an earlier page in the app', () => {
 it('covers Google Ads measurement and how you found Dogleg (growth tracking, 2026-11-30)', () => {
   renderPage()
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 5, 2026/)
+  expect(text).toMatch(/Last updated: December 7, 2026/)
   // the sign-up and first-round tag that fires from utils/adsConversion.js
   expect(text).toMatch(/when you create an account, and when you post your first round, the app tells Google Ads/)
   expect(text).toMatch(/Google Ads \(measuring which of our ads bring sign-ups and first rounds\)/)
@@ -138,8 +138,12 @@ it('the handicap calculator: typed scores are sent to calculate but not stored; 
   expect(text).toMatch(/are sent to our server to calculate your estimate\. They are not stored/)
   expect(text).toMatch(/kept in your browser and, when you sign up with email, in your account's sign-up details/)
   expect(text).toMatch(/until you save them to your account on the "Add your recent rounds" screen, where nothing is saved until you tap Save\./)
-  expect(text).toMatch(/A round you played in the last 8 days is posted with Add Round instead, which opens with it filled in; nothing is posted until you tap Save Round there\./)
-  expect(text).toMatch(/Each round is removed from your browser and from your sign-up details as soon as you save it or open it in Add Round \(or if it is already in your account\)\./)
+  // one Save takes every round, whatever its date: a round from the last
+  // 8 days is saved there too, and is no longer sent to Add Round
+  expect(text).toMatch(/A round you played in the last 8 days is saved there too, and is posted like any new round, so the golfers who follow you can be told about it \(section 3\.1\)\./)
+  expect(text).toMatch(/Each round is removed from your browser and from your sign-up details as soon as you save it \(or if it is already in your account\)\./)
+  expect(text).not.toMatch(/posted with Add Round instead/)
+  expect(text).not.toMatch(/open it in Add Round/)
   expect(text).toMatch(/If you don't save them, they are removed after 30 days: your browser forgets them, and the copy in your sign-up details is removed the next time you open Dogleg\./)
   expect(text).toMatch(/Rounds you chose to save from the handicap calculator are kept there too, until you save them to your account, clear them, or 30 days pass \(section 1\.5\)/)
   expect(text).not.toMatch(/USGA|GHIN/)
@@ -148,7 +152,7 @@ it('the handicap calculator: typed scores are sent to calculate but not stored; 
 it('covers claim links and the notification switches ("Claim your round", 2026-12-02, founder approves)', () => {
   renderPage()
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 5, 2026/)
+  expect(text).toMatch(/Last updated: December 7, 2026/)
   // Spec 6.7, with the claimed usernames the group page shows
   expect(text).toMatch(/Names your playing partners type\. When a Dogleg golfer tags who they played with, they can type a friend's first name\. Dogleg stores only that name with the round, never a phone number, email or contact\./)
   expect(text).toMatch(/can see the names still waiting to be claimed and the usernames of golfers who already claimed theirs, with the course, date and the golfer's own score/)
@@ -181,7 +185,7 @@ it('covers the year film, its video and poster, and the /j/(username)/r preview 
   expect(screen.getByRole('heading', { name: /3\.5 Legal Requirements/ }).compareDocumentPosition(h36) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
   const text = document.body.textContent
-  expect(text).toMatch(/Last updated: December 5, 2026/)
+  expect(text).toMatch(/Last updated: December 7, 2026/)
   // the film is made from every round of the year, private ones included
   expect(text).toMatch(/made from the rounds you posted that year, private ones included:/)
   // made on the phone, never received, never posted for you

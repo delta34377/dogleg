@@ -6,7 +6,7 @@ import { limitSavedFirstVisit } from '../utils/firstVisit'
 // Keep this page describing only what Dogleg actually does. If a feature
 // changes (new service, push notifications, self-serve account deletion...),
 // update the text here and the "Last updated" date.
-const LAST_UPDATED = 'December 5, 2026'
+const LAST_UPDATED = 'December 7, 2026'
 const CONTACT_EMAIL = 'hello@dogleg.io'
 
 function EmailLink() {
@@ -173,7 +173,7 @@ function PrivacyPolicy() {
               On the handicap calculator page (dogleg.io/handicap), the rounds you type in (course and tees, date and score) are sent to our server to calculate your estimate. They are not stored: calculating saves nothing, and you don't need an account.
             </p>
             <p className="text-gray-700 mb-4">
-              If you choose "Save these and keep it automatic", those rounds are kept in your browser and, when you sign up with email, in your account's sign-up details, so they are still there if you confirm your email in a different browser or app. They stay there until you save them to your account on the "Add your recent rounds" screen, where nothing is saved until you tap Save. A round you played in the last 8 days is posted with Add Round instead, which opens with it filled in; nothing is posted until you tap Save Round there. Each round is removed from your browser and from your sign-up details as soon as you save it or open it in Add Round (or if it is already in your account). You can also clear them on that screen. If you don't save them, they are removed after 30 days: your browser forgets them, and the copy in your sign-up details is removed the next time you open Dogleg. Once saved, they are rounds in your account like any other (section 1.1).
+              If you choose "Save these and keep it automatic", those rounds are kept in your browser and, when you sign up with email, in your account's sign-up details, so they are still there if you confirm your email in a different browser or app. They stay there until you save them to your account on the "Add your recent rounds" screen, where nothing is saved until you tap Save. A round you played in the last 8 days is saved there too, and is posted like any new round, so the golfers who follow you can be told about it (section 3.1). Each round is removed from your browser and from your sign-up details as soon as you save it (or if it is already in your account). You can also clear them on that screen. If you don't save them, they are removed after 30 days: your browser forgets them, and the copy in your sign-up details is removed the next time you open Dogleg. Once saved, they are rounds in your account like any other (section 1.1).
             </p>
 
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-4">2. How We Use Your Information</h2>

@@ -4,11 +4,15 @@ import CourseSearch, { readRecentRound } from './CourseSearch'
 import { roundsService, createRoundId } from '../services/roundsService'
 import { partnersService } from '../services/partnersService'
 
-// "Add your recent rounds" hands a round from the handicap calculator played
-// in the last 8 days to Add Round: the score form opens filled in (course,
-// tees, date, 9 or 18 holes and the score), and the golfer posts it like any
-// new round with Save Round (CourseSearch.js readRecentRound, ScoreEntry.js
-// prefill.score).
+// Add Round opened with a round in the router state (recentRound): the
+// score form opens filled in (course, tees, date, 9 or 18 holes and the
+// score), and the golfer posts it like any new round with Save Round
+// (CourseSearch.js readRecentRound, ScoreEntry.js prefill.score).
+// "Add your recent rounds" used to send a calculator round from the last 8
+// days this way. Since the one-Save change it no longer sends rounds here:
+// it saves them itself. The state is still read, for a golfer who was
+// mid-way when that change went live, so these tests stay. Removing the
+// reader is a later tidy-up.
 
 const NEW_ROUND = '99999999-9999-4999-8999-999999999999'
 

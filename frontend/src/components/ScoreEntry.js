@@ -110,9 +110,12 @@ const SCORE_INPUT_CLASS =
 // nineSide: 'front' | 'back', score } to start from instead of the usual
 // defaults. CourseSearch passes it when a golfer logs their score from a
 // round they were tagged on, so the course, tees and date match the
-// friend's round, and for a round from the handicap calculator played in
-// the last 8 days ("Add your recent rounds" hands those to Add Round), which
-// also brings its total (score: Quick Score's total, or the nine's score).
+// friend's round, and for a round handed over in the router state
+// (recentRound), which also brings its total (score: Quick Score's total,
+// or the nine's score). "Add your recent rounds" used to hand over a
+// calculator round from the last 8 days that way. Since the one-Save change
+// it saves those rounds itself; the state is still read (CourseSearch.js
+// readRecentRound says why).
 // Anything missing or odd is ignored, and the golfer can change all of it.
 function readPrefill(prefill, today) {
   const p = prefill && typeof prefill === 'object' ? prefill : {}

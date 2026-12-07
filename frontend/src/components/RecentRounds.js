@@ -67,10 +67,11 @@ import {
 // anything typed, and the course and tees are looked up again. A carried
 // round the golfer already has in their account (same course, date and
 // score) is left out, so nothing is saved twice. The page asks the account
-// for these when it opens. It asks again at Save, until it has saved a
-// round itself, because the same page left open in a second tab still
-// shows rounds the other tab has saved. Each round leaves both copies once
-// it is saved or found already saved; Clear removes them all.
+// for these when it opens. It asks again on every Save tap that still has
+// a calculator round to send, because the same page left open in a second
+// tab still shows rounds the other tab has saved. That holds after a Save
+// that stopped part-way here too. Each round leaves both copies once it is
+// saved or found already saved; Clear removes them all.
 //
 // After a full Save the handicap is read first. Then the sign-up details'
 // copy is emptied, and the done card waits for that, 3 seconds at most.
@@ -186,9 +187,11 @@ async function rowsFromCarry(carried) {
 // course, date played and score (posted with Add Round since, or saved here
 // from another browser, another tab or an earlier visit). Asked when the
 // page opens, and again at Save (see save()). ownIds: the ids of the rounds
-// this page sent itself. They are not counted, so a retry after a lost
-// reply still goes through saveRound, which knows its own id. Best effort:
-// [] if the check fails.
+// this page sent itself. They are left out of the comparison, so a retry
+// after a lost reply still goes through saveRound, which knows its own id,
+// and a row that reads the same as a round this page saved is not taken
+// for it. A row whose own round (ownId) is in the account is not matched to
+// any other round. Best effort: [] if the check fails.
 async function alreadySaved(userId, carried, ownIds = null) {
   if (carried.length === 0) return []
   const courseIds = [...new Set(carried.map((r) => r.c))]
@@ -202,8 +205,13 @@ async function alreadySaved(userId, carried, ownIds = null) {
       .gte('played_at', earliest)
       .or('is_deleted.is.null,is_deleted.eq.false')
     if (error || !Array.isArray(data)) return []
+    const idsThere = new Set(data.map((x) => x.id))
     const unmatched = data.filter((x) => !ownIds || !ownIds.has(x.id))
     return carried.filter((r) => {
+      // The round this page sent for this row went in and only the reply was
+      // lost. The retry goes through saveRound. Another round that reads the
+      // same (the other tab's) is left for another row.
+      if (r.ownId && idsThere.has(r.ownId)) return false
       const at = unmatched.findIndex((x) => String(x.course_id) === r.c
         && String(x.played_at || '').slice(0, 10) === r.d && Number(x.total_score) === r.s)
       if (at < 0) return false
@@ -426,38 +434,45 @@ function RecentRounds() {
     const savedCarry = [] // carried rounds saved on this tap
     // The same page left open in a second tab still shows the calculator
     // rounds after the other tab has saved them. (The sign-up tab moves here
-    // by itself when the email link is opened in a new tab.) So on a Save
-    // tap, until this page has saved a round itself, it asks the account
-    // again which calculator rounds are already there. Such a row counts as
-    // saved and is not sent again. Rows are compared as they read now
-    // (course, date, score). Best effort, like the check when the page
-    // opens: if it can't be read, every round is sent.
-    // - Only while this page has saved nothing itself (rows found already
-    //   saved don't count), so a retry never takes a round this page just
-    //   saved for a second row that reads the same.
-    // - The rounds left out when the page opened go first in the list, then
-    //   the rows found already saved on an earlier tap, so one saved round
-    //   is never matched to two carried ones.
-    // - Rounds this page sent itself are not counted (see alreadySaved).
+    // by itself when the email link is opened in a new tab.) So on every
+    // Save tap that still has a calculator round to send, the page asks the
+    // account again which calculator rounds are already there. Such a row
+    // counts as saved and is not sent again. Rows are compared as they read
+    // now (course, date, score). Best effort, like the check when the page
+    // opens: if it can't be read, the rounds still to send are sent.
+    // - It asks after this page has saved rounds itself too: a Save that
+    //   stopped part-way here may have been finished in the other tab.
+    // - Rounds this page sent itself are left out of the comparison by
+    //   their id (see alreadySaved). So a retry after a lost reply still
+    //   goes through saveRound, and a row that reads the same as a round
+    //   this page saved is not taken for it.
+    // - The order of the list: the rounds left out when the page opened,
+    //   then the rows found already saved on an earlier tap, then the rows
+    //   still to send. So one saved round is never matched to two rows.
+    //   The rows this page saved itself are not in the list: their rounds
+    //   are the ones left out by id.
+    // - A row this page sent before, whose round went in though the reply
+    //   was lost (ownId, the row's id, is in the account), is not matched
+    //   to another round that reads the same. Its retry goes through
+    //   saveRound, and the other round is left for the other row.
     // - Rows typed by hand are not checked, and cause no request.
-    if (nowSaved.size === elsewhereRef.current.size) {
-      const asked = filled.filter((row) => row.carry).map((row) => ({
-        c: String(row.course.course_id), d: row.date, s: parseScore(row.score), row,
-      }))
-      const counted = asked.filter((r) => nowSaved.has(r.row.key)) // on an earlier tap
-      const rest = asked.filter((r) => !nowSaved.has(r.row.key))
-      if (rest.length > 0) {
-        const there = await alreadySaved(user.id, [...leftOutRef.current, ...counted, ...rest],
-          new Set(roundIdsRef.current.values()))
-        if (!mountedRef.current) return
-        for (const hit of there) {
-          // (left out when the page opened, or counted on an earlier tap)
-          if (!hit.row || nowSaved.has(hit.row.key)) continue
-          nowSaved.add(hit.row.key)
-          elsewhereRef.current.add(hit.row.key)
-          removeFromBrowserCarry([hit.row.carry])
-          savedCarry.push(hit.row.carry)
-        }
+    const asked = filled.filter((row) => row.carry).map((row) => ({
+      c: String(row.course.course_id), d: row.date, s: parseScore(row.score), row,
+      ownId: roundIdsRef.current.get(row.key),
+    }))
+    const counted = asked.filter((r) => elsewhereRef.current.has(r.row.key)) // on an earlier tap
+    const rest = asked.filter((r) => !nowSaved.has(r.row.key))
+    if (rest.length > 0) {
+      const there = await alreadySaved(user.id, [...leftOutRef.current, ...counted, ...rest],
+        new Set(roundIdsRef.current.values()))
+      if (!mountedRef.current) return
+      for (const hit of there) {
+        // (left out when the page opened, or counted on an earlier tap)
+        if (!hit.row || nowSaved.has(hit.row.key)) continue
+        nowSaved.add(hit.row.key)
+        elsewhereRef.current.add(hit.row.key)
+        removeFromBrowserCarry([hit.row.carry])
+        savedCarry.push(hit.row.carry)
       }
     }
     for (const row of sortForSaving(filled)) {

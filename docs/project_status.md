@@ -52,18 +52,22 @@ Last updated: 2026-12-06
     second tab still shows the rounds after the first tab has saved them.
     (The sign-up tab moves to that page by itself when the email link
     opens in a new tab.) Tapping Save there would save every round a
-    second time. So on a Save tap, until the page has saved a round
-    itself, it asks the account which calculator rounds are already
-    there, and does not send those again. If that check can't be read,
-    every round is sent. Not covered:
+    second time. So on every Save tap that still has a calculator round
+    to send, the page asks the account which calculator rounds are
+    already there, and does not send those again. It asks after it has
+    saved rounds itself too. So this is covered as well: a Save stops
+    part-way in one tab (say the newest round fails on a bad
+    connection), the golfer finishes in the other tab, and then taps
+    Save again in the first. The first tab finds the last round already
+    saved and does not send it again. That holds too when two of the
+    rounds read the same (same course, date and score) and the first tab
+    never got the answer back for one of them. If the check can't be
+    read, the rounds still to send are sent, so a round the other tab
+    saved can then go in twice. Not covered:
     - a round whose course, date or score differs between the two tabs
       (changed in either one);
     - rounds typed by hand;
-    - Save tapped in both tabs at the same moment;
-    - a Save that stopped part-way in one tab after that tab had saved a
-      round itself, was finished in the other tab, and is then tapped
-      again in the first. The first tab no longer asks, so it sends its
-      unsaved rounds again.
+    - Save tapped in both tabs at the same moment.
   - **After the Save.** The handicap is read first. Then the copy of the
     rounds kept in the sign-up details is emptied, and the card waits for
     that, 3 seconds at most. The wait is there so the welcome screens
@@ -118,12 +122,13 @@ Last updated: 2026-12-06
     about the next round as an ordinary round.
   - **Not checked.** The live site, the live database and a real phone.
     A desktop browser was used only on a local copy of the app with a
-    stand-in for sign-in and the database: the whole path, two open tabs,
-    and the sign-up tab moving on by itself all behaved as described
-    here. The tests use a stand-in for the database too, so they pin the
-    order of the calls after the Save, not the reason for it (the
-    Supabase client makes a table read wait while the account's details
-    are being updated; that was read in its code).
+    stand-in for sign-in and the database: the whole path, two open tabs
+    (also when the Save stops part-way in one tab and is finished in the
+    other), and the sign-up tab moving on by itself all behaved as
+    described here. The tests use a stand-in for the database too, so
+    they pin the order of the calls after the Save, not the reason for
+    it (the Supabase client makes a table read wait while the account's
+    details are being updated; that was read in its code).
   - **With the founder:** (1) the go-ahead to merge. (On 2026-12-06 the
     founder said yes to rounds from the last week being posted like any
     new round, the item above, and to the Privacy Policy wording that

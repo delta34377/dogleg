@@ -880,30 +880,45 @@ and the database has no rule against recent dates.
     page asks the account when it opens.
   - **The check at Save (the same page open in a second tab).** A second
     tab still shows the calculator rounds after the first tab has saved
-    them. So on a Save tap, until the page has saved a round itself
-    (`nowSaved.size === elsewhereRef.current.size`: every row counted so
-    far was found already saved, none was sent from here), `save()` asks
+    them. So on every Save tap that still has a calculator round to send
+    (a row with `carry` that is not in `nowSaved`), `save()` asks
     `alreadySaved` again. A row found there counts as saved and is not
-    sent again. The details that matter:
-    - the rounds left out when the page opened (`leftOutRef`) go first in
-      the list, then the rows found already saved on an earlier tap, so
-      one saved round is never matched to two carried ones;
-    - the ids of the rounds this page sent itself (`ownIds`) are not
-      counted, so a retry after a lost reply still goes through
+    sent again. It asks after the page has saved rounds itself too: a
+    Save that stopped part-way in one tab may have been finished in the
+    other. The details that matter:
+    - the ids of the rounds this page sent itself (`ownIds`) are left out
+      of the comparison. So a retry after a lost reply still goes through
       `saveRound` (which knows its own id) and the first-round call still
-      fires;
-    - once the page has saved a round itself it does not ask again;
-    - rows typed by hand are not checked and cause no request;
-    - it fails open: if the check can't be read, every round is sent.
+      fires, and a row that reads the same as a round this page saved is
+      not taken for it;
+    - a row whose own round is in the account (the row was sent before,
+      the round went in and only the reply was lost; `ownId`) is not
+      matched to any other round. Its retry goes through `saveRound`, and
+      another round that reads the same (the other tab's) is left for
+      the other row. Without this rule, two rounds that read the same, a
+      lost reply and a Save finished in the other tab ended with one of
+      the two saved once too often;
+    - the order of the list given to `alreadySaved`: the rounds left out
+      when the page opened (`leftOutRef`), then the rows found already
+      saved on an earlier tap (the rows in `elsewhereRef`), then the rows
+      still to send. So one saved round is never matched to two carried
+      ones. The rows this page saved itself are not in the list: their
+      rounds are the ones left out by id;
+    - rows typed by hand are not checked and cause no request, and a tap
+      with no calculator round left to send asks nothing;
+    - it fails open: if the check can't be read, the rounds still to send
+      are sent.
 
     Rows found this way (`elsewhereRef`) are in the done card's count but
     not in `recent_rounds_saved`, which counts only the rounds the page
-    sent and is not sent when that is none. Not covered: a round whose
-    course, date or score differs between the two tabs (changed in either
-    one); Save tapped in two tabs at the same moment; and a Save that
-    stopped part-way in one tab after that tab had saved a round itself,
-    was finished in the other tab, and is then tapped again in the first
-    (the first tab no longer asks, so it sends its unsaved rounds again).
+    sent and is not sent when that is none. Covered since the check runs
+    on every such tap: a Save that stopped part-way in one tab after that
+    tab had saved a round itself, was finished in the other tab, and is
+    then tapped again in the first. The first tab asks again, finds the
+    rest already saved and does not send it again. Not covered: a round
+    whose course, date or score differs between the two tabs (changed in
+    either one); rounds typed by hand; Save tapped in two tabs at the
+    same moment; and a check that can't be read (the rounds are sent).
   - The carried copies shrink round by round (`removeFromBrowserCarry`,
     and one `updateUser` for the sign-up details): a round leaves both
     once it is saved (even if a later one fails) or found already saved;

@@ -479,6 +479,29 @@ export const AuthProvider = ({ children }) => {
     }
   }
 
+  // "Didn't get it? Send it again" on the sign-in screen's check-your-email
+  // panel: asks Supabase for a new "Confirm signup" email to that address.
+  // redirectPath is used as in signUp: the new email's link opens that
+  // page. Supabase answers the same whether or not it sent an email, which
+  // is why the screen words its answer the way it does (AuthScreen.js).
+  // Nothing else is sent, stored or counted. Never throws.
+  const resendSignupEmail = async (email, redirectPath = '/') => {
+    const safePath = getSafeRedirectPath(redirectPath)
+    const emailRedirectTo = safePath === '/'
+      ? window.location.origin
+      : `${window.location.origin}${safePath}`
+    try {
+      const { data, error } = await supabase.auth.resend({
+        type: 'signup',
+        email: String(email ?? '').trim(),
+        options: { emailRedirectTo }
+      })
+      return { data, error }
+    } catch (error) {
+      return { data: null, error }
+    }
+  }
+
   const signInWithGoogle = async () => {
     try {
       const { data, error } = await supabase.auth.signInWithOAuth({
@@ -550,6 +573,7 @@ export const AuthProvider = ({ children }) => {
     signInWithPhone,
     verifyPhoneOTP,
     verifySignupCode,
+    resendSignupEmail,
     signInWithGoogle,
     signOut,
     resetPassword,

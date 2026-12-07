@@ -12,6 +12,225 @@ Last updated: 2026-12-07
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
+- **The sign-up screen, fixed in five places (built on the working branch
+  on 2026-12-07, not live yet: it waits for the founder's OK on the Google
+  line, their look at the email allowance, the note to the ads session,
+  and their go-ahead to merge):** the founder asked for the sign-up screen
+  to be fixed. This is the sign-up / sign-in screen at `/login`.
+  - **What was wrong.** Five things, each as a golfer met it:
+    1. A golfer works out an estimate on `/handicap` and taps "Save these
+       and keep it automatic". The sign-up screen opened scrolled part-way
+       down, so the headline and "Continue with Google" were off the
+       screen. (The app changes page without reloading, and the browser
+       kept the place they had scrolled to on the page before.)
+    2. A golfer at the bottom of the form taps "Create Account" with two
+       different passwords. "Passwords do not match" showed in a red box
+       above "Continue with Google", out of sight, so the button seemed
+       to do nothing. The box also stayed there after they had fixed the
+       mistake, until the next tap on the button.
+    3. A golfer who had not confirmed their email yet and signed in with
+       the right password was told "Invalid email or password". There was
+       no way to ask for the email again.
+    4. A golfer who signed up with Google never saw the line about the
+       Terms of Service, the Privacy Policy and being at least 13 years
+       old. Those words were only the label of the tick box in the email
+       form.
+    5. Inside Instagram's, Facebook's and TikTok's built-in browsers,
+       where Google refuses to sign in, "Continue with Google" still
+       showed, unless the golfer had come from a claim link, an invite
+       link or a friend's year film.
+  - **What changes for the golfer.**
+    1. **The screen opens at the top** (logo, headline, "Continue with
+       Google"), whichever button they tapped to get there. Each form on
+       it starts at the top too (Sign Up, Sign In, Forgot password?). The
+       first page after signing in on this screen also opens at its top.
+    2. **The red message shows just above the button they tapped,** in
+       view, with the same words as before. It goes as soon as they change
+       anything in the form.
+    3. **Signing in before confirming says so.** With the right password,
+       the check-your-email step opens for that address. Its green box
+       reads: "Your email isn't confirmed yet. Tap the link in the email
+       we sent you. Can't find it, or the link no longer works? Send it
+       again below." The code from the email, typed there, signs them in
+       in the same tab. A wrong password still says "Invalid email or
+       password".
+    4. **The check-your-email step has a new button, "Didn't get it? Send
+       it again"** (after an email sign-up too). It reads "Sending…" while
+       it works. One line under it says how it went:
+       - in the first minute after their sign-up, or after their own last
+         send: "Too soon to send another email. Wait a minute, then try
+         again." (Nothing is sent. The same line shows when the sign-in
+         service itself says to wait some seconds.)
+       - after a sign-up: "Asked for a new email. Use the newest one:
+         older ones stop working. Still nothing? You may already have an
+         account: sign in below."
+       - after a sign-in before confirming: "Sent. Use the newest email:
+         older ones stop working."
+       - when the sign-in service will not send one for now: "Can't send
+         another email right now. Try again later."
+       - when it could not be reached: "Couldn't send the email. Check
+         your connection and try again."
+
+       After a sign-up the new email's link opens the same page as the
+       first one's. After a sign-in before confirming it opens the page
+       they were heading for this time. The wrong-code message now points
+       at the button: "That code didn't work. Check the numbers and try
+       again, or send the email again below." (It ended "or tap the link
+       in the email.") The step is placed so that its green box is near
+       the top of the screen, with the code box and Confirm in view.
+    5. **The line above that step says "Confirm your email…" for more
+       ways in.** From the calculator: "Confirm your email and your 3
+       rounds will be waiting. Nothing is saved until you tap Save." From
+       a shared round: "Confirm your email to react and comment on this
+       round.", or with a tapped reaction waiting, "Confirm your email to
+       send your 🔥 to @mike." (From a claim link, an invite link and a
+       year film it already said so.)
+    6. **With every "Continue with Google" button there is one small
+       line:** "By continuing with Google, you confirm you are at least 13
+       years old and agree to the Terms of Service and Privacy Policy."
+       The two names are underlined links. It sits right under the button
+       on both forms of `/login`, and under the buttons of the claim
+       page's "Save your round" sheet, above "Not now". There is nothing
+       to tick: Google still starts with one tap.
+    7. **Inside Instagram's, Facebook's, Messenger's, TikTok's and
+       WhatsApp's own browsers there is no "Continue with Google" on
+       `/login`,** whichever page the golfer came from. They sign up with
+       email. Where it helps, a line says how to get Google back:
+       - from a shared round: "Want to use Google? Go back to the link and
+         open it in Safari or Chrome (in most apps: tap ••• and choose
+         Open in browser)." on the sign-up form, and "Signed up with
+         Google? Go back to the link and open it in Safari or Chrome (in
+         most apps: tap ••• and choose Open in browser)." on the sign-in
+         form. Invite links and year films already had these two lines,
+         and claim links their own.
+       - from anywhere else (the home page, the calculator): the sign-in
+         form says "Signed up with Google? Open this page in Safari or
+         Chrome (in most apps: tap ••• and choose Open in browser)." When
+         calculator rounds are waiting it adds: "Your calculator rounds
+         stay in this browser, so they won't be waiting there." The
+         sign-up form there shows just the email form.
+  - **What stays the same.** The address `/login` and every way of
+    reaching it. The headline, the three lines under it, the form and its
+    boxes, the tick box for email sign-ups and the newsletter box. The
+    words of every message that was there before, except the wrong-code
+    line (item 4) and the lines above the check-your-email step
+    (item 5). The "choose a username" step after Google. Tracking: no
+    change to `gclid`, the Google tag or the Sign-up conversion (still
+    once per new account, when it first signs in), and no new event.
+    Sending the email again stores nothing and counts nothing. No
+    database change, nothing to paste, and no change to the Privacy
+    Policy or Terms pages.
+  - **Known, and left as it is.**
+    - A claim link whose round this browser did not keep still reads
+      "Create a free account to claim your round." (or "Sign in to claim
+      your round.") above the check-your-email step.
+    - After a sign-in before confirming, the step still says "We sent it
+      to {email}.", which there means the email from when they signed up.
+    - A failed "Continue with Google" shows its red message above "Create
+      Account" or "Sign In", like every other message, and the screen
+      moves to it.
+    - Inside those apps' browsers, a golfer whose account uses Google and
+      who comes from the home page or the calculator reads nothing about
+      Google on the sign-up form. The line is on the sign-in form.
+    - Where a page opens was changed for this screen only: arriving on
+      it, and leaving it after a sign-in. Other moves between pages are
+      as before.
+    - When the red message goes at the first change, the form gets
+      shorter by the height of the message, so what is on the screen
+      slides down by that much. In the test browser the box they were
+      typing in stayed on the screen at every size tried. Nobody has seen
+      it with a real keyboard up.
+    - After a sign-in before confirming, the line above the step ("…your
+      3 rounds will be waiting", or the line about a tapped reaction)
+      holds in this browser. Calculator rounds and a tapped reaction go
+      to the account only with a sign-up; a sign-in or "Send it again"
+      adds nothing. So for an account made before they were typed in, the
+      email's link opened in another browser signs them in without them.
+      The code typed here, or the link opened in this same browser, finds
+      them. Nothing is lost: they stay in the first browser.
+  - **Checked.** Lint, all the frontend tests and the production build
+    pass, in CI's time zone. The new tests are in
+    `AuthScreen.fixes.test.js`, grouped by what the golfer sees, with a
+    few more in `AuthContext.test.js`, `ClaimPage.test.js` and
+    `pendingAction.test.js`. Four of the new behaviours were each undone
+    once to see tests fail (opening at the top, the sign-in before
+    confirming, hiding Google from every way in, the Google line). The
+    built app was also walked through in a test browser (Chromium set to
+    four phone sizes: 390 by 844, 390 by 664, 360 by 640 and 375 by 553)
+    against a stand-in for sign-in and the database. There, the screen
+    opened at the top from the calculator's Save button at all four
+    sizes; "Passwords do not match" was on the screen above "Create
+    Account" and gone after the fix; with Instagram's browser name there
+    was no Google button; the first email and one sent again asked for
+    the same return page; and after the code, "Add your recent rounds"
+    opened at its top, with the sign-up event and the Ads conversion sent
+    once each.
+  - **Not checked.** A real phone, Safari, a real on-screen keyboard, a
+    real in-app browser, Google sign-in itself, the live site, and the
+    live sign-in service. Two things rest on that service and were only
+    tried against the stand-in: that it answers "email not confirmed" to
+    a sign-in before confirming (if it does not, the golfer reads
+    "Invalid email or password" as before, and nothing breaks), and how
+    it limits emails. The red message is brought into view by moving
+    focus to it, which should also put a phone's keyboard away; only a
+    real phone can show that.
+  - **With the founder:**
+    1. **The OK on the Google line** (item 6 above), before anything is
+       merged. The other new sentences are quoted above so the founder
+       can read them, and any word can be changed.
+    2. **Before the merge, a look at the email allowance of the sign-in
+       service, and at which sender its emails go out through** (Supabase
+       dashboard: Authentication → Rate Limits, and the email settings).
+       "Send it again" asks the same service for its emails as a new
+       sign-up does, so the allowance needs room for both. Nobody has
+       looked, and nothing here says what either is.
+    3. **Other looks in the same dashboard.** None is needed for the code
+       to work. Nobody has looked, so nothing here says how any of them
+       is set:
+       - Authentication → Rate Limits: the shortest gap allowed between
+         two emails to one address. The app takes it to be one minute. If
+         it is longer, a golfer inside that gap can read "Wait a minute"
+         when a minute is not enough. If it is shorter, the app still
+         waits a minute before asking; no harm.
+       - Authentication → Emails → "Confirm signup": the `{{ .Token }}`
+         line, open since 2026-12-03
+         ([below](#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03)).
+         Without it every confirmation email, the first and any sent
+         again, carries only the link, and the code box cannot be used.
+         Everything else works.
+       - Authentication → URL Configuration → Redirect URLs: check that
+         the pages sign-ups come back to are listed, for example
+         `https://www.dogleg.io/recent-rounds` for calculator sign-ups,
+         claim links (`/c/…`) and shared rounds. For a page that is not
+         listed, the link in the email (the first or one sent again) can
+         open the home page instead, the same as before this change.
+       - How long the link and the code in the email last. Nothing to
+         change. If it is short, more golfers will meet a link that no
+         longer works; the new sentence after signing in and "Send it
+         again" are their way back.
+    4. **The note for the ads session** (`docs/google_ads.md`, "App
+       changes that touch ads", last row), before the merge, and one line
+       when it is live. It was handed to the founder to pass on, and is
+       not yet confirmed as passed. No ad or address needs to change.
+    5. **The go-ahead to merge.**
+    6. **Checks by hand on a real iPhone and a real Android phone,**
+       which nobody could do here:
+       - on `/handicap`, calculate, tap "Save these and keep it
+         automatic", and see the sign-up screen open at the top;
+       - with the keyboard up in Confirm Password, type a different
+         password and press Go: the red message must be in view, and it
+         must go when typing starts again;
+       - sign up with a real address and tap "Didn't get it? Send it
+         again" straight away (expect "Too soon…"), then again after a
+         minute (expect the "Asked for a new email…" line, and a second
+         email whose link opens the right page);
+       - sign in before confirming and see the new sentence; then tap
+         the link in the old confirmation email and note what the app
+         shows; then use "Send it again";
+       - open `dogleg.io/handicap` from a link inside Instagram, go on to
+         the sign-up screen, and check that it has no Google button;
+       - type the code on a small phone and see the next screen open at
+         its top.
 - **One Save after sign-up (live since 2026-12-07: built on 2026-12-06 and
   merged as PR #32 when the founder said to merge):** the founder asked
   for this: one Save after sign-up, so a new golfer gets the handicap the
@@ -2500,9 +2719,13 @@ the first two were answered on 2026-12-03, above):
   again). Add it to the next release that pastes those anyway?
 
 **Known limits:**
-- No "resend" for the confirmation email (the app never had one; "Wrong
-  email? Start again" sends the form again). Reloading the page loses the
-  code box; the link in the email still works.
+- No "resend" for the confirmation email when this was built (the app
+  never had one; "Wrong email? Start again" sends the form again). The
+  sign-up screen fixes of 2026-12-07 add one, "Didn't get it? Send it
+  again" (the entry at the top of this document, which also carries their
+  status). Reloading the page loses the code box; the link in the email
+  still works, and with those fixes, signing in with the same email and
+  password before confirming brings the code box back.
 - If saving the form's picks fails and the post-round picker then can't
   read the round either, the picks are lost (the round is posted); the
   screen says "We couldn't save who you played with." Each try at saving
@@ -3366,7 +3589,11 @@ The known limits below cover both.
   Google" is hidden on every invite link (`/join/u`, `/j/u/c`, `/j/u/x`,
   `/j/u/r`), not only on the film's landing, because Google refuses
   sign-in in those browsers; those visitors sign up with email. Worth a
-  line in the ads heads-up.
+  line in the ads heads-up. (The sign-up screen fixes of 2026-12-07 go
+  further: on the sign-up / sign-in screen it is hidden in those browsers
+  whichever page the golfer came from, not only from invite links, claim
+  links and year films. See the entry at the top of this document, which
+  also carries their status.)
 
 ## Claim your round v1 (2026-12-02, merged as PRs #23 and #24, live)
 

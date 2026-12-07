@@ -103,7 +103,7 @@ picks the frame:
 | `/courses/:courseId` | `CoursePage` | leaderboard, `get_course_page` RPC |
 | `/search-users` | `SearchUsers` | find golfers to follow |
 | `/rounds/:roundId` | `SingleRound` | short code or round id. Signed in: inside `AppShell`. Signed out: `PublicShell` with read-only data from `get_public_round`; a shared link's `?via=<username>&ch=share` saves the sharer as the visitor's pending invite |
-| `/login` | `AuthScreen` | returns you to the page you came from. After an email sign-up that needs confirming, the check-email panel also takes the 6-digit code from the email (`AuthContext.verifySignupCode`) |
+| `/login` | `AuthScreen` | returns you to the page you came from. It opens at the top whichever page you came from, and puts the window at the top before it sends you on after sign-in. After an email sign-up that needs confirming, the check-email panel also takes the 6-digit code from the email (`AuthContext.verifySignupCode`). A sign-in before the email is confirmed opens the same panel, and the panel can send the email again (`AuthContext.resendSignupEmail`). See [the sign-up screen fixes](#loop-2-tagging-in-add-round-the-sign-up-code-first-round-notes-the-share-picture) (under part B; their status is there) |
 | `/reset-password` | `ResetPassword` | |
 | `/terms`, `/privacy` | legal pages | the Privacy page has the analytics on/off switch |
 | `/add?with=<round id>` | `CourseSearch` → `ScoreEntry` prefilled | log your own score from a round a friend tagged you on (`partner_tag` notification); after saving, `link_partner_round` links the two rounds. If you already posted a round at that course within a day of that date, it first offers "Link my 88" (links that round instead) or "It's a different round", so the same game isn't logged twice. `&claim=1` (score in the history state, `{ claimScore }`; an older `&score=` is still read): opened by a claim, with the claimer's score filled in and the banner "Your round from @mike's scorecard. Check it and tap Save Round." In both, the friend whose round it is shows as a fixed "@mike ✓" chip in the form's "Who'd you play with?", and the form's picks are saved after `link_partner_round` (which tags mike back), keeping him on |
@@ -1156,13 +1156,9 @@ their score from your round: 91") and deletes Jake's `friend_round` /
   on Dogleg? Sign in" first; Google hidden inside Instagram, Facebook,
   Messenger, TikTok and WhatsApp, `utils/inAppBrowser.js`, with the line
   "Signed up with Google? Open this page in Safari or Chrome (in most apps:
-  tap ••• and choose Open in browser)."; on `/login` from a claim link:
-  "Signed up with Google? Go back to the claim link and open it in Safari
-  or Chrome (…)"; on `/login` from an invite link or a friend's year film
-  (`/recent-rounds?from=recap`), Google is hidden in those browsers too,
-  with "Signed up with Google? Go back to the link and open it in Safari
-  or Chrome (…)" when signing in and "Want to use Google? Go back to the
-  link and open it in Safari or Chrome (…)" when signing up; a "Not now" button closes it), poster view (the group link: share
+  tap ••• and choose Open in browser)."; where the Google button shows,
+  the Google line sits under the three buttons and above "Not now", see
+  the next bullet; a "Not now" button closes it), poster view (the group link: share
   it to the group chat; a name's own link: "This is Jake's own link. Send
   it to Jake." / "Send Jake this link"; with nothing left to claim, the
   claimed list), already on this round (plus "To log your score from it,
@@ -1172,6 +1168,45 @@ their score from your round: 91") and deletes Jake's `friend_round` /
   round" goes to `/rounds/<code>?via=<poster>&ch=partner` (never `claim`).
   The open and `claim_page_view` count once per link per page load (signing
   in swaps the shell and shows the page again).
+- **"Continue with Google": the line that goes with it, and in-app
+  browsers** (part of the sign-up screen fixes; their status is in
+  [Loop 2, part B](#loop-2-tagging-in-add-round-the-sign-up-code-first-round-notes-the-share-picture)).
+  - **The Google line** (`components/auth/GoogleTermsNote.js`): "By
+    continuing with Google, you confirm you are at least 13 years old and
+    agree to the Terms of Service and Privacy Policy." The two names are
+    links to `/terms` and `/privacy` (new tab), underlined and in the
+    darker green (`text-green-700 underline`), because the line is small
+    and a phone has no pointer to show that they can be tapped. (The tick
+    box's own two links keep their older look.) It is a plain line, with
+    nothing to tick and nothing stored, so Google still starts with one
+    tap. It says what the email form's tick box says; a Google sign-up
+    has no box. One component, used right under the Google button on
+    `/login` (sign-in and sign-up forms) and under the buttons of the
+    claim sheet, so the words can't drift apart. It must not contain the
+    words "I am at least 13 years old": tests find the tick box by them.
+  - **`/login` inside those five apps' browsers** (`hideGoogle` in
+    `AuthScreen.js`, read once from `isInAppBrowser()`): no Google
+    button, no "Or continue with email" divider and no Google line,
+    whichever page the golfer came from. (Before, only from a claim
+    link, an invite link or a friend's year film.) One line, `googleHint`,
+    says how to get Google back:
+    - from a claim link, on both forms: "Signed up with Google? Go back
+      to the claim link and open it in Safari or Chrome (in most apps:
+      tap ••• and choose Open in browser).";
+    - from an invite link, a friend's year film
+      (`/recent-rounds?from=recap`) or a shared round (`/rounds/…`):
+      "Signed up with Google? Go back to the link and open it in Safari
+      or Chrome (…)" when signing in and "Want to use Google? Go back to
+      the link and open it in Safari or Chrome (…)" when signing up;
+    - from anywhere else (the home page, the calculator, a bare
+      `/login`): the sign-in form says "Signed up with Google? Open this
+      page in Safari or Chrome (…)", and when calculator rounds are
+      waiting it adds "Your calculator rounds stay in this browser, so
+      they won't be waiting there."; the sign-up form says nothing about
+      Google (email is the way in there, and it keeps what this browser
+      is holding).
+  - Every other browser keeps the Google button and shows no such line.
+    The list of apps in `utils/inAppBrowser.js` is unchanged.
 - `ClaimLinks.js` inside `PartnerPicker`: the hint, "Send to the group
   chat", "Or send one person their own link", `{name}'s link`, and a chip
   per name ("Opened" = that name's own link; "Group link opened" once;
@@ -1380,28 +1415,181 @@ code)` calls `supabase.auth.verifyOtp({ email, token, type: 'signup' })`
 (digits only, trimmed email; never throws). After an email sign-up with no
 session, `AuthScreen` swaps the form (and Google, the divider and the
 bottom toggle) for the check-email panel: the kept green success text, "We
-sent it to …" and "Not there? Check your spam or junk folder.", the claim
-and invite lines reworded to "Confirm your email to …", the code box (no
+sent it to …" and "Not there? Check your spam or junk folder.", the line
+above the panel reworded to "Confirm your email …" (see the list below),
+the code box (no
 placeholder digits; `inputMode="numeric"`,
-`autoComplete="one-time-code"`, 6-10 digits, Confirm from 6), "Wrong email?
+`autoComplete="one-time-code"`, 6-10 digits, Confirm from 6), "Didn't get
+it? Send it again" (see the sign-up screen fixes below), "Wrong email?
 Start again" (disarms, empty form) and "Already confirmed? Sign in" (sign-in
 with the email filled in). Nothing is disarmed when the code is tried, so
 the armed claim or saved tap goes through in this tab. Focusing the code
 box scrolls Confirm into view after 350 ms (the numeric keypad has no
-return key); the two text buttons are `min-h-[44px]`. `trackSignUpIfNew`
+return key); the three text buttons are `min-h-[44px]`. `trackSignUpIfNew`
 and attribution run off the signed-in user as with the link. Errors map to
 three fixed sentences (`describeSignupCodeError`: 429/`over_*` → too many
 tries; 403/`otp_expired`/"expired|invalid" → didn't work; else → couldn't
-check); Supabase's words never show. The message
+check); Supabase's words never show. The didn't-work sentence now reads
+"That code didn't work. Check the numbers and try again, or send the email
+again below." (it ended "or tap the link in the email."). The message
 (`#signup-code-error`, `role="alert"`) sits between the code box and
 Confirm, the box gets `border-red-500` (and `focus:border-red-500`, so it
 stays red under the focus ring) while it shows, and an effect on
 `codeError` scrolls Confirm into view (`block: 'nearest'`), so the box,
 the message and Confirm all stay above the keypad (Enter keeps the box
-focused). Nothing is stored in the browser. No
-resend button (the app has none for sign-up). Needs `{{ .Token }}` in the
+focused). Nothing is stored in the browser. Needs `{{ .Token }}` in the
 Supabase "Confirm signup" email template. `mountedRef` is set to true on
 mount (React's development double mount left it false).
+
+The line above the panel, by where the golfer came from (`checkingEmail`
+picks the "Confirm your email" form of each):
+- a claim link with the round kept in this browser: "Confirm your email to
+  save your round from @mike's scorecard. Nothing posts until you tap Save
+  Round." (as before);
+- an invite link: "@mike invited you. Confirm your email to follow them.",
+  and from a friend's year film "Confirm your email to make your 2026
+  film. You'll follow @mike." (as before);
+- the calculator (new): "Confirm your email and your 3 rounds will be
+  waiting. Nothing is saved until you tap Save.";
+- a shared round (new): "Confirm your email to react and comment on this
+  round.", or with a saved tap "Confirm your email to send your 🔥 to
+  @mike." (`pendingActionAuthLine(action, 'confirm')` in
+  `utils/pendingAction.js`);
+- one line is not reworded: a claim link whose round this browser did not
+  keep still reads "Create a free account to claim your round." (or "Sign
+  in to claim your round.") above the panel.
+
+**The sign-up screen fixes (December 2026).** Built on the working branch
+on 2026-12-07 and not live yet: it waits for the founder's OK on the
+Google line, their look at the email allowance of the sign-in service,
+the note to the ads session, and their go-ahead to merge. The founder
+asked for the sign-up screen to be fixed. All of it is in
+`components/auth/AuthScreen.js` unless said. No SQL, and nothing new is
+tracked or stored.
+- **It opens at the top.** The app changes page without reloading, and the
+  browser keeps the scroll position of the page the golfer left. `/login`
+  is outside the signed-in shell (whose own reset is in `AppShell.js`), so
+  a golfer who tapped a button low on a long page, such as the
+  calculator's "Save these and keep it automatic", landed part-way down
+  the screen. Now a `useLayoutEffect` on `[authMode, checkingEmail]` calls
+  `window.scrollTo(0, 0)` when the screen opens and on each change of
+  form (Sign Up, Sign In, Forgot password?, Back to Sign In). It runs
+  before the screen is drawn and never while they type. It only scrolls
+  the window, so router state (`mode`, `from`) is untouched. Don't use
+  `scrollIntoView` there: `AuthScreen.code.test.js` expects none when the
+  panel opens.
+- **The check-email panel is placed by its green box.** The logo and the
+  lines under it stay above the panel, so the same effect lines the
+  window up with the green box instead (`successRef`: the box's top, less
+  16 px). This relies on `confirmEmail` and `success` being set in the
+  same render.
+- **Leaving after a sign-in starts the next page at the top.** `leave()`
+  calls `window.scrollTo(0, 0)` and then `navigate(from, { replace: true
+  })`; every handler that sends a golfer on uses it (a password sign-in,
+  the code, a sign-up that needs no confirming, the phone form). A second
+  layout effect does the same when `user` appears before the handler
+  answers (the `<Navigate>` path). The shell's reset skips the Feed
+  (`/`), where many sign-ins land, so this is needed.
+- **The red message sits just above the button they tapped.** `errorBox`
+  (`role="alert"`, `tabIndex={-1}`) is drawn inside each of the four forms
+  right before its submit button; the one box above the Google button is
+  gone. The words are unchanged. `setError` is now a wrapper that also
+  counts (`errorCount`), so an effect on `[error, errorCount]` runs even
+  when the same words are set again: it focuses the box (`preventScroll`)
+  and calls `scrollIntoView({ block: 'center' })`. Moving focus off the
+  text box should also put a phone's keyboard away; nobody has seen that
+  on a real phone yet. `onChange={clearError}` on each `<form>` takes the
+  message away at the first edit, so it never sits above the button after
+  the mistake is fixed. Known: when the message goes, the form gets
+  shorter by the height of the message, so what is on the screen slides
+  down by that much. In the test browser the box they were typing in
+  stayed on the screen at every size tried; nobody has seen it with a
+  real keyboard up.
+- **A sign-in before the email is confirmed.** `handleEmailSignIn` looks
+  at the error with `isEmailNotConfirmed` (code `email_not_confirmed`, or
+  "email not confirmed" in the message; the sign-in service gives that
+  answer only when the password was right). Then there is no "Invalid
+  email or password": `confirmEmail` is set to the typed address, the
+  password box is emptied, nothing is disarmed, and the green box reads
+  "Your email isn't confirmed yet. Tap the link in the email we sent you.
+  Can't find it, or the link no longer works? Send it again below."
+  (`NOT_CONFIRMED_YET`). `checkingEmail` is now true in sign-in mode too,
+  so the sign-in form gives way to the same panel, and the code typed
+  there signs them in in this tab with the claim or saved tap still
+  armed. Every other sign-in failure still reads "Invalid email or
+  password" and disarms. "Already confirmed? Sign in" (`signInInstead`)
+  closes the panel itself, because the form does not change in this case;
+  "Wrong email? Start again" (`startSignupAgain`) opens the sign-up form
+  from here too, with the email and the passwords empty (anything they
+  typed on that form earlier in the visit is still there). Known: on
+  this path the line above the panel ("…your 3 rounds will be waiting",
+  or the saved-tap line) holds in this browser. `signUp` puts calculator
+  rounds and a saved tap into the account's sign-up details; `signIn` and
+  `resendSignupEmail` add nothing. So for an account made before they
+  were typed in, the email's link opened in another browser signs them
+  in without them; the code typed here, or the link opened in this same
+  browser, finds them. They stay in the first browser either way.
+- **"Didn't get it? Send it again"** (`handleResend`): the first of the
+  panel's three text buttons. It reads "Sending…" while it works, ignores
+  a second tap, and is disabled while a code is being checked. It calls
+  `AuthContext.resendSignupEmail(confirmEmail, from)`, which calls
+  `supabase.auth.resend({ type: 'signup', email, options: {
+  emailRedirectTo } })` with the return address built as `signUp` builds
+  it (never throws). After a sign-up the new email's link opens the same
+  page as the first one's. After a sign-in before confirming it opens the
+  page they were heading for this time. One line under the button
+  (`resendNote`, a paragraph with `aria-live="polite"` that is always on
+  the page; green or red) says how it went:
+  - for a minute after this screen's own sign-up or its own last send
+    (`RESEND_HOLD_MS`, `lastSentAtRef`): "Too soon to send another email.
+    Wait a minute, then try again." Nothing is asked for. (The app takes
+    it that an address can be sent one email a minute. A sign-in before
+    confirming does not start the minute, and neither does a send that
+    failed.)
+  - after a sign-up (`RESEND_ASKED`): "Asked for a new email. Use the
+    newest one: older ones stop working. Still nothing? You may already
+    have an account: sign in below."
+  - after a sign-in before confirming (`RESEND_SENT`): "Sent. Use the
+    newest email: older ones stop working."
+  - Why two: the sign-in service answers the same whether or not it sent
+    an email. After a sign-in the password was right, so the account is
+    known to be waiting for its email, and "Sent." is true. After a
+    sign-up the screen can't know, so that line is worded to be true
+    either way and says what to do when nothing comes.
+  - a refusal or a failure (`describeResendError`, exported): 429 or
+    `over_*` with "after N seconds" in the message → the "Too soon…"
+    line; any other 429 or `over_*` → "Can't send another email right
+    now. Try again later."; anything else → "Couldn't send the email.
+    Check your connection and try again." Supabase's words never show.
+
+  When the line appears, an effect scrolls the three buttons into view
+  (`panelButtonsRef`, `block: 'nearest'`), because the line can push
+  "Already confirmed? Sign in" off a small screen. Tapping the button also
+  takes away an old wrong-code message. It disarms nothing, stores
+  nothing and sends no analytics event.
+
+  A slow answer belongs to the panel it was asked on. `leavePanel()`, run
+  by "Wrong email? Start again" and "Already confirmed? Sign in", adds one
+  to `panelTurnRef` and clears the "Sending…" state. `handleResend` notes
+  the number before it asks; if it has moved when the answer comes, the
+  answer sets no line and starts no minute. So a panel opened afterwards
+  (for another address, say) has a ready button and no line of its own
+  until they tap.
+- **The Google line and in-app browsers:** `GoogleTermsNote.js`,
+  `hideGoogle` and `googleHint`, described under
+  [Claim your round](#claim-your-round) (the bullet after `ClaimPage.js`).
+- **Tests:** `AuthScreen.fixes.test.js` (grouped by what the golfer sees),
+  `resendSignupEmail` in `AuthContext.test.js`, the Google line in
+  `ClaimPage.test.js`, and one more wording in `pendingAction.test.js`.
+  One older test was reversed on purpose (`AuthScreen.claim.test.js`,
+  "inside Instagram from anywhere else"). The three older `AuthScreen`
+  test files set `window.scrollTo = jest.fn()` first, because the test
+  browser cannot scroll (its own `scrollTo` only logs "Not implemented").
+- **Checked and not checked:** Jest, lint, the production build, and a
+  walk in a test browser (Chromium at four phone sizes) against a
+  stand-in for the database. Not checked: a real phone, Safari, a real
+  on-screen keyboard, a real in-app browser, and the live sign-in service
+  (how it answers a sign-in before confirming, and its email limits).
 
 **C. `invite_first_round` ("your friend posted their first round").**
 - `first_round_notes.sql`: AFTER INSERT trigger `trg_dogleg_round_social_invite`

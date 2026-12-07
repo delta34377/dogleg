@@ -27,7 +27,7 @@ const CLAIM_FROM = `/c/${TOKEN}`
 const ROUND_FROM = '/rounds/ABC123'
 const ROUND_ID = '6f1c1a52-6a0e-4c43-9d4e-2b4f8f0a9c11'
 const LABEL = 'Got a 6-digit code in the email? Type it here.'
-const DIDNT_WORK = "That code didn't work. Check the numbers and try again, or tap the link in the email."
+const DIDNT_WORK = "That code didn't work. Check the numbers and try again, or send the email again below."
 const TOO_MANY = 'Too many tries. Wait a minute, then try again.'
 const NO_CONNECTION = "Couldn't check the code. Check your connection and try again."
 const INSTAGRAM = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0.0.29.75'
@@ -75,6 +75,8 @@ const codeEvents = () => trackEvent.mock.calls.filter(([name]) => name === 'sign
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
+  // (the screen starts at the top when it opens; the test browser has no scrolling)
+  window.scrollTo = jest.fn()
   trackEvent.mockClear()
   Object.assign(mockAuth, {
     user: null,

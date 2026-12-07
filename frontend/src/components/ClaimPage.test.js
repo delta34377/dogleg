@@ -275,6 +275,32 @@ describe('the sign-up sheet', () => {
     expect(within(sheet).queryByText(/Signed up with Google\?/)).not.toBeInTheDocument()
   })
 
+  // This sheet's Google button goes straight to Google and never passes the
+  // sign-in screen. So the line that email sign-ups tick a box for (the
+  // Terms, the Privacy Policy, "at least 13 years old") is shown here too.
+  const GOOGLE_LINE = 'By continuing with Google, you confirm you are at least 13 years old and agree to the Terms of Service and Privacy Policy.'
+  const googleLine = (sheet) => within(sheet).queryByText((_, element) => element.tagName === 'P' && element.textContent === GOOGLE_LINE)
+  // a comes before b on the page
+  const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  test('with the Google button comes the Terms, Privacy and age line: under the buttons, above "Not now", with both links', async () => {
+    const sheet = await openSheet()
+    const line = googleLine(sheet)
+    expect(line).toBeInTheDocument()
+    expect(follows(within(sheet).getByRole('button', { name: 'Sign up with email' }), line)).toBe(true)
+    expect(follows(line, within(sheet).getByRole('button', { name: 'Not now' }))).toBe(true)
+    expect(within(line).getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '/terms')
+    expect(within(line).getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy')
+    // a plain line: nothing to tick
+    expect(within(sheet).queryByRole('checkbox')).not.toBeInTheDocument()
+  })
+
+  test('inside Instagram there is no Google button, so no Google line', async () => {
+    jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0.0.29.75')
+    const sheet = await openSheet()
+    expect(googleLine(sheet)).not.toBeInTheDocument()
+  })
+
   test('Sign in goes to the sign-in form and comes back here', async () => {
     await openSheet()
     fireEvent.click(screen.getByRole('button', { name: 'Already on Dogleg? Sign in' }))

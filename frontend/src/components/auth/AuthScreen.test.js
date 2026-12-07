@@ -36,6 +36,8 @@ const isSignInForm = () => !!screen.queryByRole('button', { name: 'Sign In' })
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
+  // (the screen starts at the top when it opens; the test browser has no scrolling)
+  window.scrollTo = jest.fn()
   Object.assign(mockAuth, {
     user: null,
     loading: false,
@@ -206,10 +208,13 @@ describe('arriving from an invite link', () => {
 // Without a remembered invite nobody is followed automatically, so the
 // Feed would be a dead end: they go back to the invite link, which (signed
 // in) opens the inviter's profile with its Follow button.
-// Final pass round 1: the film's end screen tells golfers to post it to
-// Instagram with the Link sticker, so its sign-up is often opened in
-// Instagram's own browser, where Google refuses to sign in (as on claim
-// links, AuthScreen.claim.test.js)
+// The film's end screen tells golfers to post it to Instagram with the Link
+// sticker, so its sign-up is often opened in Instagram's own browser, where
+// Google refuses to sign in. The Google button is hidden there whichever
+// page the golfer came from. These tests cover a friend's film and an
+// invite link, which have a link to go back to. Claim links are in
+// AuthScreen.claim.test.js, every other way in is in
+// AuthScreen.fixes.test.js.
 describe('in-app browsers, from a friend\'s year film or an invite link', () => {
   const INSTAGRAM = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0.0.29.75'
   const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'

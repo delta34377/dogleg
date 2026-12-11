@@ -253,3 +253,68 @@ test('a code that is already upper case is looked up once', async () => {
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   expect(supabase.rpc).toHaveBeenCalledTimes(1)
 })
+
+// ---- The sign-up funnel's landing_cta (utils/signupFunnel.js) ----
+// Each button that opens sign-up or sign-in says which it was. Never a
+// name, the round or its code.
+
+const ctaEvents = () => window.gtag.mock.calls
+  .filter(([kind, name]) => kind === 'event' && name === 'landing_cta')
+  .map(([, , params]) => params)
+
+test('under the round: Join and Log in', async () => {
+  const { unmount } = renderAt()
+  await screen.findByText('Pebble Creek')
+  fireEvent.click(screen.getByRole('button', { name: 'Join Dogleg to react and comment' }))
+  expect(loginState()).toEqual({ mode: 'signup', from: '/rounds/ABC123' })
+  unmount()
+
+  renderAt()
+  await screen.findByText('Pebble Creek')
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  expect(loginState()).toEqual({ mode: 'signin', from: '/rounds/ABC123' })
+
+  expect(ctaEvents()).toEqual([
+    { page: 'round', cta: 'join_signup' },
+    { page: 'round', cta: 'join_signin' },
+  ])
+})
+
+test('in the sheet after a reaction: Join free and Log in', async () => {
+  const { unmount } = renderAt()
+  await screen.findByText('Pebble Creek')
+  fireEvent.click(screen.getByTitle('fire'))
+  fireEvent.click(within(sheet()).getByRole('button', { name: 'Join free' }))
+  unmount()
+
+  renderAt()
+  await screen.findByText('Pebble Creek')
+  fireEvent.click(screen.getByTitle('clap'))
+  fireEvent.click(within(sheet()).getByRole('button', { name: 'Log in' }))
+
+  expect(ctaEvents()).toEqual([
+    { page: 'round', cta: 'sheet_signup' },
+    { page: 'round', cta: 'sheet_signin' },
+  ])
+  // (and round_intent_saved as before)
+  expect(window.gtag).toHaveBeenCalledWith('event', 'round_intent_saved', { kind: 'reaction', reaction: 'fire' })
+  const sent = JSON.stringify(window.gtag.mock.calls)
+  expect(sent).not.toMatch(/mike|ABC123|6f1c1a52/)
+})
+
+test("a round that isn't available: Log in and Join Dogleg free", async () => {
+  supabase.rpc.mockResolvedValue({ data: null, error: null })
+  const { unmount } = renderAt('/rounds/NOPE99')
+  fireEvent.click(await screen.findByRole('button', { name: 'Log in' }))
+  expect(loginState()).toEqual({ mode: 'signin', from: '/rounds/NOPE99' })
+  unmount()
+
+  renderAt('/rounds/NOPE99')
+  fireEvent.click(await screen.findByRole('button', { name: 'Join Dogleg free' }))
+  expect(loginState()).toEqual({ mode: 'signup', from: '/rounds/NOPE99' })
+
+  expect(ctaEvents()).toEqual([
+    { page: 'round', cta: 'unavailable_signin' },
+    { page: 'round', cta: 'unavailable_signup' },
+  ])
+})

@@ -7,6 +7,7 @@ import { statsService } from '../services/statsService'
 import { followService } from '../services/followService'
 import { getFeedSettings, subscribeToFeedSettings } from '../services/feedSettingsService'
 import { markInviteShared } from './GettingStartedCard'
+import { trackEvent } from '../utils/track'
 
 // Where the Feed puts the Getting started card, and when it tells the card
 // to re-read its progress. The card itself is a stand-in here (its own
@@ -27,6 +28,7 @@ jest.mock('./GettingStartedCard', () => ({
   markInviteShared: jest.fn(),
 }))
 jest.mock('./EmptyFeedSuggestions', () => () => null)
+jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 // (RoundCard has its own tests; this stand-in just offers a comment)
 jest.mock('./RoundCard', () => ({ round, onAddComment }) => (
   <article>
@@ -121,6 +123,9 @@ test('an empty Feed shows the card too, and sharing the invite there counts', as
   fireEvent.click(screen.getByRole('button', { name: 'Invite friends' }))
   expect(markInviteShared).toHaveBeenCalledWith('me')
   expect(card()).toHaveTextContent('refresh 1')
+  // ...and Google Analytics hears of it, like the other Invite buttons
+  // (the stand-in button reports a copied link)
+  expect(trackEvent).toHaveBeenCalledWith('invite_share', { from: 'feed_empty', method: 'copy' })
 })
 
 test('posting a comment tells the card to re-read', async () => {

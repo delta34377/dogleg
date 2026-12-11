@@ -675,9 +675,10 @@ const Feed = forwardRef(({ active = true }, ref) => {
             <InviteButton
               variant="secondary"
               channel="feed"
-              onShared={() => {
+              onShared={(method) => {
                 markInviteShared(user?.id)
                 refreshChecklist()
+                trackEvent('invite_share', { from: 'feed_empty', method })
               }}
             />
           </div>

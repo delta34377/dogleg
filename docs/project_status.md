@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-07
+Last updated: 2026-12-11
 
 ## Where things stand
 
@@ -12,6 +12,39 @@ Last updated: 2026-12-07
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
+- **Ads, traffic and invites, reviewed 2026-12-11:** the numbers are in
+  `docs/google_ads.md` (The live campaign: "Results", "Traffic" and
+  "After sign-up"). In short: Google Search brings every new golfer, at
+  $20.69 a sign-up in December, almost all through `/handicap`. They
+  enter rounds, but nobody follows anyone or has joined by invite, and
+  few come back. The same day:
+  - the welcome screen's "Dogleg picks" became the founder's account, so
+    it is the first golfer offered (ticked) to follow. Change it at
+    `/admin/growth`;
+  - the ads thread paused two "how to" keywords and confirmed the
+    "Strava for Golf" ad lost its test;
+  - the notes for PR #30-#33 reached the ads thread.
+- **Sign-up funnel events and four Invite buttons (built 2026-12-11, not
+  live yet):** on branch `claude/sweet-lovelace-pws6tg`; live once it is
+  merged.
+  - **Why.** The 2026-12-11 review saw 0 invites in Google Analytics (four
+    of the Invite buttons sent nothing) and had no data on where visitors
+    stop on the way to an account.
+  - **What.** Five Google Analytics events, one per sign-up step:
+    `landing_cta` (which sign-up or sign-in button on a public page),
+    `auth_view` (the `/login` screen shows a form), `signup_submit` (a
+    sign-up is sent, by email or with Google), `email_confirmed` (an email
+    sign-up's address is confirmed, by the code or the link) and
+    `username_set` (a new Google account picks its username; email
+    sign-ups choose theirs in the form, so they never send it). The
+    Invite buttons on Profile, Find golfers, the year in review and the
+    empty Feed now send `invite_share`, like the others. What each event
+    and its details mean: `docs/google_ads.md` (Tracking, and "App changes
+    that touch ads") and `frontend/src/utils/signupFunnel.js`.
+  - **What stays the same.** Nothing a golfer sees. No address or route,
+    `gclid`, the Google tag, the Sign-up conversion (`trackSignUpIfNew`) or
+    the First round conversion changes. No names, emails, usernames or ids
+    are sent.
 - **The sign-up screen, fixed in five places (live since 2026-12-07,
   PR #33):** the founder asked for the sign-up screen to be fixed, and on
   2026-12-07, after being shown the Google line, said to go ahead and
@@ -194,11 +227,10 @@ Last updated: 2026-12-07
          when a minute is not enough. If it is shorter, the app still
          waits a minute before asking; no harm.
        - Authentication → Emails → "Confirm signup": the `{{ .Token }}`
-         line, open since 2026-12-03
-         ([below](#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03)).
-         Without it every confirmation email, the first and any sent
-         again, carries only the link, and the code box cannot be used.
-         Everything else works.
+         line ([below](#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03)).
+         **Done:** checked in the dashboard on 2026-12-11 (by the
+         founder's Duet assistant): the template already has the "Or type
+         this code" line, and Email OTP Length is 6. Nothing was changed.
        - Authentication → URL Configuration → Redirect URLs: check that
          the pages sign-ups come back to are listed, for example
          `https://www.dogleg.io/recent-rounds` for calculator sign-ups,

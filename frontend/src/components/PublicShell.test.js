@@ -9,6 +9,10 @@ import { trackEvent } from '../utils/track'
 // York's calendar, InvitePage.js), where it goes the way of Make my film:
 // sign-up, then "Add rounds you played in {year}" (/recent-rounds?from=recap).
 // (The whole trip through the real app: InvitePage.recap.test.js.)
+// Each tap also sends the sign-up funnel's landing_cta (utils/signupFunnel.js):
+// which button, and a short word for the kind of page, never the address.
+// Except "Sign up free" on the film landing, which already had its own start
+// event (Make my film's recap_landing_start) and sends that alone.
 
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 
@@ -73,9 +77,10 @@ describe('on the film landing (/j/<username>/r in the season)', () => {
   test('Sign up free opens sign-up, then "Add rounds you played in 2026", like Make my film', () => {
     renderAt('/j/alex_fairway/r')
     expect(tap('Sign up free')).toEqual({ path: '/login', state: FILM_SIGNUP })
-    // The same start as Make my film (the year only)
-    expect(trackEvent).toHaveBeenCalledTimes(1)
-    expect(trackEvent).toHaveBeenCalledWith('recap_landing_start', { year: 2026 })
+    // The same start as Make my film (the year only) and, like Make my
+    // film, no landing_cta: one start event per tap, so a tap is never
+    // counted twice
+    expect(trackEvent.mock.calls).toEqual([['recap_landing_start', { year: 2026 }]])
   })
 
   test('the same with a capital R, an encoded username, or a query on the link (e.g. gclid)', () => {
@@ -84,6 +89,8 @@ describe('on the film landing (/j/<username>/r in the season)', () => {
       expect(tap('Sign up free')).toEqual({ path: '/login', state: FILM_SIGNUP })
       unmount()
     }
+    expect(trackEvent).toHaveBeenCalledTimes(3)
+    expect(trackEvent).not.toHaveBeenCalledWith('landing_cta', expect.anything())
   })
 
   test("in January it is last year's film", () => {
@@ -105,7 +112,8 @@ describe('on the film landing (/j/<username>/r in the season)', () => {
   test('Log in is unchanged: sign-in, back to the link (AuthScreen then goes the invite way)', () => {
     renderAt('/j/alex_fairway/r')
     expect(tap('Log in')).toEqual({ path: '/login', state: { mode: 'signin', from: '/j/alex_fairway/r' } })
-    expect(trackEvent).not.toHaveBeenCalled()
+    // Only the header's landing_cta: no recap_landing_start
+    expect(trackEvent.mock.calls).toEqual([['landing_cta', { page: 'recap', cta: 'header_signin' }]])
   })
 })
 
@@ -120,23 +128,61 @@ describe('everywhere else Sign up free is unchanged', () => {
     for (const day of ['2026-11-30T20:59:59', '2027-01-15T21:00:00', '2026-07-04T12:00:00']) {
       setToday(day)
       expectPlainSignUp('/j/alex_fairway/r')
+      // an ordinary invite page out of season
+      expect(trackEvent).toHaveBeenLastCalledWith('landing_cta', { page: 'invite', cta: 'header_signup' })
     }
-    expect(trackEvent).not.toHaveBeenCalled()
+    expect(trackEvent).not.toHaveBeenCalledWith('recap_landing_start', expect.anything())
   })
 
   test('other invite links, a username the app would never have, and the other public pages, in the season', () => {
-    for (const path of [
-      '/j/alex_fairway/c',
-      '/j/alex_fairway/zz',
-      '/j/%3Cscript%3E/r',
-      '/join/alex_fairway',
-      '/join/alex_fairway?ch=recap',
-      '/rounds/AB12CD?via=alex_fairway&ch=share',
-      '/handicap?gclid=abc123',
-      '/c/k7fx9mqa2bcd',
+    for (const [path, page] of [
+      ['/j/alex_fairway/c', 'invite'],
+      ['/j/alex_fairway/zz', 'invite'],
+      ['/j/%3Cscript%3E/r', 'invite'],
+      ['/join/alex_fairway', 'invite'],
+      ['/join/alex_fairway?ch=recap', 'invite'],
+      ['/rounds/AB12CD?via=alex_fairway&ch=share', 'round'],
+      ['/handicap?gclid=abc123', 'handicap'],
+      ['/c/k7fx9mqa2bcd', 'claim'],
     ]) {
       expectPlainSignUp(path)
+      expect(trackEvent).toHaveBeenLastCalledWith('landing_cta', { page, cta: 'header_signup' })
     }
-    expect(trackEvent).not.toHaveBeenCalled()
+    expect(trackEvent).not.toHaveBeenCalledWith('recap_landing_start', expect.anything())
+  })
+})
+
+describe("the sign-up funnel's landing_cta", () => {
+  test('Log in says which page it was tapped on, and still goes where it went', () => {
+    for (const [path, page] of [
+      ['/rounds/AB12CD?via=alex_fairway&ch=share', 'round'],
+      ['/join/alex_fairway', 'invite'],
+      ['/j/alex_fairway/c', 'invite'],
+      ['/handicap?gclid=abc123', 'handicap'],
+      ['/c/k7fx9mqa2bcd', 'claim'],
+    ]) {
+      trackEvent.mockClear()
+      const { unmount } = renderAt(path)
+      expect(tap('Log in')).toEqual({ path: '/login', state: { mode: 'signin', from: path } })
+      expect(trackEvent.mock.calls).toEqual([['landing_cta', { page, cta: 'header_signin' }]])
+      unmount()
+    }
+  })
+
+  test('one event per tap, and never the address, a username, a claim token or a gclid', () => {
+    for (const path of ['/rounds/AB12CD?via=alex_fairway&ch=share', '/j/alex_fairway/r', '/c/k7fx9mqa2bcd', '/handicap?gclid=abc123']) {
+      for (const name of ['Log in', 'Sign up free']) {
+        const { unmount } = renderAt(path)
+        tap(name)
+        unmount()
+      }
+    }
+    // 8 taps, 8 events: a landing_cta for each, except Sign up free on the
+    // film landing, which sends Make my film's recap_landing_start instead
+    expect(trackEvent).toHaveBeenCalledTimes(8)
+    expect(trackEvent.mock.calls.filter(([name]) => name === 'landing_cta')).toHaveLength(7)
+    expect(trackEvent.mock.calls.filter(([name]) => name === 'recap_landing_start')).toEqual([['recap_landing_start', { year: 2026 }]])
+    const sent = JSON.stringify(trackEvent.mock.calls)
+    expect(sent).not.toMatch(/alex|AB12CD|k7fx9mqa2bcd|abc123|\//)
   })
 })

@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom'
 import SearchUsers from './SearchUsers'
 import { searchService } from '../services/searchService'
 import { followService } from '../services/followService'
+import { trackEvent } from '../utils/track'
 
 jest.mock('../services/searchService', () => ({
   searchService: {
@@ -20,10 +21,12 @@ jest.mock('../services/followService', () => ({
 jest.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me' } }),
 }))
-// A stand-in that shows which channel its invite link would carry
-jest.mock('../components/InviteButton', () => ({ channel }) => (
-  <button type="button" data-channel={channel}>Invite friends</button>
+// A stand-in that shows which channel its invite link would carry (a tap
+// reports the link as shared)
+jest.mock('../components/InviteButton', () => ({ channel, onShared }) => (
+  <button type="button" data-channel={channel} onClick={() => onShared?.('share')}>Invite friends</button>
 ))
+jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 
 const PAT = { id: 'pat', username: 'pat', full_name: 'Pat Putter', avatar_url: null, bio: null, location: 'Austin, TX', reason: 'Plays Pebble Beach Golf Links' }
 const FAN = { id: 'fan', username: 'fan', full_name: 'Fan Golfer', avatar_url: null, bio: null, location: null, reason: 'Follows you' }
@@ -110,6 +113,15 @@ test('its invite link says it came from Find golfers (?ch=search)', async () => 
   renderPage()
   expect(await screen.findByText('No golfers to suggest yet')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Invite friends' })).toHaveAttribute('data-channel', 'search')
+})
+
+test("sharing it sends invite_share (from 'search', and how it went out)", async () => {
+  searchService.getSuggestedUsers.mockResolvedValue({ data: [], error: null })
+  renderPage()
+  expect(await screen.findByText('No golfers to suggest yet')).toBeInTheDocument()
+  expect(trackEvent).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Invite friends' }))
+  expect(trackEvent.mock.calls).toEqual([['invite_share', { from: 'search', method: 'share' }]])
 })
 
 test('when the suggestions cannot be loaded it says so and can try again', async () => {

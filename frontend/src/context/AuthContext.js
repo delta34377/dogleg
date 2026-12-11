@@ -5,6 +5,7 @@ import { getSafeRedirectPath, clearRedirectAfterLogin } from '../utils/safeRedir
 import { clearPendingAction, disarmPendingAction } from '../utils/pendingAction'
 import { clearPendingClaim, disarmPendingClaim } from '../utils/pendingClaim'
 import { trackSignUpIfNew } from '../utils/adsConversion'
+import { trackEmailConfirmedIfNew } from '../utils/signupFunnel'
 import { growthService } from '../services/growthService'
 import { signupTrackingMetadata, sendSignupAttribution } from '../utils/firstVisit'
 import { CARRY_METADATA_KEY, carryOverSignupData, clearCarryOver, staleCarryMetadata } from '../utils/handicapRounds'
@@ -261,6 +262,17 @@ export const AuthProvider = ({ children }) => {
   // profiles row, because the live database can make that row itself.
   useEffect(() => {
     if (user) trackSignUpIfNew(user)
+  }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The sign-up funnel's email_confirmed for the link in the "Confirm
+  // signup" email (utils/signupFunnel.js): a new email account (the same
+  // one-day test as the Sign-up conversion above) signs in with its address
+  // confirmed. Once per account per browser; never for Google accounts, and
+  // not for the sign-in the check-your-email panel's code causes (the panel
+  // counts that one itself, as 'code'). Observe only: the Sign-up
+  // conversion above is untouched.
+  useEffect(() => {
+    if (user) trackEmailConfirmedIfNew(user)
   }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The sign-up form's newsletter box is saved with the account; once the

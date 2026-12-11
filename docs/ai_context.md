@@ -2230,7 +2230,12 @@ scratch folder.
   `analyticsService.js` was never imported and has been deleted. Product
   events go to Google Analytics through `trackEvent` (`src/utils/track.js`):
   e.g. `welcome_start`, `welcome_follow`, `welcome_done`, `invite_share`
-  (`from`: welcome, getting_started, weekly_card, share, postround),
+  (`from`: welcome, getting_started, weekly_card, share, postround, and
+  since 2026-12-11 profile, search, recap and feed_empty with `method`:
+  share or copy), the sign-up funnel's `landing_cta` (`page`, `cta`),
+  `auth_view` (`form`, `from`), `signup_submit` (`method`, `from`),
+  `email_confirmed` (`method`) and `username_set` (`method`)
+  (`src/utils/signupFunnel.js`, docs/google_ads.md),
   `partners_saved`, `round_intent_saved`,
   `round_intent_sent`, `share_group_chat`, and the Weekly Card's
   `card_sheet_open` (`from`: `chip` or `feed`), `card_this_week_hide`,

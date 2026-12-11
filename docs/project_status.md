@@ -24,9 +24,8 @@ Last updated: 2026-12-11
   - the ads thread paused two "how to" keywords and confirmed the
     "Strava for Golf" ad lost its test;
   - the notes for PR #30-#33 reached the ads thread.
-- **Sign-up funnel events and four Invite buttons (built 2026-12-11, not
-  live yet):** on branch `claude/sweet-lovelace-pws6tg`; live once it is
-  merged.
+- **Sign-up funnel events and four Invite buttons (live 2026-12-11,
+  PR #34):** merged at the founder's yes the same day.
   - **Why.** The 2026-12-11 review saw 0 invites in Google Analytics (four
     of the Invite buttons sent nothing) and had no data on where visitors
     stop on the way to an account.

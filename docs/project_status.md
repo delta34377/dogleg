@@ -12,6 +12,18 @@ Last updated: 2026-12-11
   - the handicap calculator (`/handicap`) and "Add your recent rounds".
 - **SQL:** the founder pasted all of it, up to and including
   `handicap_page.sql`, on 2026-11-30.
+- **Ads, traffic and invites, reviewed 2026-12-11:** the numbers are in
+  `docs/google_ads.md` (The live campaign: "Results", "Traffic" and
+  "After sign-up"). In short: Google Search brings every new golfer, at
+  $20.69 a sign-up in December, almost all through `/handicap`. They
+  enter rounds, but nobody follows anyone or has joined by invite, and
+  few come back. The same day:
+  - the welcome screen's "Dogleg picks" became the founder's account, so
+    it is the first golfer offered (ticked) to follow. Change it at
+    `/admin/growth`;
+  - the ads thread paused two "how to" keywords and confirmed the
+    "Strava for Golf" ad lost its test;
+  - the notes for PR #30-#33 reached the ads thread.
 - **Sign-up funnel events and four Invite buttons (built 2026-12-11, not
   live yet):** on branch `claude/sweet-lovelace-pws6tg`; live once it is
   merged.
@@ -215,11 +227,10 @@ Last updated: 2026-12-11
          when a minute is not enough. If it is shorter, the app still
          waits a minute before asking; no harm.
        - Authentication → Emails → "Confirm signup": the `{{ .Token }}`
-         line, open since 2026-12-03
-         ([below](#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03)).
-         Without it every confirmation email, the first and any sent
-         again, carries only the link, and the code box cannot be used.
-         Everything else works.
+         line ([below](#loop-2-and-the-share-picture-2026-12-02-live-since-2026-12-03)).
+         **Done:** checked in the dashboard on 2026-12-11 (by the
+         founder's Duet assistant): the template already has the "Or type
+         this code" line, and Email OTP Length is 6. Nothing was changed.
        - Authentication → URL Configuration → Redirect URLs: check that
          the pages sign-ups come back to are listed, for example
          `https://www.dogleg.io/recent-rounds` for calculator sign-ups,

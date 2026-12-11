@@ -633,7 +633,11 @@ function SingleRound() {
 
   // AuthScreen opens on the right form and brings the visitor back here.
   // A tap from this visit is (saved again and) sent once they're in.
-  const goToLogin = (mode) => {
+  // `cta` says which button it was, for the sign-up funnel's landing_cta
+  // (utils/signupFunnel.js): join_* under the round, sheet_* in the sheet
+  // after a reaction or comment, unavailable_* when the round can't be shown.
+  const goToLogin = (mode, cta) => {
+    trackEvent('landing_cta', { page: 'round', cta })
     if (lastIntentRef.current) storePendingAction(lastIntentRef.current)
     navigate('/login', { state: { mode, from: location.pathname } })
   }
@@ -685,14 +689,14 @@ function SingleRound() {
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <button
                 type="button"
-                onClick={() => goToLogin('signin')}
+                onClick={() => goToLogin('signin', 'unavailable_signin')}
                 className="px-6 py-2.5 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700"
               >
                 Log in
               </button>
               <button
                 type="button"
-                onClick={() => goToLogin('signup')}
+                onClick={() => goToLogin('signup', 'unavailable_signup')}
                 className="px-6 py-2.5 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
               >
                 Join Dogleg free
@@ -751,14 +755,14 @@ function SingleRound() {
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <button
               type="button"
-              onClick={() => goToLogin('signup')}
+              onClick={() => goToLogin('signup', 'join_signup')}
               className="px-6 py-3 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700"
             >
               Join Dogleg to react and comment
             </button>
             <button
               type="button"
-              onClick={() => goToLogin('signin')}
+              onClick={() => goToLogin('signin', 'join_signin')}
               className="px-6 py-3 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
             >
               Log in
@@ -778,8 +782,8 @@ function SingleRound() {
           <JoinToSendSheet
             action={joinSheet.action}
             saved={joinSheet.saved}
-            onJoin={() => goToLogin('signup')}
-            onLogIn={() => goToLogin('signin')}
+            onJoin={() => goToLogin('signup', 'sheet_signup')}
+            onLogIn={() => goToLogin('signin', 'sheet_signin')}
             onClose={closeJoinSheet}
           />
         )}

@@ -1,6 +1,8 @@
 import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
 import { filmLandingYear, startFilmSignUp } from './InvitePage'
 import { newYorkDay } from '../services/recapService'
+import { trackEvent } from '../utils/track'
+import { publicPageKey } from '../utils/signupFunnel'
 
 // The username and code of a /j/<username>/<code> address, decoded as the
 // router decodes them for the page (InvitePage), or null on any other page
@@ -34,10 +36,28 @@ function PublicShell({ children }) {
     navigate('/login', { state: { mode, from: location.pathname + location.search } })
   }
 
-  const signUp = () => {
-    // (Judged at the tap, on the landing's calendar: New York's)
+  // The year film's landing year when this page is that landing, or null.
+  // (Judged at the tap, on the landing's calendar: New York's)
+  const filmYearNow = () => {
     const invite = shortInviteParams(location.pathname)
-    const filmYear = invite ? filmLandingYear({ ...invite, signedIn: false, day: newYorkDay(new Date()) }) : null
+    return invite ? filmLandingYear({ ...invite, signedIn: false, day: newYorkDay(new Date()) }) : null
+  }
+
+  // The sign-up funnel's landing_cta (utils/signupFunnel.js): which header
+  // button, on which kind of page ('round', 'invite', 'recap' for the film
+  // landing, 'claim', 'handicap'). A short word, never the address.
+  const trackHeaderTap = (cta, filmYear) => {
+    trackEvent('landing_cta', { page: publicPageKey(location.pathname, filmYear !== null), cta })
+  }
+
+  const signIn = () => {
+    trackHeaderTap('header_signin', filmYearNow())
+    goToLogin('signin')
+  }
+
+  const signUp = () => {
+    const filmYear = filmYearNow()
+    trackHeaderTap('header_signup', filmYear)
     if (filmYear !== null) startFilmSignUp(navigate, filmYear)
     else goToLogin('signup')
   }
@@ -56,7 +76,7 @@ function PublicShell({ children }) {
             <div className="flex items-center gap-2 flex-shrink-0">
               <button
                 type="button"
-                onClick={() => goToLogin('signin')}
+                onClick={signIn}
                 className="px-3 py-1.5 text-sm font-medium text-gray-700 rounded-lg hover:bg-gray-100"
               >
                 Log in

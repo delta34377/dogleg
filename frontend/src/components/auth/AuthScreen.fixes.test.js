@@ -535,6 +535,8 @@ describe('"Didn\'t get it? Send it again" on the check-your-email panel', () => 
     expect(follows(resendButton(), screen.getByRole('button', { name: 'Wrong email? Start again' }))).toBe(true)
     expect(resendButton()).toHaveClass('min-h-[44px]')
     expect(screen.queryByText(ASKED)).not.toBeInTheDocument()
+    // (the sign-up itself sent the sign-up funnel's auth_view and signup_submit)
+    const trackedBefore = trackEvent.mock.calls.length
 
     fireEvent.click(resendButton())
     // the line that is true whether or not an email went out (the sign-in
@@ -549,7 +551,7 @@ describe('"Didn\'t get it? Send it again" on the check-your-email panel', () => 
     expect(screen.getByRole('textbox', { name: LABEL })).toBeInTheDocument()
     expect(resendButton()).toBeEnabled()
     // no new tracking, and the email is never stored
-    expect(trackEvent).not.toHaveBeenCalled()
+    expect(trackEvent.mock.calls.slice(trackedBefore)).toEqual([])
     expect(JSON.stringify({ ...localStorage })).not.toContain('jake@example.com')
     expect(JSON.stringify({ ...sessionStorage })).not.toContain('jake@example.com')
   })

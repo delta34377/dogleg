@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { reactionEmojis } from '../utils/constants'
+import { trackEvent } from '../utils/track'
 
 // Mock round data for the feature showcase (front 9 + back 9)
 const demoPars = [4, 5, 4, 3, 4, 4, 5, 3, 4, 4, 4, 5, 3, 4, 4, 3, 5, 4]
@@ -341,8 +342,18 @@ function LandingPage() {
   const trackRef = useRef(null)
   const [activeSlide, setActiveSlide] = useState(0)
 
-  const goToSignUp = () => navigate('/login', { state: { mode: 'signup' } })
-  const goToSignIn = () => navigate('/login')
+  // Each button says which one it is (cta) for the sign-up funnel's
+  // landing_cta (utils/signupFunnel.js): header_signin, header_signup,
+  // hero_signup, hero_signin and footer_signup (the green box at the
+  // bottom). Where each goes is unchanged.
+  const goToSignUp = (cta) => {
+    trackEvent('landing_cta', { page: 'home', cta })
+    navigate('/login', { state: { mode: 'signup' } })
+  }
+  const goToSignIn = (cta) => {
+    trackEvent('landing_cta', { page: 'home', cta })
+    navigate('/login')
+  }
 
   const features = [
     {
@@ -401,13 +412,13 @@ function LandingPage() {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={goToSignIn}
+              onClick={() => goToSignIn('header_signin')}
               className="px-3 py-2 text-sm font-medium text-gray-700 hover:text-gray-900"
             >
               Sign In
             </button>
             <button
-              onClick={goToSignUp}
+              onClick={() => goToSignUp('header_signup')}
               className="px-4 py-2 bg-green-600 text-white text-sm font-semibold rounded-lg hover:bg-green-700"
             >
               Get Started
@@ -434,7 +445,7 @@ function LandingPage() {
           </p>
           <div className="mt-5 flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
-              onClick={goToSignUp}
+              onClick={() => goToSignUp('hero_signup')}
               className="w-full sm:w-auto px-8 py-3 bg-green-600 text-white rounded-lg font-semibold text-base hover:bg-green-700 shadow-sm"
             >
               Create Free Account
@@ -442,7 +453,7 @@ function LandingPage() {
           </div>
           <p className="mt-3 text-sm text-gray-500">
             Already on Dogleg?{' '}
-            <button onClick={goToSignIn} className="font-semibold text-green-600 hover:text-green-700">
+            <button onClick={() => goToSignIn('hero_signin')} className="font-semibold text-green-600 hover:text-green-700">
               Sign in
             </button>
           </p>
@@ -512,7 +523,7 @@ function LandingPage() {
             Post your first round and the stats start compounding — free, forever.
           </p>
           <button
-            onClick={goToSignUp}
+            onClick={() => goToSignUp('footer_signup')}
             className="mt-6 px-8 py-3 bg-white text-green-700 rounded-lg font-semibold hover:bg-green-50"
           >
             Create Free Account

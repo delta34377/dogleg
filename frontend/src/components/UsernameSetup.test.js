@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router-dom'
 import UsernameSetup from './UsernameSetup'
 import { supabase } from '../services/supabase'
 import { growthService } from '../services/growthService'
+import { trackEvent } from '../utils/track'
+import { resetSignupFunnelForTests } from '../utils/signupFunnel'
 
 // Picking a username (new Google sign-ups), and the newsletter box they get
 // here instead of on the sign-up form. The app ships before
@@ -26,6 +28,7 @@ jest.mock('../services/supabase', () => {
 jest.mock('../services/growthService', () => ({
   growthService: { setNewsletterOptIn: jest.fn() },
 }))
+jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 
 const NOT_INSTALLED = { message: 'Could not find the function public.set_newsletter_opt_in', code: 'PGRST202', missing: true }
 
@@ -89,4 +92,55 @@ test('email sign-ups already answered on the sign-up form: no box here', () => {
   mockAuth.user = { ...mockAuth.user, user_metadata: { wants_newsletter: false } }
   renderSetup()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+})
+
+// The sign-up funnel's username_set (utils/signupFunnel.js): a new Google
+// account saved its username. Once per account, the sign-in method only.
+describe('username_set', () => {
+  const GOOGLE = { provider: 'google', providers: ['google'] }
+  const usernameEvents = () => trackEvent.mock.calls.filter(([name]) => name === 'username_set').map(([, params]) => params)
+
+  beforeEach(() => {
+    localStorage.clear()
+    resetSignupFunnelForTests()
+    mockAuth.user = { ...mockAuth.user, app_metadata: GOOGLE }
+  })
+
+  test('a Google account saves its username: sent once, with the method only', async () => {
+    renderSetup()
+    submit()
+    await waitFor(() => expect(mockAuth.loadProfile).toHaveBeenCalledWith('me'))
+    expect(usernameEvents()).toEqual([{ method: 'google' }])
+    // never the username, name, email or id
+    expect(JSON.stringify(trackEvent.mock.calls)).not.toMatch(/patgreen|Pat|pat@example|"me"/)
+  })
+
+  test('a username already taken is not a save: sent only once one is saved', async () => {
+    supabase.__query.maybeSingle.mockResolvedValueOnce({ data: { id: 'someone-else' }, error: null })
+    renderSetup()
+    submit()
+    expect(await screen.findByText('This username is already taken. Please choose another.')).toBeInTheDocument()
+    expect(usernameEvents()).toEqual([])
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'pat_green_2' } })
+    submit()
+    await waitFor(() => expect(mockAuth.loadProfile).toHaveBeenCalled())
+    expect(usernameEvents()).toEqual([{ method: 'google' }])
+  })
+
+  test('the save failing sends nothing', async () => {
+    mockAuth.updateProfile.mockResolvedValue({ data: null, error: { code: '23505' } })
+    renderSetup()
+    submit()
+    expect(await screen.findByText('This username is already taken. Please choose another.')).toBeInTheDocument()
+    expect(usernameEvents()).toEqual([])
+  })
+
+  test('an email account on this step (its name was taken at sign-up) never sends it', async () => {
+    mockAuth.user = { ...mockAuth.user, app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: { wants_newsletter: false } }
+    renderSetup()
+    submit()
+    await waitFor(() => expect(mockAuth.loadProfile).toHaveBeenCalled())
+    expect(usernameEvents()).toEqual([])
+  })
 })

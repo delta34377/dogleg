@@ -340,7 +340,12 @@ function HandicapPage() {
           {!user && (
             <button
               type="button"
-              onClick={() => signUp('/')}
+              onClick={() => {
+                // The sign-up funnel's landing_cta (utils/signupFunnel.js).
+                // (The calculator's Save keeps handicap_save_click instead.)
+                trackEvent('landing_cta', { page: 'handicap', cta: 'coming_soon_signup' })
+                signUp('/')
+              }}
               className="mt-4 min-h-[48px] px-6 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700"
             >
               Create a free account

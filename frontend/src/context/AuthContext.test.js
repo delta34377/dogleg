@@ -7,6 +7,12 @@ import { FIRST_VISIT_KEY, resetFirstVisitForTests } from '../utils/firstVisit'
 import { CARRY_KEY } from '../utils/handicapRounds'
 import { storePendingClaim, readPendingClaim, armPendingClaim, peekPendingClaimArmed } from '../utils/pendingClaim'
 import { setClaimsInstalled } from '../utils/claimsInstalled'
+import {
+  resetSignupFunnelForTests,
+  startSignupCodeCheck,
+  endSignupCodeCheck,
+  trackEmailConfirmed,
+} from '../utils/signupFunnel'
 
 // The real Supabase client needs environment settings. This stand-in covers
 // what AuthProvider calls when a new user signs in for the first time: the
@@ -465,5 +471,113 @@ describe('resendSignupEmail', () => {
     await act(async () => { second = await auth().resendSignupEmail(undefined) })
     expect(first.error).toBe(tooSoon)
     expect(second).toEqual({ data: null, error: offline })
+  })
+})
+
+// ---- The sign-up funnel's email_confirmed for the link in the email (utils/signupFunnel.js) ----
+// Observe only: the Sign-up conversion (trackSignUpIfNew) is sent exactly as
+// before, once per new account.
+describe("the sign-up funnel's email_confirmed", () => {
+  function grabAuth() {
+    let auth
+    function Grab() {
+      auth = useAuth()
+      return null
+    }
+    render(<AuthProvider><Grab /></AuthProvider>)
+    return () => auth
+  }
+  const confirmedEvents = () => window.gtag.mock.calls
+    .filter(([kind, name]) => kind === 'event' && name === 'email_confirmed')
+    .map(([, , params]) => params)
+  const signUpEvents = () => window.gtag.mock.calls.filter(([, name]) => name === 'sign_up')
+  const newAccount = (provider, overrides = {}) => ({
+    ...authUser,
+    id: `${provider}-user`,
+    email: 'jake@example.com',
+    created_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
+    email_confirmed_at: new Date().toISOString(),
+    app_metadata: { provider, providers: [provider] },
+    ...overrides,
+  })
+  const signedInAs = (user) => {
+    supabase.auth.getSession.mockResolvedValue({ data: { session: { user, expires_at: null } } })
+  }
+
+  beforeEach(() => {
+    resetSignupFunnelForTests()
+    window.gtag = jest.fn()
+  })
+
+  afterEach(() => {
+    delete window.gtag
+  })
+
+  it("a new email account opened by the email's link: sent once, as 'link', with nothing else", async () => {
+    signedInAs(newAccount('email'))
+    const auth = grabAuth()
+    await waitFor(() => expect(confirmedEvents()).toEqual([{ method: 'link' }]))
+    expect(auth().user.id).toBe('email-user')
+    // the Sign-up conversion as before: once
+    expect(signUpEvents()).toHaveLength(1)
+    // the id is kept in this browser only, never sent
+    expect(localStorage.getItem('dogleg_email_confirmed_sent:email-user')).toBe('1')
+    expect(JSON.stringify(confirmedEvents())).not.toMatch(/email-user|jake/)
+  })
+
+  it('a reload, or another tab, on this browser: not sent again', async () => {
+    signedInAs(newAccount('email'))
+    const { unmount } = render(<AuthProvider><ShowProfile /></AuthProvider>)
+    await waitFor(() => expect(confirmedEvents()).toHaveLength(1))
+    unmount()
+    resetSignupFunnelForTests() // a new page load
+    render(<AuthProvider><ShowProfile /></AuthProvider>)
+    await screen.findByText('profile for alex_fairway')
+    expect(confirmedEvents()).toHaveLength(1)
+  })
+
+  it('never for a Google account, or an email account more than a day old', async () => {
+    signedInAs(newAccount('google'))
+    const { unmount } = render(<AuthProvider><ShowProfile /></AuthProvider>)
+    await screen.findByText('profile for alex_fairway')
+    // (the Google account is a new sign-up: the conversion still goes)
+    expect(signUpEvents()).toHaveLength(1)
+    unmount()
+
+    signedInAs(newAccount('email', { created_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString() }))
+    render(<AuthProvider><ShowProfile /></AuthProvider>)
+    await screen.findByText('profile for alex_fairway')
+    expect(confirmedEvents()).toEqual([])
+  })
+
+  it("the sign-in a code on the check-your-email panel causes is the code's, not the link's", async () => {
+    const user = newAccount('email')
+    let listener
+    supabase.auth.getSession.mockResolvedValue({ data: { session: null } })
+    supabase.auth.onAuthStateChange.mockImplementation((callback) => {
+      listener = callback
+      return { data: { subscription: { unsubscribe: jest.fn() } } }
+    })
+    // What Supabase does: the SIGNED_IN event is sent before verifyOtp answers
+    supabase.auth.verifyOtp.mockImplementation(async () => {
+      const session = { user, access_token: 't', expires_at: null }
+      await listener('SIGNED_IN', session)
+      return { data: { user, session }, error: null }
+    })
+    const auth = grabAuth()
+    await waitFor(() => expect(auth()).toBeTruthy())
+
+    // What the panel does (AuthScreen.js, handleSignupCode)
+    startSignupCodeCheck()
+    let reply
+    await act(async () => { reply = await auth().verifySignupCode('jake@example.com', '123456') })
+    await waitFor(() => expect(auth().user).toEqual(user))
+    // the app heard of the sign-in while the panel was still waiting
+    expect(confirmedEvents()).toEqual([])
+    trackEmailConfirmed(reply.data.user.id, 'code')
+    endSignupCodeCheck()
+
+    expect(confirmedEvents()).toEqual([{ method: 'code' }])
+    expect(signUpEvents()).toHaveLength(1)
   })
 })

@@ -1,8 +1,9 @@
-import { render, screen, within, act } from '@testing-library/react'
+import { render, screen, within, act, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import Profile from './Profile'
 import { cardService } from '../services/cardService'
 import { MINUS } from '../utils/weeklyCard'
+import { trackEvent } from '../utils/track'
 
 // The weekly card on your own profile (docs/weekly_card.md): the ring around
 // your avatar, "−4 last week" and the season title under @username, and the
@@ -23,7 +24,11 @@ jest.mock('../services/followService', () => ({
   followService: { getFollowCounts: jest.fn() },
 }))
 jest.mock('./AvatarUpload', () => () => <div data-testid="avatar">avatar</div>)
-jest.mock('./InviteButton', () => ({ channel }) => <button type="button" data-channel={channel}>Invite friends</button>)
+// (a tap on the stand-in reports the link as copied)
+jest.mock('./InviteButton', () => ({ channel, onShared }) => (
+  <button type="button" data-channel={channel} onClick={() => onShared?.('copy')}>Invite friends</button>
+))
+jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 jest.mock('./NewsletterToggle', () => () => null)
 jest.mock('./ReferralBadge', () => () => null)
 
@@ -77,6 +82,13 @@ const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITI
 beforeEach(() => {
   followService.getFollowCounts.mockResolvedValue({ followers: 4, following: 6 })
   cardService.getCardBook.mockResolvedValue(ownBook())
+})
+
+test("your profile's invite button sends invite_share (from 'profile', and how it went out)", async () => {
+  await renderProfile()
+  expect(trackEvent).not.toHaveBeenCalledWith('invite_share', expect.anything())
+  fireEvent.click(screen.getByRole('button', { name: 'Invite friends' }))
+  expect(trackEvent).toHaveBeenCalledWith('invite_share', { from: 'profile', method: 'copy' })
 })
 
 test('reads your own book (no id), and shows the ring, the chip, the title and the book', async () => {

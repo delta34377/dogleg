@@ -14,6 +14,7 @@ import { followService } from '../services/followService'
 import { cardService } from '../services/cardService'
 import { formatHandicap, parseHandicapInput } from '../utils/handicap'
 import { lastWeekChipText, titlePillText } from '../utils/weeklyCard'
+import { trackEvent } from '../utils/track'
 
 // Profile -> Notifications is downloaded only when this page shows it (no
 // other page needs it)
@@ -262,8 +263,14 @@ function Profile() {
             </div>
           </div>
 
-          {/* Share your invite link (www.dogleg.io/join/<username>?ch=profile) */}
-          <InviteButton className="mt-4 sm:max-w-xs" channel="profile" />
+          {/* Share your invite link (www.dogleg.io/join/<username>?ch=profile).
+              invite_share says it was shared or copied from here (method:
+              'share' or 'copy'), like the other Invite buttons */}
+          <InviteButton
+            className="mt-4 sm:max-w-xs"
+            channel="profile"
+            onShared={(method) => trackEvent('invite_share', { from: 'profile', method })}
+          />
           <ReferralBadge own className="mt-2" />
           {/* The year-in-review story; the Feed only has a banner for it in Dec-Jan */}
           <Link to="/recap" className="inline-block mt-2 text-sm font-medium text-green-700 hover:underline">

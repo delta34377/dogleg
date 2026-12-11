@@ -259,7 +259,14 @@ function YearRecap() {
             {`Add rounds you played in ${year}`}
           </Link>
         )}
-        <InviteButton variant="secondary" className="mt-3" label="Invite your golf buddies" channel="recap" />
+        {/* invite_share: shared or copied from here (method: 'share' or 'copy') */}
+        <InviteButton
+          variant="secondary"
+          className="mt-3"
+          label="Invite your golf buddies"
+          channel="recap"
+          onShared={(method) => trackEvent('invite_share', { from: 'recap', method })}
+        />
       </div>
     )
   }

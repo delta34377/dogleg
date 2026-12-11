@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { supabase } from '../services/supabase'
 import { growthService } from '../services/growthService'
 import { NEWSLETTER_LABEL } from '../utils/constants'
+import { trackUsernameSet } from '../utils/signupFunnel'
 
 const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/
 
@@ -101,6 +102,12 @@ function UsernameSetup() {
       if (updateError) {
         throw updateError
       }
+
+      // The sign-up funnel's username_set (utils/signupFunnel.js): the
+      // username is saved. Once per account, with the sign-in method only
+      // ('google'); an email sign-up chose its username in the sign-up form
+      // and never sends it.
+      trackUsernameSet(user)
 
       // Best effort: a failure here must not block choosing a username
       if (askNewsletter && wantsNewsletter) {

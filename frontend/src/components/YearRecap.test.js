@@ -939,6 +939,30 @@ describe('other answers', () => {
     expect(await screen.findByText('Add a round')).toBeInTheDocument()
   })
 
+  test("the invite button there sends invite_share (from 'recap', and how: share or copy)", async () => {
+    supabase.rpc.mockResolvedValue({ data: EMPTY, error: null })
+    setNavigatorShare(jest.fn().mockResolvedValue(undefined), undefined)
+    const { unmount } = renderRecap()
+    fireEvent.click(await screen.findByRole('button', { name: 'Invite your golf buddies' }))
+    await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('invite_share', { from: 'recap', method: 'share' }))
+    expect(navigator.share).toHaveBeenCalledWith({ url: expect.stringContaining('ch=recap') })
+    unmount()
+
+    // No share sheet: the link is copied
+    setNavigatorShare(undefined, undefined)
+    const writeText = jest.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    try {
+      renderRecap()
+      fireEvent.click(await screen.findByRole('button', { name: 'Invite your golf buddies' }))
+      await waitFor(() => expect(trackEvent).toHaveBeenCalledWith('invite_share', { from: 'recap', method: 'copy' }))
+    } finally {
+      delete navigator.clipboard
+    }
+    // never the golfer's username
+    expect(JSON.stringify(trackEvent.mock.calls.filter(([name]) => name === 'invite_share'))).not.toContain('alex_fairway')
+  })
+
   test('no rounds in a year that is over: the next year starts now', async () => {
     supabase.rpc.mockResolvedValue({ data: { ...EMPTY, through: '2026-12-31', complete: true }, error: null })
     renderRecap()

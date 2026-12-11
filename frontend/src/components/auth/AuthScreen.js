@@ -23,6 +23,12 @@ import { claimService } from '../../services/claimService'
 import { claimsKnownInstalled } from '../../utils/claimsInstalled'
 import { newYorkDay, recapYearFor } from '../../services/recapService'
 import { trackEvent } from '../../utils/track'
+import {
+  signupFromKey,
+  startSignupCodeCheck,
+  endSignupCodeCheck,
+  trackEmailConfirmed,
+} from '../../utils/signupFunnel'
 import GoogleTermsNote from './GoogleTermsNote'
 
 // Google's multi-colour "G" (inline so we don't need an icon library)
@@ -160,6 +166,19 @@ function AuthScreen({ onSuccess }) {
   // the invite line isn't shown too
   const inviteIsClaimPoster = !!(cameForClaim && pendingClaim?.poster && pendingInvite?.username
     && pendingInvite.username.toLowerCase() === pendingClaim.poster.toLowerCase())
+  // Where this visitor came from, for the sign-up funnel's auth_view and
+  // signup_submit (utils/signupFunnel.js): 'claim', 'recap' (a friend's
+  // year film), 'round', 'invite', 'handicap' (the calculator's Save goes
+  // on to /recent-rounds, its header buttons back to /handicap), an invite
+  // this browser remembered, or 'direct'. One word, never the address.
+  const funnelFrom = signupFromKey({
+    claim: cameForClaim,
+    film: cameForFilm,
+    round: cameForRound,
+    invite: cameForInvite,
+    handicap: requestedPath === '/recent-rounds' || requestedPath === '/handicap',
+    rememberedInvite: !!pendingInvite,
+  })
   // Google refuses to sign in inside Instagram's, Facebook's, Messenger's,
   // TikTok's and WhatsApp's own browsers (utils/inAppBrowser.js). So there
   // is no "Continue with Google" button there, whichever page the golfer
@@ -388,6 +407,20 @@ function AuthScreen({ onSuccess }) {
     setResendNote(null)
   }, [authMode])
 
+  // The sign-up funnel's auth_view (utils/signupFunnel.js): once when a form
+  // first shows (not while the screen waits for the session check, and not
+  // for a signed-in visitor it sends straight on), and again each time the
+  // visitor switches form (Sign Up, Sign In, Forgot password?). The ref
+  // holds the form last counted, so a re-render never sends it again, nor
+  // does development's StrictMode running this effect twice.
+  const formShown = !authLoading && !user
+  const viewSentRef = useRef(null)
+  useEffect(() => {
+    if (!formShown || viewSentRef.current === authMode) return
+    viewSentRef.current = authMode
+    trackEvent('auth_view', { form: authMode, from: funnelFrom })
+  }, [formShown, authMode, funnelFrom])
+
   // Safe state setter wrapper
   const safeSetState = (setter) => (value) => {
     if (mountedRef.current) {
@@ -431,6 +464,8 @@ function AuthScreen({ onSuccess }) {
       return
     }
 
+    // The sign-up funnel: the form passed its own checks and is sent
+    trackEvent('signup_submit', { method: 'email', from: funnelFrom })
     safeSetState(setLoading)(true)
     armSavedTap()
 
@@ -487,11 +522,21 @@ function AuthScreen({ onSuccess }) {
     setCodeError('')
 
     let reply
+    // (Supabase signs the account in before it answers: that sign-in is the
+    // code's, not a tap on the email's link. See utils/signupFunnel.js.)
+    startSignupCodeCheck()
     try {
       reply = await verifySignupCode(confirmEmail, signupCode)
     } catch (err) {
       reply = { data: null, error: err }
     }
+    // The sign-up funnel's email_confirmed: the code worked, so the address
+    // is confirmed. Sent here, before anything else, so it is counted even
+    // if the screen has already moved on to the next page.
+    if (reply && !reply.error) {
+      trackEmailConfirmed(reply.data?.user?.id || reply.data?.session?.user?.id, 'code')
+    }
+    endSignupCodeCheck()
     codeBusyRef.current = false
     if (!mountedRef.current) return
 
@@ -673,6 +718,9 @@ function AuthScreen({ onSuccess }) {
   }
 
   const handleGoogleSignIn = async () => {
+  // The sign-up funnel: "Continue with Google" tapped on the sign-up form
+  // (on the sign-in form it is a sign-in, so it isn't counted)
+  if (authMode === 'signup') trackEvent('signup_submit', { method: 'google', from: funnelFrom })
   safeSetState(setError)('')
   safeSetState(setLoading)(true)
 

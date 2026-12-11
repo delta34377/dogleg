@@ -292,6 +292,8 @@ describe('in the recap season, signed out, on /j/<username>/r', () => {
     expect(screen.getByTestId('path')).toHaveTextContent('/login')
     expect(JSON.parse(screen.getByTestId('state').textContent)).toEqual({ mode: 'signin', from: '/join/alex_fairway' })
     expect(trackedNames()).not.toContain('recap_landing_start')
+    // the sign-up funnel's landing_cta (utils/signupFunnel.js): which button
+    expect(trackEvent).toHaveBeenCalledWith('landing_cta', { page: 'recap', cta: 'film_signin' })
   })
 
   test('recap_landing_view is sent once per visit, even in StrictMode, with the year only', async () => {
@@ -303,6 +305,7 @@ describe('in the recap season, signed out, on /j/<username>/r', () => {
     expect(trackEvent).toHaveBeenCalledWith('recap_landing_view', { year: 2026 })
 
     fireEvent.click(screen.getByRole('button', { name: 'Make my film' }))
+    // (Make my film's own recap_landing_start, and no landing_cta)
     expect(trackEvent).toHaveBeenCalledTimes(2)
     // Never a name, username or id
     expect(JSON.stringify(trackEvent.mock.calls)).not.toMatch(/alex|Alex|alex-id/)
@@ -407,6 +410,25 @@ describe('everything else is the invite page as before', () => {
     // Join free still goes the invite way
     fireEvent.click(screen.getByRole('button', { name: 'Join free' }))
     expect(JSON.parse(screen.getByTestId('state').textContent)).toEqual({ mode: 'signup', from: '/join/alex_fairway' })
+  })
+
+  test("Join free and Log in send the sign-up funnel's landing_cta, never the inviter", async () => {
+    const { unmount } = renderAt('/j/alex_fairway/c')
+    await expectInvitePage()
+    fireEvent.click(screen.getByRole('button', { name: 'Join free' }))
+    expect(JSON.parse(screen.getByTestId('state').textContent)).toEqual({ mode: 'signup', from: '/join/alex_fairway' })
+    const joinCalls = [...trackEvent.mock.calls]
+    unmount()
+
+    trackEvent.mockClear()
+    renderAt('/join/alex_fairway')
+    await expectInvitePage()
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+    expect(JSON.parse(screen.getByTestId('state').textContent)).toEqual({ mode: 'signin', from: '/join/alex_fairway' })
+
+    expect(joinCalls).toEqual([['landing_cta', { page: 'invite', cta: 'invite_signup' }]])
+    expect(trackEvent.mock.calls).toEqual([['landing_cta', { page: 'invite', cta: 'invite_signin' }]])
+    expect(JSON.stringify([...joinCalls, ...trackEvent.mock.calls])).not.toMatch(/alex|Alex/)
   })
 
   test("signed in, in the season: straight to the golfer's profile", () => {

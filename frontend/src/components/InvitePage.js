@@ -322,7 +322,11 @@ function InvitePage() {
   // AuthScreen opens on the right form and, for a /join page, continues to
   // the Feed after sign-in, where the invite is applied. The short /j/...
   // path goes as /join/<username> too, the one invite path it knows.
-  const goToLogin = (mode) => {
+  // `page` and `cta` say which button it was, for the sign-up funnel's
+  // landing_cta (utils/signupFunnel.js): never the inviter's name.
+  // (Make my film keeps its own recap_landing_start instead.)
+  const goToLogin = (mode, page, cta) => {
+    trackEvent('landing_cta', { page, cta })
     navigate('/login', { state: { mode, from: `/join/${username}` } })
   }
 
@@ -382,7 +386,7 @@ function InvitePage() {
             </button>
             <button
               type="button"
-              onClick={() => goToLogin('signin')}
+              onClick={() => goToLogin('signin', 'recap', 'film_signin')}
               className="w-full py-3 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
             >
               Log in
@@ -416,14 +420,14 @@ function InvitePage() {
         <div className="mt-6 flex flex-col gap-3">
           <button
             type="button"
-            onClick={() => goToLogin('signup')}
+            onClick={() => goToLogin('signup', 'invite', 'invite_signup')}
             className="w-full py-3 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700"
           >
             Join free
           </button>
           <button
             type="button"
-            onClick={() => goToLogin('signin')}
+            onClick={() => goToLogin('signin', 'invite', 'invite_signin')}
             className="w-full py-3 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50"
           >
             Log in

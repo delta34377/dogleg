@@ -7,6 +7,7 @@ import FollowButton from '../components/FollowButton'
 import InviteButton from '../components/InviteButton'
 import { ChevronLeft, Search, X } from 'lucide-react'
 import { getInitials } from '../utils/avatarUtils'
+import { trackEvent } from '../utils/track'
 
 
 function SearchUsers() {
@@ -281,7 +282,11 @@ function SearchUsers() {
         {/* Invite friends who aren't on Dogleg yet (hidden while searching) */}
         {!searchTerm && (
           <div className="mb-3 px-2 sm:px-0 sm:max-w-xs">
-            <InviteButton variant="secondary" channel="search" />
+            <InviteButton
+              variant="secondary"
+              channel="search"
+              onShared={(method) => trackEvent('invite_share', { from: 'search', method })}
+            />
           </div>
         )}
 

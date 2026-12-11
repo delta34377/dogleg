@@ -214,6 +214,8 @@ test('until handicap_page.sql is in: "coming soon", and still offers a free acco
   expect(isBelow(howSection(), screen.getByRole('heading', { name: 'The calculator is coming soon' }))).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Create a free account' }))
   expect(screen.getByTestId('where')).toHaveTextContent('/login {"mode":"signup","from":"/"}')
+  // the sign-up funnel's landing_cta (utils/signupFunnel.js): which button
+  expect(trackEvent).toHaveBeenCalledWith('landing_cta', { page: 'handicap', cta: 'coming_soon_signup' })
 })
 
 test('a failed check (offline, a server error) is not "coming soon": the form shows, and Calculate says what went wrong', async () => {
@@ -358,6 +360,8 @@ test('"Save these and keep it automatic": the rounds go to sign-up, and the land
 
   fireEvent.click(screen.getByRole('button', { name: 'Save these and keep it automatic' }))
   expect(trackEvent).toHaveBeenCalledWith('handicap_save_click', { rounds: 3 })
+  // its own event only: no landing_cta for this button
+  expect(trackEvent).not.toHaveBeenCalledWith('landing_cta', expect.anything())
   expect(JSON.parse(localStorage.getItem(CARRY_KEY)).rounds).toEqual([
     { c: 'c1', t: 'w', d: D1, s: 92, h: 18 },
     { c: 'c1', t: 'w', d: D2, s: 88, h: 18 },

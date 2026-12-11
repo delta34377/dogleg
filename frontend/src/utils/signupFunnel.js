@@ -12,19 +12,33 @@ import { NEW_ACCOUNT_WINDOW_MS } from './adsConversion'
 //     frame's header, an invite, a shared round, the handicap calculator's
 //     "coming soon" box). Buttons that already send their own start event
 //     keep it instead: the calculator's Save (handicap_save_click), the
-//     film landing's Make my film (recap_landing_start) and the claim
-//     page's buttons (claim_signup_start).
+//     film landing's Make my film and the public header's "Sign up free"
+//     on that landing, which goes the same way (both recap_landing_start),
+//     and the claim page's buttons (claim_signup_start). So each tap sends
+//     one start event, never two.
 //  2. auth_view { form, from }: the sign-in screen (/login) shows a form,
 //     once when it opens and again each time the visitor switches form.
 //  3. signup_submit { method, from }: an email sign-up that passed the
 //     form's own checks is sent, or "Continue with Google" is tapped on the
-//     sign-up form.
+//     sign-up form. The claim page's sign-up sheet (ClaimPage.js) is a
+//     sign-up form too: its own "Continue with Google" goes straight to
+//     Google without opening /login, so it sends signup_submit (from
+//     'claim') itself, with no auth_view before it.
 //  4. email_confirmed { method }: an email sign-up's address is confirmed,
 //     by the code typed on the check-your-email panel ('code') or by the
 //     link in the email ('link'). Google accounts never send it.
 //  5. username_set { method }: a new Google account picks its username
 //     (UsernameSetup.js). Email sign-ups type theirs in the sign-up form,
 //     so they never send it.
+// These five and sign_up are not one chain in that order. Google
+// Analytics' own sign_up (trackSignUpIfNew in utils/adsConversion.js,
+// untouched) is sent when the new account first signs in: after
+// signup_submit, at about the same moment as email_confirmed for an email
+// sign-up (just before it, or just after it), and before username_set for
+// a Google one (the "choose a username" step only shows to an account that
+// is signed in). So read the funnel as landing_cta, auth_view,
+// signup_submit, sign_up, with email_confirmed and username_set as
+// separate checks on the email path and the Google path.
 // Never a name, email, username or id. The account's id is only used as
 // part of a key in this browser's own storage, so a step is sent once.
 

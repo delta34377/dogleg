@@ -55,11 +55,19 @@ function PublicShell({ children }) {
     goToLogin('signin')
   }
 
+  // On the film landing "Sign up free" already had its own start event,
+  // Make my film's recap_landing_start (startFilmSignUp), so like Make my
+  // film it sends that and no landing_cta: one start event per tap, and
+  // adding the two never counts a tap twice. Everywhere else it is a
+  // landing_cta.
   const signUp = () => {
     const filmYear = filmYearNow()
+    if (filmYear !== null) {
+      startFilmSignUp(navigate, filmYear)
+      return
+    }
     trackHeaderTap('header_signup', filmYear)
-    if (filmYear !== null) startFilmSignUp(navigate, filmYear)
-    else goToLogin('signup')
+    goToLogin('signup')
   }
 
   return (

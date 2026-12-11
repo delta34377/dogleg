@@ -11,6 +11,8 @@ import { trackEvent } from '../utils/track'
 // (The whole trip through the real app: InvitePage.recap.test.js.)
 // Each tap also sends the sign-up funnel's landing_cta (utils/signupFunnel.js):
 // which button, and a short word for the kind of page, never the address.
+// Except "Sign up free" on the film landing, which already had its own start
+// event (Make my film's recap_landing_start) and sends that alone.
 
 jest.mock('../utils/track', () => ({ trackEvent: jest.fn() }))
 
@@ -75,12 +77,10 @@ describe('on the film landing (/j/<username>/r in the season)', () => {
   test('Sign up free opens sign-up, then "Add rounds you played in 2026", like Make my film', () => {
     renderAt('/j/alex_fairway/r')
     expect(tap('Sign up free')).toEqual({ path: '/login', state: FILM_SIGNUP })
-    // The header's landing_cta, then the same start as Make my film (the
-    // year only)
-    expect(trackEvent.mock.calls).toEqual([
-      ['landing_cta', { page: 'recap', cta: 'header_signup' }],
-      ['recap_landing_start', { year: 2026 }],
-    ])
+    // The same start as Make my film (the year only) and, like Make my
+    // film, no landing_cta: one start event per tap, so a tap is never
+    // counted twice
+    expect(trackEvent.mock.calls).toEqual([['recap_landing_start', { year: 2026 }]])
   })
 
   test('the same with a capital R, an encoded username, or a query on the link (e.g. gclid)', () => {
@@ -89,6 +89,8 @@ describe('on the film landing (/j/<username>/r in the season)', () => {
       expect(tap('Sign up free')).toEqual({ path: '/login', state: FILM_SIGNUP })
       unmount()
     }
+    expect(trackEvent).toHaveBeenCalledTimes(3)
+    expect(trackEvent).not.toHaveBeenCalledWith('landing_cta', expect.anything())
   })
 
   test("in January it is last year's film", () => {
@@ -175,7 +177,11 @@ describe("the sign-up funnel's landing_cta", () => {
         unmount()
       }
     }
-    expect(trackEvent.mock.calls.filter(([name]) => name === 'landing_cta')).toHaveLength(8)
+    // 8 taps, 8 events: a landing_cta for each, except Sign up free on the
+    // film landing, which sends Make my film's recap_landing_start instead
+    expect(trackEvent).toHaveBeenCalledTimes(8)
+    expect(trackEvent.mock.calls.filter(([name]) => name === 'landing_cta')).toHaveLength(7)
+    expect(trackEvent.mock.calls.filter(([name]) => name === 'recap_landing_start')).toEqual([['recap_landing_start', { year: 2026 }]])
     const sent = JSON.stringify(trackEvent.mock.calls)
     expect(sent).not.toMatch(/alex|AB12CD|k7fx9mqa2bcd|abc123|\//)
   })

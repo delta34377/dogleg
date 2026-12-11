@@ -2233,9 +2233,12 @@ scratch folder.
   (`from`: welcome, getting_started, weekly_card, share, postround, and
   since 2026-12-11 profile, search, recap and feed_empty with `method`:
   share or copy), the sign-up funnel's `landing_cta` (`page`, `cta`),
-  `auth_view` (`form`, `from`), `signup_submit` (`method`, `from`),
-  `email_confirmed` (`method`) and `username_set` (`method`)
-  (`src/utils/signupFunnel.js`, docs/google_ads.md),
+  `auth_view` (`form`, `from`), `signup_submit` (`method`, `from`; the
+  claim page's own "Continue with Google" sends it too, with `from`
+  claim and no `auth_view`), `email_confirmed` (`method`) and
+  `username_set` (`method`) (`src/utils/signupFunnel.js`,
+  docs/google_ads.md; `sign_up` comes after `signup_submit` but before
+  `username_set`, so they are not one ordered chain),
   `partners_saved`, `round_intent_saved`,
   `round_intent_sent`, `share_group_chat`, and the Weekly Card's
   `card_sheet_open` (`from`: `chip` or `feed`), `card_this_week_hide`,

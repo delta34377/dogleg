@@ -384,6 +384,13 @@ function ClaimPage() {
   }
   const goGoogle = async () => {
     trackEvent('claim_signup_start', { method: 'google' })
+    // The sign-up funnel's signup_submit (utils/signupFunnel.js): this
+    // sheet is a sign-up form and its Google button goes straight to
+    // Google, never through the sign-in screen, so it is counted here, the
+    // same as "Continue with Google" on the sign-in screen's sign-up form
+    // (AuthScreen.js). (No auth_view for it: /login never opens.) Sign up
+    // with email goes through /login, which counts it itself.
+    trackEvent('signup_submit', { method: 'google', from: 'claim' })
     setGoogleError('')
     const saved = readPendingClaim()
     if (saved?.token === token) armPendingClaim(saved)

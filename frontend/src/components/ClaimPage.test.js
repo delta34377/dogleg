@@ -328,6 +328,29 @@ describe('the sign-up sheet', () => {
     expect(sessionStorage.getItem('redirectAfterLogin')).toBe(`/c/${TOKEN}`)
   })
 
+  // The sign-up funnel (utils/signupFunnel.js): this Google button never
+  // opens the sign-in screen, so the sheet sends signup_submit itself, as
+  // "Continue with Google" on the sign-up form does. The other two buttons
+  // go to /login, which counts them there.
+  test("Google sends the sign-up funnel's signup_submit (from claim), once, after claim_signup_start, never a name or token", async () => {
+    await openSheet()
+    trackEvent.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }))
+    await settle()
+    expect(trackEvent.mock.calls).toEqual([
+      ['claim_signup_start', { method: 'google' }],
+      ['signup_submit', { method: 'google', from: 'claim' }],
+    ])
+    expect(JSON.stringify(trackEvent.mock.calls)).not.toMatch(new RegExp(`Jake|mike|${TOKEN}`, 'i'))
+  })
+
+  test.each(['Already on Dogleg? Sign in', 'Sign up with email'])('%s sends no signup_submit here (the sign-in screen counts it)', async (name) => {
+    await openSheet()
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(screen.getByTestId('path')).toHaveTextContent('/login')
+    expect(trackEvent).not.toHaveBeenCalledWith('signup_submit', expect.anything())
+  })
+
   test('Google failing: says why and unmarks the sign-in', async () => {
     mockAuth.signInWithGoogle.mockResolvedValue({ error: { message: 'Popup blocked' } })
     const sheet = await openSheet()

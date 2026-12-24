@@ -1,6 +1,6 @@
 # 📣 Dogleg — Google Ads Copy & Keywords
 
-## ✅ App ↔ Ads alignment: the source of truth (updated 2026-12-11)
+## ✅ App ↔ Ads alignment: the source of truth (updated 2026-12-24)
 
 Everything below this section is **history** (the June social-first campaign
 and the July positioning flip). When they disagree, this section wins.
@@ -72,6 +72,61 @@ Neither changes the spend rules (below) without the founder.
     stay on. No budget change.
   - Billing: in good standing; the Dec 1 charge ($427) went through, next
     charge Jan 1.
+- **Results, 2026-12-12 to 12-22** (read in Google Ads through Adspirer on
+  2026-12-23; the app's database has the same 9 sign-ups, on the same days
+  in ET and from the same keywords):
+  - $268.27 spent, 243 clicks, **9 sign-ups at $29.81 each**, 8 "First
+    round" conversions (secondary). Dec 1-11 in the same report: $278.88,
+    244 clicks, 13 sign-ups, $21.45 each (the reading above was probably
+    taken before Dec 11 ended). So about the same clicks and spend, fewer
+    sign-ups.
+  - All 9 came through the "Handicap calculator" ad group and landed on
+    `/handicap` (it spent $265.91; the homepage group $2.36, no sign-up).
+    By keyword: free golf handicap 4 ($9.39 each, all on Dec 12-14; 0 from
+    20 clicks in Dec 1-11), handicap calculator 2 ($52.24 each; 7 in
+    Dec 1-11), calculate golf handicap 1, golf handicap estimate 1, golf
+    handicap tracker 1. golf handicap calculator: 0 from 33 clicks ($35.90;
+    2 from 43 in Dec 1-11). Over Dec 1-22, "handicap calculator" brings the
+    most: 9 of 22 sign-ups at $22.40 each.
+  - **Question searches still get through, and they do sign up.** The two
+    "how to" keywords paused on 2026-12-11 had no traffic, but the same
+    searches now match other keywords, probably "calculate golf handicap"
+    (16 → 36 clicks) and "golf handicap estimate" (27 → 37). That is an
+    inference: the report names the keyword for only 3 search terms. In
+    Dec 12-22 alone, page 1 of the search terms (the top 60 of 372, by
+    cost) made them look weak: question searches ("how to calculate…",
+    "how do I figure out…", "what is my…") took 43 terms, 71 clicks and
+    $85.10 (32% of all spend) for 1 sign-up. **Over Dec 1-22 they don't:**
+    sorted by sign-ups (read 2026-12-24), 7 of the 14 sign-ups Google
+    shows a search for came from question searches ("how do you calculate
+    golf handicap", "how to calculate a golf handicap", "how do you figure
+    out your handicap", "how to figure out my golf handicap", "how to
+    figure out your golf handicap", "how to figure your golf handicap",
+    "how to get a usga handicap for free"). The other 7: golf handicap
+    calculator 2, and 1 each for calculate my handicap golf, free handicap
+    calculator, handicap calculator, handicap tracker and simple golf
+    handicap calculator.
+  - **No negatives for question searches.** A negative list was drafted on
+    2026-12-23 from the Dec 12-22 page 1 (phrase "how is", "what is", "find
+    out"…; broad determine, figure, know…) and dropped on 2026-12-24 after
+    the Dec 1-22 check: broad "figure" alone would have blocked 4 of those
+    7 sign-ups. Leave the question searches on; the Dec 12-22 dip in them
+    looks like chance. Still open, small: "ghin post score handicap" was
+    served ($1.20), so the ghin negative probably doesn't cover the
+    "Handicap calculator" group. "golf handicap calculator" stays on: 2
+    sign-ups from 69 clicks over Dec 1-22.
+  - Keep Maximize Clicks, the $2.50 cap and $25/day. Google's weekly email
+    (2026-12-14) suggests turning on recommendations and automated bidding:
+    decline both (Spend rules; auto-applied recommendations can also add or
+    remove keywords).
+  - **Trend:** Dec 12-15 brought 6 sign-ups for $90, Dec 16-22 3 for $178
+    ($59 each). Too few to be sure: about 1 in 5 to 1 in 11 by chance, and
+    the split date was picked after seeing the data. Impressions fell to
+    92-115 a day on Dec 20-22 (holiday week). No ad change after 2026-12-11
+    15:09 ET, and nothing merged to `master` after PR #34.
+  - December so far: $547.15 by Dec 22, 22 sign-ups, $24.87 each. At
+    $25/day the month would reach about $772, so it ends at Google's
+    monthly cap (about $760).
 - **Traffic, 2026-11-11 to 12-11** (Vercel Web Analytics, read in the
   dashboard; the Vercel connector's query API answers "not found" on this
   plan, and UTM breakdowns need Web Analytics Plus):
@@ -81,6 +136,9 @@ Neither changes the spend rules (below) without the founder.
     google.com 426. Mobile 84% (iOS 69%), US 95%.
   - About 322 `/handicap` visitors gave 12 December sign-ups (about 4%).
     The funnel events (Tracking, below) show where the rest stop.
+  - Not read again on 2026-12-23: the query API still answers "not found"
+    (the dashboard can still be read by hand). In Google Ads, Dec 12-22
+    clicks gave sign-ups at 3.7% (9 of 243).
 - **After sign-up** (the app's database, 2026-12-11): 11 of the 13 December
   ad sign-ups entered rounds within 7 days, but **none is an "active
   golfer"** (Spend rules): new golfers follow nobody, because apart from
@@ -89,6 +147,51 @@ Neither changes the spend rules (below) without the founder.
   through an invite, a claim or a shared round yet. Since 2026-12-11 the
   welcome screen's "Dogleg picks" is the founder's account, so it is the
   first golfer offered (ticked) to follow.
+  - **Updated 2026-12-23** (the app's database, read about 2026-12-24
+    02:30 UTC; sign-up dates in UTC, the founder left out; counts only):
+    - Sign-ups: Nov 23-30 14, Dec 1-11 13, Dec 12-22 9 (36). All 22
+      December ones came from a Google ad (21 via `/handicap`, 1 via the
+      homepage). Still 0 invites, claims or referrals. 2 of the Nov 23-30
+      ones never confirmed their email, so they could never sign in.
+    - Of the accounts made in December, none stopped at the email or
+      username step: 22 of 22 confirmed and have a username (email
+      sign-ups confirmed in a median 41 s). Attempts that never became an
+      account can only be seen in GA4.
+    - Entered a round within 7 days: 5 of 14, 11 of 13, 8 of 9. All 24
+      entered their first round on sign-up day, within an hour (median
+      3-4 minutes). 101 of their 120 rounds (84%) were entered on sign-up
+      day, 60 of them dated before that day. At least 6 December sign-ups
+      (3 in each period, 23 rounds) saved a batch of calculator rounds
+      right after signing up; rounds have no source column, so that is a
+      lower bound. So the Ads "First round" conversion measures rounds
+      typed in during the first hour, not golfers coming back.
+    - **Where they stop: coming back.** Only 6 of the 24 who entered rounds
+      entered one on a later day (2, 3 and 1 by cohort). Dec 12-22 is not
+      final: 6 of 9 have had 7 days, none 14.
+    - **Follows: none since the "Dogleg pick".** 1 of 36 has ever followed
+      anyone (they followed the founder on 2026-12-02, before the pick).
+      Since the pick was set (2026-12-11 20:10 UTC), 6 Dec 12-22 sign-ups
+      finished the welcome screen and none follows anyone. The list itself
+      fills (read on 2026-12-24 from the server side, not as a new golfer:
+      20 golfers, the founder first as "Dogleg pick"; the app ticks the
+      first 8), and no follow was made and later undone. On 2026-12-24 a
+      follow was also tried in the database as one of those 6 golfers (the
+      same insert the app makes, as that signed-in golfer, with its
+      triggers; undone straight after, nothing kept): it went through. So
+      the database doesn't block it. Most likely they tap "Skip for now"
+      (which sends no event) or untick everyone; a failure inside the app
+      is still possible but less likely. GA4 can tell once it can be read:
+      `welcome_start` against `welcome_follow` (Tracking).
+    - The founder follows 24 of the 36 and gave 70 of the 72 reactions on
+      their rounds. 74 of the 76 notifications they got came from him; 0
+      have been read. In-app notes don't reach golfers who don't come back.
+    - **Active golfer: 0 of 36.** With round + 1 follow: 1. With "a round on
+      a later day within 14 days" (proposed): 6 of 36; from Google ads in
+      December 4 of 22, about $137 each ($547.15 / 4; Dec 12-22 can still
+      rise).
+    - Spend rule: Google has brought 22 recorded sign-ups (Dec 1-22; 24
+      with Dec 23) of the 30, and 0 of the 10 active golfers. **The hold
+      stays**; nothing here supports a raise.
 
 ### Landing pages
 | URL | Status | What it promises |
@@ -204,6 +307,34 @@ says so in its header, and `HandicapPage.test.js` checks the page text.
     as later steps in one chain.
   - What each one means: "App changes that touch ads" below, and
     `frontend/src/utils/signupFunnel.js`. No names, emails, usernames or ids.
+  - **Not read yet (2026-12-23).** GA4 could not be read: Google Analytics
+    is disconnected in Adspirer (its Connections tab), and only the founder
+    can reconnect it. The app's database doesn't get these events (its
+    `analytics_events` table is filled only by database triggers on rounds,
+    follows, reactions and comments), so until then nothing we can read
+    shows step by step where the ~96% of `/handicap` clicks that don't sign
+    up stop.
+  - **GA4 custom definitions to register** (Admin → Custom definitions,
+    event scope; nothing records that any are registered, and neither this
+    doc nor `docs/ai_context.md` said to). Dimensions: `page`, `cta`, `form`,
+    `from`, `method`, `choice`, `status`, `found`. Metrics: `rounds`,
+    `count`, `followed`, `offered`. They aren't retroactive: the details
+    sent since 2026-12-11 can be broken down only from the day they are
+    registered (counts by event name need nothing). `method` may already
+    be offered for `sign_up`; check before adding it. `from` means the
+    origin page on `auth_view` and `signup_submit`, and the button's place
+    on `invite_share`.
+  - **Gaps, from reading the code:** no event for tapping "Calculate my
+    handicap" or for a calculation that fails (red rows, too few rounds,
+    no connection); `handicap_estimate_shown` skips a result with no
+    index; `handicap_page_view` doesn't say if the visitor is signed in;
+    `from` = `handicap` mixes the Save button and the header's buttons (tell
+    them apart by `handicap_save_click` or `landing_cta` before it); the
+    welcome screen's "Skip for now" sends nothing (nor does "Continue" with
+    nobody ticked), so `welcome_follow` (`followed`, `offered`) is sent
+    only when Follow is tapped with someone ticked. Its `followed` counts
+    the follows that went through, so it can tell a failing follow from a
+    skip.
 - **`invite_share`** (`from`; and, on the four added 2026-12-11, `method`:
   `share` or `copy`): sent by every Invite button except the film's end
   card, which sends `recap_invite` (`year`, `method`). The four that sent
@@ -229,8 +360,16 @@ says so in its header, and `HandicapPage.test.js` checks the page text.
   asking.
 - **Active golfer:** posted (or entered) a round and follows 3 or more golfers
   within 7 days of signing up.
+  - **Open with the founder (suggested in the 2026-12-11 review; no answer
+    recorded):** change this definition? On 2026-12-23 it counted 0 of 36
+    sign-ups since Nov 23, because almost nobody follows anyone (1 of 36),
+    so it can't tell one month from the next. "Entered a round on a later
+    day within 14 days" counted 6 of 36 (4 of the 22 December ad
+    sign-ups). Until the founder decides, the definition above stands.
 - **Hold spend** at today's level until Google has brought 30 sign-ups and 10
   active golfers. At today's pace, that's late December to mid-January.
+  (2026-12-23: the 30 sign-ups come in early January at about 0.8 a day;
+  the 10 active golfers don't come at all under today's definition.)
 - **Then, by cost per active golfer from Google:**
   - **$75 or less:** raise spend by about 50%, mostly in the Sunbelt.
   - **$75-150:** adjust (point the handicap ad group at /handicap) and test again.

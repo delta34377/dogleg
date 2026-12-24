@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-11
+Last updated: 2026-12-24
 
 ## Where things stand
 
@@ -24,6 +24,33 @@ Last updated: 2026-12-11
   - the ads thread paused two "how to" keywords and confirmed the
     "Strava for Golf" ad lost its test;
   - the notes for PR #30-#33 reached the ads thread.
+- **Ads, traffic and invites, follow-up 2026-12-23** (details in
+  `docs/google_ads.md`: "Results, 2026-12-12 to 12-22", "After sign-up"
+  and Tracking):
+  - Dec 12-22: $268.27, 243 clicks, 9 sign-ups at $29.81 each (Dec 1-11:
+    13 at $21.45). All 9 from Google via `/handicap`; still 0 invites or
+    referrals. The database matches Google Ads day by day (ET).
+  - Question searches ("how to calculate…") took about a third of the
+    Dec 12-22 spend for 1 sign-up, but over Dec 1-22 they brought 7 of the
+    14 sign-ups Google shows a search for (checked 2026-12-24), so no
+    negatives were added. No ad or budget change.
+  - Sign-ups enter rounds on day one (24 of 36 since Nov 23), then most
+    stop: only 6 of those 24 came back to enter a round on a later day.
+    New sign-ups have made 0 follows since the founder became the "Dogleg
+    pick". A follow tried in the database as one of them went through
+    (undone straight after), so most likely they skip that step; GA4's
+    `welcome_follow` will tell once it can be read.
+  - GA4 couldn't be read: Google Analytics is disconnected in Adspirer.
+    Its custom dimensions are listed in Tracking.
+  - Spend: the hold stays (22 recorded Google sign-ups of 30, 0 active
+    golfers of 10).
+  - Open with the founder: reconnect Google Analytics in Adspirer and
+    register the dimensions; the "active golfer" definition (0 of 36 meet
+    it, 6 of 36 meet "a round on a later day within 14 days"); an email
+    service for a weekly
+    handicap note (in-app notes don't reach them: 0 of 76 read; 12 of the
+    22 December sign-ups ticked the newsletter box, which starts
+    unticked; counted twice on 2026-12-24).
 - **Sign-up funnel events and four Invite buttons (live 2026-12-11,
   PR #34):** merged at the founder's yes the same day.
   - **Why.** The 2026-12-11 review saw 0 invites in Google Analytics (four
